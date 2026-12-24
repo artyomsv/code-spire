@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.worksource.TicketTitle;
@@ -13,9 +14,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,21 +38,51 @@ abstract class WorkItemTitleFixture extends WorkFixture {
         return new TicketTitle(text, CHANGED.plus(Duration.ofMinutes(minutes)));
     }
 
-    ObjectNode discoverIdle() {
+    /**
+     * An item that is in the lists and whose ticket has no factory label now: somebody who is not allowed set one, and it was
+     * removed. A ticket that never had one gets no item (artyomsv/code-spire#638). The next pass is a full one.
+     */
+    ObjectNode discoverIdle() throws SQLException {
+        audit("900999");
+        scan(ticket());
+        ObjectNode idle = unlabelled();
+        scan(idle);
+        audit("900123");
+        assertEquals("not_eligible", store.load(itemId).workflowStatus());
+        assertEquals(0, count("SELECT count(*) FROM work_item WHERE id=? AND left_out", itemId));
+        expectFullPass();
+        return idle;
+    }
+
+    /** An item of a ticket that never had a factory label. A scan does not read that ticket, so only the list has its title. */
+    ObjectNode discoverLeftOut() throws SQLException {
+        legacyIdle(issue);
+        ObjectNode idle = unlabelled();
+        scan(idle);
+        assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND left_out", itemId));
+        assertEquals(TITLE, title());
+        expectFullPass();
+        return idle;
+    }
+
+    private ObjectNode unlabelled() {
         ObjectNode idle = ticket();
         idle.putArray("labels");
         forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(idle.toString())));
-        scan(idle);
-        assertEquals("not_eligible", store.load(itemId).workflowStatus());
         return idle;
     }
 
     /** One whole scan of a list that holds only this ticket; the requests of earlier scans are forgotten first. */
     void scan(ObjectNode listed) {
-        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=1"))
-                .willReturn(okJson(mapper.createArrayNode().add(listed).toString())));
+        lists(mapper.createArrayNode().add(listed));
         forge.resetRequests();
         assertTrue(scanner.scan(source));
+    }
+
+    /** What the first page of a pass names, of a full one and of one that asks for changes. */
+    void lists(ArrayNode tickets) {
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/issues")).withQueryParam("page", equalTo("1"))
+                .willReturn(okJson(tickets.toString())));
     }
 
     /** A session of its own that sees the application's tables and never waits long for a lock. */

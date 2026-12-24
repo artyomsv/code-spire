@@ -4,7 +4,6 @@ import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Instant;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -174,8 +173,7 @@ class WorkTicketCommandsIT extends WorkTicketCommandFixture {
     @CsvSource({"TEST a question,recorded_comment", "/approve,not_admitted", "/fix,not_admitted"})
     void aCommentOnATicketTheFactoryNeverStartedChangesNothing(String text, String outcome) throws Exception {
         configureClamp();
-        assertEquals(itemId, store.reconcile(sources.get(source).orElseThrow(), policies.get(repository).revision(),
-                new WorkEvidence(issue, List.of(), null), "TEST-discovery"));
+        assertEquals(itemId, legacyIdle(issue));
         WorkItemEvent before = store.load(itemId);
         assertEquals("not_eligible", before.workflowStatus());
 

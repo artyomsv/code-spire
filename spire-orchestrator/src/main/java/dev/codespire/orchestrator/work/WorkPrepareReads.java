@@ -14,6 +14,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -45,14 +46,18 @@ public class WorkPrepareReads {
      * The ticket, the setup and the base head read for a dispatch; or the refusal that stops it; or the deferral of a
      * remote read that did not answer, which the dispatcher asks again after a backoff instead of stopping the item.
      */
-    record Reads(WorkTicket ticket, BuildDefaults.Defaults setup, String head, String refusal, String deferral) {
+    record Reads(WorkTicket ticket, BuildDefaults.Defaults setup, String head, String refusal, Deferral deferral) {
         static Reads refused(String reason) { return new Reads(null, null, null, reason, null); }
 
-        static Reads deferred(String reason) { return new Reads(null, null, null, null, reason); }
+        /** A read that a rate limit refused is named for it, whatever was read. */
+        static Reads deferred(String reason, Instant retryAt) {
+            return new Reads(null, null, null, null, new Deferral(retryAt == null ? reason : WorkRateWait.REASON, retryAt));
+        }
     }
 
-    /** Evidence failures that a later read may not repeat: an outage, or labels that moved while they were read. */
-    private static final Set<String> TRANSIENT_EVIDENCE = Set.of("tracker_unavailable", "tracker_changed_during_read");
+    /** Why a read is asked again, and when its rate limit resets; a null time backs off instead. */
+    record Deferral(String reason, Instant retryAt) {}
+
     /** What {@link WorkPreparationSweep#head} names for a repository it cannot read at all; configuration settles it. */
     private static final Set<String> NAMED_HEAD_REFUSALS = Set.of("repository_account_missing", "source_unavailable");
 
@@ -79,14 +84,15 @@ public class WorkPrepareReads {
      */
     Reads read(WorkItemEvent item, WorkItemTransitions.Observation observed) {
         String evidence = observed.evidence().failure();
-        if (evidence != null) return TRANSIENT_EVIDENCE.contains(evidence) ? Reads.deferred(evidence) : Reads.refused(evidence);
+        if (evidence != null) return WorkEvidence.TRANSIENT.contains(evidence)
+                ? Reads.deferred(evidence, observed.evidence().retryAt()) : Reads.refused(evidence);
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
         String local = checks.draftRefusal(setup);
         if (local != null) return Reads.refused(local);
         WorkSource.Fetch fetched;
         try { fetched = sources.client(observed.source()).fetch(item.issue()); }
-        catch (RuntimeException unavailable) { return Reads.deferred("artifacts_unavailable"); }
-        if (fetched instanceof WorkSource.Fetch.Unavailable) return Reads.deferred("artifacts_unavailable");
+        catch (RuntimeException unavailable) { return Reads.deferred("artifacts_unavailable", WorkRateWait.retryAtOf(unavailable)); }
+        if (fetched instanceof WorkSource.Fetch.Unavailable unavailable) return Reads.deferred("artifacts_unavailable", unavailable.retryAt());
         if (!(fetched instanceof WorkSource.Fetch.Found found)) return Reads.refused("artifacts_unavailable");
         try { return new Reads(found.ticket(), setup, sweep.head(item, setup.baseBranch()), null, null); }
         catch (RuntimeException unavailable) { return headRefusal(unavailable); }
@@ -96,7 +102,7 @@ public class WorkPrepareReads {
     private static Reads headRefusal(RuntimeException unavailable) {
         String named = unavailable instanceof IllegalStateException ? unavailable.getMessage() : null;
         if (named != null && NAMED_HEAD_REFUSALS.contains(named)) return Reads.refused(named);
-        return Reads.deferred("branch_head_unconfirmed");
+        return Reads.deferred("branch_head_unconfirmed", WorkRateWait.retryAtOf(unavailable));
     }
 
     /**

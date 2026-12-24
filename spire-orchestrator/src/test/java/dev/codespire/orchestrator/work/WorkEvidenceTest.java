@@ -40,5 +40,50 @@ class WorkEvidenceTest {
     @Test void oversizedHistoryCannotProveAttribution(){Source source=new Source();source.audit=n->new WorkPage<>(java.util.stream.IntStream.rangeClosed(1,2001).mapToObj(this::event).toList(),null);assertEquals(LabelEvent.Origin.UNATTRIBUTED,WorkEvidence.read(source,issue,null).labels().getFirst().origin());}
     @Test void repeatedCursorCannotProveAttribution(){Source source=new Source();source.audit=n->new WorkPage<>(List.of(event(1)),n==3?null:"2");assertEquals(LabelEvent.Origin.UNATTRIBUTED,WorkEvidence.read(source,issue,null).labels().getFirst().origin());assertEquals(2,source.pages);}
     @Test void adapterConstructionFailureIsUnavailable(){assertEquals("tracker_unavailable",WorkEvidence.collect(()->{throw new WorkSourceException("TEST-private-error");},issue,null).failure());}
+    @Test void aRateLimitNamesItsResetWhicheverReadMeetsIt(){
+        Instant reset=Instant.ofEpochSecond(1000);
+        Source first=new Source();first.fetch=n->new WorkSource.Fetch.Unavailable("TEST-limit",reset);
+        Source second=new Source();second.fetch=n->n==1?new WorkSource.Fetch.Found(ticket(issue,Set.of("TEST-label"))):new WorkSource.Fetch.Unavailable("TEST-limit",reset);
+        Source audit=new Source();audit.audit=n->{throw new WorkSourceException("TEST-limit",reset);};
+        for(WorkEvidence evidence:List.of(WorkEvidence.read(first,issue,null),WorkEvidence.read(second,issue,null),WorkEvidence.read(audit,issue,event(1)),
+                WorkEvidence.collect(()->{throw new WorkSourceException("TEST-limit",reset);},issue,null))) {
+            assertEquals("tracker_rate_limited",evidence.failure());assertEquals(reset,evidence.retryAt());assertTrue(evidence.labels().isEmpty());
+        }
+    }
+    @Test void aReadingCountsItsRequestsAndSaysThatTheAuditFailed(){
+        Source source=new Source();WorkEvidence whole=WorkEvidence.read(source,issue,null);
+        assertEquals(3,whole.reading().requests());assertFalse(whole.reading().auditFailed());
+        source.audit=n->{throw new WorkSourceException("TEST-outage");};
+        assertTrue(WorkEvidence.read(source,issue,null).reading().auditFailed());
+    }
+    /** Two answered requests and the one that never answers. The budget of a scan must hold them all. */
+    @Test void aReadThatDoesNotEndCostsWhatItSent(){
+        Source source=new Source();source.audit=n->n<30?new WorkPage<>(List.of(event(n)),Integer.toString(n+1)):null;
+        source.fetch=n->{if(n==1)return new WorkSource.Fetch.Found(ticket(issue,Set.of("TEST-label")));throw new IllegalStateException("TEST-lost");};
+        WorkEvidence lost=WorkEvidence.collect(()->source,issue,null);
+        assertEquals("tracker_unavailable",lost.failure());assertEquals(22,lost.reading().requests());
+        assertEquals(0,WorkEvidence.collect(()->{throw new WorkSourceException("TEST-private-error");},issue,null).reading().requests());
+    }
+    /** Another read of a history that is too long ends at the same page, so it is no outage and no change of policy. */
+    @Test void aHistoryThatIsTooLongIsNamedAndIsNotAnOutage(){
+        Source pages=new Source();pages.audit=n->new WorkPage<>(List.of(event(n)),Integer.toString(n+1));
+        Source events=new Source();events.audit=n->new WorkPage<>(java.util.stream.IntStream.rangeClosed(1,2001).mapToObj(this::event).toList(),null);
+        for(Source source:List.of(pages,events)) {
+            WorkEvidence cut=WorkEvidence.read(source,issue,null);
+            assertNull(cut.failure());assertFalse(cut.reading().auditFailed());
+            assertEquals("label_audit_too_long",cut.orUnanswered().failure());assertNull(cut.orReadAgain().failure());
+        }
+        assertFalse(WorkEvidence.TRANSIENT.contains(WorkEvidence.AUDIT_TOO_LONG));
+    }
+    @Test void aRepeatedCursorIsAnAuditThatDidNotAnswer(){
+        Source source=new Source();source.audit=n->new WorkPage<>(List.of(event(1)),"2");
+        assertTrue(WorkEvidence.read(source,issue,null).reading().auditFailed());
+    }
+    @Test void anAuditThatDidNotAnswerIsNoAnswerForACallerThatDecides(){
+        Source source=new Source();assertNull(WorkEvidence.read(source,issue,null).orUnanswered().failure());
+        source.audit=n->{throw new WorkSourceException("TEST-outage");};
+        WorkEvidence unanswered=WorkEvidence.read(source,issue,null).orUnanswered();
+        assertEquals("tracker_unavailable",unanswered.failure());assertTrue(unanswered.labels().isEmpty());
+    }
     WorkIssueLocation otherIssue(){return new WorkIssueLocation(new WorkIssueRef(ref.type(),ref.origin(),ref.projectId(),"50002"),"43",issue.link());}
 }

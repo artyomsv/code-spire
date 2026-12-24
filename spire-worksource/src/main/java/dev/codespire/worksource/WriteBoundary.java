@@ -22,7 +22,7 @@ public final class WriteBoundary {
     public WorkSourceException stopWaiting() {
         boolean closed = state.compareAndSet(State.READING, State.CLOSED);
         return new WorkSourceException(closed ? "The tracker did not answer in time; no write was sent."
-                : "Tracker effect outcome is unknown", false, closed);
+                : "Tracker effect outcome is unknown", false, null, closed);
     }
 
     static void reading() {

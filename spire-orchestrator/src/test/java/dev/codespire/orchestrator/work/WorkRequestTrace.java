@@ -94,13 +94,15 @@ final class WorkRequestTrace {
     private void seedPages() {
         var source = test.sources.get(test.source).orElseThrow();
         var first = test.mapper.createArrayNode();
-        // Eleven idle candidates force the scanner to resume a staged page before fetching page two.
+        // Eleven tickets with no factory label: before artyomsv/code-spire#638 each one was read and got an item.
         for (int i = 1; i <= 11; i++) {
             first.add(seedIdleIssue(source, i));
         }
         test.forge.stubFor(get(urlEqualTo(list + 1)).willReturn(okJson(first.toString())
                 .withHeader("Link", next(list + 2))));
         seedActiveIssue();
+        // A later pass asks for the changed tickets only, and nothing changes in this trace.
+        test.forge.stubFor(get(urlPathEqualTo(repository + "/issues")).withQueryParam("since", matching(".+")).willReturn(okJson("[]")));
     }
 
     private ObjectNode seedIdleIssue(WorkSourceRegistry.Source source, int i) {
@@ -136,7 +138,9 @@ final class WorkRequestTrace {
 
     private void checkMix() {
         for (var f : fixtures) {
-            assertEquals(f.id.equals(test.itemId) ? "active" : "not_eligible", test.store.load(f.id).workflowStatus(), f.name);
+            var item = test.store.load(f.id);
+            if (f.id.equals(test.itemId)) assertEquals("active", item.workflowStatus(), f.name);
+            else assertNull(item, f.name);
         }
     }
 
@@ -149,22 +153,20 @@ final class WorkRequestTrace {
                 test.source) != 0);
         assertEquals(0, test.count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", test.source));
         System.out.println("TEST_SWEEPS " + caller + " " + sweeps);
-        assertEquals(1, reads(list + 1));
-        assertEquals(1, reads(list + 2));
-        var rows = record(caller);
         boolean discovery = caller.equals("discovery");
+        assertEquals(discovery ? 1 : 0, reads(list + 1));
+        assertEquals(discovery ? 1 : 0, reads(list + 2));
+        assertEquals(discovery ? 2 : 1, sweeps);
+        var rows = record(caller);
         for (var fixture : fixtures) {
             if (fixture.id.equals(test.itemId)) continue;
-            var idle = rows.get(fixture.name);
-            assertEquals(discovery ? 2 : 0, idle.issues, caller + " " + fixture.name);
-            assertEquals(discovery ? 1 : 0, idle.timeline1, caller + " " + fixture.name);
-            assertEquals(0, idle.timeline2, caller + " " + fixture.name);
+            assertEquals(new Counts(0, 0, 0, 0, 0, 0, 0), rows.get(fixture.name), caller + " " + fixture.name);
         }
-        if (!discovery) assertEquals(2, sweeps, "advance the skipped page without a pending batch");
-        var control = rows.get("TEST-A");
-        assertEquals(2, control.issues);
-        assertEquals(1, control.timeline1);
-        assertEquals(1, control.timeline2);
+        // One client for each page. The item's ticket did not change after discovery, so only its title is checked: a client
+        // and one read (artyomsv/code-spire#643).
+        int pages = discovery ? 2 : 1;
+        assertEquals(new Counts(2, pages, 0, 0, 0, 0, 0), rows.get("TEST-shared"), caller);
+        assertEquals(discovery ? new Counts(0, 0, 2, 1, 1, 0, 0) : new Counts(0, 0, 1, 0, 0, 0, 0), rows.get("TEST-A"), caller);
     }
 
     private int reads(String url) {
@@ -184,7 +186,7 @@ final class WorkRequestTrace {
     /** Count disjoint method/endpoint matches independently of journal size. Never stringify a request. */
     private Map<String, Counts> record(String caller) {
         var shared = new Counts(reads(repository) + reads("/users/TEST-person") + reads("/user/900123"),
-                reads(list + 1) + reads(list + 2), 0, 0, 0, 0, 0);
+                test.forge.findAll(getRequestedFor(urlPathEqualTo(repository + "/issues"))).size(), 0, 0, 0, 0, 0);
         int total = shared.emit(caller, "TEST-shared");
         Map<String, Counts> rows = new LinkedHashMap<>();
         rows.put("TEST-shared", shared);

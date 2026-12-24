@@ -208,13 +208,18 @@ public class WorkPrepareDispatcher {
     /**
      * A remote read did not answer: the row stays pending with the read's reason and a doubling backoff, and nothing is
      * decided. Only {@value #MAX_DEFERRALS} failures in a row stop the item, so a forge that never answers still ends it
-     * by name instead of leaving it active forever.
+     * by name instead of leaving it active forever. A rate limit waits for its reset and is not one of those failures;
+     * it has its own bound, {@value WorkRateWait#MAX_WAITS} waits in a row.
      */
     private void defer(Connection c, Claim claim, List<EventEnvelope> history) throws SQLException, java.io.IOException {
         UUID attempt = claim.effect().attempt();
-        String reason = claim.remote().deferral();
+        String reason = claim.remote().deferral().reason();
+        if (claim.remote().deferral().retryAt() != null) {
+            if (!waitForReset(c, attempt, claim.remote().deferral())) stop(c, history, new Stop(attempt, WorkRateWait.PERSISTED));
+            return;
+        }
         int deferrals;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET reason=?,deferrals=deferrals+1,"
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET reason=?,deferrals=deferrals+1,waits=0,"
                 + "retry_after=now()+?::bigint*POWER(2,deferrals)*interval '1 second',updated_at=now()"
                 + " WHERE attempt_id=? AND state='pending' RETURNING deferrals")) {
             ps.setString(1, reason); ps.setLong(2, FIRST_BACKOFF_SECONDS); ps.setObject(3, attempt);
@@ -224,6 +229,17 @@ public class WorkPrepareDispatcher {
             }
         }
         if (deferrals >= MAX_DEFERRALS) stop(c, history, new Stop(attempt, reason));
+    }
+
+    /** False when the waits in a row are used up. The caller holds the pending row's lock. */
+    private static boolean waitForReset(Connection c, UUID attempt, WorkPrepareReads.Deferral deferral) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET reason=?,waits=waits+1,retry_after=?,updated_at=now()"
+                + " WHERE attempt_id=? AND state='pending' AND waits<?")) {
+            ps.setString(1, deferral.reason());
+            ps.setTimestamp(2, java.sql.Timestamp.from(WorkRateWait.bounded(deferral.retryAt(), java.time.Instant.now())));
+            ps.setObject(3, attempt); ps.setInt(4, WorkRateWait.MAX_WAITS);
+            return ps.executeUpdate() == 1;
+        }
     }
 
     /** Which draft attempt cannot be bought, and the rule's reason. */

@@ -11,6 +11,7 @@ import dev.codespire.orchestrator.provider.*;
 import dev.codespire.orchestrator.repository.*;
 import dev.codespire.worksource.*;
 import dev.codespire.worksource.github.GitHubWorkIngress;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import javax.crypto.Mac;
@@ -36,6 +37,7 @@ abstract class WorkFixture {
     @Inject WorkItemResource resource;
     @Inject WorkSourceScanner scanner;
     @Inject WorkItemTitles titles;
+    @Inject WorkItemTransitions selections;
     WireMockServer forge;
     UUID account, repository, source, profile;
     final List<UUID> extraProfiles=new ArrayList<>();
@@ -132,6 +134,28 @@ abstract class WorkFixture {
                 SELECT ?,source_id,repository_id,?,'TEST-1',tracker_url,1,policy_revision,phase,workflow_status,reason,1,now() FROM work_item WHERE id=?""",
                 copy,"TEST-issue-"+copy,template);
         return copy;
+    }
+
+    /** Makes the next pass of this source list every open ticket, as the one every six hours does. */
+    void expectFullPass() throws SQLException {
+        execute("UPDATE work_source SET scan_full_at=NULL WHERE id=?",source);
+    }
+
+    /** The item a version before artyomsv/code-spire#638 made for a ticket that never had a factory label. */
+    String legacyIdle(WorkIssueLocation ticket) {
+        WorkSourceRegistry.Source registered=sources.get(source).orElseThrow();
+        WorkPolicyRegistry.Policy policy=policies.get(repository);
+        String id=WorkItemIds.of(registered.scm(),registered.forgeOrigin(),registered.repository(),ticket.ref());
+        WorkPolicy.Selection nothing=selections.select(registered,policy,new WorkEvidence(ticket,List.of(),null),null);
+        WorkItemEvent observed=WorkItemLifecycle.reconcile(id,source,repository,ticket,policy.revision(),
+                WorkItemTransitions.authority(registered),nothing,null)
+                .controlled(new WorkControl(null,null,null,null,null,null,null,null,"TEST-bot"));
+        QuarkusTransaction.requiringNew().run(()->{
+            try(Connection c=dataSource.getConnection()) {store.appendDecision(c,List.of(),observed,"TEST-legacy-scan");}
+            catch(Exception failure) {throw new IllegalStateException(failure);}
+        });
+        Assertions.assertEquals("not_eligible",store.load(id).workflowStatus());
+        return id;
     }
 
     void execute(String sql,Object value) throws SQLException {

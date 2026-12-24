@@ -33,7 +33,7 @@ repository or project (401, 404, a 403 that is no rate limit, or a 410 of a tick
 not served either while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the NULL title of a closed
 ticket until a label delivery observes the ticket or it is opened again.
 `work_item.title_checked_at` (V172) is when a scan's list or a read of the ticket last answered for the title, or when its last check failed for another
-reason than access. After each scan pass `WorkTitleRecheck` reads the 3 shown titles with the oldest time that the pass did not return. It is in the clear and sends no notice.
+reason than access. After each scan pass `WorkTitleRecheck` reads the 3 shown titles with the oldest time that the pass did not return, or it does so before a scan when a new window of the scan's request budget begins or the last check is 5 minutes ago. It is in the clear and sends no notice.
 
 V65–V71 add staged source pages and recoverable tracker effects, clamp and gate projections,
 phase attempts and reservations, prepared artifact references, run dispatch/result inboxes and
@@ -47,6 +47,15 @@ publication permits and terminal acknowledgements. V4 adds work_publication_revo
 run ID and binding digest. It deliberately has no execution-row FK: a hold may arrive before the
 execution command. Its durable refusal is independent of the M1 cancel claim. In-flight publication
 outcomes remain recorded without completing a suspended work-item phase.
+
+V179 is for the request use of a scan (artyomsv/code-spire#638). `work_source.scan_pass_*` and `scan_incomplete` are the pass in
+progress, `scan_watermark` with its `scan_watermark_basis` the start of the last complete pass and what it was read under,
+`scan_full_at` the last full one, `scan_full_requested_at` the time a person asked for one (empty again after a complete full pass that began later),
+`scan_spent` with `scan_spent_since` the request budget, `scan_resume_at` a wait, and `scan_bot` the forge account that the
+budget and the wait were measured for: another bot on the same account row starts without them. The change feed ignores all of them. `work_scan_candidate.failures` counts failed reads of a staged ticket, and
+`stopped` marks one that is there for its stopped item and not from a list. `work_item.left_out` hides an item of a
+ticket that never had a factory label from the lists. `waits` on `work_item_preparation_attempt` and `work_prepare_effect` counts the
+waits for a rate limit, which are not tries, so `attempts` may be 0.
 
 ## Land (M4 slice 2, ADR-048, orchestrator V90–V95)
 
