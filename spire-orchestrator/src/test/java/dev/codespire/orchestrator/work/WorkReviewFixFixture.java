@@ -21,11 +21,15 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
     @Inject FixDispatch fixDispatch;
     @Inject WorkReviewFixes fixes;
     final List<RunCommand.PublishWorkRun> publications=new ArrayList<>();
+    /** The /fix runs whose cancel the broker took. */
+    final List<String> withdrawn=new ArrayList<>();
+    boolean controlFails;
     int reviewEvents=1;
 
     @BeforeEach void capturePublications() {
         QuarkusMock.installMockForType(new WorkPublicationTransport(){
             @Override public RunLaunch.Outcome publish(RunCommand.PublishWorkRun command){publications.add(command);return new RunLaunch.Dispatched();}
+            @Override public void withdraw(String runId){if(controlFails)throw new IllegalStateException("TEST broker away");withdrawn.add(runId);}
         },WorkPublicationTransport.class);
     }
 

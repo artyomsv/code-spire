@@ -6,6 +6,7 @@ import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import java.util.List;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -226,6 +227,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         queuedSince(manual, 31);
         observer.advance(id);
         assertEquals("failed", runs.find(manual).orElseThrow().status());
+        assertEquals(List.of(manual), withdrawn, "its command may still be on the topic");
         assertEquals("build", store.load(id).phase());
         assertEquals("checks", batchColumn(id, 1, "target_kind"));
     }

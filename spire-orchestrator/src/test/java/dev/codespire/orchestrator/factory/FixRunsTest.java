@@ -531,6 +531,15 @@ class FixRunsTest {
                 "another finding's run is not this finding's attempt");
     }
 
+    /** The worker keeps the cancel of a withdrawn run by its id, so the next run needs another one. The cap still ignores it. */
+    @Test
+    void aRunThatNeverLandedKeepsItsRunId() {
+        insertFailedFixRun("run::TEST-1", REVIEW, FINDING, FactoryRunProjection.DISPATCH_FAILED);
+
+        assertEquals(0, fixRuns.forFinding(REVIEW, FINDING), "nothing was spent");
+        assertEquals(2, fixRuns.nextAttempt(REVIEW, FINDING));
+    }
+
     // --- fixtures ---------------------------------------------------------------------------
 
     private void insertFixRun(String runId, String reviewId, String findingRef) {

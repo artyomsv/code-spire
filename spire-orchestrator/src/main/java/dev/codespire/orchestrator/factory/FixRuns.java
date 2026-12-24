@@ -76,6 +76,15 @@ public class FixRuns {
                    AND NOT (status = 'failed' AND failure_cause = 'DISPATCH_FAILED')
                 """;
 
+    /**
+     * With no exclusion, unlike {@link #COUNT_FOR_FINDING}: a run that did not land is no spending, but it has its id. A
+     * {@code /fix} that was withdrawn has a cancel at the worker too, which would refuse the next one under the same id.
+     */
+    private static final String IDS_OF_FINDING = """
+                SELECT count(*) FROM factory_run
+                 WHERE kind = 'FIX' AND review_id = ? AND finding_ref = ?
+                """;
+
     @Inject
     DataSource dataSource;
 
@@ -98,7 +107,7 @@ public class FixRuns {
      * the attempt to 1 does.
      */
     public int nextAttempt(String reviewId, String findingRef) {
-        return forFinding(reviewId, findingRef) + 1;
+        return count(IDS_OF_FINDING, reviewId, findingRef) + 1;
     }
 
     /**

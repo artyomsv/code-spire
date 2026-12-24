@@ -245,9 +245,22 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         String id=delivered(61);reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
         String fixRun=queueManualFix();queuedSince(fixRun,29);observer.advance(id);
         assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING,store.load(id).reason(),"a recent one is waited for");
+        assertEquals(List.of(),withdrawn);
         queuedSince(fixRun,31);observer.advance(id);
         assertEquals("build",store.load(id).phase(),store.load(id).reason());
         assertEquals("failed",runs.find(fixRun).orElseThrow().status());
+        assertEquals(List.of(fixRun),withdrawn,"its command may still be on the topic, and a worker would run it beside the batch");
+    }
+
+    /** Without its cancel a worker could still run it, so nothing begins beside it. */
+    @Test void aFixWhoseCancelIsNotSentIsStillWaitedFor() throws Exception {
+        String id=delivered(61);reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
+        String fixRun=queueManualFix();queuedSince(fixRun,31);controlFails=true;observer.advance(id);
+        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING,store.load(id).reason());
+        assertEquals("queued",runs.find(fixRun).orElseThrow().status());
+        controlFails=false;observer.advance(id);
+        assertEquals("build",store.load(id).phase(),store.load(id).reason());
+        assertEquals(List.of(fixRun),withdrawn);
     }
 
     /** A confirmed push stays evidence after its delivery is refused: a stop then keeps the pushed head. */

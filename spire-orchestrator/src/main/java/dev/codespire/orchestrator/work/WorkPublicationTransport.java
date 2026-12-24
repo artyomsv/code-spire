@@ -18,4 +18,8 @@ public class WorkPublicationTransport {
         }
     }
     public void cancel(String runId) {emitter.control(new RunCommand.CancelRun(runId,"Work item delivery permission is no longer current"));}
+    /** A person's {@code /fix} that never started and whose place a review fix takes. The worker keeps it for a run that it never saw. */
+    public void withdraw(String runId) {
+        emitter.control(new RunCommand.CancelRun(runId,"This fix did not start in time, and an automatic fix takes its place"));
+    }
 }

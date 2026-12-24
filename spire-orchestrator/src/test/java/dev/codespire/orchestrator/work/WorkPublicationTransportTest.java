@@ -23,5 +23,6 @@ class WorkPublicationTransportTest {
     @Test void anUnclassifiedBrokerFailureStaysUncertain(){failure=new IllegalStateException("TEST missing acknowledgement");assertInstanceOf(RunLaunch.Uncertain.class,transport.publish(permit()));}
     @Test void aDefiniteSerializationMissCanBeRetried(){failure=BrokerAckFailure.rejected("TEST serialization",new org.apache.kafka.common.errors.SerializationException("TEST unsupported record"));assertInstanceOf(RunLaunch.DefiniteMiss.class,transport.publish(permit()));}
     @Test void aLostBrokerAcknowledgementStaysUncertain(){failure=BrokerAckFailure.notAcknowledged("TEST timeout",new java.util.concurrent.TimeoutException("TEST timed out"));assertInstanceOf(RunLaunch.Uncertain.class,transport.publish(permit()));}
+    @Test void aWithdrawnFixIsCancelledOverControl(){transport.withdraw("TEST-run");assertEquals("TEST-run",assertInstanceOf(RunCommand.CancelRun.class,commands.getFirst()).runId());}
     @Test void cancellationUsesTheSameControlChannel(){transport.cancel("TEST-run");var cancel=assertInstanceOf(RunCommand.CancelRun.class,commands.getFirst());assertEquals("TEST-run",cancel.runId());}
 }

@@ -73,7 +73,7 @@ public class WorkReviewFixes {
             if (WorkReviewFixHeads.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
             // Taken before the person's /fix is looked for and held until the batch's row commits (FixRunDispatcher).
             WorkReviewFixRows.lock(c, request.reviewId());
-            WorkReviewFixRows.withdrawStale(c, request.reviewId());
+            rows.withdrawStale(c, request.reviewId());
             if (WorkReviewFixRows.manualFixLive(c, request.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
             ReviewFixFindings.Snapshot open = findings.read(c, request.reviewId(), request.rule());
             if (!open.postedAt(head, request.runToken())) return new WorkItemTransitions.Outcome(409, "review_changed", item);
