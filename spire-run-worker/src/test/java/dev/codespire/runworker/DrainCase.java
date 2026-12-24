@@ -54,11 +54,12 @@ abstract class DrainCase extends WorkerStopCase {
         drain = ClientProxy.unwrap(injected);
         directory = Files.createTempDirectory("TEST-drain");
         drain.requests = new DrainRequests(directory);
+        drain.requests.open();
     }
 
     @AfterEach
     void removeTheDirectory() throws IOException {
-        new DrainRequests(directory).clean();
+        new DrainRequests(directory).open(); // Deletes what is left.
         Files.delete(directory);
     }
 

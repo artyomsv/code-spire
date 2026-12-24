@@ -25,7 +25,7 @@ class DrainScriptTest {
 
     private static final Path SHELL = Path.of("/bin/sh");
 
-    private static final String ITS_DIRECTORY = "\ndir=/tmp\n";
+    private static final String ITS_DIRECTORY = "\ndir=/tmp/spire-drain\n";
 
     /** Far longer than any case may take, so a script that never ends fails the test and not the build. */
     private static final long PATIENCE_SECONDS = 60;
@@ -50,6 +50,7 @@ class DrainScriptTest {
         assertEquals(2, script.split(ITS_DIRECTORY, -1).length, "guards the guard: the script names its directory once");
         Files.writeString(scripts.resolve("spire-drain"), script.replace(ITS_DIRECTORY, "\ndir='" + directory + "'\n"));
         worker = new DrainRequests(directory);
+        worker.open();
     }
 
     private ProcessBuilder call(String... arguments) {
@@ -204,7 +205,7 @@ class DrainScriptTest {
         Process script = start(LONG);
         taken();
 
-        worker.clean();
+        worker.open();
 
         Ended ended = end(script);
         assertEquals(2, ended.code());
@@ -221,6 +222,49 @@ class DrainScriptTest {
 
         assertEquals(143, end(script).code());
         assertNothingIsLeft();
+    }
+
+    /** The worker is not there yet, or could not make its directory. */
+    @Test
+    void withoutTheDirectoryOfAWorkerItEndsAtOnce() throws Exception {
+        Files.delete(directory);
+
+        Ended ended = end(start(LONG));
+
+        Files.createDirectory(directory);
+        assertEquals(2, ended.code());
+        assertTrue(ended.text().contains("no run worker is ready"), ended.text());
+    }
+
+    /** Whoever made the link would read the question and could answer it. */
+    @Test
+    void aLinkIsNotTheDirectoryOfAWorker() throws Exception {
+        Path real = Files.createDirectory(scripts.resolve("TEST-elsewhere"));
+        Files.delete(directory);
+        Files.createSymbolicLink(directory, real);
+
+        Ended ended = end(start(LONG));
+
+        Files.delete(directory);
+        Files.createDirectory(directory);
+        assertEquals(2, ended.code());
+        assertTrue(ended.text().contains("no run worker is ready"), ended.text());
+        try (Stream<Path> files = Files.list(real)) {
+            assertEquals(List.of(), files.toList(), "it asked there");
+        }
+    }
+
+    /** {@code /} is of root. Only root itself cannot see the refusal here. */
+    @Test
+    void aDirectoryOfAnotherUserIsRefusedWithTheUserToCallItAs() throws Exception {
+        assumeTrue(!Files.getOwner(Path.of("/")).equals(Files.getOwner(directory)), "this test runs as root");
+        Path script = scripts.resolve("spire-drain");
+        Files.writeString(script, Files.readString(SCRIPT).replace(ITS_DIRECTORY, "\ndir=/\n"));
+
+        Ended ended = end(start(LONG));
+
+        assertEquals(2, ended.code());
+        assertTrue(ended.text().contains("as the user of the run worker"), ended.text());
     }
 
     @Test

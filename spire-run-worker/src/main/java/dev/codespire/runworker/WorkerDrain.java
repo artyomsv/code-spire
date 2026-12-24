@@ -67,8 +67,8 @@ public class WorkerDrain {
     /** What the log said last. */
     private boolean isCalledDrained;
 
-    synchronized void clean(@Observes @Priority(BEFORE_THE_CHANNELS) StartupEvent event) {
-        requests.clean();
+    synchronized void open(@Observes @Priority(BEFORE_THE_CHANNELS) StartupEvent event) {
+        requests.open();
     }
 
     @Scheduled(every = "1s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,

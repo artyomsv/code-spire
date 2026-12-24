@@ -23,7 +23,7 @@ abstract class WorkerDrainCase {
 
     @BeforeEach
     void wire() {
-        drain.requests = new DrainRequests(directory);
+        uses(new DrainRequests(directory));
         drain.hand = hand;
         drain.heartbeat = HeartbeatLivenessTest.started();
         drain.isNotLive = () -> isDown;
@@ -39,6 +39,11 @@ abstract class WorkerDrainCase {
                 done.add("leave");
             }
         };
+    }
+
+    void uses(DrainRequests requests) {
+        drain.requests = requests;
+        requests.open();
     }
 
     DrainRequestFiles ask() throws IOException {

@@ -84,13 +84,13 @@ class DrainRequestRacesTest extends WorkerDrainCase {
     @Test
     void nothingBeginsWhileTheAnswerIsWritten() throws IOException {
         List<Boolean> locked = new ArrayList<>();
-        drain.requests = new DrainRequests(directory) {
+        uses(new DrainRequests(directory) {
             @Override
             boolean answer(Path request, String text) {
                 locked.add(Thread.holdsLock(hand));
                 return super.answer(request, text);
             }
-        };
+        });
         ask();
 
         drain.look();
@@ -180,7 +180,7 @@ class DrainRequestRacesTest extends WorkerDrainCase {
     void theRequestsOfTheLastProcessGoAtTheStart() throws IOException {
         DrainRequestFiles old = ask();
 
-        drain.clean(null);
+        drain.open(null);
         assertFalse(Files.exists(old.directory()));
         drain.look();
 
@@ -198,7 +198,7 @@ class DrainRequestRacesTest extends WorkerDrainCase {
             }
         };
 
-        drain.clean(null);
+        drain.open(null);
         drain.look();
         assertFalse(old.isTaken() || hand.isDraining());
 
@@ -209,10 +209,10 @@ class DrainRequestRacesTest extends WorkerDrainCase {
 
     @Test
     void aWorkerThatCouldNotReadTheOldRequestsTakesNone() throws IOException {
-        Path late = directory.resolve("TEST-late");
+        Path late = directory.resolve("TEST-missing/TEST-late");
         drain.requests = new DrainRequests(late);
-        drain.clean(null);
-        Files.createDirectory(late);
+        drain.open(null);
+        Files.createDirectories(late);
         DrainRequestFiles asked = DrainRequestFiles.ask(late);
 
         drain.look();

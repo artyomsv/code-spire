@@ -16,8 +16,18 @@ seconds_up() {
 [ "$#" -eq 1 ] || usage
 case "$1" in ''|0*|*[!0-9]*|??????*) usage ;; esac
 
-dir=/tmp
+dir=/tmp/spire-drain
 answer_within=10
+
+# The worker makes it at its start, for its own user alone. Another user who made it could answer for the worker.
+if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+    echo "no run worker is ready in this container: it has not made $dir" >&2
+    exit 2
+fi
+if [ ! -O "$dir" ]; then
+    echo "$dir is not of the user that calls this; call it as the user of the run worker" >&2
+    exit 2
+fi
 
 # A directory for this call alone, so no other call can answer it, or take its question back.
 mine=$(mktemp -d "$dir/spire-drain.XXXXXX") || exit 2

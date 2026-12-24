@@ -4,10 +4,16 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -20,7 +26,11 @@ import org.jboss.logging.Logger;
  * The files between {@code spire-drain}, a script in the image, and {@link WorkerDrain}. A container has no other way in
  * that needs no port and no credential.
  *
- * <p>Each call of the script has a directory of its own, so no call can take the question or the answer of another one:
+ * <p>All of them are in one directory that the worker makes and that only its own user may enter: in {@code /tmp} itself any
+ * user of the container could ask for a drain, which cannot be taken back. A directory that is a link, or of another user, is
+ * not used, and then this worker cannot be drained.
+ *
+ * <p>Each call of the script has a directory of its own in there, so no call can take the question or the answer of another one:
  * <ol>
  *   <li>The caller makes {@link #ASK}.</li>
  *   <li>The worker renames it to {@link #TAKEN}, or the caller, who waits no longer, to {@code withdrawn}. One of the two
@@ -34,7 +44,7 @@ import org.jboss.logging.Logger;
 class DrainRequests {
 
     /** Fixed, because the script has no way to read this worker's configuration. */
-    static final Path DIRECTORY = Path.of("/tmp");
+    static final Path DIRECTORY = Path.of("/tmp/spire-drain");
 
     static final String PREFIX = "spire-drain.";
 
@@ -54,22 +64,63 @@ class DrainRequests {
     /** Each is named in the log once, because the worker looks every second. */
     private final Set<Path> complainedOf = new HashSet<>();
 
-    /** Nobody knows which requests are old, so none is taken. */
-    private boolean isBlind;
+    /** The user of this process. Null until {@link #open} has the directory, and then no request is taken. */
+    private UserPrincipal self;
 
     DrainRequests(Path directory) {
         this.directory = directory;
     }
 
-    /** A container that is started again keeps its files, and an old question is not for the new process. */
-    void clean() {
+    /**
+     * Makes the directory, or takes the one of the last process: a container that is started again keeps its files. An old
+     * question is not for the new process, so each one goes first.
+     */
+    void open() {
         try {
+            UserPrincipal user = made();
             for (Path request : all()) {
                 delete(request);
             }
-        } catch (IOException unread) {
-            isBlind = true;
-            LOG.warnf(unread, "%s could not be read: this worker cannot be drained", directory);
+            self = user;
+        } catch (IOException refused) {
+            LOG.warnf(refused, "%s could not be made, or is not this worker's own: this worker cannot be drained", directory);
+        }
+    }
+
+    /** @return the user of this process, who has the directory alone */
+    private UserPrincipal made() throws IOException {
+        try {
+            Files.createDirectory(directory);
+        } catch (FileAlreadyExistsException ofTheLastProcess) {
+            LOG.debugf("%s is there already", directory);
+        }
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("it is a link or a file");
+        }
+        Path probe = Files.createTempFile(directory, "owner", null);
+        UserPrincipal user = Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS);
+        Files.delete(probe);
+        if (!user.equals(ownerOf(directory))) {
+            throw new IOException("it is the directory of another user");
+        }
+        // Not at its making: a mode given there is cut by the umask, and one from before may let others in. Null on Windows.
+        PosixFileAttributeView mode =
+                Files.getFileAttributeView(directory, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (mode != null) {
+            mode.setPermissions(PosixFilePermissions.fromString("rwx------"));
+        }
+        return user;
+    }
+
+    /** A test names another user. */
+    UserPrincipal ownerOf(Path file) throws IOException {
+        return Files.getOwner(file, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** Asked at each look: whoever may write in {@code /tmp} may put another directory in its place, where it has no sticky bit. */
+    private void requireOwn() throws IOException {
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) || !self.equals(ownerOf(directory))) {
+            throw new IOException("it is not the directory that this worker made");
         }
     }
 
@@ -91,10 +142,11 @@ class DrainRequests {
 
     /** The requests that nobody took before. Each is the caller's to wait for from here on. */
     List<Path> take() {
-        if (isBlind) {
+        if (self == null) {
             return List.of();
         }
         try {
+            requireOwn();
             return all().stream().filter(request -> !old.contains(request)).filter(this::isTakenNow).toList();
         } catch (IOException unread) {
             complain(directory, unread);
@@ -116,10 +168,8 @@ class DrainRequests {
 
     /** @return false when the caller still waits for it, so it must be written again */
     boolean answer(Path request, String text) {
-        Path begun = request.resolve(ANSWER + ".part");
         try {
-            Files.writeString(begun, text + "\n");
-            Files.move(begun, request.resolve(ANSWER), StandardCopyOption.ATOMIC_MOVE);
+            write(request, text);
             return true;
         } catch (IOException refused) {
             if (Files.notExists(request)) {
@@ -127,6 +177,18 @@ class DrainRequests {
             }
             complain(request, refused);
             return false;
+        }
+    }
+
+    /** Whole or not at all, and never into a file that was there: that may be a link to another one. */
+    private static void write(Path request, String text) throws IOException {
+        Path begun = Files.createFile(request.resolve(ANSWER + ".part"));
+        try {
+            Files.writeString(begun, text + "\n", StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+            Files.move(begun, request.resolve(ANSWER), StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException half) {
+            Files.deleteIfExists(begun);
+            throw half;
         }
     }
 
