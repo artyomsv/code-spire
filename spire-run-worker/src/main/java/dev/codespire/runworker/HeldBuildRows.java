@@ -92,8 +92,8 @@ final class HeldBuildRows {
     }
 
     /**
-     * Whether somebody checks or publishes the build now, in any worker. A publication whose lease is preserved counts too:
-     * its publisher may still push, and the recovery takes it back within seconds. The caller holds {@link #lock}.
+     * Whether somebody checks or publishes the build now, in any worker. A publication counts whatever its lease says: its
+     * publisher may still push, and only the recovery, which waits for its end, takes it back. The caller holds {@link #lock}.
      */
     static boolean isInUse(Connection c, String heldRunId, Duration staleAfter) throws SQLException {
         double seconds = staleAfter.toMillis() / 1000.0;
@@ -103,8 +103,7 @@ final class HeldBuildRows {
                 SELECT 1 FROM runworker.run_lease WHERE run_id=? AND preserved_at IS NULL
                     AND heartbeat_at >= now() - make_interval(secs => ?)
                 UNION ALL
-                SELECT 1 FROM runworker.run_lease l JOIN runworker.work_run w ON w.run_id=l.run_id
-                    WHERE l.run_id=? AND l.preserved_at IS NOT NULL AND w.state='publishing'
+                SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing'
                 """.formatted(OWNER_IS_SILENT))) {
             ps.setString(1, heldRunId);
             ps.setDouble(2, seconds);

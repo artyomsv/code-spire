@@ -612,8 +612,6 @@ answer of the database is a stand-in.
   on the same build can be hit the same way.
 - **A worker that gives its check up while it stops** does so on an interrupted thread. That was tested with the test application only. When it
   fails, the check is ended after 10 minutes and not in seconds.
-- **A publication on Docker whose worker was silent for 10 minutes.** Its lease is not marked as preserved, so a sweep can stop the publisher before the
-  recovery takes the publication back. The recovery runs every 5 seconds and the sweep every 5 minutes. A push that got through can then be recorded as failed.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
 - **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.

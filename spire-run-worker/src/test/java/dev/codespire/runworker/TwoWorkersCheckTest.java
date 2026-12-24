@@ -231,6 +231,25 @@ class TwoWorkersCheckTest extends TwoWorkersCase {
         assertNotNull(resultOf(next.worker, check), "the next worker does not wait for the stale time");
     }
 
+    /** It lives and its heartbeat goes on, so a row that it kept would never be free for a worker that can end the check. */
+    @Test
+    void aWorkerThatCannotReachItsRuntimeGivesTheCheckUp() {
+        Sibling third = new Sibling();
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
+        verifies.claim(check);
+        ownerIsDead(check.runId());
+        fixture.runtime.listFails = true;
+        assertThrows(IllegalStateException.class, other.worker.checks::recover);
+        assertFalse(isReported(check));
+        fixture.runtime.listFails = false;
+
+        third.worker.checks.recover();
+
+        assertEquals(List.of(check.attemptId()), fixture.runtime.removals);
+        assertEquals(COULD_NOT_RUN, third.worker.reasonOf(check));
+        assertFalse(isReported(check), "one worker reported it");
+    }
+
     @Test
     void aWorkerThatLostItsCheckCannotGiveItUp() {
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());

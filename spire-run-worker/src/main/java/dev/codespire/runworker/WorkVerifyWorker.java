@@ -224,9 +224,19 @@ public class WorkVerifyWorker {
         for (RunCommand.VerifyWork stranded : store.endable()) {
             if (active.contains(stranded.attemptId())) continue;
             if (registry.isStopping()) return;
-            if (store.takeOver(stranded.attemptId()) && !ended(stranded)) return;
+            if (store.takeOver(stranded.attemptId()) && !endedOrGivenUp(stranded)) return;
         }
         flush();
+    }
+
+    /** This worker lives, so its heartbeat would keep a row that it cannot end away from every other worker. */
+    private boolean endedOrGivenUp(RunCommand.VerifyWork stranded) {
+        try {
+            return ended(stranded);
+        } catch (RuntimeException failure) {
+            giveUp(stranded.attemptId());
+            throw failure;
+        }
     }
 
     /** @return false when the worker began to stop: what an interrupted removal left is the next worker's */

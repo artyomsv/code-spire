@@ -125,18 +125,46 @@ class TwoWorkersWatchdogTest extends TwoWorkersCase {
         assertEquals(List.of(), stopped());
     }
 
+    /** Its worker died. The publisher goes on without it and may push, also after the lease is stale. */
     @Test
-    void aRecoveredPublicationWaitsForTheStop() throws Exception {
+    void aPublicationOfADeadWorkerIsNotStopped() {
+        RunCommand.ExecuteWorkRun held = publishedByADeadWorker();
+
+        other.watchdog.sweep();
+
+        assertEquals("publishing", rowOf(held).state(), "the case this test is for");
+        assertEquals(List.of(), stopped());
+    }
+
+    /** Another worker took the lease after the sweep had read it. The build itself is not published. */
+    @Test
+    void aBuildWhoseLeaseWasTakenAfterTheReadIsNotStopped() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        fixture.runtime.beforeTheHold = () -> assertTrue(leases.take(held.runId()));
+
+        other.watchdog.sweep();
+
+        assertEquals("ready", rowOf(held).state(), "the case this test is for");
+        assertEquals(List.of(), stopped());
+    }
+
+    @Test
+    void aRecoveredPublicationWaitsForTheLock() throws Exception {
+        RunCommand.ExecuteWorkRun held = publishedByADeadWorker();
+        Instant horizon = Instant.now().minus(Duration.ofDays(1));
+        try (LockHolder holder = new LockHolder(held)) {
+            assertFalse(runs.claimPublicationRecovery(held.runId(), horizon), "the next pass asks again");
+            assertEquals(0, holder.waiting());
+        }
+
+        assertTrue(runs.claimPublicationRecovery(held.runId(), horizon));
+    }
+
+    private RunCommand.ExecuteWorkRun publishedByADeadWorker() {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         assertTrue(publications.claim(HeldBuildFixture.permitOf(held)));
         change("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '2 days' WHERE run_id=?", held.runId());
-        Instant horizon = Instant.now().minus(Duration.ofDays(1));
-        Future<?> sweeping = sweepsAndHangs();
-
-        assertFalse(runs.claimPublicationRecovery(held.runId(), horizon), "the next pass asks again");
-        endsTheStop(sweeping);
-
-        assertTrue(runs.claimPublicationRecovery(held.runId(), horizon));
+        return held;
     }
 
     @Test
