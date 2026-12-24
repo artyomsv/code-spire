@@ -458,143 +458,6 @@ class ReviewWorkerTest {
         assertFalse(sink.updatedReviewBodies.getFirst().contains("Could not be posted inline"), "nothing failed");
     }
 
-    // --- a post the forge did not confirm (artyomsv/code-spire#727) ---
-
-    private static RuntimeException ioFailure() {
-        return new java.io.UncheckedIOException("GitHub API POST I/O failure", new java.io.IOException("TEST timed out"));
-    }
-
-    private void postOneFinding() {
-        worker.postComments(nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.REQUEST_CHANGES, true)
-                .withRunToken("run-2"));
-    }
-
-    /** One command is one try, so this holds for the last one too: no failure is reported, so no try is needed. */
-    @Test
-    void anUnconfirmedPostThatTheForgeSavedCompletesTheRound() {
-        sink.nativeReviews = true;
-        sink.savesOnFailure = true;
-        sink.reviewFailures.add(ioFailure());
-        postOneFinding();
-
-        assertEquals(1, emitted.size(), "the round completes once and never fails: " + emitted);
-        CommentsPosted posted = lastCommentsPosted();
-        assertEquals("rv-saved", posted.reviewRef());
-        assertEquals(ReviewVerdict.REQUEST_CHANGES, posted.postedVerdict());
-        assertEquals(List.of("saved-" + KEY_A2), posted.inline().stream().map(CommentsPosted.PostedInline::threadRef).toList());
-        assertEquals("run-2", posted.runToken());
-        assertTrue(sink.calls.isEmpty(), "no second review, inline post or body update: " + sink.calls);
-        assertEquals("review:rv-saved:REQUEST_CHANGES", idempotency.postedFor(REVIEW_ID, COMMIT).get("REVIEW"));
-    }
-
-    /** A gateway error and an accepted post with a failed read-back leave the same doubt as a timeout. */
-    @Test
-    void aServerErrorAndAnUnreadAcceptedPostAreLookedForToo() {
-        for (int status : List.of(502, 200)) {
-            setUp();
-            sink.nativeReviews = true;
-            sink.savesOnFailure = true;
-            sink.reviewFailures.add(new GitHubApiException(status, "POST", "/reviews"));
-            postOneFinding();
-            assertEquals("rv-saved", lastCommentsPosted().reviewRef(), "HTTP " + status);
-        }
-    }
-
-    @Test
-    void aClearRefusalIsNotLookedFor() {
-        sink.nativeReviews = true;
-        sink.reviewFailures.add(new GitHubApiException(403, "POST", "/reviews"));
-        postOneFinding();
-        assertInstanceOf(ReviewFailed.class, emitted.getLast());
-        assertEquals(0, sink.looks);
-    }
-
-    /** The comments can appear after their review: its threads are waited for, not posted again or called failed. */
-    @Test
-    void aSavedReviewWhoseCommentsAreNotThereYetIsLookedAtAgain() {
-        sink.nativeReviews = true;
-        sink.savesOnFailure = true;
-        sink.looksWithoutComments = 1;
-        sink.reviewFailures.add(ioFailure());
-        postOneFinding();
-        assertEquals(2, sink.looks);
-        assertEquals(1, lastCommentsPosted().inline().size());
-        assertTrue(sink.calls.isEmpty(), sink.calls.toString());
-    }
-
-    /** After the last look the review is taken as it is: posting the findings again could double their comments. */
-    @Test
-    void aSavedReviewStillWithoutItsCommentsAtTheLastLookCompletesTheRound() {
-        sink.nativeReviews = true;
-        sink.savesOnFailure = true;
-        sink.looksWithoutComments = UncertainPost.LOOKS;
-        sink.reviewFailures.add(ioFailure());
-        postOneFinding();
-        assertEquals(UncertainPost.LOOKS, sink.looks);
-        assertEquals(1, emitted.size(), emitted.toString());
-        assertEquals("rv-saved", lastCommentsPosted().reviewRef());
-        assertTrue(lastCommentsPosted().inline().isEmpty(), "no thread is known");
-        assertEquals(List.of("body"), sink.calls, "no second review and no separate inline post");
-        assertTrue(sink.updatedReviewBodies.getFirst().contains("Could not be posted inline"));
-    }
-
-    @Test
-    void aFailedLookIsNotReadAsNoReview() {
-        sink.nativeReviews = true;
-        sink.savesOnFailure = true;
-        sink.reviewFailures.add(ioFailure());
-        sink.lookFailures.add(new GitHubApiException(503, "GET", "/reviews"));
-        postOneFinding();
-        assertEquals("rv-saved", lastCommentsPosted().reviewRef(), "the next look finds it");
-    }
-
-    /** Nothing could be read: the failure says that the review may be there, and the next try looks before it posts. */
-    @Test
-    void whenNoLookSucceedsTheFailureSaysTheReviewMayBeThere() {
-        sink.nativeReviews = true;
-        sink.savesOnFailure = true;
-        sink.reviewFailures.add(ioFailure());
-        for (int i = 0; i < UncertainPost.LOOKS; i++) {
-            sink.lookFailures.add(new GitHubApiException(403, "GET", "/reviews"));
-        }
-        postOneFinding();
-        ReviewFailed failed = assertInstanceOf(ReviewFailed.class, emitted.getLast());
-        assertTrue(failed.retryable());
-        assertTrue(failed.error().contains("may already be on the pull request"), failed.error());
-
-        postOneFinding(); // the next try
-        assertEquals("rv-saved", lastCommentsPosted().reviewRef());
-        assertTrue(sink.reviewPosts.isEmpty(), "never posted a second time");
-    }
-
-    @Test
-    void anUnconfirmedPostThatTheForgeDoesNotHoldFailsAndIsPostedByTheNextTry() {
-        sink.nativeReviews = true;
-        sink.reviewFailures.add(ioFailure());
-        postOneFinding();
-        ReviewFailed failed = assertInstanceOf(ReviewFailed.class, emitted.getLast());
-        assertTrue(failed.retryable());
-        assertEquals("GitHub API POST I/O failure", failed.error());
-        assertEquals(UncertainPost.LOOKS, sink.looks);
-
-        postOneFinding();
-        assertEquals(1, sink.reviewPosts.size());
-        assertEquals("rv-100", lastCommentsPosted().reviewRef());
-    }
-
-    /** The body-only step (D7) that was saved but not confirmed still owes its findings one by one. */
-    @Test
-    void anUnconfirmedBodyOnlyPostStillPostsItsFindingsOneByOne() {
-        sink.nativeReviews = true;
-        sink.savesOnFailure = true;
-        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST line must be part of the diff", null));
-        sink.reviewFailures.add(ioFailure());
-        postOneFinding();
-        assertEquals(1, sink.looks, "a review without comments is whole at once");
-        assertEquals(List.of("inline", "body"), sink.calls);
-        assertEquals("rv-saved", lastCommentsPosted().reviewRef());
-    }
-
     @Test
     void theSettingOffVerdictLineIsInTheBody() {
         sink.nativeReviews = true;
@@ -1629,18 +1492,6 @@ class ReviewWorkerTest {
 
     static class RecordingSink implements CommentSink, ThreadSource {
 
-        /** The forge saves the review of a failing post although the caller gets the failure. */
-        boolean savesOnFailure;
-        /** The saved review, found by its first line as the GitHub adapter does. */
-        ReviewSubmission saved;
-        /** Thrown by successive finds after a failed post, first in first out. */
-        final Deque<RuntimeException> lookFailures = new ArrayDeque<>();
-        /** How many finds after a failed post still see the saved review without its comments. */
-        int looksWithoutComments;
-        /** Finds made after a failed post. */
-        int looks;
-        private boolean postFailed;
-
         final List<String> repliedThreads = new ArrayList<>();
         final List<String> resolvedThreads = new ArrayList<>();
         final List<String> updatedComments = new ArrayList<>();
@@ -1682,15 +1533,6 @@ class ReviewWorkerTest {
             if (!nativeReviews) {
                 return Optional.empty();
             }
-            if (postFailed) {
-                looks++;
-                if (!lookFailures.isEmpty()) {
-                    throw lookFailures.pop();
-                }
-                if (saved != null) {
-                    return saved.firstLine().equals(review.firstLine()) ? Optional.of(savedReview()) : Optional.empty();
-                }
-            }
             // As the GitHub adapter: the held body must start with the submission's first line.
             return foundReviewBody == null || foundReviewBody.startsWith(review.firstLine()) ? foundReview : Optional.empty();
         }
@@ -1701,14 +1543,7 @@ class ReviewWorkerTest {
                 return Optional.empty();
             }
             if (!reviewFailures.isEmpty()) {
-                RuntimeException failure = reviewFailures.pop();
-                boolean refused = failure instanceof CommentSink.ReviewVerdictRefused
-                        || failure instanceof CommentSink.ReviewAnchorRejected;
-                if (!refused) {
-                    postFailed = true;
-                    saved = savesOnFailure ? review : null;
-                }
-                throw failure;
+                throw reviewFailures.pop();
             }
             calls.add("review");
             reviewPosts.add(review);
@@ -1718,14 +1553,6 @@ class ReviewWorkerTest {
                 threads.putIfAbsent(comment.anchor().anchorKey(), "c-" + ids++);
             }
             return Optional.of(new PostedReview(id, review.verdict(), threads, "https://forge.example.test/TEST/" + id));
-        }
-
-        private PostedReview savedReview() {
-            Map<String, String> threads = new HashMap<>();
-            if (looks > looksWithoutComments) {
-                saved.comments().forEach(c -> threads.put(c.anchor().anchorKey(), "saved-" + c.anchor().anchorKey()));
-            }
-            return new PostedReview("rv-saved", saved.verdict(), threads, "https://forge.example.test/TEST/rv-saved");
         }
 
         @Override

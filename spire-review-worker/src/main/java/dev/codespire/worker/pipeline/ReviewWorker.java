@@ -99,10 +99,6 @@ public class ReviewWorker {
     @ConfigProperty(name = "spire.scm.rate-limit-budget-seconds", defaultValue = "180")
     long rateLimitBudgetSeconds;
 
-    /** The wait before the first look for a review whose post was not confirmed; each next wait is twice as long. */
-    @ConfigProperty(name = "spire.scm.review-look-wait-ms", defaultValue = "2000")
-    long reviewLookWaitMs;
-
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";
     /**
@@ -310,8 +306,7 @@ public class ReviewWorker {
                             return ref;
                         });
                 Optional<NativeReviewPost.Outcome> nativeOutcome = new NativeReviewPost(
-                        new NativeReviewPost.Ports(idempotency, commentSink, rendering,
-                                new UncertainPost(reviewLookWaitMs)), command, diff).run();
+                        new NativeReviewPost.Ports(idempotency, commentSink, rendering), command, diff).run();
                 if (nativeOutcome.isPresent()) {
                     NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
                     List<CommentsPosted.PostedInline> posted = new ArrayList<>(outcome.inline());

@@ -3,11 +3,9 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.http.usage.ForgeApiMeter;
 import dev.codespire.http.usage.ForgeApiRequest;
-import dev.codespire.http.usage.GitHubLimitHeaders;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,12 +42,7 @@ public class GitHubClient {
     private final URI baseUri;
     private final String authorization;
     private final ForgeApiMeter meter;
-    private final Limits limits;
-
-    /** How long a request may take: the post of a review, and every other one. */
-    record Limits(Duration request, Duration reviewPost) {
-        static final Limits DEFAULT = new Limits(TIMEOUT, CommentSink.REVIEW_POST_TIMEOUT);
-    }
+    private final Duration limit;
 
     public GitHubClient(GitHubConfig config, ObjectMapper mapper) {
         this(config, mapper, ForgeApiMeter.NONE);
@@ -57,12 +50,6 @@ public class GitHubClient {
 
     /** A client whose every API request is reported to {@code meter}, under the account the token belongs to. */
     public GitHubClient(GitHubConfig config, ObjectMapper mapper, ForgeApiMeter meter) {
-        this(config, mapper, meter, Limits.DEFAULT);
-    }
-
-    /** With other time limits, for tests. */
-    GitHubClient(GitHubConfig config, ObjectMapper mapper, ForgeApiMeter meter, Limits limits) {
-        this.limits = limits;
         this.meter = meter == null ? ForgeApiMeter.NONE : meter;
         this.http = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER) // manual, host-pinned
@@ -71,10 +58,30 @@ public class GitHubClient {
         this.mapper = mapper;
         this.baseUri = URI.create(config.baseUrl().replaceAll("/$", ""));
         this.authorization = "Bearer " + config.apiToken();
+        this.limit = TIMEOUT;
+    }
+
+    private GitHubClient(GitHubClient from, Duration limit) {
+        this.http = from.http;
+        this.mapper = from.mapper;
+        this.baseUri = from.baseUri;
+        this.authorization = from.authorization;
+        this.meter = from.meter;
+        this.limit = limit;
+    }
+
+    /** This client with another time limit for each request; everything else, the refused redirects included, is shared. */
+    GitHubClient withRequestLimit(Duration requestLimit) {
+        return new GitHubClient(this, requestLimit);
     }
 
     public JsonNode getJson(String path) {
         return parse(send("GET", path, JSON_MEDIA, null));
+    }
+
+    /** {@link #getJson} that waits no longer than {@code left}, nor than this client's own limit. */
+    JsonNode getJsonWithin(String path, Duration left) {
+        return (left.compareTo(limit) < 0 ? withRequestLimit(left) : this).getJson(path);
     }
 
     /** Identity and permission evidence may never be supplied by a redirected foreign origin. */
@@ -118,7 +125,7 @@ public class GitHubClient {
                     HttpResponse.BodyHandlers.ofInputStream());
             int status = response.statusCode();
             if (status / 100 == 3) {
-                closeQuietly(response.body());
+                BodyTail.closeQuietly(response.body());
                 String location = response.headers().firstValue("Location")
                         .orElseThrow(() -> new GitHubApiException(status, "GET", path));
                 target = redirectTarget(target, location, status, "GET", path);
@@ -126,20 +133,12 @@ public class GitHubClient {
                 continue;
             }
             if (status / 100 != 2) {
-                closeQuietly(response.body());
+                BodyTail.closeQuietly(response.body());
                 throw new GitHubApiException(status, "GET", path);
             }
             return BodyTail.read(response, new BodyTail.Ask(maxBytes, end, path));
         }
         throw new GitHubApiException(310, "GET", path); // too many redirects
-    }
-
-    static void closeQuietly(InputStream in) {
-        try {
-            in.close();
-        } catch (IOException ignored) {
-            // The answer is already decided by its status; a failed close changes nothing.
-        }
     }
 
     public JsonNode postJson(String path, Object body) {
@@ -148,25 +147,6 @@ public class GitHubClient {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    /**
-     * The post of a pull request review, under its own longer limit ({@link CommentSink#REVIEW_POST_TIMEOUT}). As every POST, it
-     * never follows a redirect: a replay could post the review twice.
-     */
-    JsonNode postReviewJson(String path, Object body) {
-        String json;
-        try {
-            json = mapper.writeValueAsString(body);
-        } catch (JsonProcessingException e) {
-            throw new GitHubApiException(0, "POST", path, "request serialization failed: " + e.getMessage());
-        }
-        HttpResponse<String> response = execute("POST", path, URI.create(baseUri + path), JSON_MEDIA, json,
-                HttpResponse.BodyHandlers.ofString(), limits.reviewPost());
-        if (response.statusCode() / 100 != 2) {
-            throw failure(response.statusCode(), "POST", path, response);
-        }
-        return parse(response.body());
     }
 
     public JsonNode patchJson(String path, Object body) {
@@ -194,7 +174,7 @@ public class GitHubClient {
         HttpResponse<String> response = execute("DELETE", path, URI.create(baseUri + path), JSON_MEDIA, null);
         int status = response.statusCode();
         if (status / 100 != 2) {
-            throw failure(status, "DELETE", path, response);
+            throw GitHubApiException.of("DELETE", path, response);
         }
         return status;
     }
@@ -265,7 +245,7 @@ public class GitHubClient {
                 continue;
             }
             if (status / 100 != 2) {
-                throw failure(status, method, path, response);
+                throw GitHubApiException.of(method, path, response);
             }
             return response.body();
         }
@@ -323,35 +303,12 @@ public class GitHubClient {
         return raw.length == 16 && (raw[0] & 0xFE) == 0xFC; // IPv6 unique-local fc00::/7
     }
 
-    /** Truncated response-body excerpt for error messages — no headers, so no secrets. */
-    private static String bodySnippet(String body) {
-        if (body == null || body.isBlank()) {
-            return "";
-        }
-        String cleaned = body.replaceAll("\\s+", " ").trim();
-        return cleaned.length() <= 500 ? cleaned : cleaned.substring(0, 500) + "...";
-    }
-
-    /** GitHub signals rate limits mostly as 403 (+Retry-After / x-ratelimit-remaining: 0), not 429. */
-    private static GitHubApiException failure(int status, String method, String path,
-                                              HttpResponse<String> response) {
-        String snippet = bodySnippet(response.body());
-        boolean rateLimited = GitHubLimitHeaders.limited(status, response.headers(), snippet);
-        return new GitHubApiException(status, method, path, snippet, rateLimited,
-                GitHubLimitHeaders.retryAfterSeconds(response.headers()));
-    }
-
     private HttpResponse<String> execute(String method, String path, URI target, String accept, String jsonBody) {
         return execute(method, path, target, accept, jsonBody, HttpResponse.BodyHandlers.ofString());
     }
 
     private <T> HttpResponse<T> execute(String method, String path, URI target, String accept, String jsonBody,
                                         HttpResponse.BodyHandler<T> handler) {
-        return execute(method, path, target, accept, jsonBody, handler, limits.request());
-    }
-
-    private <T> HttpResponse<T> execute(String method, String path, URI target, String accept, String jsonBody,
-                                        HttpResponse.BodyHandler<T> handler, Duration limit) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(target)
                 .timeout(limit)
                 .header("Accept", accept)

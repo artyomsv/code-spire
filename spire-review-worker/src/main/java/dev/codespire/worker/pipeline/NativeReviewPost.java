@@ -49,8 +49,8 @@ final class NativeReviewPost {
     record Rendering(BodyRenderer summary, Function<Finding, String> inline, InlinePoster poster) {
     }
 
-    /** The stores and the forge this path goes through, and how it settles a post the forge did not confirm. */
-    record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering, UncertainPost uncertain) {
+    /** The stores and the forge this path goes through. */
+    record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering) {
     }
 
     record Outcome(String reviewRef, ReviewVerdict postedVerdict, List<CommentsPosted.PostedInline> inline, String reviewUrl) {
@@ -71,7 +71,6 @@ final class NativeReviewPost {
     private final CommentIdempotencyStore idempotency;
     private final CommentSink sink;
     private final Rendering rendering;
-    private final UncertainPost uncertain;
     private final PostComments command;
     private final Diff diff;
 
@@ -79,7 +78,6 @@ final class NativeReviewPost {
         this.idempotency = ports.idempotency();
         this.sink = ports.sink();
         this.rendering = ports.rendering();
-        this.uncertain = ports.uncertain();
         this.command = command;
         this.diff = diff;
     }
@@ -118,33 +116,11 @@ final class NativeReviewPost {
                 instanceof CommentIdempotencyStore.Claim.AlreadyPosted marked) {
             return marked(marked.postedRef(), plan);
         }
-        Posted posted = find(plan).orElseGet(() -> post(plan));
+        Posted posted = find(plan).orElseGet(() -> ladder(plan).post(plan.comments()));
         if (posted != null) {
             idempotency.markPosted(command.reviewId(), command.commit(), REVIEW_KEY, ReviewMark.of(posted.review()));
         }
         return posted;
-    }
-
-    /**
-     * Posts, and looks for the review at once when the forge may have saved it without confirming it: a later try would
-     * find it, but there may be no try left (artyomsv/code-spire#727).
-     */
-    private Posted post(Plan plan) {
-        ReviewPostLadder ladder = ladder(plan);
-        try {
-            return ladder.post(plan.comments());
-        } catch (RuntimeException failure) {
-            if (!UncertainPost.mayBeSaved(WorkerFailures.unwrap(failure))) {
-                throw failure;
-            }
-            return ladder.recovered(uncertain.settle(failure, new UncertainPost.Search(command.reviewId(),
-                    () -> look(plan), ladder::hasEveryThread)));
-        }
-    }
-
-    private Optional<PostedReview> look(Plan plan) {
-        return sink.findReview(command.repo(), command.prId(), command.commit(),
-                submission(command.verdict(), plan, plan.comments()));
     }
 
     /** A redelivery after the mark: the forge's copy when it can be found, else what the mark kept ({@link ReviewMark}). */
@@ -156,7 +132,8 @@ final class NativeReviewPost {
     }
 
     private Optional<Posted> find(Plan plan) {
-        return look(plan).map(review -> new Posted(review, postedWithoutItsComments(review, plan.comments())));
+        return sink.findReview(command.repo(), command.prId(), command.commit(), submission(command.verdict(), plan, plan.comments()))
+                .map(review -> new Posted(review, postedWithoutItsComments(review, plan.comments())));
     }
 
     private ReviewPostLadder ladder(Plan plan) {

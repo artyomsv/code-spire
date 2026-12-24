@@ -1,6 +1,9 @@
 package dev.codespire.scm.github;
 
 import dev.codespire.contract.scm.ScmApiException;
+import dev.codespire.http.usage.GitHubLimitHeaders;
+
+import java.net.http.HttpResponse;
 
 /** Non-2xx response from the GitHub API. 404 on a diff means the commit was force-pushed away. */
 public class GitHubApiException extends RuntimeException implements ScmApiException {
@@ -27,6 +30,23 @@ public class GitHubApiException extends RuntimeException implements ScmApiExcept
         this.rateLimited = rateLimited;
         this.retryAfterSeconds = retryAfterSeconds;
         this.detail = detail;
+    }
+
+    /** A refused request. GitHub signals rate limits mostly as 403 (+Retry-After / x-ratelimit-remaining: 0), not 429. */
+    static GitHubApiException of(String method, String path, HttpResponse<String> response) {
+        String snippet = bodySnippet(response.body());
+        boolean rateLimited = GitHubLimitHeaders.limited(response.statusCode(), response.headers(), snippet);
+        return new GitHubApiException(response.statusCode(), method, path, snippet, rateLimited,
+                GitHubLimitHeaders.retryAfterSeconds(response.headers()));
+    }
+
+    /** Truncated response-body excerpt for error messages — no headers, so no secrets. */
+    private static String bodySnippet(String body) {
+        if (body == null || body.isBlank()) {
+            return "";
+        }
+        String cleaned = body.replaceAll("\\s+", " ").trim();
+        return cleaned.length() <= 500 ? cleaned : cleaned.substring(0, 500) + "...";
     }
 
     private static String message(int status, String method, String path, String detail) {

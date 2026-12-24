@@ -416,15 +416,12 @@ class ReviewProjectionTest {
         projection.registerHeader(id, REPO, pr, "Rerun", "u", "a", "f", "main", "sha",
                 "https://x/pr/4110", "github", "failed", ReviewProjection.STAGE_DIFF);
         projection.setError(id, "boom: the model rejected the request");
-        projection.scheduleRetry(id, 10, "TEST last try", java.time.Instant.now().plusSeconds(3600));
-        projection.updateStatus(id, "failed"); // the last try failed
 
         projection.markRerunStarted(id, 1);
 
         ReviewDetail d = projection.loadDetail("acme", "web", pr).orElseThrow();
         assertEquals("reviewing", d.status());
         assertNull(d.errorDetail(), "the prior terminal error is cleared on re-run");
-        assertEquals(1, projection.currentAttempt(id), "a re-run starts with every try");
     }
 
     private int countBy(String sql, String id) throws Exception {
