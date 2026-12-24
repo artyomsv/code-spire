@@ -205,7 +205,7 @@ class WorkReviewFixWithdrawalIT extends WorkReviewChecksFixture {
         observer.advance(id);
         long wall = store.load(id).progress().wallSeconds();
         saga.on(new RunResult.RunStarted(manual, "TEST-unit"));
-        runs.apply(new RunResult.RunFinished(manual, "refs/heads/TEST-branch", List.of("TEST-file"), List.of(), Map.of(), false,
+        runs.apply(new RunResult.RunFinished(manual, "refs/heads/TEST-branch", List.of("TEST-file"), List.of(), null, false,
                 List.of()));
 
         fixIsHeldBack();

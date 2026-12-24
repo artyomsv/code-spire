@@ -9,7 +9,6 @@ import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -61,7 +60,7 @@ class WorkReviewFixLastLookIT extends WorkReviewChecksFixture {
         String id = heldByABlocker();
         observer.advance(id);
         String earlier = queueManualFix();
-        runs.apply(new RunResult.RunFinished(earlier, "refs/heads/TEST-branch", List.of("TEST-file"), List.of(), Map.of(), false,
+        runs.apply(new RunResult.RunFinished(earlier, "refs/heads/TEST-branch", List.of("TEST-file"), List.of(), null, false,
                 List.of()));
         executeWith("INSERT INTO run_cancel(run_id,reason,requested_at) VALUES (?,'TEST-cancel',now()-interval '1 hour')", earlier);
 
