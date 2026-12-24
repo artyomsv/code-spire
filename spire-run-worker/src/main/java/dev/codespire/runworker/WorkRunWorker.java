@@ -160,8 +160,9 @@ public class WorkRunWorker {
                     // Death before the ready commit is uncertainty, never permission to rebuild.
                     // Stop any remaining compute; preserve its held workspace and report unknown usage.
                     // Not when the build became ready after this pass listed it, or when a worker has it in hand.
-                    store.abandonBuild(failures.of(held.execution().execution(),RunFailureCause.SALVAGE_FAILED.name(),
-                            "The worker stopped before recording build readiness; its unpublished workspace is retained"),
+                    // Nothing was pushed: only a ready build gets a permit.
+                    store.abandonBuild(PushFacts.of(failures.of(held.execution().execution(),RunFailureCause.SALVAGE_FAILED.name(),
+                            "The worker stopped before recording build readiness; its unpublished workspace is retained"),false),
                             horizon.orElseThrow(),()->unit.ifPresent(found->HeldUnits.stopForCertain(publication,found)));
                 }
             } catch(RuntimeException failure) {
