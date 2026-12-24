@@ -23,6 +23,12 @@ display choice, not the whole effective policy. Events retain applied/ignored ev
 source, account, repository and policy revisions. Humans register fetched specification and plan
 references; their versions bind later decisions. Dashboard answers, explicit tracker commands
 and supported current native PR approvals enter `ResolveGate` and persist `GATE_RESOLVED`.
+A comment activity on `cs.work-integration` carries `answer` (a complete command), `command` (`word`, and `bare` when the
+comment is `/approve` or `/reject` alone) and `occurredAt`, never the text. `command` is absent from an older gateway: a complete
+command still works, and any other comment is recorded. `unrestricted` is true only when the adapter knows that every reader of the
+ticket can read the comment; false or absent, the command keeps its effect and its receipt and gets no reply. A refused command queues a `reply` row in `work_tracker_outbox`
+with the id of its comment, and `WorkSource.reply` posts it only while that comment is still open to every reader of the ticket
+(docs/factory/AUTONOMY.md, "Comments and commands on the ticket").
 VERIFY runs since M4 slice 1 (ADR-046), and LAND on GitHub since M4 slice 2 (ADR-048, below);
 manual artifact acceptance does not invent an executor completion. Tracker status never supplies workflow status.
 
@@ -397,7 +403,7 @@ start left is refused `step_checkpoint_lost` and the gate stays open with Stop. 
 `failed / phase_failed`.
 Retry build at a verify gate, of a plan step or of an item without steps, is refused with 503 `build_store_silent` while the build store that has the
 build it starts from gives no answer (artyomsv/code-spire#683). The gate stays open and the item does not change. "There is no such object" is an answer.
-An `/approve` comment on the ticket gets the receipt `gate_answer:build_store_silent` and is not tried again, so later comments are read; the person comments again.
+An `/approve` command on the ticket gets the receipt `command_refused:build_store_silent` and one reply. It is not tried again, so later comments are read; the person comments again.
 A step's build whose head is the step's start head (the last changed step's head, or the base while none changed)
 completed empty, whether or not the ready said so (A3): `STEP_EMPTY`, no verify, and the step counts. Its result holds
 a bundle only when it started from a checkpoint, so an empty step from the base leaves the next step starting from the
@@ -774,6 +780,12 @@ cs.work-integration rather than the SCM review path.
 FACTORY `RepositoryActivity` carries optional `attribution` with `bot`, a nullable account `login` and a
 controlled `action` description. Missing attribution on older deliveries or other adapters supplies no
 bot evidence. Authorization and machine matching still use `actorId`. The routing `kind` is unchanged.
+A comment also carries `command` or null: `word`, the word it starts with (`approve`, `reject`, `fix`, `review`, `finding`), and
+`unrestricted`, true only when every reader of the pull request can read the comment. Without it the ticket gets no reply,
+and with it only when the ticket is in the same repository on a forge whose issues and pull requests have the same readers
+(`WorkCommandReplies.ticketMayAnswer`). The command is settled with its receipt in both cases.
+`fixCommand` keeps its meaning: `/fix` where the deployment accepts it. `SlashCommand` (`spire-worksource`) is the one
+list of these words; a new command must be added there, or it counts as a takeover.
 For verified GitHub activity, only root `sender.type` equal to `Bot` qualifies. Only when the field is
 absent can an exact terminal `[bot]` on the sender login qualify. The adapter distinguishes reviews,
 inline and conversation comments, branch pushes and pull request updates without copying comment text.

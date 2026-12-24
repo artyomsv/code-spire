@@ -9,6 +9,6 @@ refs: artyomsv/code-spire#683
 - The bucket then has the only copy. Do not delete it or its objects while builds wait, and set no rule that deletes objects by age.
 - When the bucket does not answer, a delivery waits until it does, a check says that it could not run, and the next plan step
   waits. Retry build says that the bucket does not answer, and the decision stays open so that you can press it again later.
-  An `/approve` comment on the ticket is not taken either; write it again later.
+  An `/approve` comment on the ticket is not taken either, and a reply says so; write it again later.
 - Upgrading on Kubernetes: stop the old run worker and wait until its pod is gone, before you update. Going back to an older version needs
   steps too. Both are in docs/HISTORY.md, "Upgrading from v0.5.0".

@@ -576,6 +576,16 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   thread (`WorkLandThreadStep` holds the claim), or Stop land and a second orchestrator cannot stop it. `land_blocked` carries `MergeBlocks`; a rule that could not be read goes to `unread`,
   never treat it as met (docs/UNVERIFIED.md, "A land that names what blocks it").
 
+- **Commands on the ticket** (artyomsv/code-spire#621, artyomsv/code-spire#614, V175; built, not live-proven). No ticket comment suspends an
+  item (`WorkTicketCommands`); a refused command gets one `reply` outbox row (`WorkCommandReplies`), written with its receipt, and none when the comment
+  is restricted or its readers are not known (`unrestricted`, false by default; only an adapter sets it). `WorkCommandReplies.ticketMayAnswer` is the one rule for who may be answered: a
+  command on a pull request only on a ticket of the same GitHub repository. Never queue a reply past it. Its readers can change
+  while the reply waits: `WorkSource.reply` names the comment (`reply_comment_id`) and the adapter asks the tracker last, just before the write. Never post a reply through `comment`. A
+  command word is recognised by `SlashCommand` only: add a new command there, or it counts as a takeover on the pull
+  request. `/approve` alone binds the one open gate and needs a comment 30 s newer than it (`CLOCK_ALLOWANCE`). A comment offers a command only
+  through `WorkInvitation`, which the outbox drops when the gate ended: never put a gate's values into its text. A command other than `/fix`
+  asks `authorizePush`, never the `/fix` list. The state table is in docs/factory/AUTONOMY.md.
+
 - **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
   test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),
@@ -633,7 +643,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   unit without a claim mounts nothing of the build (`UnitRefusals`). The clone reaches the store through its fetch proxy. An `http` link goes to the IPv4 address that the worker checked, as
   `CONNECT` only (`ConnectRelay`), or the link is in the proxy's log; an `https` link is asked for by its host name, and the certificate proves the store. A publisher that says `STORE_UNAVAILABLE` (exit 1; exit 3 is a 404, a lost build; the cause decides) gives its permit back: row first
   (`DeclinedPermits.giveBack`), then the report, then the mark and the pod (`HeldPublication.cleanUp`, `takeBackPermit`). Never put a removal before a report: the permit ends meanwhile and the item stops. An end that nobody read is never given back. A build that starts from a stored one waits
-  in the orchestrator while that store is silent (`WorkRetryStores`): Retry build is refused `build_store_silent` with its gate open (a tracker comment too, with a receipt: never let that 503 throw there). Never ask a store under the item lock. Upgrade: the old run
+  in the orchestrator while that store is silent (`WorkRetryStores`): Retry build is refused `build_store_silent` with its gate open (a ticket command too, with a receipt and a reply: never let that 503 throw in `WorkTicketCommands`). Never ask a store under the item lock. Upgrade: the old run
   worker must be gone first, and a rollback must wait (docs/HISTORY.md, "Upgrading from v0.5.0").
   **Step 4, Docker** (artyomsv/code-spire#675, run worker V9; not live-proven): the upload is a container of its own (`DockerKeptWork`), after the agent and the gate, never with the first publisher's
   environment. The drop leaves nothing on the daemon, so `PublicationRuntime.unitOutlivesItsWork()` is false: ask `HeldUnits`, never `discoverUnits` alone, whether a held build can be used. The row
