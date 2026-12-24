@@ -16,6 +16,7 @@ public class WorkSourceRegistry {
     @Inject DataSource dataSource;
     @Inject ProviderRegistry providers;
     @Inject ProviderClients clients;
+    @Inject WorkTitleAccess titleAccess;
 
     public record Version(long source, long repository, long account) {}
     /**
@@ -87,13 +88,14 @@ public class WorkSourceRegistry {
         return source.type().mayPollActivities();
     }
 
+    /** Every read of a tracker goes through this client, so what it answers about access also decides which titles are shown. */
     public WorkSource client(Source source) {
         if (!source.enabled()) throw new WorkSourceException("The work source, repository or account is disabled.");
         ScmProvider account = providers.resolveById(source.accountId()).orElseThrow();
         if (!account.enabled() || !clients.compatibleWorkAccount(source.type(), account)
                 || !source.origin().equals(ForgeOrigin.of(account.baseUrl())))
             throw new WorkSourceException("The selected work-source account is unavailable or incompatible.");
-        return clients.workSource(source.type(), account, source.projectId(), source.scope());
+        return titleAccess.watched(source, () -> clients.workSource(source.type(), account, source.projectId(), source.scope()));
     }
 
     private List<Person> actors(Connection c, UUID source) throws SQLException {

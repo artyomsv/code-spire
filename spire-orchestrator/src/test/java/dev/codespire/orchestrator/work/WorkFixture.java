@@ -35,6 +35,7 @@ abstract class WorkFixture {
     @Inject WorkItemStore store;
     @Inject WorkItemResource resource;
     @Inject WorkSourceScanner scanner;
+    @Inject WorkItemTitles titles;
     WireMockServer forge;
     UUID account, repository, source, profile;
     final List<UUID> extraProfiles=new ArrayList<>();

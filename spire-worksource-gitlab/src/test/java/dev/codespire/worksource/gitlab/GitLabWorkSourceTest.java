@@ -34,7 +34,7 @@ class GitLabWorkSourceTest {
     GitLabIssueConfig config() { return new GitLabIssueConfig(api.baseUrl(),"bearer","TEST-token",Set.of(scope)); }
     ObjectNode ticket() {
         ObjectNode node = mapper.createObjectNode().put("id",50001).put("iid",42).put("project_id",10001)
-                .put("title","TEST-ticket").put("description","TEST-body").put("state","opened");
+                .put("title","TEST-ticket").put("description","TEST-body").put("state","opened").put("updated_at","2026-09-13T12:00:00.000Z");
         node.putArray("labels").add("TEST-auto"); return node;
     }
     ObjectNode event(int id,String action,int actor,int second) {
@@ -60,7 +60,7 @@ class GitLabWorkSourceTest {
                 .willReturn(okJson(mapper.createArrayNode().add(ticket()).toString()).withHeader("X-Next-Page","")));
         var page=source.candidates(null); assertEquals(List.of(issue),page.items()); assertNull(page.nextCursor());
         var found=assertInstanceOf(WorkSource.Fetch.Found.class,source.fetch(page.items().getFirst()));
-        assertEquals("TEST-ticket",found.ticket().title()); assertEquals(Set.of("TEST-auto"),found.ticket().currentLabels());
+        assertEquals(new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-09-13T12:00:00Z")),found.ticket().observedTitle()); assertEquals(Set.of("TEST-auto"),found.ticket().currentLabels());
         api.verify(getRequestedFor(urlEqualTo(path)).withHeader("Authorization",equalTo("Bearer TEST-token")));
     }
     @ParameterizedTest @ValueSource(ints={401,403,404,410,503}) void inaccessibleIsNeverDeleted(int status) {

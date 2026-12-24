@@ -11,16 +11,24 @@ public interface WorkSource {
     default String capabilityDetail() { return "Consult the selected source's supported operations."; }
     WorkPage<WorkIssueLocation> candidates(String cursor);
 
-    /** Only a complete list can rule labels out. Names never establish who applied a label. */
-    record ListedIssue(WorkIssueLocation issue, Set<String> labels) {
+    /**
+     * Only a complete list can rule labels out. Names never establish who applied a label.
+     *
+     * @param title the ticket's title, or null when the listing did not give it
+     */
+    record ListedIssue(WorkIssueLocation issue, Set<String> labels, TicketTitle title) {
         public ListedIssue { labels = labels == null ? null : Set.copyOf(labels); }
 
         public static ListedIssue known(WorkIssueLocation issue, Set<String> labels) {
-            return new ListedIssue(issue, java.util.Objects.requireNonNull(labels));
+            return new ListedIssue(issue, java.util.Objects.requireNonNull(labels), null);
         }
 
         public static ListedIssue unknown(WorkIssueLocation issue) {
-            return new ListedIssue(issue, null);
+            return new ListedIssue(issue, null, null);
+        }
+
+        public ListedIssue titled(TicketTitle title) {
+            return new ListedIssue(issue, labels, title);
         }
 
         public Optional<Set<String>> completeLabels() { return Optional.ofNullable(labels); }
@@ -58,8 +66,14 @@ public interface WorkSource {
     }
 
     sealed interface Fetch {
+        /** Whether the tracker refused this account the ticket. */
+        default boolean accessLost() { return false; }
+
         record Found(WorkTicket ticket) implements Fetch {}
-        record Unavailable(String reason) implements Fetch {}
+        /** @param accessLost as {@link WorkSourceException#accessLost()}; false for an outage, a rate limit or a malformed answer */
+        record Unavailable(String reason, boolean accessLost) implements Fetch {
+            public Unavailable(String reason) { this(reason, false); }
+        }
         /** Use only for confirmed deletion; a hidden issue or token outage is Unavailable. */
         record Deleted() implements Fetch {}
         /** Confirmed move; the workflow must explicitly re-admit under the destination policy. */

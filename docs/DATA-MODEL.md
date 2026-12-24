@@ -9,7 +9,7 @@ label mappings. It also introduces `work_item`, delivery dedupe, encrypted work 
 reserved work gate table, plus nullable work coordinates on `factory_run`.
 
 `work_item` contains coordinates, generation, admission profile/version, workflow phase/status,
-policy revision and reason. It contains no title, body or tracker status. Those are fetched for
+policy revision and reason. It contains no body or tracker status. Those are fetched for
 each detail request and are not copied into events or outbox payloads. `WorkItemEvent` retains
 the combined mode vector at admission, effective modes, applied/ignored label provenance and
 authority revisions. Its event-store and outbox encryption use distinct AADs.
@@ -19,6 +19,21 @@ and tracker identity components. Mutable issue keys, account credentials and dis
 not change identity. Redelivery records, event append, projection and outbox share one JTA
 transaction; a failed projection rolls all of them back. A scan page advances its cursor only
 with the reconciled page. Source failure records health and preserves existing workflow.
+
+V172 adds `work_item.title_changed_at` and `work_item.title` (BYTEA, artyomsv/code-spire#643, ADR-043 amended): the ticket's title when it was last observed,
+**Tink-encrypted**, AAD `work-item:<id>:title`. NULL until a scan or a label delivery observes the ticket after the
+upgrade; there is no backfill. `WorkItemTitles` is its only reader and writer: it keeps the stored bytes of an unchanged title, because
+the same title encrypts to other bytes and any other value of the column sends a `work_item_changed` notice (V104).
+`title_changed_at` is the tracker's own time of the ticket's last change when that title was read; a read with an older time, or with none,
+does not replace the title. It is in the clear and sends no notice.
+`title_account` (`<scm_provider.id>:<bot_account_id>:<SHA-256 of the encrypted token>`, in the clear) names the account and the token that saw the
+title. A title is served only while the source reads its tracker with both; after a change of either it counts as none until the ticket is observed again.
+`work_item.title_refused` and `work_source.titles_refused` (V172) are true while the tracker refuses the present account the ticket, or the whole
+repository or project (401, 404, a 403 that is no rate limit, or a 410 of a ticket or of the ticket list). The title stays stored and is not served until a later read succeeds (`WorkTitleAccess`). It is
+not served either while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the NULL title of a closed
+ticket until a label delivery observes the ticket or it is opened again.
+`work_item.title_checked_at` (V172) is when a scan's list or a read of the ticket last answered for the title, or when its last check failed for another
+reason than access. After each scan pass `WorkTitleRecheck` reads the 3 shown titles with the oldest time that the pass did not return. It is in the clear and sends no notice.
 
 V65–V71 add staged source pages and recoverable tracker effects, clamp and gate projections,
 phase attempts and reservations, prepared artifact references, run dispatch/result inboxes and
@@ -773,7 +788,8 @@ includes the account platform separately from the source type.
 
 ## 8. Encryption at the data layer (recap, see SECURITY.md)
 - **Encrypted:** `event_log.payload`, `snapshot.state` (Tink AES-GCM envelope, `key_id`, rotation);
-  **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
+  **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source);
+  `work_item.title` (AAD `work-item:<id>:title`, V172).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
   `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);
