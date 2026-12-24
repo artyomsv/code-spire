@@ -14,6 +14,7 @@ import dev.codespire.encryption.KeptWorkCipher;
 import dev.codespire.objectstore.S3TestServer;
 import dev.codespire.objectstore.StoreConnection;
 import dev.codespire.runtime.EgressPolicy;
+import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.k8s.KindRuntime;
@@ -173,6 +174,11 @@ abstract class BuildStoreKindCase {
         worker.uploads = new KeptWorkUploads();
         worker.uploads.calls = calls;
         worker.uploads.objects = inMemory();
+        worker.uploads.enterprise = new EnterpriseEnvironmentConfig() {
+            @Override public EnterpriseEnvironment environment() {
+                return EnterpriseEnvironment.NONE;
+            }
+        };
         worker.reads = reads();
         return worker;
     }

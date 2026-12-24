@@ -10,6 +10,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
@@ -171,6 +172,13 @@ final class HeldBuildFixture {
         volatile Consumer<UUID> takesBack;
         /** Runs while the kept work of a build is removed. */
         volatile Runnable duringDestroy = () -> { };
+        /** Whether this arm keeps a unit, and the mark of a publication on it, for a build that a store has. */
+        volatile boolean isUnitKept = true;
+        volatile boolean isListed = true;
+        volatile boolean isWhole = true;
+        volatile boolean isPublisherGone;
+        /** What the worker answered when a publisher was about to start. */
+        final List<Boolean> marks = new CopyOnWriteArrayList<>();
         /** What a check that did not pass exits with: the code of a kill, as on Docker for a removed container. */
         volatile int exitCode = 137;
 
@@ -178,7 +186,20 @@ final class HeldBuildFixture {
         @Override public RuntimeType type() { return RuntimeType.DOCKER; }
 
         @Override public List<RunHandle> discoverUnits() {
-            return ids.stream().map(id -> new RunHandle(id, "TEST-unit")).toList();
+            return isListed ? ids.stream().map(id -> new RunHandle(id, "TEST-unit")).toList() : List.of();
+        }
+
+        @Override public boolean unitOutlivesItsWork() { return isUnitKept; }
+        @Override public boolean isWholeOnDisk(RunHandle run) { return isWhole; }
+        @Override public boolean publisherGone(RunHandle run, UUID permit) { return isPublisherGone; }
+
+        /** Marks as an arm does that keeps no mark of its own: only a publisher that it starts. */
+        @Override public Finalization publishHeld(RunHandle run, PublicationKey key, UUID permit, RunUnitSpec spec,
+                Consumer<String> lines, HeldStart start) {
+            if (!isUnitKept && start.allowed().getAsBoolean()) {
+                marks.add(start.marked().getAsBoolean());
+            }
+            return publishHeld(run, key, permit, spec, lines, start.allowed());
         }
 
         @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {

@@ -36,7 +36,19 @@ abstract class StoredReadsCase {
         boolean canDrop = true;
         boolean isOnDisk = true;
         boolean isSilent;
+        /** False for an arm whose unit goes with its work, and which keeps no mark of a publication. */
+        boolean isUnitKept = true;
+        /** What a clone reads may be there when the ended containers are not. */
+        boolean isWhole = true;
         int asked;
+
+        @Override public boolean unitOutlivesItsWork() {
+            return isUnitKept;
+        }
+
+        @Override public boolean isWholeOnDisk(RunHandle handle) {
+            return checkpointReadable(handle) && isWhole;
+        }
 
         @Override public boolean dropsKeptWork() {
             return canDrop;
@@ -56,6 +68,13 @@ abstract class StoredReadsCase {
 
         @Override public Duration publishWindow() {
             return Duration.ofSeconds(500);
+        }
+
+        /** Null leaves what the arm says by default. */
+        Duration fetchWindow;
+
+        @Override public Duration fetchWindow() {
+            return fetchWindow == null ? super.fetchWindow() : fetchWindow;
         }
     }
 

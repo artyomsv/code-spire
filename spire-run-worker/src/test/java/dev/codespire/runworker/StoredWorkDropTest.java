@@ -154,6 +154,30 @@ class StoredWorkDropTest {
         assertEquals(List.of(), base.builds.dropped);
     }
 
+    /** Each question of a store that hangs costs many seconds, and the next pass comes anyway. */
+    @Test
+    void aSilentStoreIsNotAskedForItsOtherBuildsInOnePass() {
+        base.builds.isConfirmed = true;
+        base.builds.owedDrops = List.of(run, run, run);
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+
+        base.worker.recover();
+
+        assertEquals(2, base.builds.asked, "once for the first build, and once whether the store answers at all");
+    }
+
+    /** A store that lost one object still has the others. */
+    @Test
+    void aStoreThatAnswersIsAskedForEachBuild() {
+        base.builds.isConfirmed = true;
+        base.builds.owedDrops = List.of(run, run, run);
+        base.builds.answer = StoreAnswer.MISSING;
+
+        base.worker.recover();
+
+        assertEquals(4, base.builds.asked);
+    }
+
     @Test
     void aDiskThatWasNotFreedStaysOwed() {
         base.builds.owedDrops = List.of(run);
