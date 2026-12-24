@@ -9,7 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Savepoint;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,6 +31,9 @@ class WorkItemTitles {
     private static final Logger LOG = Logger.getLogger(WorkItemTitles.class);
     private static final String READ = "SELECT id, title, title_changed_at FROM work_item WHERE id = ANY(?)";
     private static final String HOLD = READ + " FOR NO KEY UPDATE SKIP LOCKED";
+    private static final String SAVEPOINT = "SAVEPOINT work_item_titles";
+    private static final String RELEASE = "RELEASE " + SAVEPOINT;
+    private static final String UNDO = "ROLLBACK TO " + SAVEPOINT;
 
     @Inject
     EncryptionService encryption;
@@ -80,14 +83,22 @@ class WorkItemTitles {
      */
     void refresh(Connection c, Map<String, TicketTitle> observed) throws SQLException {
         if (observed.isEmpty()) return;
-        // A failed statement aborts a Postgres transaction, unless it is rolled back to a savepoint.
-        Savepoint before = c.getAutoCommit() ? null : c.setSavepoint();
+        // A failed statement aborts a Postgres transaction, unless it is rolled back to a savepoint. As SQL, because the
+        // pool refuses Connection.rollback(Savepoint) on a connection that is part of a JTA transaction.
+        boolean inTransaction = !c.getAutoCommit();
+        if (inTransaction) execute(c, SAVEPOINT);
         try {
             replace(c, observed);
-            if (before != null) c.releaseSavepoint(before);
+            if (inTransaction) execute(c, RELEASE);
         } catch (SQLException | RuntimeException failure) {
-            if (before != null) c.rollback(before);
             LOG.warnf(failure, "Ticket titles were not stored, for example of work item %s", observed.keySet().iterator().next());
+            if (inTransaction) execute(c, UNDO);
+        }
+    }
+
+    private static void execute(Connection c, String sql) throws SQLException {
+        try (Statement statement = c.createStatement()) {
+            statement.execute(sql);
         }
     }
 

@@ -2,10 +2,12 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.encryption.EncryptionService;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.Connection;
-import java.sql.ResultSet;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -46,20 +48,31 @@ class WorkItemTitleFailureTest extends WorkItemTitleFixture {
         assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND health='healthy'", source));
     }
 
-    /** In PostgreSQL a failed statement ends the whole transaction, unless it is undone to a savepoint. */
+    /**
+     * In PostgreSQL a failed statement ends the whole transaction, unless it is undone to a savepoint. On a pooled
+     * connection in a JTA transaction, as in the application: there the pool refuses Connection.rollback(Savepoint).
+     */
     @Test
     void aFailedStatementLeavesTheTransactionOfTheCallerUsable() throws Exception {
-        try (Connection c = NoticeTap.connect("spire-title-failure"); Statement statement = c.createStatement()) {
-            c.setAutoCommit(false);
-            statement.execute("SET LOCAL search_path TO pg_catalog"); // no work_item table here
+        discoverIdle();
+        assertNotNull(ciphertext());
 
-            titles.refresh(c, Map.of("TEST-item", seen(TITLE, 0)));
+        QuarkusTransaction.requiringNew().run(() -> {
+            try (Connection c = dataSource.getConnection(); Statement statement = c.createStatement();
+                 PreparedStatement own = c.prepareStatement("UPDATE work_item SET title=NULL,title_changed_at=NULL WHERE id=?")) {
+                own.setString(1, itemId);
+                own.executeUpdate(); // the caller's own work
+                statement.execute("SET LOCAL search_path TO pg_catalog"); // no work_item table here
 
-            try (ResultSet rs = statement.executeQuery("SELECT 1")) {
-                assertTrue(rs.next());
+                titles.refresh(c, Map.of(itemId, seen(RENAMED, 1)));
+
+                statement.execute("SELECT 1");
+            } catch (SQLException failure) {
+                throw new IllegalStateException(failure);
             }
-            c.rollback();
-        }
+        });
+
+        assertNull(ciphertext(), "the caller's work is committed, the title is not");
     }
 
     /** The first page of a new source names up to 100 tickets that have no row yet. */
