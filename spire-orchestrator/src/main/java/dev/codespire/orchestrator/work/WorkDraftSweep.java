@@ -77,6 +77,17 @@ public class WorkDraftSweep {
         long expectedRevision = history.size();
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (!waiting(item)) return "work_item_changed";
+        try { return attempt(item, expectedRevision); }
+        catch (RuntimeException failure) {
+            LOG.warnf(failure, "work item %s could not start its specification or plan", id);
+            // Recorded as the copy sweep records it: without a row the list says the factory is still at it (artyomsv/code-spire#613).
+            attempts.record(id, item.generation(), expectedRevision, "preparation_failed");
+            return "preparation_failed";
+        }
+    }
+
+    private String attempt(WorkItemEvent item, long expectedRevision) {
+        String id = item.workItemId();
         String refused = attempts.localRefusal(defaults.get(item.repositoryId()));
         WorkItemTransitions.Outcome outcome = refused == null ? startObserved(item, expectedRevision) : null;
         if (outcome != null && outcome.status() == 200) {

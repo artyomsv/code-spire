@@ -115,7 +115,9 @@ public class WorkItemResource {
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
                        boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
-                       FactoryQueueView.Place queue, Costs costs) {}
+                       FactoryQueueView.Place queue, Costs costs,
+                       /** The item waits for the factory's own next step, so no person is asked for anything. */
+                       boolean preparing) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -204,7 +206,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs());
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing());
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;

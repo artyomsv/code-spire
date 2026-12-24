@@ -86,7 +86,7 @@ class WorkItemListIT extends WorkFixture {
         Map<String, Integer> counts = new HashMap<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement query = connection.prepareStatement(
-                     "SELECT workflow_status, count(*) FROM work_item GROUP BY workflow_status");
+                     "SELECT " + WorkItemListQuery.LIST_STATUS + ", count(*) FROM work_item GROUP BY 1");
              ResultSet rows = query.executeQuery()) {
             while (rows.next()) counts.put(rows.getString(1), rows.getInt(2));
         }

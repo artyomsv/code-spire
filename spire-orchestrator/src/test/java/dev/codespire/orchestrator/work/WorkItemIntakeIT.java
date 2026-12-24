@@ -39,10 +39,11 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
     /** "Needs you" spans approval, input and suspension, so one filter names several statuses. */
     @Test void aFilterMayNameSeveralStatuses() throws Exception {
         intake.accept(signed("900123"));
-        String status=resource.get(itemId).workflowStatus();
+        // A new ticket waits for the copy sweep, which the list files apart from awaiting_input (artyomsv/code-spire#613).
+        String status=WorkItemListQuery.PREPARING;assertTrue(resource.get(itemId).preparing());
         var page=list("100","waiting_approval, "+status+" ,suspended");
         assertTrue(page.items().stream().anyMatch(item->item.id().equals(itemId)));
-        assertTrue(page.items().stream().allMatch(item->java.util.Set.of("waiting_approval",status,"suspended").contains(item.workflowStatus())));
+        assertTrue(page.items().stream().allMatch(item->java.util.Set.of("waiting_approval",status,"suspended").contains(item.preparing()?status:item.workflowStatus())));
         assertFalse(list("100","TEST-no-such-status").items().stream().anyMatch(item->item.id().equals(itemId)));
         assertTrue(page.counts().getOrDefault(status,0L)>=1,"counts cover every page, not just this one");
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->list("100"," , "));
