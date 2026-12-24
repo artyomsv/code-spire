@@ -82,8 +82,15 @@ final class VerifyUnits {
     }
 
     private Prepared prepared(VerifyUnit unit, VerifyWait.Bounds bounds) {
+        // Another worker may have ended this attempt and may check the build again: then what is found below is no leftover.
+        if (!bounds.mayContinue().getAsBoolean()) {
+            return Prepared.failed(VerifyRun.Prepare.FAILED, false);
+        }
         // An attempt never runs twice, so what is found is another attempt's leftover.
         objects.remove(unit.runId(), null);
+        if (!bounds.mayContinue().getAsBoolean()) { // The removal can take a minute.
+            return Prepared.failed(VerifyRun.Prepare.FAILED, false);
+        }
         try {
             client.persistentVolumeClaims().inNamespace(config.namespace()).resource(VerifyPods.claim(unit)).create();
         } catch (KubernetesClientException notMade) {

@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -174,7 +175,33 @@ class VerifyRemovalTest {
         assertNull(verify.pod(UnitNames.publisherPod(RUN)));
     }
 
-    /** The worker that verifies has the run registered, so only a sibling's watchdog could cancel a live verify. */
+    /** Another worker took the attempt over, and may check the build again: what is there is not this attempt's to remove. */
+    @Test
+    void aCheckThatMayNotGoOnRemovesAndMakesNothing() {
+        verify.seedAttempt(OTHER);
+        List<String> before = verify.left();
+        assertFalse(before.isEmpty(), "the case this test is for");
+
+        VerifyRun run = VerifyMocks.resultOf(verify.verifying(THIS, () -> false));
+
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertFalse(run.timedOut());
+        assertEquals(before, verify.left());
+    }
+
+    /** It was taken over while it removed an older attempt's leftovers, which can take a minute. */
+    @Test
+    void aCheckThatLostItsRowDuringTheRemovalMakesNothing() {
+        AtomicBoolean asked = new AtomicBoolean();
+
+        VerifyRun run = VerifyMocks.resultOf(
+                verify.verifying(THIS, () -> !asked.getAndSet(true)));
+
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertEquals(List.of(), verify.left());
+    }
+
+    /** A hold or a cancel of the build can reach a verify that is running. */
     @Test
     void aCancelTakesTheVerifyCredentialAndLeavesTheVerifyPods() {
         verify.seedAttempt(THIS);

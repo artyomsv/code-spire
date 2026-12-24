@@ -185,7 +185,8 @@ public interface PublicationRuntime extends RunRuntime {
      * nothing in it. Every verify resource carries the run id, the hold label, role {@code verify} and the
      * attempt id, so a hold, a cancel and a takeover reach it with the build.
      *
-     * @param mayContinue asked before each check; false stops the sequence (a revoked hold)
+     * @param mayContinue asked before the first object is made and before each check; false stops the sequence (a revoked
+     *                    hold, or a check that another worker took over)
      */
     VerifyRun verifyHeld(RunHandle handle,PublicationKey binding,VerifyUnitSpec spec,java.util.function.BooleanSupplier mayContinue);
 

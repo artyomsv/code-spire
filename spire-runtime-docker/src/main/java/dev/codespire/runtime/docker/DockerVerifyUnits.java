@@ -102,6 +102,8 @@ final class DockerVerifyUnits {
         else runtime.requireHeldAndStopped(handle, binding, "Verify");
         long deadline = System.nanoTime() + spec.timeout().toNanos();
         Map<String, String> labels = labels(spec, binding);
+        runtime.ensureImage(spec.prepare().image()); // Before the question: a pull can take minutes.
+        if (!mayContinue.getAsBoolean()) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
         createVolume(spec, labels);
 
         String prepareId = prepareContainer(spec, labels);

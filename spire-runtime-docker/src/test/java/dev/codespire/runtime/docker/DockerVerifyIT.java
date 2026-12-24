@@ -86,6 +86,16 @@ class DockerVerifyIT {
         assertTrue(run.checks().isEmpty());
     }
 
+    /** Another worker took the check over before it made anything. */
+    @Test void aCheckThatMayNotGoOnMakesNothing() {
+        RunHandle held = held("not-mine", "true");
+        VerifyRun run = runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> false);
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertTrue(run.checks().isEmpty());
+        assertTrue(verifyResources(held.runId()).isEmpty());
+        assertTrue(volumes(held.runId()).stream().noneMatch(volume -> volume.getName().contains(attempt.toString())));
+    }
+
     @Test void verifyResourcesKeepTheUnitHeldAndAreNeverItsHandle() {
         RunHandle held = held("handle", "true");
         runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> true);
