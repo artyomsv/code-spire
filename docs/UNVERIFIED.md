@@ -346,7 +346,9 @@ wrote, and a WireMock GitHub.
 
 **What would settle it.** On a test repository, for each tracker: open a plan decision, copy the command from the comment, and
 answer. Repeat with the word alone, with an old comment, with a wrong digest and with `/fix`, and count the replies. Write `/fix` in a comment
-for one role on Jira and in an internal note on a GitLab merge request, and see that the ticket gets no reply. Write a plain
+for one role on Jira, and `/approve` in an internal note on a GitLab merge request, and see that the ticket gets no reply. Write
+the same commands in an ordinary Jira comment and an ordinary merge request note, and see that each gets one. (`/fix` on a merge
+request never gets a reply on the ticket, so it proves nothing there.) Write a plain
 comment on an item at work and on one that is `not_eligible`, and see that nothing changes.
 
 ---
