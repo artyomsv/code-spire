@@ -183,7 +183,7 @@ class CoreIsProviderNeutralTest {
     void theAllowlistCarriesNoStaleEntries() {
         List<String> stale = new ArrayList<>();
         for (Map.Entry<String, String> entry : ALLOWED.entrySet()) {
-            Path source = repoRoot().resolve(entry.getKey());
+            Path source = RootBuild.repoRoot().resolve(entry.getKey());
             if (!Files.isRegularFile(source)) {
                 stale.add(entry.getKey() + "\n      file no longer exists — drop the entry");
             } else if (providerNamesIn(source, entry.getKey()).isEmpty()) {
@@ -275,19 +275,10 @@ class CoreIsProviderNeutralTest {
         return message.toString();
     }
 
-    static Path repoRoot() {
-        String root = System.getProperty("spire.repoRoot");
-        if (root == null || root.isBlank()) {
-            throw new IllegalStateException("spire.repoRoot is unset — the Gradle test task must pass it "
-                    + "(see spire-arch/build.gradle.kts)");
-        }
-        return Path.of(root);
-    }
-
     private static List<Path> coreSources() {
         List<Path> sources = new ArrayList<>();
         for (String module : CORE_MODULES) {
-            Path main = repoRoot().resolve(module).resolve("src/main/java");
+            Path main = RootBuild.repoRoot().resolve(module).resolve("src/main/java");
             if (!Files.isDirectory(main)) {
                 throw new IllegalStateException("Not a source directory: " + main
                         + " — has the module been renamed? Update CORE_MODULES.");
@@ -302,7 +293,7 @@ class CoreIsProviderNeutralTest {
     }
 
     static String relative(Path source) {
-        return repoRoot().relativize(source).toString().replace('\\', '/');
+        return RootBuild.repoRoot().relativize(source).toString().replace('\\', '/');
     }
 
     static String read(Path source) {

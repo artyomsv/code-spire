@@ -25,7 +25,6 @@ Rounds completed: 1
 - [rules-t0 9] `fastTestModules`'s comment calling the service tier "the three deployables" is pre-existing and outside this commit; the adjacent task description it sat next to was corrected instead (round 1)
 
 ## Open (tracked as techdebt/ entries; not fixed in this round)
-- [rules-t0 5, pre-existing half] `repoRoot()` is copied into six other guards in this module — `techdebt/spire-arch/4-1-repo-root-is-copied-into-every-guard.md`
 - [cr-t0 6 / rules-t0 1 / sec-t0 3, remaining half] `DockerRunRuntimeIT`'s assertions are not robust to a busy daemon, which the lock does not cover — `techdebt/spire-runtime-docker/4-2-docker-it-assertions-are-not-robust-to-a-busy-daemon.md`
 
 ## Notes
