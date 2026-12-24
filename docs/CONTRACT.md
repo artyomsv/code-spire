@@ -669,7 +669,8 @@ and return to `review / awaiting_input` on the delivered execution. Stop ends th
 **Recheck after an unresolved check.** With Review set to auto, a person can use **Recheck and resume**
 on a completed `review_fix_checks_left` build. If a log was cut short, raise **CI log limit** in
 Settings → General first. The command needs the current item revision, unchanged authority, the open
-pull request on the reviewed head, the skipped review and enough remaining item allowance. Unknown
+pull request on the reviewed head and enough remaining item allowance. A completed review on that
+head resumes normal review without releasing the held build. A replacement requires a skipped review. Unknown
 usage or an exhausted limit leaves the hand-off intact. A manual fix in progress prevents admission.
 
 The recorded dispatch, preparation, completed build, encrypted ready report, unresolved numbers,
@@ -682,7 +683,8 @@ actionable checks can start a replacement. The facts may be unchanged. Under loc
 the attempt, skipped round, head, scope, policy and publication evidence again. It supersedes the old
 round in the transaction that starts the new one. The item keeps both rounds, the original reason
 and LEFT numbers, and the cumulative usage. Duplicate commands and sweeps cannot buy another run.
-Other check repair hand-offs with a batch remain ineligible for this retry.
+If diagnostics are insufficient or unlocated and no batch starts, a fresh explicit Recheck can
+try again subject to the same proof and limits. Other check repair hand-offs with a batch remain ineligible for this retry.
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,

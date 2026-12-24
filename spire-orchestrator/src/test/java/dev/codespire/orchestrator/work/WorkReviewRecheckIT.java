@@ -112,6 +112,17 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=?", first.runId()));
     }
 
+    @Test void aCompletedReviewCanClearTheHeadWithoutReplacingTheHeldBuild() throws Exception {
+        String id = delivered(61);
+        mixed(id);
+        reviewedAt(id, HEAD);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        observer.advance(id);
+        assertEquals("land", store.load(id).phase());
+        assertEquals(0, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
+        assertEquals(1, fixResource.get(id).rounds().size());
+    }
+
     @Test void theOldReportAloneCannotStartAnotherRepair() throws Exception {
         String id = delivered(61);
         mixed(id);
@@ -125,6 +136,13 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(1, fixResource.get(id).rounds().size());
         assertEquals(0, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
         assertEquals("awaiting_input", store.load(id).workflowStatus());
+        forge.stubFor(get(urlEqualTo(jobs + "12/logs")).willReturn(ok("WorkGateChannelsIT FAILED")));
+        observer.advance(id);
+        assertEquals(1, fixResource.get(id).rounds().size());
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        observer.advance(id);
+        assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertEquals(2, fixResource.get(id).rounds().size());
     }
 
     @Test void acknowledgedHoldAlsoProvesTheCheckpoint() throws Exception {

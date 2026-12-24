@@ -62,7 +62,7 @@ public class WorkItemTransitions {
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
         WorkItemEvent item=require(id);
-        if(!readmit && WorkReviewRecheck.left(item))return recheck.resume(item,expectedRevision,observe(item));
+        if(!readmit && WorkReviewRecheck.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
         return advance(id,expectedRevision,observe(item),readmit,null);
     }
 

@@ -3165,6 +3165,9 @@ Record outcomes without raw logs or encrypted reports.
 
 ### Recheck after a held checks-left build (unverified live)
 
+Check that a diagnostic outage allows another explicit attempt after recovery and that a completed
+same-head review can advance without replacing the held round.
+
 On a human-managed pull request with automatic review, use a small CI log limit that hides one of two
 failed tests. Confirm the fixer leaves that check unresolved and the worker holds the checkpoint without
 publishing. Raise the limit, select Recheck and resume, and confirm exactly one new repair sees the

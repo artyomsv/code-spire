@@ -65,7 +65,7 @@ class WorkReviewRecheck {
             if (limit != null) return new Outcome(409, "review_fix_item_limit_reached", limit, item);
             WorkItemEvent next = transitions.enterPrepared(c, history, checked, false, clock.now(),
                     WorkItemTransitions.entryMode(history), observed.artifacts());
-            String cause = authorize(c, WorkItemTransitions.facts(history), new Command(observed, next));
+            String cause = authorize(c, history, new Command(observed, next));
             if (cause == null) return new Outcome(409, "review_fix_already_made", item);
             WorkItemEvent started = transitions.decide(c, new WorkItemTransitions.Decision(history, next, cause));
             return new Outcome(200, started.reason(), started);
@@ -79,8 +79,36 @@ class WorkReviewRecheck {
                 && WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone());
     }
 
+    private static boolean candidate(WorkItemEvent item) {
+        return left(item) || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())
+                && ("review_fix_checks_insufficient".equals(item.reason()) || "review_fix_checks_unlocated".equals(item.reason()));
+    }
+
+    static boolean retry(WorkItemEvent item, WorkItemStore store) {
+        return left(item) || candidate(item) && start(store.history(item.workItemId())) >= 0;
+    }
+
+    /** Follow only explicit attempts ending without a batch. Re-prove the original build on each command. */
+    private static List<WorkItemEvent> original(List<EventEnvelope> history) {
+        WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
+        WorkItemEvent prior = current;
+        while (!left(prior)) {
+            int index = start(history);
+            if (index < 1 || !candidate(prior)) return List.of();
+            while (index > 0 && "POLICY_CLAMPED".equals(((WorkItemEvent) history.get(index - 1).payload()).milestone())) index--;
+            if (index == 0) return List.of();
+            history = history.subList(0, index);
+            prior = (WorkItemEvent) history.getLast().payload();
+            if (prior.generation() != current.generation() || !prior.authority().sameDecisionAuthority(current.authority())
+                    || !current.progress().execution().equals(prior.progress().execution())
+                    || !current.preparation().equals(prior.preparation())) return List.of();
+        }
+        return WorkItemTransitions.facts(history);
+    }
+
     /** Correlate only this explicit review start with the revision it consumed and the skipped review it saw. */
-    private String authorize(Connection c, List<WorkItemEvent> facts, Command command) throws SQLException {
+    private String authorize(Connection c, List<EventEnvelope> history, Command command) throws SQLException {
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemTransitions.Observation observed = command.observed();
         WorkItemEvent next = command.next();
         WorkItemEvent item = facts.getLast();
@@ -92,9 +120,11 @@ class WorkReviewRecheck {
         String review = ReviewIds.reviewId(observed.source().repository(), execution.pullRequest().number());
         WorkReviewFixRows.lock(c, review);
         WorkReviewStatusReader.Observation status = statuses.locked(c, item);
-        if (!review.equals(status.review()) || !status.open() || !"review_skipped".equals(status.reason())
+        if (!review.equals(status.review()) || !status.open()) return null;
+        if (status.reason() == null) return "review-resume:" + next.progress().attemptId();
+        if (!"review_skipped".equals(status.reason())
                 || status.runToken() == null || status.round() < 1 || WorkReviewFixRows.manualFixLive(c, review)
-                || proof(c, facts, review) == null) return null;
+                || proof(c, history, review) == null) return null;
         return correlation(facts.size(), status);
     }
 
@@ -124,14 +154,14 @@ class WorkReviewRecheck {
         if (revision == 0) return false;
         WorkItemEvent handed = facts.get(revision - 1);
         WorkReviewStatusReader.Observation status = statuses.locked(c, current);
-        if (!left(handed) || !WorkReview.sameAttempt(facts.get(start), current) || !activeReview(c, current)
+        if (!candidate(handed) || !WorkReview.sameAttempt(facts.get(start), current) || !activeReview(c, current)
                 || !handed.progress().execution().equals(current.progress().execution())
                 || !handed.authority().sameDecisionAuthority(current.authority())
                 || status.runToken() == null || !event.correlationId().equals(correlation(revision, status))
                 || !repair.reviewId().equals(status.review()) || !"review_skipped".equals(status.reason()) || !status.open()
                 || repair.base() != null || !repair.checksLocated()
                 || current.progress().limitReachedKeepingExecution(current.policy().limits()) != null) return false;
-        UUID fix = proof(c, facts.subList(0, revision), repair.reviewId());
+        UUID fix = proof(c, history.subList(0, revision), repair.reviewId());
         if (fix == null) return false;
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_review_fix SET superseded=true,updated_at=now()
@@ -154,7 +184,9 @@ class WorkReviewRecheck {
         }
     }
 
-    private UUID proof(Connection c, List<WorkItemEvent> facts, String review) throws SQLException {
+    private UUID proof(Connection c, List<EventEnvelope> history, String review) throws SQLException {
+        List<WorkItemEvent> facts = original(history);
+        if (facts.isEmpty()) return null;
         WorkItemEvent item = facts.getLast();
         WorkItemEvent request = WorkReviewFixLifecycle.request(facts);
         WorkProgress progress = item.progress();
