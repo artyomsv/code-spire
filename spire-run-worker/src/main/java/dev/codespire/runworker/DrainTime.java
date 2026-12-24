@@ -20,6 +20,9 @@ public class DrainTime {
 
     static final String VARIABLE = "SPIRE_RUN_DRAIN_SECONDS";
 
+    /** The most that {@code spire-drain} takes. It refuses a larger number, and the pod's stop would then cut every run. */
+    static final long MOST = 99_999;
+
     @ConfigProperty(name = "spire.run.drain-seconds")
     long seconds;
 
@@ -34,6 +37,10 @@ public class DrainTime {
     }
 
     static void verify(long seconds, Duration longestRun) {
+        if (seconds > MOST) {
+            throw new IllegalStateException(VARIABLE + " (the chart's runWorker.drainSeconds) is " + seconds
+                    + "s, and spire-drain takes " + MOST + " at most. Set runWorker.drainSeconds to " + MOST + " or less.");
+        }
         if (seconds < longestRun.toSeconds()) {
             throw new IllegalStateException(VARIABLE + " (the chart's runWorker.drainSeconds) is " + seconds
                     + "s, and one run may take " + longestRun.toSeconds() + "s with this worker's time limits: a deploy"

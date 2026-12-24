@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
 import jakarta.interceptor.Interceptor;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +45,16 @@ class DrainTimeTest {
 
         assertTrue(refused.getMessage().contains("is 999s"), refused.getMessage());
         assertTrue(refused.getMessage().contains("runWorker.drainSeconds to 1000 or more"), refused.getMessage());
+    }
+
+    /** The script would refuse it in the hook, and the old pod would stop at once with its runs. */
+    @Test
+    void moreThanTheScriptTakesIsRefused() throws IOException {
+        assertDoesNotThrow(() -> starts(DrainTime.MOST));
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> starts(DrainTime.MOST + 1));
+
+        assertTrue(refused.getMessage().contains("99999 or less"), refused.getMessage());
+        assertTrue(Files.readString(DrainScriptTest.SCRIPT).contains("from 1 to " + DrainTime.MOST), "one limit in both");
     }
 
     @Test

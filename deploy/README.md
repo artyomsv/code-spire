@@ -532,10 +532,10 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
   worker's run ends. Reviews and `/fix` do not wait for it.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
-- **To end a drain by hand,** and lose what still runs, write a reason in the old pod. The worker then stops at once, and that takes less than 60 seconds:
+- **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once, and that takes less than 60 seconds:
 
   ```bash
-  kubectl -n <namespace> exec <old pod> -- sh -c 'echo "ended by hand" > /tmp/ended-by-hand && mv /tmp/ended-by-hand /tmp/spire-drained'
+  kubectl -n <namespace> exec <old pod> -- pkill -f bin/spire-drain
   ```
 
 - **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
