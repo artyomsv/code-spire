@@ -781,7 +781,8 @@ Every event (integration or domain) is wrapped:
 | `ReviewSuperseded` | a newer commit arrived mid-run; the old run is abandoned |
 | `ReviewOutcomeRecorded` | the aggregate acknowledges a produced review for `commit` |
 | `ReviewCompleted` | comments posted; run done; `commit` added to reviewed set (carries `summaryCommentId` so `evolve` can fold it into state) |
-| `ReviewFailedTerminally` | non-retryable failure; run ended |
+| `ReviewFailedTerminally` | automatic attempts ended in the named phase |
+| `ReviewPostingResumed` | saved post resumed on the same commit and round |
 | `ReviewCancelled` | the PR was closed/merged/declined mid-run (or an operator cancelled); run abandoned |
 | `ThreadOpened` | a conversational thread was started |
 | `FollowUpRecorded` | a follow-up answer was posted in a thread |
@@ -820,7 +821,8 @@ Every event (integration or domain) is wrapped:
 | `CancelReview{reason}` | REVIEWING → `ReviewCancelled` (from `PullRequestClosed` or an operator action) |
 | `SkipReview{commit,round,reason}` | commit==current AND round==the current round → `ReviewCancelled{reason}` (review waits for CI: the head's checks failed; reason `CHECKS_FAILED`, projected as `skipped`; a skip for a replaced head → no-op). A skipped head whose checks later read green is reviewed again by `ReviveReview` (below; ADR-047, amended 2026-12-10) |
 | `ReviveReview{commit,round,reason}` | status==CANCELLED AND the reason the run ended with == reason (`CHECKS_FAILED`) AND commit==current AND round==the current round → `ReviewRequested{commit,"checks-passed"}`; anything else (an operator's stop, a close, a newer commit or round, a revival already made) → no-op. The state folds the reason of the `ReviewCancelled` that ended the current run (`cancelReason`), cleared by the next `ReviewRequested`, and the trigger of the `ReviewRequested` that started it (`runTrigger`) |
-| `RestartReview{commit,round}` | status==FAILED AND commit==current AND round==the current round → `ReviewRequested{commit,"auto-restart"}`; anything else (a Re-run, a newer commit, a restart already made) → no-op. Sent only by the restart the saga scheduled: a refusal ends a run as FAILED too, and only the saga knows why (ADR-016, amended 2026-12-12) |
+| `ResumePosting{commit,round}` | current failed posting round only → `ReviewPostingResumed{commit,round}` |
+| `RestartReview{commit,round}` | status==FAILED AND phase differs from post-comments AND commit==current AND round==the current round → `ReviewRequested{commit,"auto-restart"}`; anything else (a Re-run, a newer commit, a restart already made) → no-op. Sent only by the restart the saga scheduled: a refusal ends a run as FAILED too, and only the saga knows why (ADR-016, amended 2026-12-12) |
 | `RecordReviewOutcome{commit,findingsCount,summaryDigest}` | commit==current → `ReviewOutcomeRecorded` (aggregate keeps only a digest, not the findings) |
 | `RecordCommentsPosted{commit,summaryCommentId,count}` | commit==current → `ReviewCompleted` |
 | `RecordFailure{commit,phase,retryable}` | commit==current AND !retryable → `ReviewFailedTerminally` (stale failure from a superseded run → no-op) |
@@ -835,12 +837,28 @@ Sagas translate integration result events → the next Action command *and* the 
 context assembled) lives in the **read model**, not the aggregate — the aggregate holds only
 decision-relevant state.
 
+### Manual posting recovery
+
+An open, unarchived failed review with a readable matching hold exposes `postingRetry` on
+the review detail GET. It contains `reviewId`, `head`, `runToken` and integer `revision`.
+The dashboard sends that object unchanged as JSON to
+`POST /api/reviews/{workspace}/{slug}/{pr}/retry-posting` (spire-admin). A missing or
+unreadable hold yields `postingUnavailable` with a safe explanation instead.
+
+HTTP 202 means scheduled. HTTP 403 denies a viewer. HTTP 409 explains a stale binding,
+unavailable data, changed or closed PR, failed live check or ineligible round. Each click
+must match the current failure, even after another failure on the same head and token.
+The scheduler dispatches only the held `PostComments` with fresh credentials. A retry
+preserves the verdict decision and incurs no new review, verification or harness charge.
+Re-run remains a separate paid action.
+
 ## 6. `ReviewLifecycle` decider
 
 **State**
 ```
 reviewId, repo, prId
 status: IDLE | REVIEWING | COMPLETED | FAILED | CANCELLED
+failurePhase: string | null
 currentCommit: sha | null
 reviewedCommits: Set<sha>          // idempotency across redeliveries
 summaryCommentId: string | null
@@ -864,7 +882,8 @@ raisedFindingComments: Set<commentId>  // idempotency for /finding, same shape a
 | `IDLE/COMPLETED/FAILED/CANCELLED` | `CancelReview` | — | `[]` (nothing in flight — no-op) | — |
 | `REVIEWING` | `SkipReview{c,r,reason}` | **`c == currentCommit` and `r == round`** (`round` counts the `ReviewRequested` folded; a skip decided for a run a newer commit or a re-run of the same head replaced → no-op) | `ReviewCancelled{reason}` | CANCELLED (a redelivered event for `c` stays a no-op; a new commit requests afresh) |
 | `CANCELLED` | `ReviveReview{c,r,reason}` | **ended by `ReviewCancelled{reason}`, `c == currentCommit` and `r == round`** (a stop, a close, a newer commit or round → no-op) | `ReviewRequested{c,"checks-passed"}` | REVIEWING, round r+1, cancel reason cleared |
-| `FAILED` | `RestartReview{c,r}` | **`c == currentCommit` and `r == round`** (a newer commit or round → no-op) | `ReviewRequested{c,"auto-restart"}` | REVIEWING, round r+1 |
+| `FAILED` | `ResumePosting{c,r}` | `failurePhase == post-comments`, current commit and round | `ReviewPostingResumed{c,r}` | REVIEWING, same round |
+| `FAILED` | `RestartReview{c,r}` | other failures only, **`c == currentCommit` and `r == round`** (a newer commit or round → no-op) | `ReviewRequested{c,"auto-restart"}` | REVIEWING, round r+1 |
 | any | `OpenThread` / `RecordFollowUp` | — | `ThreadOpened` / `FollowUpRecorded` | threads updated |
 | any | `RaiseConversationFinding{threadRef,path,line,severity,message,triggeringCommentId}` | `triggeringCommentId ∉ raisedFindingComments` | `ConversationFindingRaised` (redelivered comment id → `[]`, idempotent no-op) | +raisedFindingComments |
 | any | `RecordFindingDeclined{threadRef,path,line,severity,source,actorId,reviewRound}` | threadRef set, severity ≠ BLOCKER, `threads[threadRef].status ≠ DECLINED` | `FindingDeclined` (else `[]`) | threads[threadRef] = `DECLINED` (a later `FollowUpRecorded` keeps it) |

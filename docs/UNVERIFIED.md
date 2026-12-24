@@ -1394,6 +1394,9 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   late results cannot affect the replacement. No live large-review evidence yet. Record the GitHub
   pull request, head, run, part counts, one verdict, every finding appearing once and linked work-item
   completion for a review with more than 80 publishable findings.
+  Follow [Recover a failed review post](SMOKE-TEST.md#recover-a-failed-review-post) to verify
+  administrator access, concurrent clicks, unchanged harness spend, reduced part sizes and
+  retained waits after **Retry posting**. The cause of the content refusals remains unproven.
 - **The dropped-findings list and the repeated-flaw sentence have not run live** (2026-12-09). On a re-review, the
   summary now lists each new finding below Major that the scope bound dropped (place, severity, the first 200
   characters of its message, at most 10 and then a count), and the locked REVIEW contract asks each finding of a

@@ -298,6 +298,15 @@ outstanding pacing deadline, policy backoff and valid provider delay. A terminal
 sets `failed`, clears `retry_at` and retains the encrypted command and recovery deadline in
 `post_resume_at`. A failed row cannot be claimed automatically.
 
+Manual recovery compares the displayed review, commit, run token and failure revision under
+the round lock. The conditional update requires an open, unarchived failed posting row with a
+known round and no scheduled attempt. It locks and validates the matching encrypted command
+and appends `ReviewPostingResumed` in the same transaction. A refusal rolls back the update.
+The winner sets `post_state=pending`, `status=reviewing`, `attempt=1`, increments `post_revision`
+and schedules `retry_at` no earlier than `post_resume_at`. The run token, settled part, wait
+reason and worker receipts (including the smaller plan) survive. Only the matching completion
+or replacement retires the held command. A dispatch lease can outlast the displayed minimum.
+
 For an active work item in review, both work-item GETs read the delivered PR and head.
 The current run supplies `reason` (`review_post_pacing`, `review_post_content_creation` or
 `review_post_backoff`) and `postNextAttemptAt` (an ISO instant). The Review step shows the

@@ -4848,3 +4848,9 @@ A work-item notice refreshes the run rows and totals together from the same deta
   between parts, a content creation limit and a retry after another error. A changed deadline
   refreshes the page even when the workflow revision stays the same. Failed posts report whether
   the saved review is readable and hide the internal minimum retry time.
+
+- **Manual posting recovery (2026-12-24).** Administrators can retry a failed post from the
+  review page. The failure revision fences concurrent clicks. The original round retains
+  accepted parts, reduced submissions and provider waits, including after harness reviews.
+  A missing or unreadable saved post explains why recovery is unavailable. Re-run still
+  starts a new paid review. Live large-review and recovery evidence remains pending.
