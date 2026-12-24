@@ -8,8 +8,8 @@ Architecture decision records for Code Spire. Newest first.
 
 **Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
 and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is put in
-the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683, built, not
-live-proven). Docker does the same since artyomsv/code-spire#675 (built, not live-proven).
+the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683).
+Docker does the same since artyomsv/code-spire#675. Both live-proven 2026-12-24 with a local MinIO (docs/factory/S3-STORAGE-ACCEPTANCE.md).
 
 **Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
 time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
@@ -84,7 +84,7 @@ is moved yet).**
   - No delivery waits for a store in this step. The orchestrator sends the permit without a question, and the run worker publishes from the
     disk without one. A build whose disk is lost is lost, whatever the store says, until something reads the object.
 
-**Amended 2026-12-24 (artyomsv/code-spire#683, step 3: the read side on Kubernetes; built, not live-proven).** This replaces "The disk stays, and
+**Amended 2026-12-24 (artyomsv/code-spire#683, step 3: the read side on Kubernetes; live-proven the same day).** This replaces "The disk stays, and
 everything reads it" above.
 - **The store first, then the disk, then the store again.** Each reader asks in this order: the store when it says that it has the
   build; else the disk when it can be read; else the store, whose container then says whether the build is gone (404) or the store is
@@ -118,7 +118,7 @@ everything reads it" above.
   one without permission to start another.
 - Rejected: a claim that is filled from the store before each reader. It needs the disk space that this change frees, and one more pod.
 
-**Amended 2026-12-24 (artyomsv/code-spire#675, step 4: Docker; built, not live-proven).** The rules above hold for Docker too. These points are different:
+**Amended 2026-12-24 (artyomsv/code-spire#675, step 4: Docker; live-proven the same day).** The rules above hold for Docker too. These points are different:
 - **The upload has a container of its own.** On Docker the gate runs beside the agent, so it may not get a link. After the agent and the gate have ended,
   a container with `spire-handoff-store` mounts the handoff read-only and sends the one file that the gate proved. It gets the link and the data key, and
   nothing of the first publisher's environment, which holds the forge credential. The worker removes it when it has ended, also after a failure. A daemon can refuse that: then the worker logs it, and

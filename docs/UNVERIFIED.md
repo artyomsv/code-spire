@@ -48,12 +48,12 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **On a real database with a stand-in for the arm** (`HeldPublicationRecoveryTest`, `HeldDiskPublicationRecoveryTest`, `HeldUnstartedPublicationTest`, `HeldBuildWithoutUnitTest`): each row of the recovery table in docs/factory/RUN-TOPOLOGY.md.
 
 **What is open.**
-- **No live run** from a ticket to a pull request on Docker with S3 selected.
+- **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md, a stand-in agent, Docker Desktop, a local MinIO over TLS with a test authority): ticket to pull request, Retry build, a store that was off during a build and before a delivery, and the release of a stopped item. Not live: new keys, another bucket, an `http` store and a large build on Docker.
 - **A killed process.** No run worker process was killed on Docker with a build store. Not run at all: a stop just after the upload container ended, and a stop after `stored_at` and before the ready. Then the
   build counts as abandoned and is released later; that comes from reading the code. Tested only as a row or a container that a test made: an upload container that was left, a removal without
   `handoff_dropped_at`, a claimed permit without a place, and the points between the choice of the place, the mark, the start and the give-back.
 - **A store that goes silent while the publisher reads it,** from the publisher's exit to the next permit, never ran in one piece on Docker. Each half is tested with a stand-in.
-- **`https`, a company CA and a company proxy** with a real upload container. That an upload to an `http` store never uses the proxy, and that the clone of a next build does, comes from reading the code.
+- **A company CA and a company proxy** with a real upload container. `https` ran live, with the test authority built into the publisher image. That an upload to an `http` store never uses the proxy, and that the clone of a next build does, comes from reading the code.
 - **The time for a large build.** The publisher on Docker may read until 60 seconds before its permit ends, which is 4 minutes at the default. Nobody measured how large a build may be for that. A build that is too large, or an object that does not open, is
   given back and tried again each minute. The item waits with `build_store_unavailable` until a person stops it.
 - **A volume that a later build still names.** The init container of a build that started from this one's disk stays as long as that build does. Docker should refuse to remove the volume until
@@ -68,7 +68,7 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **A build whose containers and networks were all pruned during a delivery.** When its publisher was started, the end is reported as `PUBLICATION_UNKNOWN`. This is tested with a stand-in for
   the arm. When it was not started, the orchestrator ends the delivery when the permit ends, and the run worker ends its row after the stale time.
 
-**What would settle it.** One work item on the local Docker stack with S3 selected and several plan steps, with the run worker killed once during a delivery and the store stopped once.
+**What would settle it.** One work item on Docker with S3 selected and several plan steps, with the run worker killed once during a delivery.
 
 ---
 
@@ -84,16 +84,17 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
 - **In the orchestrator, on a real database with a stand-in for the store's answer:** `WorkRetryStoreIT`, `WorkStepRetryStoreIT` and `WorkLandFixRetryStoreIT`.
 
 **What is open.**
-- **`https` through the fetch proxy, and a store in the same cluster.** Only `http` to a private address ran on a cluster.
+- **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md, a stand-in agent, local kind, a MinIO in the same cluster over `https` and `http`): checks, deliveries and Retry build from the store, a silent store, new keys, another bucket and another place. Still open: a public or cloud store.
+- **A restart of the run worker during a delivery.** Seen live: the next worker takes a publication over only after 10 minutes, and the permit lives 5. The item stopped with `publication_permit_expired`. The rule is older than the store. Not repaired.
 - **A known fault: a store that goes silent just after a retry was sent.** The orchestrator refuses Retry build and sends no waiting build while the store is silent, and
   one answer counts for a minute. When the store goes silent after that and the run worker's own question gets no answer, a retry of the first build, or of an item without plan
   steps, fails with `RUNTIME_UNAVAILABLE`, and the item fails with it. The build in the bucket is released after the retention, and Readmit builds from
-  the base. A first build that cannot start for another cause failed its item before this change too.
+  the base. A first build that cannot start for another cause failed its item before this change too. Seen live on Docker on 2026-12-24, with 4 s between the two.
 - **A retry that waits although its disk is there.** The orchestrator does not know whether the disk is still there, so a silent store holds the retry back then too. The gate is
   open meanwhile and can expire. The queue on the screen does not say that a build waits for a store; the orchestrator's log has the warning.
   An `/approve` comment on the ticket is refused once, with a reply, and is not tried again.
 - **The disk of a build in an `http` store.** That it goes only after the link has ended and the object has opened is tested with stand-ins for the clock and the
-  store. The whole wait never ran against a real store, and nobody replaced an object there.
+  store. The whole wait ran live twice against a MinIO (about 45.5 minutes). Nobody replaced an object there.
 - **A slow upload with somebody else's `http` link.** Not closed: an upload that began before the link ended and is still being sent after the 15 minutes
   can replace the object when the disk is gone. Nobody measured how long a store lets such an upload run. The build then does not open. `https` avoids it.
 - **A removal of the old publisher that takes long.** The report goes out before it, and a next permit that comes meanwhile is not taken and is asked for
@@ -104,7 +105,7 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
   that one then fails until the address is back.
 - **A corporate proxy.** The line `Upstream none` with an address is tested as text and not with tinyproxy.
 - **The log of the fetch proxy.** That it holds no link is tested with a stand-in for the proxy: the `CONNECT` request line, which is what the proxy logs, has the address and the port only. The
-  tunnel then carries the signed `http` request in clear text, so the proxy itself could read it. No test reads the real log.
+  tunnel then carries the signed `http` request in clear text, so the proxy itself could read it. The real log was read in the live run and held no link; no test in CI reads it.
 - **A run worker outside the cluster** that gets another address for the store's name than the pods would. The clone gets the worker's address.
 - **A dead node and a silent store at once.** A claim that is bound to a dead node looks whole, so the reader may wait for it and fail.
 - **An object that does not open.** The publisher calls it unavailable, not lost. The delivery then tries again about once a minute, with one
@@ -112,10 +113,8 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
 - **A clean-up that failed after a give-back,** or a worker that died before it. The next permit clears the old mark before it is claimed. This is
   tested with a stand-in for the arm, and never ran on a cluster.
 - **The upgrade and the rollback in docs/HISTORY.md** come from reading the code.
-- **No live run** (artyomsv/code-spire#676).
 
-**What would settle it.** One work item on a local cluster with S3 selected and several plan steps, with the store stopped once during a check and once
-during a delivery.
+**What would settle it.** One work item with S3 selected and several plan steps on a store with a public certificate, with the store stopped once during a check.
 
 ---
 
@@ -445,9 +444,8 @@ run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), t
   compared with the bundle byte for byte. Also there: a store that refuses, one that never answers, and no time left.
 
 **What is open.**
-- **A cloud store and TLS.** The cluster test uses `http` to a private address. An `https` link from a gate pod was never followed.
-- **A store in the same cluster.** The rule with a namespace and pod labels is tested as a rendered policy and not with traffic.
-- **A slow or large upload in a pod.** Time-outs are tested in the gate's process with a stand-in, and the size of `/tmp` as a number.
+- **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md, local kind): an `https` link with a test authority, a store in the same cluster with the chart's rule by labels, a wrong rule, uploads of 20 and 50 MB, and one that was too slow. The TLS store was private.
+- **A cloud store.** None was called.
 - **A gate that is lost during the upload.** A second gate answers for it. Tested against a stand-in for the Kubernetes API, and on kind for
   two gates of one build, one after the other, with a stand-in publisher. No real node was drained and no real gate was evicted. When the node itself is lost, its pod
   stays, and the build fails after 60 seconds although its disk may be whole.
@@ -456,14 +454,10 @@ run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), t
 - **Two clocks.** The gate gets the end of its time as a moment of the run worker's clock and compares it with the clock of its node. A
   node that is ahead ends the upload too early, and the build is then on its disk only. A node that is behind may let it run past the end;
   the build is ready then too. Neither was tried.
-- **A delivery while the store is down.** The first permit goes out, and the run worker gives it back when only the store has the build. Each service is tested alone,
-  and never both together.
 - **A worker that dies during the gate.** The rows are tested: the object is owed for deletion once the build is released. No process
   was killed with a real upload under way.
-- **No live run.** No work item went from ticket to pull request with S3 selected.
 
-**What would settle it.** One work item on a local cluster with S3 selected, with the store stopped once during a build and once during a
-delivery.
+**What would settle it.** One work item with S3 selected on a cloud store, and a node that is drained during an upload.
 
 ---
 
@@ -474,9 +468,7 @@ store, the deletes and the new keys after a change. Proven in CI: the publisher 
 worker's calls against a real SeaweedFS, the rows on both sides against a real database.
 
 **What is open.**
-- **The delete of an object** ran only for rows that a test made.
-- **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
-  each side, never over one broker with both services.
+- **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md): both services over one broker, the delete of objects after a delivery and after a stop, new keys, and a permit that was given back. In CI each side is still tested alone.
 - **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.
 - **A bucket that is gone looks like a build that is gone.** The question for an object has no body in its answer, so a store
   answers "404" for both. A build in a deleted bucket is reported as lost, and that is what it is.
@@ -487,10 +479,9 @@ worker's calls against a real SeaweedFS, the rows on both sides against a real d
   is not proved in time stays on its disk, and the run page says so.
 - **Keys in a dead-letter row.** A command that failed is kept in `dlq_entry` with its encrypted store. A delete of the store does
   not reach it.
-- **A large bundle.** The size limit and the time limit of a transfer were tested with small files.
+- **A large bundle.** The size limit was tested with small files only. The live run had bundles up to 50 MB.
 
-**What would settle it.** One work item from ticket to pull request with S3 selected, with the store stopped once
-during a delivery.
+**What would settle it.** A build near the size limit, and two run workers on one store.
 
 ---
 
@@ -507,12 +498,12 @@ rows and the answers against a real database, the card with fake reads.
   the database (refused the same way), and the way back to disk. The keys were ciphertext in the database and in no log, and
   neither was the address. The bucket was empty after the test. Keys that could not be read were named.
   Not tried live: the other causes of a failed test, two admins at once, a viewer, "Replace the keys", and logs below INFO.
-- **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
+- **Two real servers,** SeaweedFS and MinIO. AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
   region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".
 - **Virtual-host addresses** (path style off) were called at the stand-in only, not at a real store.
-- **A real TLS store** was not called: CI proves that an untrusted certificate is refused. A store with a private certificate
+- **A store with a public certificate** was not called. CI proves that an untrusted certificate is refused, and a MinIO with a test authority in the image's trust store was used live. A store with a private certificate
   authority needs that authority in the trust store of the orchestrator's Java, and there is no setting for it.
-- **The rights in the guide** (`deploy/README.md`) were tested as SeaweedFS rights, not as an AWS policy.
+- **The rights in the guide** (`deploy/README.md`) worked as a policy at MinIO and as SeaweedFS rights, not at AWS. MinIO says "access denied" for a bucket that is not there too.
 - **A proxy.** The client ignores the machine's proxy settings. An installation whose only way out is a proxy gets "did not answer".
 
 **What would settle it.** Test and save on a real AWS bucket with the policy of the guide and on one self-hosted store over TLS.

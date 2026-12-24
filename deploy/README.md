@@ -860,11 +860,12 @@ needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your
 
 With S3 selected, a run worker sends each finished build to the bucket, encrypted. When the bucket is known to have the whole build, the
 disk of the build is deleted (on Docker its containers, volumes and networks), and checks, later steps and deliveries read the bucket. When the upload fails, the build stays on its disk,
-goes on from there, and the run page says why. The time of an upload does not count against the time limit of the ticket.
+goes on from there, and the run page says why. The time of an upload does not count against the time limit of the ticket. The build keeps its slot
+during an upload: about 4.5 minutes longer on Kubernetes when the store gives no answer, and up to 9 minutes when it is slow.
 
 - **The bucket then has the only copy.** Do not delete the bucket or its objects while builds wait, and set no rule that deletes objects by age.
   A bucket that is gone answers as a build that is gone: the build is lost and must be made again.
-- **When the store is down,** a delivery waits and goes on when the store answers. A check says that it could not run, and can be
+- **When the store is down,** a delivery waits and goes on when the store answers; the page of the item says so. A check says that it could not run, and can be
   repeated. **Retry build** is refused, says that the store gives no answer, and the decision stays open; press it again later. The next plan
   step, and a retry that already waits for a slot, are sent when the store answers. One answer of the store counts for a minute.
   An `/approve` comment on the ticket is not taken then, and a reply on the ticket says so: write a new comment when the store answers. `/reject` works as always.
@@ -946,6 +947,8 @@ runWorker:
 - The chart refuses a block that holds a whole private range, and one that is loopback or link-local. A label needs a value. The setting
   holds no key.
 - The rule is for the pods that run trusted code only. An agent and its checks do not get it.
+- When you correct the rule, a delivery that waits for the store gets the new one at its next try. Upgrade while no delivery is running: a restart of the run
+  worker during one can stop that item with `publication_permit_expired`.
 - **Test does not prove this.** It runs in the orchestrator, and that pod has another network. Look at "Kept in when finished" on the page of the
   next finished build: it says S3, or why not.
 

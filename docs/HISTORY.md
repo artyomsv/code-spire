@@ -5218,3 +5218,20 @@ repository, a ticket shows its number until a list names it, which is the next f
 No migration on master has the number V176 or V177.
 
 Not live-proven: [UNVERIFIED.md](UNVERIFIED.md), "Search on the Work items list".
+
+## 2026-12-24 — The live proof of the build store (artyomsv/code-spire#676)
+
+Finished builds in an S3 store ran live on a local kind cluster and on Docker, with a local MinIO and a stand-in agent: 34 test tickets, with the store
+switched off, slowed down, moved and given new keys while builds waited (docs/factory/S3-STORAGE-ACCEPTANCE.md). No cloud store was tested.
+
+Two faults were found and repaired:
+
+- **The item page did not name a silent store.** `WorkItemSnapshot` now reads the reason from `work_delivery_effect`, and `V182` makes a change of it send a
+  notice, so an open page follows it.
+- **A corrected store rule did not reach a waiting delivery.** `LatePod` kept a network policy that was already there. It now deletes it and makes it
+  again. It does not patch, because the chart's Role has no such right.
+
+The trap: an object that is "already there" was taken for the same object. That holds while one worker with one configuration makes it, and an upgrade
+between two tries breaks it.
+
+**Upgrade:** roll the run worker for the second repair. `V182` runs by itself.
