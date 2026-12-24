@@ -79,12 +79,24 @@ public final class JiraWorkSource implements WorkSource {
         var rows=evidence(read,issuePath(issue)+"/comment?startAt="+offset+"&maxResults=100&orderBy=created").body();
         String next=nextOffset(rows,"comments",offset);List<WorkSourceActivity> result=new ArrayList<>();
         for(var row:rows.path("comments")) {
-            String actor=row.path("author").path("accountId").asText(null);
+            String actor=writer(row);
             if(!row.path("body").isTextual())throw failure("Jira comment text could not be verified.");
             var created=Instant.parse(row.path("created").asText().replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"));
             result.add(WorkSourceActivity.comment(id(row.path("id")),actor,row.path("body").asText()).at(created));
         }
         return new WorkPage<>(result,next);
+    }
+    /**
+     * Who wrote the text that is read now. Another person may edit a comment before the first poll, and Jira still names
+     * its first author, so a text that the author did not write last has no actor and no authority.
+     */
+    private static String writer(JsonNode row) {
+        String author=row.path("author").path("accountId").asText(null);
+        String editor=row.path("updateAuthor").path("accountId").asText(null);
+        if(editor!=null)return editor.equals(author)?author:null;
+        boolean unedited=!row.hasNonNull("updateAuthor")
+                && (!row.hasNonNull("updated") || row.path("updated").asText().equals(row.path("created").asText()));
+        return unedited?author:null;
     }
     @Override public WorkIssueLocation resolve(String issueKey) {
         if (issueKey == null || !issueKey.matches(java.util.regex.Pattern.quote(scope.name()) + "-[1-9][0-9]*"))

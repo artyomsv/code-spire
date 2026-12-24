@@ -17,6 +17,7 @@ import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ThreadLocation;
 import dev.codespire.contract.scm.ThreadRef;
+import dev.codespire.worksource.SlashCommand;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -49,9 +50,9 @@ public class GitLabIngress implements ScmIngress {
     private static final Pattern MENTION =
             Pattern.compile("@([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?)");
 
-    private static final String MERGE_REQUEST = "merge_request";
-    private static final String NOTE = "note";
-    private static final String MR_NOTEABLE = "MergeRequest";
+    static final String MERGE_REQUEST = "merge_request";
+    static final String NOTE = "note";
+    static final String MR_NOTEABLE = "MergeRequest";
 
     private final String webhookSecret;
     private final ObjectMapper mapper;
@@ -130,30 +131,9 @@ public class GitLabIngress implements ScmIngress {
         };
     }
 
-    @Override public List<IntegrationEvent> activity(RawWebhook raw) {
-        var root=parse(raw.body());String event=root.path("object_kind").asText();
-        if("push".equals(event))return List.of(new IntegrationEvent.RepositoryActivity(repo(root),"push",
-                root.path("user_id").asText(null),root.path("ref").asText(null),root.path("after").asText(null),0,null,null,false));
-        var attributes=root.path("object_attributes");String actor=root.path("user").path("id").asText(null);
-        if(MERGE_REQUEST.equals(event)) {
-            if(fromFork(attributes))return List.of();
-            String action=attributes.path("action").asText();
-            if(!Set.of("update","close","merge","approved","unapproved","approval","unapproval").contains(action))return List.of();
-            boolean approval=Set.of("approved","unapproved","approval","unapproval").contains(action);
-            return List.of(new IntegrationEvent.RepositoryActivity(repo(root),approval?"approval":"push",actor,
-                    "refs/heads/"+attributes.path("source_branch").asText(""),attributes.path("last_commit").path("id").asText(null),
-                    attributes.path("iid").asLong(),null,null,false));
-        }
-        if(NOTE.equals(event) && MR_NOTEABLE.equals(attributes.path("noteable_type").asText())) {
-            if(!"create".equals(attributes.path("action").asText("create")) || attributes.path("system").asBoolean(false))return List.of();
-            var mr=root.path("merge_request");if(fromFork(mr))return List.of();
-            String body=attributes.path("note").asText("").strip();
-            return List.of(new IntegrationEvent.RepositoryActivity(repo(root),"comment",actor,
-                    "refs/heads/"+mr.path("source_branch").asText(""),mr.path("last_commit").path("id").asText(null),
-                    mr.path("iid").asLong(),null,attributes.path("id").asText(null),commands.contains("fix") && body.split("\\s+",2)[0].equalsIgnoreCase("/fix"))
-                    .withCommand(dev.codespire.worksource.SlashCommand.word(body)));
-        }
-        return List.of();
+    @Override
+    public List<IntegrationEvent> activity(RawWebhook raw) {
+        return new GitLabActivity(parse(raw.body()), commands.contains(SlashCommand.FIX)).translate();
     }
 
     /** A draft→ready flip reviews even without a new push (GitLab has no ready_for_review event); otherwise
@@ -198,7 +178,7 @@ public class GitLabIngress implements ScmIngress {
      * other two. Zero means the payload did not say, which reads as not-a-fork for the same reason
      * GitHub's missing head repo does.
      */
-    private static boolean fromFork(JsonNode attrs) {
+    static boolean fromFork(JsonNode attrs) {
         long source = attrs.path("source_project_id").asLong(0);
         long target = attrs.path("target_project_id").asLong(0);
         return source != 0 && target != 0 && source != target;
@@ -307,7 +287,7 @@ public class GitLabIngress implements ScmIngress {
         return found;
     }
 
-    private RepoRef repo(JsonNode payload) {
+    static RepoRef repo(JsonNode payload) {
         String path = payload.path("project").path("path_with_namespace").asText("");
         return GitLabProjectPath.parse(path).orElseThrow(() ->
                 new IllegalArgumentException("Webhook payload has no valid project.path_with_namespace"));

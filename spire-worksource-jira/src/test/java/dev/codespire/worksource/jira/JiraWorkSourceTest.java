@@ -52,6 +52,22 @@ class JiraWorkSourceTest {
                 .willReturn(okJson(page("comments",0,1,List.of(row)).toString())));
         var activity=source.activities(issue,null).items().getFirst();assertNull(activity.answer());assertEquals("900123",activity.actorId());
     }
+    /** Jira keeps the first author after an edit, so the last writer decides whether the text has an actor. */
+    @Test void aTextThatItsAuthorDidNotWriteLastHasNoActor() {
+        assertEquals("900123",actorOfApproval("900123","2026-09-14T12:05:00.000+0000"));
+        assertNull(actorOfApproval("900456","2026-09-14T12:05:00.000+0000"),"another person wrote the command");
+        assertNull(actorOfApproval(null,"2026-09-14T12:05:00.000+0000"),"an edit by nobody known");
+        assertEquals("900123",actorOfApproval(null,"2026-09-14T12:00:00.000+0000"));
+    }
+    private String actorOfApproval(String editor,String updated) {
+        ObjectNode row=mapper.createObjectNode().put("id","17").put("created","2026-09-14T12:00:00.000+0000").put("updated",updated).put("body","/approve");
+        row.putObject("author").put("accountId","900123");
+        if(editor!=null)row.putObject("updateAuthor").put("accountId",editor);
+        api.stubFor(get(urlEqualTo(path+"/comment?startAt=0&maxResults=100&orderBy=created"))
+                .willReturn(okJson(page("comments",0,1,List.of(row)).toString())));
+        WorkSourceActivity activity=source.activities(issue,null).items().getFirst();
+        assertEquals("approve",activity.command().word());return activity.actorId();
+    }
     JiraConfig config() { return new JiraConfig(api.baseUrl(),"basic","TEST-account@example.invalid","TEST-token",Set.of("TEST")); }
     ObjectNode ticket() {
         ObjectNode node=mapper.createObjectNode().put("id","50001").put("key","TEST-42");
