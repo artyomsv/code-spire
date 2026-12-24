@@ -49,7 +49,7 @@ class WorkItemChangeCoverageTest {
     /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
-            "work_check_log_notice", "factory_run", "llm_charge");
+            "work_check_log_notice", "factory_run", "llm_charge", "work_delivery_effect");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
@@ -173,7 +173,7 @@ class WorkItemChangeCoverageTest {
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-                "app_setting", "dlq_entry", "work_delivery_effect")) {
+                "app_setting", "dlq_entry")) {
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);

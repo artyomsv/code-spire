@@ -154,6 +154,12 @@ function Verification({ item }: { item: Item }) {
     : <p className="factory-note">{execution.verificationAttempt ? 'Verification recorded without a result' : 'Verification not recorded'}</p>;
 }
 
+/** A delivery that waits for a silent build store. No item event says it, so the build does. */
+function DeliveryWait({ item }: { item: Item }) {
+  const waiting = (item.builds ?? []).find(build => current(item, build.generation) && build.deliveryReason);
+  return waiting ? <p className="factory-note">{workReason(waiting.deliveryReason!)}</p> : null;
+}
+
 /** The pull request of this attempt, also while a later build of it runs. */
 function Delivery({ item }: { item: Item }) {
   const pr = deliveredPullRequest(item);
@@ -213,7 +219,7 @@ function Evidence({ item, phase }: { item: Item; phase: JourneyPhase }) {
     case 'land': return <><Land item={item} /><LandCommands item={item} /><Decisions item={item} phase="land" /></>;
     case 'verify': return <><Verification item={item} /><AcceptedUnverified item={item} /></>;
     case 'review': return <><ReviewRecorded item={item} /><ReviewFindings item={item} /><ReviewFixRounds item={item} /></>;
-    default: return <Delivery item={item} />;
+    default: return <><DeliveryWait item={item} /><Delivery item={item} /></>;
   }
 }
 

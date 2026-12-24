@@ -14,6 +14,8 @@ import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
@@ -171,6 +173,29 @@ class StoredPublicationTest {
         assertTrue(units.runtime().publicationHeld(MockUnits.handle(RUN)), "the hold stays");
         assertTrue(endedWith(0).salvaged(), "and there is a pod again");
         assertEquals(PERMIT.toString(), permitOnTheAnchor());
+    }
+
+    /** Seen live on 2026-12-24: the chart's store rule was corrected, and each new publisher still had the policy of the old one. */
+    @Test
+    void theNextPublisherGetsTheNetworkRuleOfTheWorkerThatMakesIt() throws Exception {
+        publisherPrints(PublicationEnds.failedLine("STORE_UNAVAILABLE", "TEST") + "\n");
+        endedWith(1);
+        takeBack(PERMIT);
+        NetworkPolicy right = policy();
+        // What a worker with a wrong rule left: here a policy that opens nothing.
+        client.network().v1().networkPolicies().inNamespace(NAMESPACE).resource(right).delete();
+        client.network().v1().networkPolicies().inNamespace(NAMESPACE).resource(new NetworkPolicyBuilder(right)
+                .editMetadata().withResourceVersion(null).withUid(null).endMetadata()
+                .editSpec().withEgress(List.of()).endSpec().build()).create();
+
+        endedWith(0);
+
+        assertFalse(right.getSpec().getEgress().isEmpty());
+        assertEquals(right.getSpec(), policy().getSpec());
+    }
+
+    private NetworkPolicy policy() {
+        return client.network().v1().networkPolicies().inNamespace(NAMESPACE).withName(UnitNames.publisherPolicy(RUN)).get();
     }
 
     /** The mark of a permit whose publisher may still push must stay. */

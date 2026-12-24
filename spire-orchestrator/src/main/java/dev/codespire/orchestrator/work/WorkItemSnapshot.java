@@ -29,6 +29,14 @@ import org.jboss.logging.Logger;
 class WorkItemSnapshot {
     private static final Logger LOG = Logger.getLogger(WorkItemSnapshot.class);
 
+    /** The states and the reason are those of the bell's row ({@link BuildStoreAttentionRows}), so the item and the bell agree. */
+    private static final String BUILDS = """
+            SELECT b.attempt_id, b.state, b.run_id, b.reason, b.generation,
+              (SELECT max(d.reason) FROM work_delivery_effect d WHERE d.run_id = b.run_id AND d.generation = b.generation
+                AND d.state IN ('pending', 'publishing') AND d.reason = ?)
+            FROM work_run_effect b WHERE b.work_item_id = ? ORDER BY b.created_at, b.attempt_id
+            """;
+
     /**
      * The items a page asks for.
      *
@@ -151,13 +159,13 @@ class WorkItemSnapshot {
 
     private static List<WorkItemResource.Build> builds(Connection c, String id) throws SQLException {
         List<WorkItemResource.Build> builds = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT attempt_id, state, run_id, reason, generation"
-                + " FROM work_run_effect WHERE work_item_id = ? ORDER BY created_at, attempt_id")) {
-            ps.setString(1, id);
+        try (PreparedStatement ps = c.prepareStatement(BUILDS)) {
+            ps.setString(1, WorkDeliveryStores.REASON);
+            ps.setString(2, id);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     builds.add(new WorkItemResource.Build(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
-                            rs.getString(4), rs.getLong(5)));
+                            rs.getString(4), rs.getLong(5), rs.getString(6)));
                 }
             }
         }

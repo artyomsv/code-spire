@@ -4,8 +4,12 @@ import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyList;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
+import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
+import io.fabric8.kubernetes.client.dsl.Resource;
 import java.net.HttpURLConnection;
 import java.time.Duration;
 import java.util.Map;
@@ -46,10 +50,11 @@ final class LatePod {
     }
 
     /**
-     * A permitted publication may be tried again after a pod that never started, and a gate may be made a second time: the
-     * policy is still there then. It is the same one and holds no credential, so it stays. A permit's Secret may be there
-     * too, and it is made again, because the credential may be newer. The arm may not read a Secret, so it deletes by name
-     * first.
+     * A permitted publication may be tried again after a pod that never started or that could not read its build store, and
+     * a gate may be made a second time: the policy is still there then. It is made again, because the operator may have
+     * corrected the network rule of the store in between, and the old one would keep the build from its store for ever. A
+     * permit's Secret may be there too, and it is made again, because the credential may be newer. The arm may not read a
+     * Secret, so it deletes by name first.
      */
     void create(UnitContext unit, LatePublisher kind) {
         create(unit, kind, Map.of());
@@ -65,19 +70,27 @@ final class LatePod {
         }
         String namespace = config.namespace();
         Target target = new Target(unit.runId(), kind);
-        try {
-            client.network().v1().networkPolicies().inNamespace(namespace)
-                    .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
-        } catch (KubernetesClientException exists) {
-            if (kind == LatePublisher.PUSH || exists.getCode() != HttpURLConnection.HTTP_CONFLICT) {
-                throw exists;
-            }
-        }
+        createPolicy(UnitPolicies.late(unit, unit.runId(), kind), kind);
         if (kind == LatePublisher.PERMITTED) {
             teardown.deleteSecret(target.secretName());
         }
         client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit, store)).create();
         client.pods().inNamespace(namespace).resource(PublisherPod.of(unit, handoff, kind)).create();
+    }
+
+    /** The chart's Role has no patch, so an older policy is deleted. No pod is there yet, and the namespace denies by default. */
+    private void createPolicy(NetworkPolicy policy, LatePublisher kind) {
+        NonNamespaceOperation<NetworkPolicy, NetworkPolicyList, Resource<NetworkPolicy>> policies =
+                client.network().v1().networkPolicies().inNamespace(config.namespace());
+        try {
+            policies.resource(policy).create();
+        } catch (KubernetesClientException exists) {
+            if (kind == LatePublisher.PUSH || exists.getCode() != HttpURLConnection.HTTP_CONFLICT) {
+                throw exists;
+            }
+            policies.withName(policy.getMetadata().getName()).delete();
+            policies.resource(policy).create();
+        }
     }
 
     /** Empty once the publisher runs; otherwise how the publication ended without it. */
