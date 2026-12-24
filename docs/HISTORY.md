@@ -4820,6 +4820,7 @@ Run history on the detail page links each run ID and shows its kind and individu
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
 
+<<<<<<< HEAD
 ### 2026-12-24 — Java failures in long CI logs
 
 The default check repair scan grew from 256 to 4096 KiB per failed job. The smaller tail missed Java failures
@@ -4854,3 +4855,25 @@ supports a new batch. The review start records the consumed revision, round and 
 run token. The decision checks the encrypted readiness report against the saved LEFT numbers and locks
 the worker run and hold again after the provider reads. The original checkpoint never gets a delivery
 permit. Both rounds remain in history and share the item's allowance. No migration is required.
+=======
+## 2026-12-23 — Factory activity sender attribution
+
+The review on artyomsv/code-spire#652 exposed a gap in factory activity delivery. A submitted review,
+an inline comment and a conversation comment could all arrive as `comment` with only a numeric sender id.
+Verified GitHub deliveries now carry the root sender's bot classification, optional login and a controlled
+action description alongside that id.
+
+A scanning app can now review or comment on a linked factory pull request without suspending the
+item. The same rule covers branch pushes and pull request edits and updates. After special routes,
+the locked takeover decision records an ignored bot delivery once and leaves gates and reservations
+intact unless a live check after an external bot push confirms that the active review branch
+moved. In that case the factory keeps the reviewed commit and hands the item to the operator.
+People still trigger takeover and require operator resume. Authorization, live approval checks,
+merge attribution and close handling remain separate. External comments supply no fix targets and
+check reporting is unchanged. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
+
+The takeover decision now saves the sender login and action alongside the stable actor ID and
+observed head. Later SCM deliveries during the suspension get receipts without replacing the cause.
+The dashboard shows that cause and the publication warning beside **Recheck and resume**, including
+after reload. Older decisions keep their recorded ID and note.
+>>>>>>> spire-base-676e33affc514e5c303e7380003b6f3bcb5ab7af
