@@ -16,7 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** {@code spire-publish --agent-ended} against a real bare origin. No test here writes DONE. */
+/** A publisher whose agent has ended, against a real bare origin: {@code --agent-ended} without DONE, or beside it with DONE. */
 class EndedHandoffTest {
 
     private static final String BRANCH = "spire/TEST";

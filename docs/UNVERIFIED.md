@@ -366,7 +366,7 @@ comment on an item at work and on one that is `not_eligible`, and see that nothi
 the request to copy, and one line that says what was pushed and charged, or that it is not known.
 
 **What tests hold it.** The parts of a Codex and a Claude Code failure from written event lines (`CodexOutcomesTest`,
-`ClaudeCodeReportedTest`), the scrub and the bounds (`FailureTextTest`, and `RunFailureFactsTest` in the contract and in the
+`ClaudeCodeReportedTest`), the scrub and the bounds (`SecretShapesTest`, `FailureTextTest`, and `RunFailureFactsTest` in the contract and in the
 run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), the stored column and an old row
 (`RunFailureDetailTest`, `RunFailureTest`), and the page (`RunFailure.test.tsx`).
 
@@ -377,7 +377,7 @@ run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), t
   of this version. An older one does not say it, and the page says "not known".
 - The code and the message are scrubbed whole and cut after that. The joined detail of a Codex failure is still cut to
   400 characters before the scrub, so the first part of a credential that this cut goes through can stay in it.
-- The shapes of a credential in `FailureText` are best effort. They were written from the known prefixes of vendors, and a
+- The shapes of a credential in `SecretShapes` (`spire-secrets`) are best effort. They were written from the known prefixes of vendors, and a
   short secret of an unknown shape in a vendor's message is not found.
 - The link to Settings → AI providers for a vendor's refusal is chosen by words in its code. Which codes real vendors send
   is not measured, and an unknown one shows no link.
