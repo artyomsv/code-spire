@@ -516,15 +516,16 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 
 **A deploy waits for running work** on Kubernetes. The new run worker starts beside the old one. When it is ready, the old pod gets its
 stop, and it first drains for up to `runWorker.drainSeconds` (5640). It ends as soon as nothing is left. The new worker takes all new work meanwhile.
+Work that is left after that time is lost. The drain also ends early, and loses what still runs, when the old worker cannot write its heartbeat.
 A new worker that refuses to start is never ready, so the old one goes on.
 
-- **The old pod can stay for up to 95 minutes** in `Terminating`: 5640 seconds for the longest run, and 60 for its stop. This shows it:
+- **The old pod can stay for up to 95 minutes** in `Terminating`: 5640 seconds for the drain, and 60 for its stop. This shows it:
 
   ```bash
   kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker
   ```
 
-- **5640 is the longest that one run can take at the default time limits.** If you raise a limit, raise this too, or the new run worker refuses to
+- **5640 covers one run at the default time limits,** with its image pulls and its wait for a check. If you raise a limit, raise this too, or the new run worker refuses to
   start and its log names both numbers. Each second counts once for `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, twice for
   `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` and `SPIRE_RUN_K8S_INIT_TIMEOUT`, four times for `SPIRE_RUN_K8S_SEAL_DEADLINE` and five times for
   `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3480 is enough.
