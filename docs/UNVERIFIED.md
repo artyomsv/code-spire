@@ -3075,7 +3075,7 @@ branch rule that requires workflows, is not told apart from a passing fault: the
 
 With required-only waiting and automatic repair enabled, verify that a generic failed summary and a failed
 Java job dispatch one repair on the reviewed head. Check that the single summary target includes the safe
-test fact and verified job name. Confirm that an optional failure alone starts no repair. Record the pull
+test fact and verified job name. Confirm the reviewer can read the complete Git tree at that head. Confirm that an optional failure alone starts no repair. Record the pull
 request, head, run and outcome without raw logs or encrypted reports.
 
 For related job discovery, verify with the bound reviewer on a live Actions run that the check-run link,

@@ -20,6 +20,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class GitHubRelatedFailuresTest {
     private static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
@@ -238,6 +239,17 @@ class GitHubRelatedFailuresTest {
             stub(PAGE + 1, invalid);
             assertEquals(List.of(), aggregated());
         }
+    }
+
+    @Test void onlyCompleteReviewedTreesCanVerifyDiagnosticPaths() {
+        String path = BASE + "/git/trees/" + HEAD + "?recursive=1";
+        String body = """
+                {"truncated":false,"tree":[{"type":"blob","path":"src/Test.java"},{"type":"tree","path":"src"}]}
+                """;
+        stub(path, body);
+        assertEquals(List.of("src/Test.java"), source.fetchDiagnosticPaths(REPO, HEAD));
+        stub(path, body.replace("false", "true"));
+        assertNull(source.fetchDiagnosticPaths(REPO, HEAD));
     }
 
     private RelatedFailures read() {

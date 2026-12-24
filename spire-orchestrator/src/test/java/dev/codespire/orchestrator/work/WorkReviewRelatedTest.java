@@ -27,6 +27,14 @@ class WorkReviewRelatedTest {
     private static class Required extends Fake {
         final ConcurrentLinkedQueue<String> calls = new ConcurrentLinkedQueue<>();
 
+        List<String> paths = List.of("src/test/WorkGateChannelsIT.java", "Example.java");
+
+        @Override public List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+            assertEquals(REPO, repo);
+            assertEquals(HEAD, commit);
+            return paths;
+        }
+
         Required() {
             scope = CheckScope.REQUIRED;
             held = List.of(SUMMARY);
@@ -73,6 +81,40 @@ class WorkReviewRelatedTest {
         assertTrue(prompt.contains("\n````\n"));
         for (String hidden : List.of("computed", "example FAILED", "TEST-value", "TEST-private", longName, "T4 [blocking"))
             assertFalse(prompt.contains(hidden));
+    }
+
+    @Test void relatedFactsRequireTrackedIdentifiersEvenWhenTheyLookLikeCode() {
+        Required source = new Required();
+        source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", false)), true);
+        source.annotations = List.of(new CheckAnnotation("src/Credential.java", 42));
+        source.tail = new LogTail("CredentialTest FAILED\nsrc/Credential.java:7 error", true);
+        assertEquals(UNLOCATED, source.read().outcome());
+        source.tail = new LogTail("CredentialTest FAILED\nExample.java:3 error CredentialException\n"
+                + "Credential.WorkGateChannelsIT > Credential FAILED", true);
+        String message = source.read().targets().getFirst().message();
+        assertTrue(message.contains("WorkGateChannelsIT FAILED"));
+        assertTrue(message.contains("Example.java:3 error"));
+        assertFalse(message.contains("Credential"));
+        source.paths = null;
+        assertEquals(INSUFFICIENT, source.read().outcome());
+    }
+
+    @Test void incompleteDiscoveryInAllScopeIsNotAnEmptyProof() {
+        Required source = new Required();
+        source.scope = CheckScope.ALL;
+        source.held = List.of(SUMMARY, annotated("other", "summary2", "summary-run2"));
+        assertEquals(UNLOCATED, source.read().outcome());
+        source.related = RelatedFailures.INCOMPLETE;
+        assertEquals(INSUFFICIENT, source.read().outcome());
+    }
+
+    @Test void failedAnnotationsDoNotHideACompleteSizeMeasurement() {
+        Required source = new Required();
+        source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "denied", false)), true);
+        source.tail = new LogTail("exit code 1", true, 11L);
+        WorkReviewChecks.Evidence result = source.read();
+        assertEquals(INSUFFICIENT, result.outcome());
+        assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 2, 0, null), result.logs());
     }
 
     @Test void dependenciesTakePriorityAndRepeatedHandlesEvenFailuresAreReadOnce() {
@@ -235,6 +277,7 @@ class WorkReviewRelatedTest {
         Required source = new Required();
         source.held = List.of(SUMMARY, annotated("other", "summary2", "second"));
         String file = "src/" + "dir/".repeat(50) + "Main.java";
+        source.paths = List.of(file);
         source.tail = new LogTail(IntStream.rangeClosed(1, 4).mapToObj(line -> file + ":" + line + ": error")
                 .collect(java.util.stream.Collectors.joining("\n")), true);
         source.related = new RelatedFailures(IntStream.rangeClosed(1, 10)

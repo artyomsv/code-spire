@@ -604,7 +604,9 @@ leave verified siblings with `complete=false`. Discovery alone neither adds targ
 When the gate actually counted required checks only, each failed check first uses its own log and failure
 annotations. Only a check without a concrete fact can request related jobs. If the provider verifies
 dependencies, only those jobs contribute. Otherwise the prompt identifies same-run failures as possible
-clues. Each contributor's name is checked separately against the reviewed head. Its safe facts stay inside
+clues. Each contributor's name is checked separately against the reviewed head. Related facts require a
+tracked path or a JVM class matching a source filename in the reviewed commit's tree. Unverified
+identifiers are withheld. An unavailable or truncated tree leaves verification incomplete. Safe facts stay inside
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
 scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
 A complete, untruncated read with no fact can prompt a metadata lookup. The repair omits a proven summary
@@ -616,9 +618,10 @@ One concrete fact can start a mixed batch. Independent failures remain blocking 
 With no facts, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
 discovery yield `INSUFFICIENT`. A generic exit code alone cannot start a repair.
 
-Definitions, discovery, logs and failure annotations share 20 seconds. Direct jobs have first claim on the
+Definitions, tree verification, discovery, logs and failure annotations share 20 seconds. Direct jobs have first claim on the
 12 distinct job slots. Each log handle and each annotation handle is read once, including failed reads.
-The size notice counts unique fetched logs across direct and related jobs. The reader rejects an oversized
+The size notice counts unique fetched logs across direct and related jobs. Once all applicable logs
+are measured, an annotation failure does not prevent clearing an earlier size warning. The reader rejects an oversized
 set as a whole. Failure annotations come from the first 100 annotations on each check run.
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.

@@ -132,6 +132,11 @@ public interface DiffSource {
         return List.of();
     }
 
+    /** Paths of tracked files at the exact commit for verifying related diagnostics. Null when unavailable or incomplete. */
+    default List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+        return null;
+    }
+
     /**
      * Discover current failed jobs in the exact check's execution without reading diagnostics or changing the gate.
      * Unsupported sources have no expansion. An attempted lookup that cannot establish membership or finish

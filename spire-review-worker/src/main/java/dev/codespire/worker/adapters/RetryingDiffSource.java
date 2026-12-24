@@ -136,6 +136,11 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
+    public List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+        return withRetry("fetchDiagnosticPaths", () -> delegate.fetchDiagnosticPaths(repo, commit));
+    }
+
+    @Override
     public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
         return withRetry("fetchRelatedFailures", () -> delegate.fetchRelatedFailures(repo, head, check));
     }

@@ -211,6 +211,19 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     }
 
     @Override
+    public List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+        if (commit == null || !commit.matches("[a-fA-F0-9]{40}")) return null;
+        JsonNode response = client.getIdentityJson("/repos/" + repo.full() + "/git/trees/" + commit + "?recursive=1");
+        if (!response.path("tree").isArray() || response.path("truncated").asBoolean(true)) return null;
+        List<String> paths = new ArrayList<>();
+        for (JsonNode entry : response.path("tree")) {
+            if ("blob".equals(entry.path("type").textValue()) && entry.path("path").isTextual())
+                paths.add(entry.path("path").textValue());
+        }
+        return List.copyOf(paths);
+    }
+
+    @Override
     public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
         return new GitHubRelatedFailures(client).read(repo, head, check);
     }

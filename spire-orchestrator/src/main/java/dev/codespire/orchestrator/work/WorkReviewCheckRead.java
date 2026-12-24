@@ -38,16 +38,7 @@ import java.util.concurrent.TimeoutException;
 final class WorkReviewCheckRead {
     static final int MAX_JOBS = 12;
     static final int MAX_SECTION = 18_000;
-    /** What a finished run without a conclusion reads as: nothing says how it ended. */
-    private static final String NO_CONCLUSION = "completed";
 
-    /**
-     * @param head the commit the checks ran on, whose CI files verify their names
-     * @param failed the checks that hold the review, as the gate read them; it names at most
-     *               {@link dev.codespire.contract.port.PullRequestLander#MAX_FAILED_CHECKS}, more than {@link #MAX_JOBS}
-     * @param budget the time the whole read may take
-     * @param logKib how much of the end of each log is read
-     */
     record Ask(RepoRef repo, String head, List<FailedCheck> failed, SecretScrub scrub, Duration budget, int logKib, CheckScope scope) {}
 
     private final DiffSource source;
@@ -84,7 +75,7 @@ final class WorkReviewCheckRead {
     }
 
     private static boolean readable(FailedCheck check) {
-        return !check.name().isBlank() && !check.conclusion().isBlank() && !NO_CONCLUSION.equals(check.conclusion());
+        return !check.name().isBlank() && !check.conclusion().isBlank() && !"completed".equals(check.conclusion());
     }
 
     private record Identity(String log, String annotation) {
@@ -102,10 +93,10 @@ final class WorkReviewCheckRead {
     private int anonymous;
     private boolean overflow;
     private boolean complete = true;
+    private boolean logsKnown = true;
+    private Future<RelatedCheckFacts> checkout;
 
-    private static String handle(String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
+    private static String handle(String value) { return value == null || value.isBlank() ? null : value; }
 
     private static Identity identity(FailedCheck check) {
         return new Identity(handle(check.logRef()), handle(check.runRef()));
@@ -137,7 +128,8 @@ final class WorkReviewCheckRead {
             String message = id.absent() ? CheckDiagnostics.UNAVAILABLE : message(diagnostics(id));
             if (CheckDiagnostics.UNAVAILABLE.equals(message) && expansions.containsKey(id)) {
                 List<Job> found = await(expansions.get(id), deadline);
-                if (ask.scope() == CheckScope.REQUIRED) message = related(found, definitions);
+                if (found == null) discoveryFailed();
+                else if (ask.scope() == CheckScope.REQUIRED) message = related(found, definitions);
                 else if ("failure".equals(check.conclusion()) && covered(found)) continue;
             }
             int number = targets.size() + 1;
@@ -169,9 +161,7 @@ final class WorkReviewCheckRead {
     }
 
     // Only registration is serialized. Provider calls and waits never hold the monitor.
-    private synchronized Diagnostics diagnostics(Identity id) {
-        return jobs.get(id);
-    }
+    private synchronized Diagnostics diagnostics(Identity id) { return jobs.get(id); }
 
     private synchronized void schedule(Identity id, String name, String conclusion) {
         if (jobs.containsKey(id)) return;
@@ -196,15 +186,15 @@ final class WorkReviewCheckRead {
         if (deadline - System.nanoTime() <= 0) return null;
         DiffSource.RelatedFailures found = source.fetchRelatedFailures(ask.repo(), ask.head(), check);
         if (deadline - System.nanoTime() <= 0) return null;
+        if (!found.complete()) discoveryFailed();
         if (ask.scope() == CheckScope.ALL) return causes(found);
-        if (!found.complete()) incomplete();
         boolean dependencies = found.jobs().stream().anyMatch(DiffSource.RelatedJob::aggregated);
         Map<Identity, Job> unique = new LinkedHashMap<>();
         for (DiffSource.RelatedJob job : found.jobs()) {
             if (dependencies && !job.aggregated()) continue;
             Identity id = new Identity(handle(job.logRef()), handle(job.runRef()));
             if (id.absent()) {
-                incomplete();
+                discoveryFailed();
                 continue;
             }
             if (id.equals(identity(check))) continue;
@@ -232,9 +222,12 @@ final class WorkReviewCheckRead {
         return true;
     }
 
-    private synchronized void incomplete() {
-        complete = false;
+    private synchronized void discoveryFailed() {
+        if (ask.scope() == CheckScope.REQUIRED) logsKnown = false;
+        incomplete();
     }
+
+    private synchronized void incomplete() { complete = false; }
 
     private String message(Diagnostics read) throws InterruptedException {
         if (read == null) return CheckDiagnostics.UNAVAILABLE; // capacity exceeded
@@ -245,13 +238,17 @@ final class WorkReviewCheckRead {
     }
 
     private String related(List<Job> related, List<String> definitions) throws InterruptedException {
-        if (related == null) {
-            incomplete();
-            return CheckDiagnostics.UNAVAILABLE;
-        }
         List<String> facts = new ArrayList<>();
         for (Job job : related) {
             String message = message(diagnostics(job.id()));
+            if (CheckDiagnostics.UNAVAILABLE.equals(message)) continue;
+            if (checkout == null) checkout = submit(() -> RelatedCheckFacts.from(source.fetchDiagnosticPaths(ask.repo(), ask.head())));
+            RelatedCheckFacts files = await(checkout, deadline);
+            if (files == null) {
+                incomplete();
+                continue;
+            }
+            message = files.verified(message);
             if (!CheckDiagnostics.UNAVAILABLE.equals(message)) {
                 String label = job.dependency() ? "Failed dependency: " : "Failed job in the same run: ";
                 facts.add(label + name(job.name(), definitions) + "\n" + message);
@@ -266,7 +263,7 @@ final class WorkReviewCheckRead {
 
     private synchronized Evidence result(List<WorkReviewFixPrompt.Target> targets) {
         CheckLogNotice notice = CheckLogNotice.of(ask.head(), ask.logKib(), List.copyOf(sizes));
-        if (notice != null && notice.oversized() == 0 && (!complete || overflow || notice.logs() != logs.size())) notice = null;
+        if (notice != null && notice.oversized() == 0 && (!logsKnown || overflow || notice.logs() != logs.size())) notice = null;
         if (overflow || !fits(targets))
             return new Evidence(Outcome.INSUFFICIENT, List.of(), notice);
         if (targets.stream().allMatch(target -> CheckDiagnostics.UNAVAILABLE.equals(target.message())))

@@ -45,6 +45,10 @@ class WorkReviewRelatedIT extends WorkReviewChecksFixture {
     @Test void oneEncryptedSummaryTargetUsesTheOptionalJobsExactHandles() throws Exception {
         String id = summaryFailure(1);
         String repo = "/repos/" + scope;
+        forge.stubFor(get(urlEqualTo(repo + "/git/trees/" + HEAD + "?recursive=1"))
+                .withHeader("Authorization", equalTo("Bearer TEST-reviewer-secret")).willReturn(okJson("""
+                {"truncated":false,"tree":[{"type":"blob","path":"src/test/WorkGateChannelsIT.java"}]}
+                """)));
         forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/12/logs")).willReturn(ok(
                 "WorkGateChannelsIT > example FAILED\nAssertionError: TEST-private-value TEST-reviewer-secret")));
         observer.advance(id);

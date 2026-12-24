@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WorkReviewChecksTest {
     static final int LOG_KIB = 256;
-    private static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
+    static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
     static final String HEAD = "b".repeat(40);
     static final FailedCheck FAIL = check("build", "failure", "1");
 
