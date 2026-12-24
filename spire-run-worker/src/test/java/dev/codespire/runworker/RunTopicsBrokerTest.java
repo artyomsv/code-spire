@@ -87,17 +87,26 @@ class RunTopicsBrokerTest {
 
     @Test
     void twoWorkersThatStartAtOnceBothSucceed() {
-        // Made here: the threads below do not have the class loader that finds the settings of this test.
+        // Made here, because only this thread finds the settings of this test.
         RunTopics one = topics("12", "on");
         RunTopics other = topics("12", "on");
 
         String logged = LoggedText.of(TopicPartitions.class, () -> CompletableFuture.allOf(
-                CompletableFuture.runAsync(() -> one.ensure(null)),
-                CompletableFuture.runAsync(() -> other.ensure(null))).join());
+                startOf(one), startOf(other)).join());
 
         assertEquals(12, partitionsOf(work), logged);
         assertEquals(12, partitionsOf(reviews), logged);
         assertEquals(0, RunTopicsTest.count(logged, "needs 12 partitions"), logged);
+    }
+
+    /** With the class loader of this test, as a real start has the one of its application: the Kafka client loads classes by it. */
+    private static CompletableFuture<Void> startOf(RunTopics topics) {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        return CompletableFuture.runAsync(() -> topics.ensure(null), work -> {
+            Thread start = new Thread(work, "TEST-start");
+            start.setContextClassLoader(loader);
+            start.start();
+        });
     }
 
     @Test
