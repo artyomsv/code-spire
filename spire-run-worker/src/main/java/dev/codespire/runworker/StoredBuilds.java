@@ -1,9 +1,13 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.objectstore.HostLookup;
+import dev.codespire.objectstore.StoreAddressCheck;
 import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.net.InetAddress;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -18,6 +22,9 @@ public class StoredBuilds {
     private static final Logger LOG = Logger.getLogger(StoredBuilds.class);
 
     static final int TRIES = 3;
+
+    /** For a link that is only looked at. */
+    private static final Duration UNUSED_LINK = Duration.ofSeconds(1);
 
     @Inject
     BuildStores stores;
@@ -36,6 +43,9 @@ public class StoredBuilds {
 
     /** One pass begins with no further disk after this time: a try may read a whole object. Not final, for a test. */
     Duration passLimit = Duration.ofMinutes(1);
+
+    /** Not final: a test answers for a name. */
+    StoreAddressCheck addresses = new StoreAddressCheck(HostLookup.SYSTEM);
 
     /** Keeps the stores that a command brought: they have the newest keys, and a worker may never have heard of them. */
     void learn(String runId, SealedBuildStore... sent) {
@@ -68,6 +78,9 @@ public class StoredBuilds {
      * with the build's own key. What is left: a store checks a link when an upload starts, so one that started in time and
      * is still sent after the margin of {@link KeptWorkUploads#linkLifeAfterConfirmation} can replace the object later.
      *
+     * <p>Over plain {@code http} a clone also needs an address that the other readers and this worker do not need
+     * ({@link #cloneAddress}). Without the disk such a store would leave the build to nobody who continues it.
+     *
      * @param gateLife how long the gate of a build may run, which had such a link
      * @throws RuntimeException when this worker does not know the store, or the row cannot be read
      */
@@ -79,7 +92,29 @@ public class StoredBuilds {
             return isWhole(runId);
         }
         return objects.wasStoredBefore(runId, KeptWorkUploads.linkLifeAfterConfirmation(gateLife))
-                && isWhole(runId) && isOpened(runId);
+                && isWhole(runId) && isReachedByAClone(runId) && isOpened(runId);
+    }
+
+    /**
+     * The address of the store for a clone, which can look up no name.
+     *
+     * @throws RuntimeException when there is none that it could use; it holds no address
+     */
+    InetAddress cloneAddress(URI link) {
+        return addresses.addressFor(link);
+    }
+
+    private boolean isReachedByAClone(String runId) {
+        try {
+            HeldObject.Place stored = confirmed(runId).orElseThrow();
+            // The link is given to nobody. Its host is the one that a clone would call.
+            cloneAddress(calls.readLink(stored.storeId(), stored.name(), UNUSED_LINK).uri());
+            return true;
+        } catch (RuntimeException none) {
+            LOG.warnf(WithoutText.of(none), "run %s: a build that starts from this one could not reach its build store"
+                    + " without TLS (%s); its disk stays", runId, BuildStoreCalls.nameOf(none));
+            return false;
+        }
     }
 
     private boolean isOpened(String runId) {

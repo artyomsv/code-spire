@@ -836,7 +836,8 @@ runWorker:
 
 - The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
   `SPIRE_ENCRYPTION_KEYSET`.
-- `http://` works only for a private address, and for a build that starts from another one only for an IPv4 address. The builds are encrypted before they leave the pod, so nobody on the network can read
+- `http://` works only for a private address. A build that starts from another one needs an IPv4 address of the store. On Kubernetes a disk is freed only when the
+  store has one, so a store with `http://` and IPv6 only keeps every disk. Leave room in the quota, or use `https://`. The builds are encrypted before they leave the pod, so nobody on the network can read
   them. The rest of each request is not hidden: the address, the size, the access key without its secret, and the signed link. Who sees a
   link can use it while it is valid, to download that one encrypted object or to replace it. An object that was replaced does not open with the
   key of the build, so the disk of the build stays until the link has ended and the object has opened. An upload that somebody started with the link just before

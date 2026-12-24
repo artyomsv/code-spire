@@ -93,7 +93,8 @@ store before any push (artyomsv/code-spire#683). The orchestrator takes back tha
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
 this message the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it, so today the one on Kubernetes. The run worker
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was
-claimed, the report goes out only after the publisher's pod and the mark of the permit were cleaned up, or that try has ended.
+claimed, the report goes out as soon as the row says so. The publisher's pod and the mark of the permit are removed after it. A next permit that comes
+before that is done waits up to 30 s, and is then declined in the same way.
 
 **Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
 to prove a bundle with and only the other one has the link:

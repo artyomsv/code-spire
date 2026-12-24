@@ -4651,6 +4651,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     So the disk stays until that link has ended and the worker has opened the whole object, and the disk is read first until then.
   - **It also found a retry that ended its item during an outage.** Retry build is now refused with its gate open while the store is silent, and a
     build that waits for a slot is not sent.
+  - **A later review found two more.** A disk could go although a clone cannot use the store: with `http` it needs an IPv4 address. And the report of a permit that was
+    given back waited until the old publisher was removed, so the permit could end and stop the item. The report of a pushed build waited for its removal in the same way.
 
   Upgrading: follow "Upgrading from v0.5.0". The older run worker must be gone before the new one starts.
 

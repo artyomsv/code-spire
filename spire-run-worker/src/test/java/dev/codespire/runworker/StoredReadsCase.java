@@ -107,7 +107,7 @@ abstract class StoredReadsCase {
         reads.stored = new StoredBuilds();
         reads.stored.objects = reads.objects;
         reads.stored.calls = reads.calls;
-        reads.addresses = new StoreAddressCheck(name -> new InetAddress[] {InetAddress.ofLiteral("10.0.0.5")});
+        reads.stored.addresses = new StoreAddressCheck(name -> new InetAddress[] {InetAddress.ofLiteral("10.0.0.5")});
     }
 
     @AfterEach

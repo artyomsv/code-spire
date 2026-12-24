@@ -57,8 +57,12 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
   store. The whole wait never ran against a real store, and nobody replaced an object there.
 - **A slow upload with somebody else's `http` link.** Not closed: an upload that began before the link ended and is still being sent after the 15 minutes
   can replace the object when the disk is gone. Nobody measured how long a store lets such an upload run. The build then does not open. `https` avoids it.
-- **A clean-up after a give-back that takes long.** The report to the orchestrator waits for it, up to about 2 minutes. The permit goes on to
-  expire meanwhile. When it expires first, the item stops with `publication_permit_expired`. Nothing is pushed.
+- **A removal of the old publisher that takes long.** The report goes out before it, and a next permit that comes meanwhile is not taken and is asked for
+  again. Both are tested on a real database with a stand-in for the arm. No slow removal ran on a cluster.
+- **What a give-back leaves when its removal fails.** On Kubernetes the Secret with the write credential is deleted when the publisher ends, so normally only an ended pod stays. When
+  that delete is refused too, the Secret stays until the next permit, a stop of the item or the release of the build. Nothing else tries again.
+- **An `http` store that loses its IPv4 address after a disk has gone.** The worker looks the address up just before the disk goes, and not later. A build that starts from
+  that one then fails until the address is back.
 - **A corporate proxy.** The line `Upstream none` with an address is tested as text and not with tinyproxy.
 - **The log of the fetch proxy.** That it holds no link is tested with a stand-in for the proxy: the `CONNECT` request line, which is what the proxy logs, has the address and the port only. The
   tunnel then carries the signed `http` request in clear text, so the proxy itself could read it. No test reads the real log.

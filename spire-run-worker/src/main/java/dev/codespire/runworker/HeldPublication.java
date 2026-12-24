@@ -105,12 +105,30 @@ final class HeldPublication {
                 () -> worker.failures.scrubForPublication(held.execution().execution(), held.permit()));
     }
 
-    /** Paid usage and publication evidence are durable before any deletion or send. */
+    /** Paid usage and publication evidence are durable before any send, and {@link #cleanUp} comes after both. */
     private void record(WorkRunStore.Held held, RunResult observed) {
         String id = held.execution().runId();
         RunResult result = isStopped(held) ? worker.cancelledResult(held.execution(), observed) : observed;
         worker.store.terminal(result.withPayer(held.execution().execution().payer()));
-        worker.releasePublished(worker.store.find(id).orElseThrow(), publication);
+    }
+
+    /**
+     * Removes what a publication left in the arm: the unit of a build that was pushed, or the publisher of a permit that was
+     * given back. Call it after the report. The orchestrator waits for that only while the permit lives, and a removal can
+     * take minutes. The build is not in hand any more, so the next permit may come meanwhile: it waits for the lock that a
+     * take-back holds, and a late take-back sees that permit's claim in the row and takes nothing. What stays goes with the
+     * next recovery, the next permit, or the release of the build.
+     */
+    void cleanUp(String id) {
+        try {
+            worker.releasePublished(worker.store.find(id).orElseThrow(), publication);
+            if (publication.takesBackPermits()) {
+                takeBackPublisher(id, worker.unitOf(id));
+            }
+        } catch (RuntimeException left) {
+            LOG.warnf(WithoutText.of(left), "run %s: what its publication left was not removed; a later pass or the next"
+                    + " permit does it", id);
+        }
     }
 
     private boolean isStopped(WorkRunStore.Held held) {
@@ -129,9 +147,10 @@ final class HeldPublication {
 
     /**
      * The build store gave no answer and nothing was pushed: the build waits again, and its next permit tries again. The row
-     * is the decision and is committed first. What the arm still keeps of this permit goes before the next one is claimed.
+     * is the decision. What the arm still keeps of this permit goes after the report ({@link #cleanUp}), and in any case
+     * before the next one is claimed.
      */
-    private Optional<RunResult> givenBack(WorkRunStore.Held held, RunHandle handle, String reason) {
+    private Optional<RunResult> givenBack(WorkRunStore.Held held, String reason) {
         String id = held.execution().runId();
         if (isStopped(held)) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
@@ -143,11 +162,6 @@ final class HeldPublication {
         LOG.warnf("run %s: the build store did not give the build to its publisher (%s); nothing was pushed, and the build"
                 + " waits", id, reason);
         LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
-        try {
-            takeBackPublisher(id, handle);
-        } catch (RuntimeException left) {
-            LOG.warnf(WithoutText.of(left), "run %s: its publisher was not removed; the next permit does it", id);
-        }
         return Optional.empty();
     }
 
@@ -168,7 +182,7 @@ final class HeldPublication {
             return Optional.of(finished(held, null, outcome.blocked()));
         }
         if (outcome.failureCause().filter(NOT_STARTED::equals).isPresent()) {
-            return !publisher.mayStart() && publication.takesBackPermits() ? givenBack(held, handle, NO_LINK)
+            return !publisher.mayStart() && publication.takesBackPermits() ? givenBack(held, NO_LINK)
                     : Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
         if (!end.salvaged()) {
@@ -176,13 +190,13 @@ final class HeldPublication {
             // recoverable until the actual log/exit is observed, even if cancel raced it.
             return Optional.empty();
         }
-        return endedWithoutAPush(held, handle, outcome);
+        return endedWithoutAPush(held, outcome);
     }
 
-    private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, RunHandle handle, PublisherOutcome outcome) {
+    private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, PublisherOutcome outcome) {
         // The last cause: an end that nobody read adds its own after it, and then the publisher may have pushed.
         if (outcome.failureCause().filter(STORE_UNAVAILABLE::equals).isPresent() && publication.takesBackPermits()) {
-            return givenBack(held, handle, outcome.failureDetail());
+            return givenBack(held, outcome.failureDetail());
         }
         return Optional.of(worker.failures.ofPublication(held.execution().execution(), held.permit(),
                 "PUBLISHER_FAILED",

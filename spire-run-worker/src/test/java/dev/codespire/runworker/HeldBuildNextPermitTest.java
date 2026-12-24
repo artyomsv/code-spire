@@ -51,6 +51,21 @@ class HeldBuildNextPermitTest extends HeldBuildCase {
         assertEquals(List.of(), takenBack);
     }
 
+    /** It read the row before it had the lock, and the next permit was claimed meanwhile: that publisher may push. */
+    @Test
+    void aRemovalThatComesLateLeavesTheNextPermitsPublisher() throws Exception {
+        givenBack(permit);
+        Future<?> removal;
+        try (LockHolder holder = new LockHolder(held)) {
+            removal = threads.submit(() -> declined.clearGivenBack(held.runId(), (binding, attempt) -> takenBack.add(attempt)));
+            until(() -> holder.waiting() == 1);
+            execute("UPDATE runworker.work_run SET state='publishing' WHERE run_id=?", held.runId());
+        }
+
+        removal.get(30, TimeUnit.SECONDS);
+        assertEquals(List.of(), takenBack);
+    }
+
     @Test
     void theNextWorkerClearsWhatADeadOneLeft() {
         givenBack(permit);

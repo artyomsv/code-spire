@@ -1,8 +1,6 @@
 package dev.codespire.runworker;
 
-import dev.codespire.objectstore.HostLookup;
 import dev.codespire.objectstore.SignedLink;
-import dev.codespire.objectstore.StoreAddressCheck;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.PublicationRuntime;
@@ -62,9 +60,6 @@ public class StoredReads {
     @Inject
     RunRuntime runtime;
 
-    /** Not final: a test answers for a name. */
-    StoreAddressCheck addresses = new StoreAddressCheck(HostLookup.SYSTEM);
-
     /**
      * How a link is used.
      *
@@ -113,7 +108,7 @@ public class StoredReads {
         Map<String, String> environment = new HashMap<>(init.environment());
         environment.putAll(store);
         environment.put("SPIRE_CHECKPOINT_DIR", CHECKPOINT_PATH);
-        environment.put(StoreLink.ADDRESS, addresses.addressFor(URI.create(store.get(StoreLink.VARIABLE))).getHostAddress());
+        environment.put(StoreLink.ADDRESS, stored.cloneAddress(URI.create(store.get(StoreLink.VARIABLE))).getHostAddress());
         List<Mount> own = init.mounts().stream().filter(mount -> mount.run() == null).toList();
         ContainerSpec clone = new ContainerSpec(init.image(), init.argv(), environment, own, init.entrypoint());
         Set<String> hosts = new HashSet<>(unit.fetchHosts());

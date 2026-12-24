@@ -116,21 +116,24 @@ public class WorkRunWorker {
         Optional<RunHandle> unit=localUnit(request.runId());
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.enterAlone(request.runId()))return;
+        boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
-            if(!new StoredWork(this).isUnanswered(request))claimed(request,publication,unit.orElseThrow());
+            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,publication,unit.orElseThrow());
         } finally {active.leave(request.runId());}
-        flushResults();
+        flushResults(); // Before any removal: the orchestrator waits for the answer only while the permit lives.
+        if(isClaimed)new HeldPublication(this,publication).cleanUp(request.runId());
     }
 
-    private void claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
+    private boolean claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
         HeldPublication held=new HeldPublication(this,publication);
-        if(!held.clearsTheLastPermit(request,unit))return;
+        if(!held.clearsTheLastPermit(request,unit))return false;
         if(!publications.claim(request)) {
             LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
-            return;
+            return false;
         }
         held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
+        return true;
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -163,6 +166,8 @@ public class WorkRunWorker {
             } catch(RuntimeException failure) {
                 LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
             } finally {active.leave(id);}
+            flushResults(); // As in publish: neither a removal nor the next build may hold up an answer.
+            if("publishing".equals(held.state()))new HeldPublication(this,publication).cleanUp(id);
         }
         dropFromDisk(publication);
         for(var held:store.awaitingRelease()) {

@@ -62,7 +62,7 @@ class StoredCloneTest extends StoredReadsCase {
 
     @Test
     void aStoreWhoseNameLeadsNowhereStartsNoClone() {
-        reads.addresses = new StoreAddressCheck(name -> {
+        reads.stored.addresses = new StoreAddressCheck(name -> {
             throw new UnknownHostException(name);
         });
 

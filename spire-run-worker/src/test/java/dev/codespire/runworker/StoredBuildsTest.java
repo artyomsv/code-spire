@@ -5,9 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.objectstore.ObjectStoreException;
+import dev.codespire.objectstore.SignedLink;
+import dev.codespire.objectstore.StoreAddressCheck;
 import dev.codespire.objectstore.StoreFault;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
@@ -31,11 +38,13 @@ class StoredBuildsTest {
     private boolean isWhatTheGateSent = true;
     private RuntimeException readFailure;
     private int read;
+    private String[] storeAddresses = {"10.0.0.5"};
     private final StoredBuilds stored = new StoredBuilds();
 
     @BeforeEach
     void wire() {
         stored.pause = Duration.ZERO;
+        stored.addresses = new StoreAddressCheck(this::lookup);
         stored.objects = new HeldObjects() {
             @Override Optional<HeldObject.Place> confirmed(String runId) {
                 return isConfirmed ? Optional.of(new HeldObject.Place(FakeStoredBuilds.STORE, "TEST-object")) : Optional.empty();
@@ -72,6 +81,11 @@ class StoredBuildsTest {
                 return isPlain;
             }
 
+            @Override SignedLink readLink(UUID storeId, String name, Duration life) {
+                String scheme = isPlain ? "http" : "https";
+                return new SignedLink(URI.create(scheme + "://test-store.example/TEST/" + name), Instant.now().plus(life));
+            }
+
             @Override boolean opens(HeldObject object) {
                 assertEquals(RUN, object.runId());
                 read++;
@@ -81,6 +95,13 @@ class StoredBuildsTest {
                 return isWhatTheGateSent;
             }
         };
+    }
+
+    private InetAddress[] lookup(String host) throws UnknownHostException {
+        if (storeAddresses.length == 0) {
+            throw new UnknownHostException(host);
+        }
+        return Arrays.stream(storeAddresses).map(InetAddress::ofLiteral).toArray(InetAddress[]::new);
     }
 
     /** The claim named an object, and the upload never happened. The store would say "missing", and the disk has the build. */
@@ -170,6 +191,34 @@ class StoredBuildsTest {
 
         assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
         assertEquals(0, read);
+    }
+
+    /** The worker reaches such a store and a build that starts from this one would not. Without the disk it could not start. */
+    @Test
+    void aPlainStoreThatNoCloneCanReachLeavesTheDisk() {
+        isPlain = true;
+        isLinkOver = true;
+        for (String[] found : List.of(new String[] {"fd00::1"}, new String[0])) {
+            storeAddresses = found;
+
+            String logged = LoggedText.of(StoredBuilds.class,
+                    () -> assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ZERO), Arrays.toString(found)));
+
+            assertTrue(logged.contains(found.length == 0 ? "unreachable" : "address_refused"), logged);
+            assertFalse(logged.contains("test-store.example") || logged.contains("fd00"), logged);
+        }
+        assertEquals(0, read, "a whole object is not read for a disk that stays anyway");
+
+        storeAddresses = new String[] {"fd00::1", "10.0.0.5"};
+        assertTrue(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
+    }
+
+    /** With TLS the proxy of the clone looks the name up itself. */
+    @Test
+    void anEncryptedStoreNeedsNoAddressForAClone() {
+        storeAddresses = new String[] {"fd00::1"};
+
+        assertTrue(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
     }
 
     @Test

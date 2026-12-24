@@ -29,15 +29,18 @@ public class DeclinedPermits {
 
     private static final int BATCH = 20;
 
-    /** For {@link #clearGivenBack}: whoever keeps the build longer makes this permit wait for the next one. */
-    private static final Duration CLEAR_WAIT = Duration.ofSeconds(30);
-
     /** A permit that was given back: its build waits, and the arm may still have its publisher. */
     private record GivenBack(PublicationKey binding, UUID permit) {
     }
 
     @Inject
     DataSource dataSource;
+
+    /**
+     * How long {@link #clearGivenBack} waits for the build. A permit that finds a longer removal at work is not taken, and
+     * the orchestrator sends another. Not final: a test waits less.
+     */
+    Duration clearWait = Duration.ofSeconds(30);
 
     /**
      * Written under the build's lock, like the claim of a permit, so of one permit only one of the two happens.
@@ -125,10 +128,10 @@ public class DeclinedPermits {
         }
     }
 
-    private static void clearLocked(Connection c, String runId, BiConsumer<PublicationKey, UUID> takeBack)
+    private void clearLocked(Connection c, String runId, BiConsumer<PublicationKey, UUID> takeBack)
             throws SQLException {
         try {
-            HeldBuildRows.limitLockWaits(c, CLEAR_WAIT);
+            HeldBuildRows.limitLockWaits(c, clearWait);
             HeldBuildRows.lock(c, runId);
             givenBackOf(c, runId).ifPresent(left -> takeBack.accept(left.binding(), left.permit()));
         } finally {

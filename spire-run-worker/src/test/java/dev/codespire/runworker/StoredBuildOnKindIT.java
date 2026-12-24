@@ -85,7 +85,9 @@ class StoredBuildOnKindIT extends BuildStoreKindCase {
         RunCommand.PublishWorkRun permit = new RunCommand.PublishWorkRun(RUN, new WorkPublicationPermit(build.work(), DELIVERY,
                 ready.head(), now.minusSeconds(1), now.plusSeconds(seconds), List.of()), scm(RUN));
         WorkRunStore.Held held = held(permit);
-        new HeldPublication(publisher(held), arm).publish(held, unitOf(RUN));
+        HeldPublication publication = new HeldPublication(publisher(held), arm);
+        publication.publish(held, unitOf(RUN));
+        publication.cleanUp(RUN);
     }
 
     private WorkRunStore.Held held(RunCommand.PublishWorkRun permit) {

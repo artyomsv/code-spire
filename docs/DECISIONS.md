@@ -97,7 +97,7 @@ everything reads it" above.
 - **With an `http` store the size is not enough.** Somebody on the network path can read the PUT link and replace the object with one of the same size. So
   the disk goes only when both hold: the link has ended, with 15 minutes for clocks that differ, and after that the worker has read the whole object
   and opened it with the key of the build. The cipher authenticates, so what opens is what was sent. The price is a disk that stays 45 minutes
-  or more. What is left: a store checks the link when an upload starts, so an upload that began in time and is still being sent after the 15 minutes can replace the only copy.
+  or more. The disk also stays when the store has no address that a clone could use: over `http` that is an IPv4 address, and the other readers need none. What is left: a store checks the link when an upload starts, so an upload that began in time and is still being sent after the 15 minutes can replace the only copy.
   Only `https` closes that. Rejected: a digest beside the size (while the link lives, somebody can replace the object after it was checked), `If-None-Match` (not every store obeys it) and the ETag (it is not the same thing at every store).
 - **A link is made for one container, just before it starts.** The saved unit has none. It is not in a command, in a row or in a log.
 - **A clone reads through its fetch proxy.** Pod U can open nothing else and can look up no name. So for an `http` link the run worker looks the store up,
@@ -106,9 +106,10 @@ everything reads it" above.
   name: the proxy looks the name up, and the certificate proves the store.
 - **A publisher that could not read the store gives its permit back.** It says `STORE_UNAVAILABLE` before any push
   and exits with 1. (Exit code 3 with `CHECKPOINT_MISSING` is a 404: the build is lost.) The worker decides by the cause. The order is:
-  first the row goes from `publishing` to `ready` and the report is owed, in one transaction; then the arm forgets the permit; then its pod
-  goes; then the report is sent, so no new permit finds the build in use. When the arm could not forget the permit, or the worker died before that, the next
-  permit does it before it is claimed. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it. A publisher
+  first the row goes from `publishing` to `ready` and the report is owed, in one transaction; then the worker lets go of the build and sends the report; then the
+  arm forgets the permit and removes its pod, under the lock of the build. The report does not wait for the removal: the orchestrator takes it only while the
+  permit lives. A next permit that comes during the removal waits up to 30 s for the lock, and is then not taken and asked for again. When the arm could not
+  forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it. A publisher
   whose end nobody could read may have pushed. Its permit is never given back, and it is never made twice.
 - **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
   leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
