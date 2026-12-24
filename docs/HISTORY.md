@@ -4876,7 +4876,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V181 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626, artyomsv/code-spire#678). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V182 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626, artyomsv/code-spire#678, artyomsv/code-spire#676). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4896,7 +4896,7 @@ reading the code of both versions.
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V181 and the run worker V10. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V182 and the run worker V10. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker. With defaults, a check becomes eligible for
@@ -4913,6 +4913,7 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
   away longer than the broker keeps its place. A check that is too old is not begun, and anything that ran is refused as before. To
   stop an old `/fix` or manual run, cancel it, also before the worker is up: the updated orchestrator stores the cancel and sends it again. A cancel that was asked for before this update is not stored, so ask once more.
 - **V181 only adds:** the table `run_cancel` and two columns. An older orchestrator beside the new one sends a cancel once and stores nothing, and a check that it sends has no end of its own.
+- **V182 only adds** a trigger.
   Then the time of its message counts, as before. A run worker of an older version works with it too.
 - **A cancelled `/fix` counts for the two caps,** unless its run worker says that it never began. Older workers do not say it, and the runs from before the update stay counted.
 - **To go back to an older orchestrator,** nothing must be undone. A cancel that is still stored is then not sent again.
@@ -5275,4 +5276,4 @@ between two tries breaks it.
 
 **Upgrade:** roll the run worker for the second repair. `V182` runs by itself.
 
-**Merge order.** V181 belongs to artyomsv/code-spire#744 and must be merged first. Flyway runs without out-of-order: a database that ran V182 refuses to start when V181 arrives later.
+**Merge order.** V181 is on master with artyomsv/code-spire#744. V182 comes after it, and Flyway runs without out-of-order: a change that merges after this one takes a number above V182.

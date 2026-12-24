@@ -4,7 +4,7 @@ A finished factory build that waits for a person or a check can be kept in an S3
 live proof of artyomsv/code-spire#676, the last task of part 3 of artyomsv/code-spire#666 (ADR-053).
 
 The checks ran on 2026-12-24, 16:58 to 20:46 UTC, on the operator's machine, on Kubernetes and on Docker. **They found two faults.** Both are
-repaired and were seen working in the same run. Their tests had not run in CI when this record was written.
+repaired and were seen working in the same run. Their tests ran in CI later, and each guard of the repairs was checked by mutation.
 
 **No cloud store and no public store was tested.** The operator chose a local MinIO in place of the planned step on the home cluster with a public
 TLS store. "TLS" below means a certificate of a test authority that was put into the images of the test.
