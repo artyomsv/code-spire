@@ -384,6 +384,9 @@ mp:
       run-commands-in:
         # A disabled channel is never subscribed, so this worker is no member of the build lane's group (BuildLane).
         enabled: ${spire.run.build-lane}
+        # WorkPartitions. By name: a listener that is found by the group's id is left out in silence when it is missing.
+        consumer-rebalance-listener:
+          name: run-commands
         connector: smallrye-kafka
         topic: cs.run-commands
         group:
@@ -515,7 +518,8 @@ mp:
         dead-letter-queue:
           topic: cs.dlq
     outgoing:
-      # How many factory runs this worker takes at once, at start, every 30 s, and 0 when it stops.
+      # How many factory runs this worker takes at once, which ones it has and which partitions it reads: at start, every
+      # 30 s, at each change, and with 0 when it stops.
       run-worker-status-out:
         connector: smallrye-kafka
         topic: cs.run-worker-status

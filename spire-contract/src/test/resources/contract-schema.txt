@@ -193,7 +193,7 @@ Limit(source: java.lang.String, resource: java.lang.String, limit: long, remaini
 Refusal(source: java.lang.String, resource: java.lang.String, refusedAt: java.time.Instant, retryAfterSeconds: java.lang.Integer, resetAt: java.time.Instant)
 
 # RunWorkerStatus
-RunWorkerStatus(workerId: java.lang.String, arm: java.lang.String, buildSlots: java.lang.Integer, sequence: long, at: java.time.Instant)
+RunWorkerStatus(workerId: java.lang.String, arm: java.lang.String, buildSlots: java.lang.Integer, sequence: long, at: java.time.Instant, partitions: java.util.List<java.lang.Integer>, holds: java.util.List<java.lang.String>, stopped: java.lang.Boolean)
 
 # SealedBuildStore
 SealedBuildStore(id: java.util.UUID, revision: long, connection: java.lang.String)
