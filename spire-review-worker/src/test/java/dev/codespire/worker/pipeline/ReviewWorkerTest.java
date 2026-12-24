@@ -401,7 +401,7 @@ class ReviewWorkerTest {
     }
 
     private static final String HEADER = "### Code Spire review (`" + COMMIT + "`)";
-    private static final String RUN_MARKER = " <!-- code-spire-run:run-2 -->";
+    private static final String RUN_MARKER = " <!-- code-spire-run:run-2 --> <!-- code-spire-part:1 -->";
 
     @Test
     void aReRunPostsANewReviewBesideTheEarlierRunsReview() {
@@ -442,20 +442,72 @@ class ReviewWorkerTest {
     }
 
     @Test
-    void aCrashAfterABodyOnlyPostFallsBackToInline() {
-        // The first attempt took the D7 ladder (a body-only review) and died before the mark. The
-        // redelivery finds that review with no inline comment for the finding: the finding is posted
-        // one by one, not reported as failed, and the body is updated as the ladder would have done.
+    void missingThreadsDoNotProveAnAnchorRejection() {
         sink.nativeReviews = true;
-        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
-        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
-        worker.postComments(nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true));
+        var command = nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, false)
+                .withRunToken("run-2");
+        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.COMMENT, Map.of()));
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        sink.foundReview = Optional.empty();
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertTrue(sink.calls.isEmpty());
+        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.COMMENT, Map.of(KEY_A2, "c-9")));
+        worker.postComments(command);
+        assertEquals(List.of("dismiss"), sink.calls);
+        assertEquals("c-9", lastCommentsPosted().inline().getFirst().threadRef());
+    }
 
-        assertTrue(sink.reviewPosts.isEmpty(), "the found review is reused");
-        assertEquals(List.of("inline", "body"), sink.calls);
+    @Test
+    void aLostReviewResponseAndFinalAcknowledgementReplayOneReceipt() {
+        sink.nativeReviews = true;
+        sink.loseResponse = true;
+        var verdict = new FindingVerdict("t-1", "src/A.java", 1, FindingVerdict.Status.STILL_OPEN, "TEST");
+        var command = new PostComments(REVIEW_ID, REPO, 9, COMMIT,
+                postCommand(List.of(finding("src/A.java", 2))).findings(), "TEST-secret", List.of(verdict), null)
+                .withVerdict(ReviewVerdict.APPROVE, ReviewVerdict.APPROVE, true).withRunToken("run-2");
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertTrue(sink.repliedThreads.isEmpty());
+        ResultsEmitter normal = worker.results;
+        worker.results = new ResultsEmitter() {
+            @Override public void emit(IntegrationEvent event) {
+                emitted.add(event);
+                throw new IllegalStateException("lost ack");
+            }
+        };
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> worker.postComments(command));
+        CommentsPosted accepted = lastCommentsPosted();
+        worker.results = normal;
+        worker.postComments(command);
+        assertEquals(accepted, lastCommentsPosted());
+        assertEquals("c-101", accepted.inline().getFirst().threadRef());
+        assertEquals(List.of("t-1"), sink.repliedThreads);
+        assertEquals(1, sink.reviewPosts.size());
+        assertFalse(idempotency.parts.get(ReviewPart.primary(command)).contains("TEST-secret"));
+        worker.postComments(command.withRunToken("run-3"));
+        assertEquals(2, sink.reviewPosts.size());
         assertEquals(1, lastCommentsPosted().inline().size());
-        assertEquals("c-100", lastCommentsPosted().inline().getFirst().threadRef());
-        assertFalse(sink.updatedReviewBodies.getFirst().contains("Could not be posted inline"), "nothing failed");
+        worker.postComments(command);
+        assertEquals(accepted, lastCommentsPosted());
+        assertEquals(2, sink.reviewPosts.size());
+    }
+
+    @Test
+    void aLostFallbackResponseIsReadBackBeforeAnySecondInline() {
+        sink.nativeReviews = true;
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.loseInline = true;
+        var command = nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true)
+                .withRunToken("run-2");
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertTrue(sink.updatedReviewBodies.isEmpty());
+        worker.postComments(command);
+        worker.postComments(command);
+        assertEquals("c-101", lastCommentsPosted().inline().getFirst().threadRef());
+        assertEquals(List.of("review", "inline", "body"), sink.calls);
     }
 
     @Test
@@ -593,8 +645,7 @@ class ReviewWorkerTest {
     @Test
     void aPostedFindingShowsItsFailureScenario() {
         sink.nativeReviews = true;
-        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
-        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
         Finding finding = new Finding("src/A.java", new LineRange(2, 2), Severity.MAJOR, FindingCategory.CORRECTNESS,
                 "TEST divides by the count", null, null, "TEST an empty list gives a count of 0");
         worker.postComments(nativeCommand(List.of(finding), ReviewVerdict.APPROVE, true));
@@ -607,8 +658,7 @@ class ReviewWorkerTest {
     @Test
     void aSharedCommentOnTheFallbackIsEscapedWhole() {
         sink.nativeReviews = true;
-        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
-        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
         Finding opens = new Finding("src/A.java", new LineRange(2, 2), Severity.INFO, "TEST zero\n~~~", null);
         Finding closes = new Finding("src/A.java", new LineRange(2, 2), Severity.INFO,
                 "TEST one\n~~~\n<b>TEST HTML</b>", null);
@@ -627,8 +677,7 @@ class ReviewWorkerTest {
     @Test
     void theInlineFallbackCarriesEveryFindingAtTheAnchor() {
         sink.nativeReviews = true;
-        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
-        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
         Finding second = new Finding("src/A.java", new LineRange(2, 2), Severity.INFO, "TEST-second concern", null);
         worker.postComments(nativeCommand(List.of(finding("src/A.java", 2), second), ReviewVerdict.APPROVE, true));
         assertEquals(1, sink.inlineBodies.size(), "one inline post for the anchor");
@@ -651,16 +700,15 @@ class ReviewWorkerTest {
     }
 
     @Test
-    void aRedeliveryAfterADowngradedPostReportsTheAcceptedVerdict() {
+    void aDowngradedMarkWithoutThreadReceiptsStaysUnsettled() {
         // The first attempt asked APPROVE, the forge refused it (own pull request), COMMENT was accepted, and
         // the attempt died after the mark. The look-up misses: the mark, not the command, says what stands.
         sink.nativeReviews = true;
         idempotency.markPosted(REVIEW_ID, COMMIT, "REVIEW", "review:rv-9:COMMENT");
         worker.postComments(nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true));
         assertTrue(sink.reviewPosts.isEmpty(), "the REVIEW claim is honoured");
-        assertEquals(ReviewVerdict.COMMENT, lastCommentsPosted().postedVerdict(), "what GitHub accepted, not what was asked");
-        assertTrue(sink.updatedReviewBodies.getFirst().contains("**Verdict:** approve"),
-                "the body update keeps the verdict line a COMMENT review owes: " + sink.updatedReviewBodies.getFirst());
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertTrue(sink.updatedReviewBodies.isEmpty());
     }
 
     @Test
@@ -1512,6 +1560,8 @@ class ReviewWorkerTest {
 
         /** The native path answers (true) or stays the port default, empty (false). */
         boolean nativeReviews;
+        boolean loseResponse;
+        boolean loseInline;
         final List<ReviewSubmission> reviewPosts = new ArrayList<>();
         /** Thrown by successive postReview calls, first in first out; a successful call records instead. */
         final Deque<RuntimeException> reviewFailures = new ArrayDeque<>();
@@ -1551,6 +1601,12 @@ class ReviewWorkerTest {
             Map<String, String> threads = new HashMap<>();
             for (ReviewSubmission.InlineComment comment : review.comments()) {
                 threads.putIfAbsent(comment.anchor().anchorKey(), "c-" + ids++);
+            }
+            if (loseResponse) {
+                loseResponse = false;
+                foundReviewBody = review.bodyMd();
+                foundReview = Optional.of(new PostedReview(id, review.verdict(), threads, "https://forge.example.test/TEST/" + id));
+                throw new BitbucketApiException(503, "POST", "/reviews");
             }
             return Optional.of(new PostedReview(id, review.verdict(), threads, "https://forge.example.test/TEST/" + id));
         }
@@ -1593,7 +1649,17 @@ class ReviewWorkerTest {
             String id = "c-" + ids++;
             inlinePosts.add(id);
             inlineBodies.add(bodyMd);
+            if (loseInline) {
+                loseInline = false;
+                throw new BitbucketApiException(503, "POST", "/comments");
+            }
             return new CommentRef(id, new ThreadRef(id), CommentKind.INLINE);
+        }
+
+        @Override
+        public Optional<String> findInline(RepoRef repo, long prId, String head, InlineAnchor anchor, String marker) {
+            assertEquals(marker, inlineBodies.getFirst().lines().findFirst().orElseThrow());
+            return Optional.of(inlinePosts.getFirst());
         }
 
         @Override

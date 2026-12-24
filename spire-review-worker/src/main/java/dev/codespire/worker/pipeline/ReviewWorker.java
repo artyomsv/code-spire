@@ -271,74 +271,84 @@ public class ReviewWorker {
     }
 
     public void postComments(PostComments command) {
+        CommentsPosted result;
         try {
-            WorkerScmClients.Clients clients = scm.forCommand(command);
-            DiffSource diffSource = clients.diff();
-            CommentSink commentSink = clients.comments();
-            PullRequest pr = diffSource.fetchPullRequest(command.repo(), command.prId());
-            if (!Commits.matches(pr.headCommit(), command.commit())) {
-                LOG.infof("Abandoning PostComments for %s: PR head moved past %s",
-                        command.reviewId(), command.commit());
-                return;
+            if (command.assessment() == null) {
+                result = deliver(command, null);
+            } else {
+                ReviewPartStore store = idempotency.parts();
+                ReviewPartStore.Key key = ReviewPart.primary(command);
+                result = store.exclusive(key, () -> {
+                    ReviewPart part = new ReviewPart(mapper, store, key);
+                    return part.receipt.result != null ? part.receipt.result : deliver(command, part);
+                });
             }
-            // The target head this review saw, so the next round knows whether the base moved back (PR #535).
-            new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
-            // Anchors are resolved against the diff — one more idempotent GET.
-            Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
-            ReviewResult review = command.findings();
-            Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
-
-            // Reconciliation (ADR-019): reply into (and where supported, resolve) each
-            // verdict's existing thread BEFORE posting genuinely new findings. Idempotent
-            // per-thread, so redelivery reconstructs outcomes from the claim map for free.
-            List<CommentsPosted.ThreadOutcome> outcomes = actOnVerdicts(commentSink, command);
-
-            // Fix 1: one budget per message, shared across every finding's retry loop.
-            BackoffBudget backoffBudget = new BackoffBudget(rateLimitBudgetSeconds);
-            if (command.assessment() != null) {
-                NativeReviewPost.Rendering rendering = new NativeReviewPost.Rendering(
-                        (unanchored, failed) -> renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
-                                + DeclinedSection.after(command),
-                        this::renderInline,
-                        (anchor, body) -> {
-                            CommentRef ref = postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
-                            pace();
-                            return ref;
-                        });
-                Optional<NativeReviewPost.Outcome> nativeOutcome = new NativeReviewPost(
-                        new NativeReviewPost.Ports(idempotency, commentSink, rendering), command, diff).run();
-                if (nativeOutcome.isPresent()) {
-                    NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
-                    List<CommentsPosted.PostedInline> posted = new ArrayList<>(outcome.inline());
-                    InlineRecovery.recover(previouslyPosted, posted);
-                    results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                            NativeReviewPost.REF_PREFIX + outcome.reviewRef(), posted, outcomes)
-                            .withPostedReview(outcome.postedVerdict(), outcome.reviewRef(), outcome.reviewUrl())
-                            .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
-                            .withRunToken(command.runToken()));
-                    return;
-                }
-            }
-
-            List<CommentsPosted.PostedInline> posted = new ArrayList<>();
-            List<Finding> unanchored = new ArrayList<>();
-            List<Finding> failed = new ArrayList<>();
-            for (Finding finding : review.findings()) {
-                postOneInline(commentSink, command, diff, finding, posted, unanchored, failed, backoffBudget);
-            }
-
-            String summaryThreadRef = postSummary(commentSink, command, review, unanchored, failed);
-            if (summaryThreadRef == null) {
-                return; // summary failure already emitted ReviewFailed
-            }
-            InlineRecovery.recover(previouslyPosted, posted);
-            results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                    summaryThreadRef, posted, outcomes).withRunToken(command.runToken()));
         } catch (RuntimeException e) {
-            Throwable cause = WorkerFailures.unwrap(e);
             LOG.warnf("PostComments failed for %s", command.reviewId());
-            emitPostCommentsFailed(command, cause);
+            emitPostCommentsFailed(command, WorkerFailures.unwrap(e));
+            return;
         }
+        // A broker failure is not a forge refusal. Redelivery reconstructs the same settled event.
+        if (result != null) results.emit(result);
+    }
+
+    private CommentsPosted deliver(PostComments command, ReviewPart part) {
+        WorkerScmClients.Clients clients = scm.forCommand(command);
+        DiffSource diffSource = clients.diff();
+        CommentSink commentSink = clients.comments();
+        PullRequest pr = diffSource.fetchPullRequest(command.repo(), command.prId());
+        if (!Commits.matches(pr.headCommit(), command.commit())) {
+            LOG.infof("Abandoning PostComments for %s: PR head moved past %s",
+                    command.reviewId(), command.commit());
+            return null;
+        }
+        // The target head this review saw, so the next round knows whether the base moved back (PR #535).
+        new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
+        // Anchors are resolved against the diff — one more idempotent GET.
+        Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
+        ReviewResult review = command.findings();
+        // Fix 1: one budget per message, shared across every finding's retry loop.
+        BackoffBudget backoffBudget = new BackoffBudget(rateLimitBudgetSeconds);
+        if (command.assessment() != null) {
+            NativeReviewPost.Rendering rendering = new NativeReviewPost.Rendering(
+                    (unanchored, failed) -> renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
+                            + DeclinedSection.after(command),
+                    this::renderInline,
+                    (anchor, body) -> {
+                        CommentRef ref = postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
+                        pace();
+                        return ref;
+                    });
+            Optional<NativeReviewPost.Outcome> nativeOutcome = new NativeReviewPost(
+                    new NativeReviewPost.Ports(idempotency, commentSink, rendering, part), command, diff).run();
+            if (nativeOutcome.isPresent()) {
+                NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
+                part.receipt.result = new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
+                        NativeReviewPost.REF_PREFIX + outcome.reviewRef(), outcome.inline(), actOnVerdicts(commentSink, command))
+                        .withPostedReview(outcome.postedVerdict(), outcome.reviewRef(), outcome.reviewUrl())
+                        .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
+                        .withRunToken(command.runToken());
+                part.save();
+                return part.receipt.result;
+            }
+        }
+
+        Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
+        List<CommentsPosted.ThreadOutcome> outcomes = actOnVerdicts(commentSink, command);
+        List<CommentsPosted.PostedInline> posted = new ArrayList<>();
+        List<Finding> unanchored = new ArrayList<>();
+        List<Finding> failed = new ArrayList<>();
+        for (Finding finding : review.findings()) {
+            postOneInline(commentSink, command, diff, finding, posted, unanchored, failed, backoffBudget);
+        }
+
+        String summaryThreadRef = postSummary(commentSink, command, review, unanchored, failed);
+        if (summaryThreadRef == null) {
+            return null; // summary failure already emitted ReviewFailed
+        }
+        InlineRecovery.recover(previouslyPosted, posted);
+        return new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
+                summaryThreadRef, posted, outcomes).withRunToken(command.runToken());
     }
 
     /** A PostComments, or its summary, that failed on its one attempt. */
@@ -381,7 +391,7 @@ public class ReviewWorker {
         boolean resolvedByBot = false;
         boolean humanResolved = false;
         if (closing) {
-            String resolveKey = "resolve:" + verdict.threadRef();
+            String resolveKey = "resolve:" + runPrefix(command) + verdict.threadRef();
             switch (idempotency.claim(command.reviewId(), command.commit(), resolveKey)) {
                 case CommentIdempotencyStore.Claim.AlreadyPosted a -> {
                     resolvedByBot = "bot".equals(a.postedRef());
@@ -413,8 +423,12 @@ public class ReviewWorker {
         }
     }
 
+    private static String runPrefix(PostComments command) {
+        return command.runToken() == null ? "" : command.runToken() + ":";
+    }
+
     private String postReply(CommentSink sink, PostComments command, ThreadRef thread, FindingVerdict verdict) {
-        String replyKey = "reply:" + thread.value();
+        String replyKey = "reply:" + runPrefix(command) + thread.value();
         switch (idempotency.claim(command.reviewId(), command.commit(), replyKey)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 return already.postedRef();

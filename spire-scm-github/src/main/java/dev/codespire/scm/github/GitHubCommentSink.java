@@ -79,6 +79,11 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
     }
 
     @Override
+    public Optional<String> findInline(RepoRef repo, long prId, String headCommit, InlineAnchor anchor, String marker) {
+        return reviews.findInline(repo, prId, headCommit, anchor, marker, botLogin());
+    }
+
+    @Override
     public Optional<PostedReview> postReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
         return Optional.of(reviews.post(repo, prId, headCommit, review));
     }

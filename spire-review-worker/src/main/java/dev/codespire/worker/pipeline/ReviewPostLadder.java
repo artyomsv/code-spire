@@ -29,31 +29,38 @@ final class ReviewPostLadder {
     private final CommentSink sink;
     private final PostComments command;
     private final Submissions submissions;
+    private final ReviewPart part;
     private ReviewVerdict posting;
     private List<InlineComment> comments = List.of();
     private boolean refused;
     private boolean bodyOnly;
 
-    ReviewPostLadder(CommentSink sink, PostComments command, Submissions submissions) {
+    ReviewPostLadder(CommentSink sink, PostComments command, Submissions submissions, ReviewPart part) {
         this.sink = sink;
         this.command = command;
         this.submissions = submissions;
-        this.posting = command.verdict();
+        this.part = part;
+        posting = part.receipt.posting;
+        refused = posting != command.verdict();
+        bodyOnly = part.receipt.bodyOnly;
     }
 
     /** @return null when the forge has no native review */
-    NativeReviewPost.Posted post(List<InlineComment> fullComments) {
-        comments = fullComments;
+    PostedReview post(List<InlineComment> fullComments) {
+        comments = bodyOnly ? List.of() : fullComments;
         for (int attempt = 1; attempt <= MAX_POST_ATTEMPTS; attempt++) {
             try {
                 Optional<PostedReview> posted = sink.postReview(command.repo(), command.prId(), command.commit(),
                         submissions.submission(posting, comments));
-                return posted.map(review -> new NativeReviewPost.Posted(review, bodyOnly)).orElse(null);
+                return posted.orElse(null);
             } catch (CommentSink.ReviewVerdictRefused e) {
                 stepDownToComment(e);
             } catch (CommentSink.ReviewAnchorRejected e) {
                 stepDownToBodyOnly(e);
             }
+            part.receipt.posting = posting;
+            part.receipt.bodyOnly = bodyOnly;
+            part.save();
         }
         throw new IllegalStateException("review post attempts exhausted for " + command.reviewId());
     }
