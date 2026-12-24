@@ -35,8 +35,8 @@ final class UnstartedPublication {
         if (publication.unitOutlivesItsWork() || !held.permit().permit().expiresAt().isBefore(staleBefore)) {
             return;
         }
-        RunResult result = worker.failures.of(held.execution().execution(), "PUBLISHER_FAILED", OVER)
-                .withUsage(held.ready().tokenUsage()).withPayer(held.execution().execution().payer());
+        RunResult result = PushFacts.of(worker.failures.of(held.execution().execution(), "PUBLISHER_FAILED", OVER)
+                .withUsage(held.ready().tokenUsage()).withPayer(held.execution().execution().payer()), false);
         byte[] sealed = worker.store.encode(result.runId(), "final", result);
         if (worker.places.endsUnstarted(held.permit(), sealed, staleBefore)) {
             LOG.warnf("run %s: its build is gone and its permit ended before a publisher was started; its publication is over",

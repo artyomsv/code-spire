@@ -60,6 +60,7 @@ class UnstartedPublicationTest extends HeldBuildCase {
 
         assertEquals("finished", rowOf(held).state());
         assertEquals("PUBLISHER_FAILED", failureOf(held).cause());
+        assertEquals(Boolean.FALSE, failureOf(held).facts().pushed(), "no publisher was started, so a person may be told that");
         assertEquals(Map.of("INPUT", 7L), failureOf(held).tokenUsage(), "the build was paid for");
         assertEquals(List.of(), fixture.runtime.mayBeMade, "no publisher was asked for");
         assertTrue(fixture.reported.stream().anyMatch(
