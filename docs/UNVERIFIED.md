@@ -66,7 +66,7 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.
 - **A publisher image that was pruned.** The pull happens after the permit is claimed and can take longer than the permit lives. The delivery then ends as an expired permit, and the item stops. Nothing prevents this.
 - **A build whose containers and networks were all pruned during a delivery.** When its publisher was started, the end is reported as `PUBLICATION_UNKNOWN`. This is tested with a stand-in for
-  the arm. When it was not started, the row stays in the run worker's table as `publishing` and the orchestrator ends the delivery when the permit ends.
+  the arm. When it was not started, the orchestrator ends the delivery when the permit ends, and the run worker ends its row after the stale time.
 
 **What would settle it.** One work item on the local Docker stack with S3 selected and several plan steps, with the run worker killed once during a delivery and the store stopped once.
 
@@ -659,10 +659,12 @@ answer of the database is a stand-in.
 
 **What is open.**
 - **Two workers never ran live,** not on Kubernetes and not on Docker, and not with two real processes.
-- **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it removes anything, before it makes anything and
-  at each look at a pod. When it freezes inside the removal of old objects, or between an answer and the next call, it can still
-  remove or make one object of a check that another worker has ended by then. That check ends as "could not run". A check that another worker started
-  on the same build can be hit the same way.
+- **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it makes anything, before each start and at each look
+  at a pod, and it removes only what is its own. When it freezes between an answer and the next call, it can still make objects of a check that another
+  worker has ended by then: a claim, a policy, a Secret with the forge credential and a pod that cannot start, or a volume and a container that is not
+  started. A web proxy, which holds no forge credential, can even start. The worker removes all of it when it goes on. When it dies
+  first, it stays until the release of the build, on Kubernetes also until the next delivery. There is no fence in the API of Kubernetes or Docker for this.
+- **A check that nobody can end** (every run worker has the build lane off) is stopped after 2 hours of silence. Tested on the database only.
 - **A worker that gives its check up while it stops** does so on an interrupted thread. That was tested with the test application only. When it
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still

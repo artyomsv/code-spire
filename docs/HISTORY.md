@@ -4853,8 +4853,9 @@ reading the code of both versions.
 5. **Check, then allow work again.** The orchestrator logged V175 and the run worker V10. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
-**A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker: after up to 10 minutes and not after 5 seconds
-(`SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`). A new worker cannot know at once that the old one is dead.
+**A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker. With defaults, a check becomes eligible for
+recovery ten minutes after its last heartbeat (`SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`). The next available recovery pass removes its resources and reports the
+outcome. Before, that took 5 seconds. A new worker cannot know at once that the old one is dead.
 - The check keeps its place among the build slots for that time. With one slot the line waits.
 - A retry or a next step from that build fails with `RUNTIME_UNAVAILABLE` and the detail `held_build_in_use`, and it is not delivered.
 - After a normal stop, an update for example, it is reported within seconds.

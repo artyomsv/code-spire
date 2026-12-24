@@ -435,7 +435,8 @@ do not harm each other's checks and publications. A second one adds no speed yet
   renews it. A worker ends its own checks, and those of an owner that was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
   conditional update that makes it the owner. A worker that stops gives its checks up, so the next one ends them at once.
 - **The watchdog asks the database and not its own memory.** It takes the lock of the held build, looks for a user in any worker, and stops the
-  build while it has the lock. A check or a publication that is claimed meanwhile waits for the end of that stop.
+  build while it has the lock. A check or a publication that is claimed meanwhile waits for the end of that stop. A silent check counts as used until
+  a worker took it over, or for 12 stale times when no worker does.
 - **Rejected: a table of workers.** A second row about the same process can disagree with the first, and a missing row could mean a dead worker
   or one that did not write it yet.
 

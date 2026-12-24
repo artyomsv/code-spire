@@ -859,8 +859,9 @@ remembers what its publisher did. A worker that finds a publication that has not
 A row that an older run worker claimed has no `permit_issued_at`. It counts as `DISK` with the mark set, because nobody knows whether its publisher started.
 With Disk selected the table is the same: the mark writes `DISK` into the row.
 When a build has neither a container nor a network left and no store has it, no list of the daemon names it. A row with the mark is then looked at by its
-run id, so its end is still reported (`HeldUnits.recoverable`). A row without the mark is left: nothing was started, and the orchestrator ends the delivery
-when the permit ends.
+run id, so its end is still reported (`HeldUnits.recoverable`). In a row without the mark nothing was started, and the orchestrator ends the delivery
+when the permit ends. When the permit ended longer ago than the stale time and no living worker has the lease, the run worker ends the row as
+`PUBLISHER_FAILED` (`UnstartedPublication`), and the retention can release what is left. A mark that comes at the same moment wins or finds the row ended.
 
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
@@ -898,7 +899,11 @@ does not cancel a build that somebody checks.
 and those whose owner was silent for longer than `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` (600). It first makes itself the owner with one
 conditional update, so of two workers one ends the check. An owner that lost its row makes nothing more and drops its result. A worker that
 stops gives its checks up, and the next pass of any worker ends them. The watchdog takes the lock of the held build, and stops the build only when no worker
-checks or publishes it (`HeldStops`). A claim that comes meanwhile waits.
+checks or publishes it (`HeldStops`). A claim that comes meanwhile waits. A silent check counts as in use until a worker took it over and answered for it. A
+worker with the build lane off takes none over. So when a check was silent for 12 times the stale time (2 hours), the watchdog of any worker may stop it.
+
+An attempt removes only its own objects before it starts. It asks for its row before it makes anything, and again when its claim (Kubernetes) or its container
+(Docker) exists and nothing with a credential has started. Whoever takes the check over removes that claim or container, and without it nothing starts.
 
 Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no speed
 yet: the topic has one partition, and nobody ran two of them live.
