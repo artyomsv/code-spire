@@ -13,8 +13,13 @@ final class FixSetupFixtures {
     }
 
     static BuildDefaults.Defaults build(String harness, String effort, String payWith) {
+        return build(harness, effort, payWith, null);
+    }
+
+    /** @param toolchain the listed agent image the setup names, or null for the harness's own */
+    static BuildDefaults.Defaults build(String harness, String effort, String payWith, String toolchain) {
         return new BuildDefaults.Defaults(3, "main", harness, "TEST-model", effort, payWith, List.of(),
-                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED);
+                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED, toolchain);
     }
 
     static FixSetup.Repository repository(UUID id) {

@@ -276,6 +276,95 @@ that path before the first `:` of the command. A remote daemon (`SPIRE_RUN_DOCKE
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
 
+### Builds that compile Java
+
+The harness's own agent image holds Node and git and no JDK. So by default an agent writes Java that it cannot compile, and a check
+command such as `./gradlew test` ends with `tool_missing` or a failure. The image `spire-agent-codex-java25` is the same agent with
+JDK 25, `curl` and `unzip`. Gradle and Maven are not in it: the repository's own wrapper (`./gradlew`, `./mvnw`) downloads the version
+the repository names. **No live build has run in this image yet** (docs/UNVERIFIED.md, "The Java agent image").
+
+**1. List the image.** A repository can choose only a name that the deployment lists. Nobody can type an image reference in the
+dashboard, because the image runs beside the factory's credentials.
+
+| | Setting |
+|---|---|
+| Docker (`deploy/.env`) | `SPIRE_FACTORY_TOOLCHAIN_IMAGES=codex/java25=ghcr.io/artyomsv/spire-agent-codex-java25:<version>`. Built here: `./deploy/agent/build-codex-java25.sh`, then `codex/java25=spire-agent-codex-java25:latest` |
+| Kubernetes | Listed by default when the chart deploys the run worker: `factory.toolchainImages.codex.java25`. `null` takes it off the list |
+
+You can list your own image too, for another toolchain: `harness/name=image`, with commas between entries. It must hold the same
+harness and satisfy `docs/factory/AGENT-IMAGE-CONTRACT.md`.
+
+**2. Choose it.** Repositories → Factory → How it builds → Agent image. The choice is part of what a person approves with the plan. Every build
+of that ticket uses it: each plan step, a retry, a fix, and the check commands. A later change in the build setup changes only tickets
+prepared after it. The other runs keep the harness's own image: reviews, replies, specifications, plans and runs started by hand.
+A `/fix` runs in the agent image that the build setup names at that moment, and is refused when that name is not listed.
+When a name is taken off the list, a build that needs it does not start and its ticket stops (`toolchain_unconfigured`). A changed build
+setup alone does not change a prepared ticket. There are two ways on:
+
+- **Keep the image.** List the name again, then press **Re-admit under current policy** on the ticket. This works for every stopped ticket.
+- **Use another image.** Choose it in the build setup, then re-admit the ticket. When the factory wrote its specification and plan, tick
+  **Regenerate specification and plan** before you re-admit. A copied ticket keeps its old image when it is re-admitted: press
+  **Prepare again from the ticket** while its approval before the build is open. When its plan and build need no approval, the build starts
+  at once with the old name and stops again, so list the name again instead.
+
+The model must run in the chosen image, and the form offers that image's models. When the factory writes the specification and the plan,
+the model and its level must also run in the harness's own image, because those two runs use it.
+
+**3. Open the package hosts.** Repositories → Factory → What it may open → a list of hosts. The same list serves the agent and the check commands.
+Hosts can change; the run page's Sites list names each host that was refused.
+
+| Tool | Hosts |
+|---|---|
+| Gradle, its wrapper | `services.gradle.org`, `downloads.gradle.org`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` |
+| Gradle, plugins and libraries | `plugins.gradle.org`, `plugins-artifacts.gradle.org`, `repo.maven.apache.org`, `repo1.maven.org` |
+| Maven, its wrapper and libraries | `repo.maven.apache.org`, `repo1.maven.org` |
+
+Listing `github.com` lets the agent reach every public repository there. Leave the three GitHub hosts out when the wrapper finds its
+distribution without them.
+
+A JVM does not read `HTTPS_PROXY`. So an agent or a check that goes through the run's own egress or web proxy also gets `JAVA_TOOL_OPTIONS` with `http.proxyHost`,
+`https.proxyHost`, their ports and `http.nonProxyHosts`. Every JVM then prints "Picked up JAVA_TOOL_OPTIONS" on its error output; that line is
+not a fault. A build script that sets `JAVA_TOOL_OPTIONS` itself replaces it and downloads nothing. If Maven still cannot download, try
+`-Dmaven.resolver.transport=wagon`: some versions of its own HTTP client do not read these properties (not measured). A corporate CA
+bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the trust store of your own image.
+A corporate proxy that an agent or a check uses directly, with no proxy of the run between (Docker, with `SPIRE_RUN_EGRESS_MODE` off, or a check
+of a repository with no choice under "What it may open"), is not translated for a JVM: only programs that read `HTTPS_PROXY` use it. Set the JVM's
+proxy in your own image, or choose a list of hosts.
+
+**4. Give it room.** A run has 2 CPUs and 4 GiB. `/tmp` is in memory, up to 2 GiB, and counts against that. The checks have the same limits.
+
+| | Memory | CPU |
+|---|---|---|
+| Docker | `SPIRE_RUN_AGENT_MEMORY_MIB` (4096) | `SPIRE_RUN_AGENT_CPU_MILLIS` (2000) |
+| Kubernetes | `runWorker.runs.limits.memory` (4Gi) | `runWorker.runs.limits.cpu` (2) |
+
+The limits are for every run of the run worker, not for one repository. On Kubernetes raise the quota in the same change, or the render
+refuses it and names the value it needs. For 8 GiB and 4 CPUs with the default slots:
+
+```yaml
+runWorker:
+  runs:
+    limits: {cpu: "4", memory: 8Gi}
+    quota:
+      limits.cpu: "23"
+      limits.memory: 30Gi
+```
+
+Add up what the build starts: the Gradle daemon (`org.gradle.jvmargs`), one Kotlin or compiler daemon, and one JVM for each test worker.
+A project whose `gradle.properties` says `-Xmx3g` with `-XX:MaxMetaspaceSize=1g` does not fit in 4 GiB. Raise the limits, or lower
+the heap in the command: `./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1536m testFast`.
+
+**5. Write the check commands.** A step and a check may compile and run the fast tests, those that need no Docker. There is no Docker daemon
+in a run, so tests with Testcontainers fail there: leave them to the CI of the pull request.
+
+- Put all Gradle work in one command (`./gradlew compileJava testFast`). Each check command is a container of its own, so a second one
+  downloads everything again.
+- The working copy of a check is on a disk of 2 GiB, with the build output in it.
+
+**The cost.** Nothing downloaded is kept: every plan step and every check command downloads the wrapper's distribution and all libraries
+again. That takes time from the ticket's time limit and the verify time limit, and traffic. The image itself is a JDK larger than the
+agent's own, and a node or a Docker host pulls it once for each version.
+
 ### Several builds at a time
 
 The run worker does 2 reviews and 1 factory run at once by default. A specification, a plan, a build, a `/fix` and a
@@ -303,7 +392,7 @@ not wait here, but they count.
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
   in `docs/HISTORY.md`, "Upgrading from v0.4.0".
 
-**On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent, plus its helper containers. Nothing checks the host:
+**On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent (`SPIRE_RUN_AGENT_CPU_MILLIS`, `SPIRE_RUN_AGENT_MEMORY_MIB`), plus its helper containers. Nothing checks the host:
 make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
 again with the same files and profile. A build slot number that is not a number stops the worker, with a message that
 names `smallrye.messaging.worker.build-runs.max-concurrency`.
@@ -335,6 +424,8 @@ runWorker:
       requests.storage: 30Gi
 ```
 
+- The limits are for the default `runWorker.runs.limits` (2 CPUs, 4Gi). If you raise those, add the difference to `limits.cpu` and
+  `limits.memory` for every slot, reviews included ("Builds that compile Java", above).
 - The requests are for the default `runWorker.runs.requests` (250m, 1Gi). If you raise those, add the difference for every
   slot and once for the sign-in.
 - A build slot can hold two disks at once. A build that starts from an earlier build's checkpoint (a later plan step
@@ -355,10 +446,11 @@ runWorker:
 - Set the numbers of the sum only with chart values. The render refuses these names in `runWorker.extraEnv`, also with a
   profile in front (`_PROD_SMALLRYE_...`): `SPIRE_RUN_BUILD_CONCURRENCY`, `SPIRE_RUN_REVIEW_CONCURRENCY`,
   `SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY`, `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY`,
-  `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`, `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE`.
+  `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`, `SPIRE_RUN_K8S_REQUEST_MEMORY`, `SPIRE_RUN_AGENT_CPU_MILLIS`, `SPIRE_RUN_AGENT_MEMORY_MIB` and
+  `SPIRE_RUN_K8S_DISK_SIZE`.
 - The render cannot see such a setting in two other places, so never put it there, or the worker needs more than the quota
-  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of the
-  eight with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
+  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of
+  these names with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
   (`JAVA_TOOL_OPTIONS`, `QUARKUS_CONFIG_LOCATIONS`, `SMALLRYE_CONFIG_LOCATIONS`).
 
 **A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for
@@ -500,6 +592,10 @@ What the chart renders when enabled:
   the orchestrator, so a new harness is a value and not a template. A name with no value (`codex` by default) is the
   registry's `spire-agent-<name>` at the chart's tag when the run worker is enabled, because this arm refuses an image
   with no version; an image you set wins, and `null` renders nothing for that name.
+- `factory.toolchainImages`, a map from harness name to name to image, rendered as `SPIRE_FACTORY_TOOLCHAIN_IMAGES` on the
+  orchestrator: the agent images with a toolchain that a repository may choose ("Builds that compile Java", above). A name with no
+  value is the registry's `spire-agent-<harness>-<name>` at the chart's tag when the run worker is enabled, and is left out when that tag
+  is `latest`. A changed list restarts the orchestrator.
 
 To turn it on:
 
@@ -896,6 +992,7 @@ cosign verify ghcr.io/artyomsv/spire-run-worker:<version> \
 | `ghcr.io/artyomsv/spire-model-proxy` | Run unit: holds the model credential | FSL-1.1-ALv2 | public |
 | `ghcr.io/artyomsv/spire-egress-proxy` | Run unit: the agent's only way out | Apache-2.0 | public |
 | `ghcr.io/artyomsv/spire-agent-codex` | Reference Codex agent, model catalogue baked in | Apache-2.0 (Codex CLI: Apache-2.0) | public |
+| `ghcr.io/artyomsv/spire-agent-codex-java25` | The Codex agent with JDK 25, for Java builds and their checks | Apache-2.0 (Codex CLI: Apache-2.0; JDK: GPL-2.0 with the Classpath Exception) | public |
 | `ghcr.io/artyomsv/spire-agent-claude-code` | Reference Claude Code agent, reviews only | Apache-2.0 recipe; the CLI is Anthropic's | public |
 
 The Claude Code CLI is "All rights reserved", under Anthropic's Commercial Terms, which say nothing
@@ -914,7 +1011,7 @@ tag (a new tag is a new image, so it is pulled), or, on `edge`, pull the unit im
 daemon at every upgrade:
 
 ```bash
-for image in spire-publisher spire-model-proxy spire-egress-proxy spire-agent-codex; do
+for image in spire-publisher spire-model-proxy spire-egress-proxy spire-agent-codex spire-agent-codex-java25; do
   docker pull "ghcr.io/artyomsv/$image:edge"
 done
 ```
@@ -922,8 +1019,8 @@ done
 ### Operator steps after merge
 
 docker.yml pushes the factory images for the first time on the first master build after the PR that
-added them. No manual visibility step remains: each of the six images (`spire-run-worker`,
-`spire-publisher`, `spire-model-proxy`, `spire-egress-proxy`, `spire-agent-codex`,
+added them. No manual visibility step remains: each of the seven images (`spire-run-worker`,
+`spire-publisher`, `spire-model-proxy`, `spire-egress-proxy`, `spire-agent-codex`, `spire-agent-codex-java25`,
 `spire-agent-claude-code`) carries the `org.opencontainers.image.source` label, so GHCR links it to this
 public repository, the workflow's token may create it, and it is created **public**. Once the build is green,
 pull each anonymously to check.

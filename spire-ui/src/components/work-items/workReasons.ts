@@ -59,6 +59,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   effort_unverifiable: 'The models this harness runs are not known yet, so the thinking level cannot be checked. Use the model default, or wait for the list.',
   model_pricing_unavailable: 'That model has no price for input and output tokens, so a run with it would be refused.',
   harness_unconfigured: 'This deployment has no agent image for that harness. Choose one of the offered names.',
+  toolchain_unconfigured: 'This deployment does not list the agent image this build needs. List the name again in the deployment, then re-admit the ticket if it stopped. Another agent image in the build setup does not change a ticket that is already prepared. To move a stopped ticket to it, re-admit first: with Regenerate if the factory wrote its plan, or else prepare it again while its approval before the build is open. With no such approval, the name must be listed again.',
   model_unknown: 'That model is not in the catalogue, or it is switched off. Choose an enabled model.',
   build_defaults_changed: 'Someone else saved the build setup while this form was open. Reload it and try again.',
   preparation_invalid: 'Choose how the specification and plan are made: copy the ticket as one step, or write them with the build model.',

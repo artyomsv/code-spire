@@ -496,7 +496,7 @@ spent budget, a cap, the pull request and the person who types the command are a
 off too, and it never refuses the save. `checked` is false when it could not be read, and then a null `problem` says nothing. Refusals: 409 `fix_settings_changed`,
 404 `repository_unknown`, 400 `fix_setting_invalid` and `fix_settings_required`.
 
-A `/fix` is an `ExecuteRun` on an existing branch with the build setup's harness, model, `reasoningEffort` and payment. On a seat
+A `/fix` is an `ExecuteRun` on an existing branch with the build setup's harness, model, `reasoningEffort`, agent image and payment. On a seat
 `harnessSignIn` is true, the row is `paid_by = SUBSCRIPTION`, no cap binds it and no API key is used in its place. The refusals, in order:
 the comment already started a run; the review has no registered repository; the switch is off; no build setup, a harness that only
 reviews, or no agent image; the pull request (`FixDispatch`); no usable factory account; and last `RunFunding`.

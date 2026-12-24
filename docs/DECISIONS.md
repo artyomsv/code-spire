@@ -1711,7 +1711,7 @@ to tell which is true — worse than not shipping the feature.
 **Amended 2026-12-24: `/fix` is a setting of the repository (artyomsv/code-spire#625, decided by the operator on 2026-12-20).** Two
 variables of the deployment named the harness and the model of every fix, and only an API key could pay.
 - **One switch for each repository, and nothing else to choose.** A fix changes the code that a build would change, so it runs on the
-  repository's build setup, whole: harness, model, thinking level and payment. A second model setting for fixes would be a
+  repository's build setup, whole: harness, model, thinking level, agent image and payment. A second model setting for fixes would be a
   second place to forget.
 - **On with no build setup is allowed to be saved and refused to run.** The Factory tab says so when the switch is turned on, and the
   bell has a row while it lasts. The variables are no fallback: a fix on another model than the screen shows is worse than a refusal.
@@ -2208,6 +2208,25 @@ https://hub.docker.com/layers/docker/sandbox-templates/claude-code/images/sha256
 pointed out by the operator on 2026-11-15). Anthropic has not given permission. If it asks for the image's
 removal, the package is deleted and dropped from the `agents` matrix, and the recipe (`deploy/agent/build-claude-code.sh`)
 remains. The 2026-11-14 paragraph's private-package reasoning is superseded; the rest of it stands.
+
+**Amended 2026-12-24 (artyomsv/code-spire#634, agent images with a toolchain; built, no image built and no live build yet).** The Codex image
+has no JDK, so on a Java repository a step could not compile what it wrote and no check command could run.
+
+- **One published image for each toolchain, not one image with all of them.** The first is `spire-agent-codex-java25`: a stage of the Codex
+  Dockerfile, not a second Dockerfile `FROM` the published image, because release.yml builds each image on its own runner, where the
+  other one of that version does not exist yet. Gradle and Maven stay out: the repository's wrapper names the version.
+- **The operator lists the images, a repository picks a name.** `SPIRE_FACTORY_TOOLCHAIN_IMAGES` is one string, `harness/name=image` entries. A free
+  image reference in the dashboard was rejected: whoever could type it would run any image beside the factory's credentials, the reason
+  this ADR gives for refusing one from the repository.
+- **The name is bound into the preparation**, like the model, so an approval covers it, and each step, retry, fix and check of the
+  item uses it. A preparation without one hashes as before, so no open gate changed. A name that is no longer listed refuses the build
+  (`toolchain_unconfigured`); the build never falls back to another image. The model list and the exact image are kept for each listed image.
+- **Specifications, plans, reviews, replies and manual runs keep the harness's own image.** They are not built from a preparation.
+- **A `/fix` runs in the image that the build setup names when it is typed,** because it runs on that setup whole (ADR-040, amended 2026-12-24). A name
+  that is no longer listed refuses the fix, in words.
+- **One pair of limits for all runs of a worker** (`SPIRE_RUN_AGENT_MEMORY_MIB`, `SPIRE_RUN_AGENT_CPU_MILLIS`; chart `runWorker.runs.limits`). A limit for
+  each repository was rejected: the chart must check the quota before any repository is known.
+- **No shared package cache.** One would let the output of one repository's build reach another's. Every step and check downloads again.
 
 ---
 

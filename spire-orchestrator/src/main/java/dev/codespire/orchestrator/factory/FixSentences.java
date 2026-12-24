@@ -84,6 +84,8 @@ final class FixSentences {
             case "model_disabled" -> capital(model) + " is switched off in the catalogue, so a fix run cannot call it.";
             case "catalogue_unavailable" -> "The model catalogue could not be read, so whether " + model + " may run is unknown.";
             case "model_not_run_by_harness" -> capital(harness) + " does not run " + model + ". Choose another model there.";
+            case ToolchainImages.UNCONFIGURED -> "This deployment does not list the agent image '" + setup.toolchain()
+                    + "' of the build setup, and no other image is used in its place. Choose another agent image there, or list the name again.";
             case "effort_unverifiable" -> capital(level) + " could not be checked: the run worker has not reported which"
                     + " models and levels the agent image of " + harness + " runs.";
             case "effort_not_offered" -> capital(harness) + " does not run " + model + " at " + level + ". Choose another level there.";

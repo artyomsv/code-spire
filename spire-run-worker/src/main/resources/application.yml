@@ -101,6 +101,11 @@ spire:
     # the merge base and every commit above it are whole, and fetches the whole history past 1600 (ShallowReviewClone).
     # 0 clones the whole history of every branch, as builds always do.
     review-clone-depth: ${SPIRE_RUN_REVIEW_CLONE_DEPTH:100}
+    # The memory (MiB) and CPU (millicores) limits of one agent, and of each check command (AgentLimits). The defaults fit
+    # an agent that edits text; a Java build needs more (deploy/README.md, "Builds that compile Java"). /tmp is charged
+    # to this memory. Under 1024 or 500 refuses startup. The chart sets both from runWorker.runs.limits.
+    agent-memory-mib: ${SPIRE_RUN_AGENT_MEMORY_MIB:4096}
+    agent-cpu-millis: ${SPIRE_RUN_AGENT_CPU_MILLIS:2000}
     # The arm that places run units (M5): docker or kubernetes. No default, and unset refuses startup, so
     # no install changes arm by accident; the compose files and the dev and test profiles say docker.
     runtime: ${SPIRE_RUN_RUNTIME:}

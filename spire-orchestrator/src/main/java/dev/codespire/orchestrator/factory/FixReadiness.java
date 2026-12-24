@@ -54,7 +54,7 @@ public class FixReadiness {
     /** What a {@code /fix} is asked to run with: the build setup, whole. */
     static RunFunding.Choice choiceOf(BuildDefaults.Defaults setup) {
         return new RunFunding.Choice(setup.harness(), setup.model(), setup.effort(),
-                PayWith.SUBSCRIPTION.equals(setup.payWith()));
+                PayWith.SUBSCRIPTION.equals(setup.payWith()), setup.toolchain());
     }
 
     /** The answers of one moment. Made for one reading and never kept, so it cannot give an old answer. */

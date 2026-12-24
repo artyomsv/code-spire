@@ -4770,7 +4770,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V169 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V171 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4785,11 +4785,11 @@ reading the code of both versions.
    this is one `helm upgrade`, which does not keep the order. Each side ignores a field that it does not know. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V169 and the run worker V8. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V171 and the run worker V8. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
-the repository's build setup: harness, model, thinking level and payment, a subscription seat included.
+the repository's build setup: harness, model, thinking level, agent image and payment, a subscription seat included.
 - **If you set `SPIRE_FACTORY_FIX_HARNESS` and `SPIRE_FACTORY_FIX_MODEL`,** keep both for the first start. It switches `/fix` on for every
   repository that exists, one time only, and logs a warning with the number. Then remove both: every start logs a
   warning while one of them is set, and the next release does not read them.
@@ -4798,6 +4798,20 @@ the repository's build setup: harness, model, thinking level and payment, a subs
   (`FIX_CANNOT_RUN`). To be ready, make the build setups before the update.
 - **If you did not set both,** `/fix` was off and stays off.
 - **To go back,** keep the two variables: an older orchestrator reads them and not the switches.
+
+**Agent images with a toolchain (artyomsv/code-spire#634).** On Kubernetes the chart now lists `codex/java25`, the image
+`spire-agent-codex-java25` at the chart's tag. Nothing uses it until a build setup chooses it.
+
+- If your cluster reads its images from a registry of your own, copy the new image there, or set
+  `factory.toolchainImages.codex.java25` to `null`. Otherwise the run worker logs, every ten minutes, that it cannot read it.
+- A `null` now also takes a name of your own off `factory.toolchainImages` or `factory.agentImages`. Before, a `null` agent image that is not
+  in the chart's own `values.yaml` was rendered as the registry's image when the chart deployed the run worker.
+- With `image.tag: latest` the chart leaves it out, because a run needs an image with a version. Give the image a value to list it.
+- Choose no agent image while an older orchestrator still runs: it does not know the field, and it would compute another binding
+  for that task. To go back to an older orchestrator, first let the tickets prepared with an agent image end.
+- An agent behind the run's egress or web proxy now has `JAVA_TOOL_OPTIONS`. A repository whose own scripts read that variable sees a new value.
+- The chart refuses `SPIRE_RUN_AGENT_CPU_MILLIS` and `SPIRE_RUN_AGENT_MEMORY_MIB` in `runWorker.extraEnv`; set `runWorker.runs.limits`.
+- Migration V171 only adds an empty column. The numbers V165 to V168 and V170 may be missing: they were kept for other changes.
 
 **The active time of a build on Kubernetes is shorter now,** also with Disk selected: the start and the work of its gate pod no longer count. So
 the "Active compute" of a run and the time that a ticket has used are a little lower for new builds than for old ones. Docker did not

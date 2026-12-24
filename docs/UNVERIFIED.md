@@ -129,6 +129,31 @@ price on the Runs page. And one upgrade from v0.5.0 with both variables set.
 
 ---
 
+## The Java agent image (2026-12-24, artyomsv/code-spire#634)
+
+**The claim.** A Java repository can choose an agent image with JDK 25; its agent compiles and tests while it works on a step, and its
+check commands run on the real build.
+
+**What tests hold it.** The name is offered, saved, refused when it is not listed, copied into the preparation, bound, and sent as the
+image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaultsToolchainTest`, `WorkPreparationToolchainIT`, `WorkPlanToolchainIT`,
+`WorkRunDispatchTest`, `WorkPreparationInternetTest`). A `/fix` runs in the image of the build setup, or is refused
+(`FixRunDispatcherSetupTest`, `FixReadinessTest`, `FixSetupsTest`). A setup whose specification is written first needs a model that both images run. A check runs in the image of its build. The proxy reaches a JVM as `JAVA_TOOL_OPTIONS` (`RunUnitSpecWebTest`,
+`RunUnitSpecTest`). The limits reach the units and the chart's quota (`AgentLimitsTest`, `render.sh`).
+
+**Not proven.**
+- **The acceptance run was not done.** No ticket on this repository was built with this image, and no fast tier was green in a run. It needs a
+  deployment, a model and a person who approves. **Evidence:** an acceptance record with the ticket, the check commands and their output.
+- **The image.** When this was written, no machine had built it. CI builds it for both architectures and reads the model list from it, but nothing starts
+  Gradle or Maven in it. `ApkUpgradeIsNotCachedTest` reads the Dockerfile as one text, so it would not see a stage that loses its upgrade.
+- **The host lists** in deploy/README.md are from memory of the two tools, not from a run. The Sites list of one real run settles them.
+- **Maven behind the proxy.** Its own HTTP client may not read `http.proxyHost`. Gradle is documented to read it; neither was run here.
+- **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`, not measured. No run used raised limits.
+- **Two images with different models.** The form, the save and the preparation read the list of the chosen image. This is tested with stand-in
+  lists; no two real images with different lists were used.
+- **A corporate CA**, or a corporate proxy used with no proxy of the run between, does not reach a JVM, and nothing tells the operator
+  except a failed download.
+- **A rolling update of two orchestrators** in which the older one reads a task prepared with an agent image was not tried.
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.

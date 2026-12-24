@@ -71,7 +71,10 @@ class ClaudeBuildsAreRefusedTest {
     // --- build defaults ------------------------------------------------------------------------------
 
     private BuildDefaults buildDefaults() {
-        BuildDefaults defaults = new BuildDefaults();
+        BuildDefaults defaults = new BuildDefaults() {
+            // A save that names no agent image reads the stored one, and there is no database here.
+            @Override public Defaults get(UUID repository) { return Defaults.none(); }
+        };
         defaults.config = bothHarnesses();
         defaults.catalogues = new HarnessCatalogues() {
             @Override public Optional<String> refusal(String harness, String model, String effort) {
@@ -170,7 +173,7 @@ class ClaudeBuildsAreRefusedTest {
         assertEquals(REVIEWS_ONLY, WorkTestDoors.reasonOf(build), "the item names the rule, not build_configuration_unavailable");
 
         BuildDefaults.Defaults setup = new BuildDefaults.Defaults(1, "main", CLAUDE, "TEST-model", null, PayWith.API_KEY,
-                List.of(), BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.GENERATED);
+                List.of(), BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.GENERATED, null);
         IllegalStateException draft = assertThrows(IllegalStateException.class,
                 () -> new WorkDraftAssembly().assemble(null, new WorkDraftAssembly.Request(null, null, setup, "TEST prompt", COMMIT, null)));
         assertEquals(REVIEWS_ONLY, WorkTestDoors.reasonOf(draft));

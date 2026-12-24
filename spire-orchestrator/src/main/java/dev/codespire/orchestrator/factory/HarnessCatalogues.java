@@ -1,8 +1,5 @@
 package dev.codespire.orchestrator.factory;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.HarnessImageCommand;
 import dev.codespire.contract.event.HarnessImageResult;
 import dev.codespire.contract.llm.HarnessPolicy;
@@ -19,14 +16,10 @@ import org.eclipse.microprofile.reactive.messaging.Channel;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.jboss.logging.Logger;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -46,9 +39,11 @@ public class HarnessCatalogues {
 
     private static final Logger LOG = Logger.getLogger(HarnessCatalogues.class);
 
-    @Inject DataSource dataSource;
-    @Inject ObjectMapper mapper;
+    /** The rows of the cache; this class decides which of them count. */
+    @Inject HarnessCatalogueStore store;
     @Inject FactoryConfig config;
+    /** The images listed beside each harness's own one. */
+    @Inject ToolchainImages toolchains = new ToolchainImages();
     /** The offer of a harness that takes its models from the catalog (HarnessPolicy.offersFromCatalog). */
     @Inject LlmModelCatalog models;
     /** Whether an API key can pay for an offered model: every type the harness reports is priced. */
@@ -84,7 +79,7 @@ public class HarnessCatalogues {
     }
 
     /**
-     * Asks again, for every configured harness.
+     * Asks again, for every configured harness and every toolchain image listed for one.
      *
      * <p>On a schedule as well as at startup, because an image can be rebuilt under the same tag, and
      * because a worker that was down at startup would otherwise leave the cache empty until the next
@@ -95,18 +90,31 @@ public class HarnessCatalogues {
     @Scheduled(every = "${spire.harness-catalogue-interval:10m}", delayed = "1m",
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void refresh() {
-        for (Map.Entry<String, String> harness : config.configuredAgentImages().entrySet()) {
+        for (Map.Entry<HarnessImage, String> asked : images().entrySet()) {
+            String harness = asked.getKey().harness();
             try {
-                KafkaSends.sendAndAwait(commands, harness.getKey(),
-                        new HarnessImageCommand.Describe(UUID.randomUUID().toString(), harness.getKey(), harness.getValue(),
-                                Instant.now()),
-                        "describe the image for " + harness.getKey());
+                KafkaSends.sendAndAwait(commands, harness,
+                        new HarnessImageCommand.Describe(UUID.randomUUID().toString(), harness, asked.getValue(), Instant.now()),
+                        "describe the image for " + asked.getKey().key());
             } catch (RuntimeException undelivered) {
                 // The next interval asks again; one lost question is not worth failing startup over.
-                LOG.warnf("could not ask for the model catalogue of %s (%s)", harness.getKey(),
+                LOG.warnf("could not ask for the model catalogue of %s (%s)", asked.getKey().key(),
                         undelivered.getClass().getSimpleName());
             }
         }
+    }
+
+    /** Every image a run may use: each configured harness's own, and the toolchain images listed for one of those. */
+    Map<HarnessImage, String> images() {
+        Map<HarnessImage, String> images = new LinkedHashMap<>();
+        Map<String, String> own = config.configuredAgentImages();
+        own.forEach((harness, image) -> images.put(new HarnessImage(harness, null), image));
+        toolchains.all().forEach((name, image) -> { if (own.containsKey(name.harness())) images.put(name, image); });
+        return images;
+    }
+
+    private String configured(HarnessImage image) {
+        return images().get(image);
     }
 
     /**
@@ -114,39 +122,18 @@ public class HarnessCatalogues {
      *
      * <p>A different tag of the same repository may carry a different CLI and a different list, so an
      * answer that arrives after the configuration moved on would describe models that will not run.
+     *
+     * <p>An answer names its harness and its image, not a toolchain, so it is kept for every name that image has.
      */
     public void record(HarnessImageResult.Described answer) {
-        String current = config.configuredAgentImages().get(answer.harness());
-        if (current == null || !current.equals(answer.image())) {
+        List<HarnessImage> described = images().entrySet().stream()
+                .filter(image -> image.getKey().harness().equals(answer.harness()) && image.getValue().equals(answer.image()))
+                .map(Map.Entry::getKey).toList();
+        if (described.isEmpty()) {
             LOG.infof("ignoring a model catalogue for %s that describes an image it no longer runs", answer.harness());
             return;
         }
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO harness_catalogue (harness, image, status, models, observed_at, pinned_image, asked_at)
-                VALUES (?, ?, ?, ?::jsonb, now(), ?, ?)
-                ON CONFLICT (harness) DO UPDATE
-                   SET image=excluded.image, status=excluded.status, models=excluded.models, observed_at=now(),
-                       pinned_image=excluded.pinned_image, asked_at=excluded.asked_at
-                 -- The answer to the NEWEST question wins, not the last one to arrive: the channel
-                 -- replays from its oldest record, and an older answer must not roll the list and its
-                 -- pin back (review of PR #168). An answer with no time predates times, so it can only
-                 -- be a replay and replaces nothing. A row about an image no longer configured is stale
-                 -- whatever its time, so any timed current answer replaces it.
-                 WHERE excluded.asked_at IS NOT NULL
-                   AND (harness_catalogue.image <> excluded.image
-                        OR harness_catalogue.asked_at IS NULL
-                        OR excluded.asked_at >= harness_catalogue.asked_at)
-                """)) {
-            ps.setString(1, answer.harness());
-            ps.setString(2, answer.image());
-            ps.setString(3, answer.status().name());
-            ps.setString(4, mapper.writeValueAsString(answer.models()));
-            ps.setString(5, answer.pinnedImage());
-            ps.setTimestamp(6, answer.askedAt() == null ? null : java.sql.Timestamp.from(answer.askedAt()));
-            ps.executeUpdate();
-        } catch (SQLException | JsonProcessingException failure) {
-            throw new IllegalStateException("The model catalogue for " + answer.harness() + " could not be stored", failure);
-        }
+        for (HarnessImage image : described) store.keep(image, answer);
     }
 
     /** One model a build setup may choose, and whether an API key can pay for it (a seat always can). */
@@ -191,6 +178,12 @@ public class HarnessCatalogues {
         return Optional.ofNullable(admit(harness, model, effort).refusal());
     }
 
+    /** The same question about one image of the harness: {@link ToolchainImages#UNCONFIGURED} when it is not listed. */
+    public Optional<String> refusal(HarnessImage image, String model, String effort) {
+        return image.toolchain() == null ? refusal(image.harness(), model, effort)
+                : Optional.ofNullable(admit(image, model, effort).refusal());
+    }
+
     /**
      * What a build of this harness may run: a refusal, or the image to run it in.
      *
@@ -204,14 +197,32 @@ public class HarnessCatalogues {
      * the image it runs in cannot come from two different answers.
      */
     public Admission admit(String harness, String model, String effort) {
-        Optional<Catalogue> known = get(harness);
-        String image = imageOf(harness, known);
-        var catalogue = known.filter(read -> read.status() == HarnessImageResult.Status.OK);
-        if (catalogue.isEmpty()) return new Admission(effort == null ? null : "effort_unverifiable", image);
-        var runs = catalogue.get().find(model);
-        if (runs.isEmpty()) return new Admission("model_not_run_by_harness", image);
-        if (effort != null && !runs.get().efforts().contains(effort)) return new Admission("effort_not_offered", image);
-        return new Admission(null, image);
+        return read(new HarnessImage(harness, null)).admit(model, effort);
+    }
+
+    /** The same check for one image of the harness. A name the operator took off the list is refused, never replaced. */
+    public Admission admit(HarnessImage image, String model, String effort) {
+        if (image.toolchain() == null) return admit(image.harness(), model, effort);
+        ImageRead read = read(image);
+        return read.image() == null ? new Admission(ToolchainImages.UNCONFIGURED, null) : read.admit(model, effort);
+    }
+
+    /** One read of the cache: a list, and the image it was read from, or the configured tag when nothing pinned one. */
+    private record ImageRead(Optional<Catalogue> catalogue, String image) {
+        Admission admit(String model, String effort) {
+            Optional<Catalogue> known = catalogue.filter(read -> read.status() == HarnessImageResult.Status.OK);
+            if (known.isEmpty()) return new Admission(effort == null ? null : "effort_unverifiable", image);
+            Optional<HarnessImageResult.Model> runs = known.get().find(model);
+            if (runs.isEmpty()) return new Admission("model_not_run_by_harness", image);
+            if (effort != null && !runs.get().efforts().contains(effort)) return new Admission("effort_not_offered", image);
+            return new Admission(null, image);
+        }
+    }
+
+    /** The one place that pairs a list with its image. An image that is not configured has neither. */
+    private ImageRead read(HarnessImage image) {
+        Optional<Catalogue> known = get(image);
+        return new ImageRead(known, known.map(Catalogue::pinnedImage).orElseGet(() -> configured(image)));
     }
 
     /**
@@ -221,11 +232,7 @@ public class HarnessCatalogues {
      * nothing has been read yet the tag is all there is, as before part M.
      */
     public String imageFor(String harness) {
-        return imageOf(harness, get(harness));
-    }
-
-    private String imageOf(String harness, Optional<Catalogue> known) {
-        return known.map(Catalogue::pinnedImage).orElseGet(() -> config.configuredAgentImages().get(harness));
+        return read(new HarnessImage(harness, null)).image();
     }
 
     /**
@@ -235,10 +242,17 @@ public class HarnessCatalogues {
      * asked yet" and "the image declares nothing" send an operator to different places.
      */
     public Optional<Catalogue> get(String harness) {
-        Optional<Catalogue> stored = stored(harness);
-        if (!HarnessPolicy.offersFromCatalog(harness)) return stored;
-        String configured = config.configuredAgentImages().get(harness);
+        return get(new HarnessImage(harness, null));
+    }
+
+    /** The same for one image of the harness, which may run other models than the harness's own. */
+    public Optional<Catalogue> get(HarnessImage image) {
+        String harness = image.harness();
+        String configured = configured(image);
         if (configured == null) return Optional.empty();
+        // An answer for an image the configuration has since left is not served.
+        Optional<Catalogue> stored = store.find(image).filter(known -> known.image().equals(configured));
+        if (!HarnessPolicy.offersFromCatalog(harness)) return stored;
         Pin pin = stored.map(known -> new Pin(known.image(), known.observedAt(), known.pinnedImage()))
                 .orElseGet(() -> new Pin(configured, Instant.EPOCH, null));
         return Optional.of(new Catalogue(harness, pin.image(), HarnessImageResult.Status.OK,
@@ -247,24 +261,5 @@ public class HarnessCatalogues {
 
     /** The image, when it was read and its pin: what the run worker last read, else the configured image. */
     private record Pin(String image, Instant observedAt, String pinnedImage) {
-    }
-
-    /** What the run worker last read from this harness's configured image, or empty. */
-    private Optional<Catalogue> stored(String harness) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT harness, image, status, models::text, observed_at, pinned_image FROM harness_catalogue WHERE harness=?")) {
-            ps.setString(1, harness);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return Optional.empty();
-                // An answer for an image the configuration has since left is not served.
-                if (!rs.getString("image").equals(config.configuredAgentImages().get(harness))) return Optional.empty();
-                return Optional.of(new Catalogue(rs.getString("harness"), rs.getString("image"),
-                        HarnessImageResult.Status.valueOf(rs.getString("status")),
-                        mapper.readValue(rs.getString("models"), new TypeReference<List<HarnessImageResult.Model>>() { }),
-                        rs.getTimestamp("observed_at").toInstant(), rs.getString("pinned_image")));
-            }
-        } catch (SQLException | JsonProcessingException failure) {
-            throw new IllegalStateException("The model catalogue for " + harness + " could not be read", failure);
-        }
     }
 }

@@ -497,6 +497,10 @@ spire:
   # send when the agent never started. A run that ends gives its slot back at once; this is for one that never says so.
   # Keep it above the longest run (SPIRE_FACTORY_WALL_CLOCK_SECONDS) plus an image pull. Not under factory, as above.
   factory-slot-hold-limit: ${SPIRE_FACTORY_SLOT_HOLD_LIMIT:90m}
+  # Agent images with a toolchain added, listed by name beside each harness's own one (ToolchainImages): entries
+  # harness/name=image, separated by commas. A repository's build setup picks a name; its builds and their checks run in
+  # that image. Empty offers none. Each must hold the harness and its entrypoint. Not under factory, as above.
+  factory-toolchain-images: ${SPIRE_FACTORY_TOOLCHAIN_IMAGES:}
   # How subscription seats are renewed before their 10-day access token expires (SeatRenewal). The
   # client and address are the vendor CLI's own: read from the codex-cli 0.156.1 binary on 2026-10-08.
   # The address answered a placeholder refresh token for this client with 401 token_expired, and a
@@ -636,6 +640,8 @@ spire:
     work-draft-interval: "off"
     work-prepare-interval: "off"
     harness-catalogue-interval: "off"
+    # One listed toolchain image, so a test can choose a name; no test runs it.
+    factory-toolchain-images: codex/test-java=TEST-java-image
     harness-sign-in-retry-interval: "off"
     seat-renewal-interval: "off"
     work-verify-deadline-interval: "off"

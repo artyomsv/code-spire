@@ -36,6 +36,7 @@ public class WorkDraftSweep {
     @Inject WorkItemTransitions transitions;
     @Inject WorkPreparationSweep attempts;
     @Inject BuildDefaults defaults;
+    @Inject BuildSetupChecks checks;
 
     @Scheduled(every = "${spire.work-draft-interval:20s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void sweep() {
@@ -89,7 +90,7 @@ public class WorkDraftSweep {
     /** One try. A fault is an outcome too: without a recorded reason the list says the factory is still at it (artyomsv/code-spire#613). */
     private WorkItemTransitions.Outcome attempt(WorkItemEvent item, long expectedRevision) {
         try {
-            String refused = attempts.localRefusal(defaults.get(item.repositoryId()));
+            String refused = checks.draftRefusal(defaults.get(item.repositoryId()));
             return refused == null ? startObserved(item, expectedRevision) : new WorkItemTransitions.Outcome(409, refused, item);
         } catch (RuntimeException failure) {
             LOG.warnf(failure, "work item %s could not start its specification or plan", item.workItemId());
