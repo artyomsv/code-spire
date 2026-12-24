@@ -360,6 +360,27 @@ comment on an item at work and on one that is `not_eligible`, and see that nothi
 
 ---
 
+## A run's failure in parts (2026-12-24, artyomsv/code-spire#626)
+
+**The claim.** A failed run shows its cause as a sentence, the vendor's code and message, a working link, the session and
+the request to copy, and one line that says what was pushed and charged, or that it is not known.
+
+**What tests hold it.** The parts of a Codex and a Claude Code failure from written event lines (`CodexOutcomesTest`,
+`ClaudeCodeAdapterTest`), the scrub and the bounds (`RunFailureFactsTest` in the contract and in the run worker), the stored
+column and an old row (`RunDetailReadTest`, `RunFailureTest`), and the page (`RunFailure.test.tsx`).
+
+**What is open.**
+- Nothing ran live. No real vendor error went through the new fields, and no person looked at the page in a browser.
+- The Claude Code parts come from its `result` line as the tests write it. Which text a real vendor error puts there is not measured.
+- "Nothing was pushed" for a run that ended without a commit on Docker needs the publisher image of this version. An older
+  one says nothing, and the page says "not known".
+- The harness modules cut a line before the run worker looks for credentials in it, as before. A credential that such a cut
+  goes through is found by no scrub. The message is cut much shorter after the scrub, which hides that place for it, but the
+  joined detail keeps it.
+- A `/fix` whose run was started and failed later still says nothing in its thread; only a refused one does.
+
+**What would settle it.** One run on a refused or restricted account, on each harness, and a look at both pages.
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.

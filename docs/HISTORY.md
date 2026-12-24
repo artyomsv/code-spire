@@ -4904,6 +4904,10 @@ review thread on GitHub. The complete command on the ticket works all the time, 
 gets no reply while the gateway is the older one, because that gateway does not say who can read the comment. To go back with the orchestrator, let the ticket
 replies be sent first: an older one treats a waiting `reply` row as a phase comment.
 
+**A failed run now has its facts in parts** (V175, artyomsv/code-spire#626). No order of the update loses a failure: an
+older worker sends no parts, and the page shows the title and the joined detail. Update the publisher image with the run
+worker, or a failed run on Docker that made no commit says "not known" instead of "nothing was pushed".
+
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
 another one, make the topic and allow both before the update. The list is sent again every ten minutes, so a lost record is no harm.
@@ -5074,3 +5078,13 @@ asked an immutable empty set whether it contains a null thread, which throws, an
 judged finding without a thread hid every carried open finding from the list, the verdict and the land gate. The reader now checks for
 the thread first. The same review showed that damaged findings read as "no open findings": `ReviewEvidence`, taken from the
 factory's own check, now makes the page say that they cannot be read. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
+
+## 2026-12-24 — A run's failure in words and in parts
+
+A failed run showed its cause code and one joined line with the vendor's message, the session and the request in it
+(artyomsv/code-spire#626). The harness modules now hand over those parts on their own, the run worker removes credentials
+from each and adds whether anything was pushed, and `RunFailed.facts` carries them to `factory_run.failure_facts` (V175).
+The run page and the review page share one body: a title, the vendor's words with a safe link, identifiers to copy, and a
+line on what was pushed and charged. Failure texts of a review or a reply on a harness use the same titles. Traps: a
+publisher beside its agent said nothing when there was no commit, so silence had to be told apart from a lost log; and a
+push whose connection failed may have arrived, so it is "not known". Open points are in [UNVERIFIED.md](UNVERIFIED.md).

@@ -251,6 +251,17 @@ never lost and a later round on a head seen before is still admitted.
 the credential). The run worker keeps the last id of each route, and the detail of a run its agent failed ends with the
 last one on a model call, `; last model request: <id>`. An old run worker ignores the line.
 
+**What is known of a failure, in parts (artyomsv/code-spire#626).** `RunFailed.facts` is `RunFailureFacts(code, message,
+sessionId, requestId, pushed)`: the error code and the message as the harness reported them, the harness's session, the
+request id above, and whether a commit of the run reached the forge. Each part is null when nobody recorded it, and
+`pushed` is null for "not known": a publisher whose end was not seen is never "nothing was pushed". `detail` keeps the
+same words in one line. The run worker removes control characters and then the run's credentials from each part; the
+record bounds them (code 120, message 1,000, each id 200 characters; a longer id is dropped, not cut). The message is the
+vendor's text and is not trusted. A worker from before this field sends none, and the orchestrator stores them as JSON in
+`factory_run.failure_facts` (V175). `GET /api/runs/{id}` serves them as `failure`, with the cause's title
+(`RunFailureCause.title`), which is made at each read, so an old row has it too. The publisher of an ordinary run that
+ends with no bundle prints `{"event":"nothing_to_publish"}` beside its agent as well as after it.
+
 **A vendor limit on a run's credential (PR #485, 2026-12-02).** The model proxy writes one more log line kind,
 `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when
 it carries `x-codex-*` numbers that differ from the last line written. A pair is `retry-after`, `retry-after-ms` or an
