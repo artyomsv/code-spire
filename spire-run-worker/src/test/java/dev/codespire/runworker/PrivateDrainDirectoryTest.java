@@ -121,6 +121,21 @@ class PrivateDrainDirectoryTest {
         assertNoneIsTaken(worker);
     }
 
+    /** The directory passes the look, and is exchanged before the question is taken. */
+    @Test
+    void aQuestionOfAnotherUserIsNotTaken() throws IOException {
+        DrainRequests worker = new DrainRequests(directory) {
+            @Override
+            UserPrincipal ownerOf(Path file) throws IOException {
+                return file.endsWith(DrainRequests.TAKEN) ? ANOTHER_USER : super.ownerOf(file);
+            }
+        };
+        worker.open();
+        DrainRequestFiles.ask(directory);
+
+        assertEquals(0, worker.take().size());
+    }
+
     @Test
     void aLinkThatIsPutThereLaterIsNotUsed() throws IOException {
         DrainRequests worker = opened();

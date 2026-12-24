@@ -157,6 +157,11 @@ class DrainRequests {
     private boolean isTakenNow(Path request) {
         try {
             Files.move(request.resolve(ASK), request.resolve(TAKEN), StandardCopyOption.ATOMIC_MOVE);
+            // Asked of the question too: the directory can be exchanged after it was looked at, but nobody can make a file of
+            // this user.
+            if (!self.equals(ownerOf(request.resolve(TAKEN)))) {
+                throw new IOException("another user asked");
+            }
             return true;
         } catch (NoSuchFileException notAsked) {
             return false; // Not asked yet, taken before, or withdrawn.
