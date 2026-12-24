@@ -66,6 +66,10 @@ plays.
   that got its answer too late.
 - **A drained worker is only a moment.** A permit that comes between the answer and the stop is taken and may be cut, as before. The worker takes its answer back within
   about a second, so a second `spire-drain` waits for that publication, but one that is asked inside that second gets the old answer.
+- **The drain does not wait for the clean-up after a dead worker.** Every worker ends the silent checks and the unfinished builds of a dead one, also in a drain, and that is not
+  in hand. A stop in the middle of it loses no work. An unfinished build is ended by the next pass of a worker of its arm. A check that was just taken over has a new sign of life, so when
+  the stop cannot give it back, a worker with the build lane on ends it after 10 minutes, and one with the lane off after 2 hours. A run of a dead worker can lose its
+  report when the process ends between the claim of that report and the answer of the broker. All of this comes from reading the code.
 - **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
   a worker topic must allow it. No test holds this rule.
 
