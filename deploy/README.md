@@ -883,10 +883,11 @@ Role. **The Role does not grow.** What you do and see:
 | `sign_in_unit_failed` | The pod or the tool failed after the pod was made. | Read the run worker log for the `reason` field. |
 | `sign_in_not_started` | No run worker showed a code in six minutes. | Check the run worker runs and has the agent image. |
 | `worker_lost` | The run worker sent no sign of life for 90 seconds. | Check the run worker. The row ends 90 to 120 seconds after the last sign; the pod goes when a worker reads the cancel. |
-| `worker_stopped` | The run worker stopped (a deploy, a drain or a restart). | Start the sign-in again. |
+| `worker_stopped` | The run worker stopped (a restart, or a deploy that did not wait). | Start the sign-in again. |
 
-**A deploy ends an open sign-in.** Rolling the run worker stops the old pod, and it ends each open sign-in as
-`worker_stopped`. The key is in the old worker's memory and is lost. Roll the run worker when no sign-in is open.
+**A deploy waits for an open sign-in,** as it does for a run ("A deploy waits for running work"). With `runWorker.drainSeconds: 0`, and at a
+restart, the old pod ends each open sign-in as `worker_stopped`: the key is in its memory and is lost. Then roll the run worker when no
+sign-in is open.
 
 The sign-in pod reaches **DNS and TCP 443 to public addresses, and nothing else**: not port 80, not a private range,
 nothing in the cluster. The result leaves the pod only as ciphertext in the node's log; the key is in the run worker's

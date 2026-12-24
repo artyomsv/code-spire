@@ -59,6 +59,8 @@ could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stan
 - **A commit in that same second can be lost.** The next worker then gets a command again that was acked, and its claim refuses it.
 - **The cancel of a seat sign-in in a drain is not read** until the next worker starts. The drain waits for that sign-in: a person has 14 minutes at most to
   approve it, and the result and the clean-up come after that.
+  On Kubernetes the new worker is there already and reads it. It stops the sign-in's pod when there is one. A cancel that comes before the pod exists does not reach the old worker
+  ("Two run workers and one held build", below).
 - **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
   after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
 - **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled and reported as failed, and only when that review fix really starts. A worker that drains keeps that cancel for the next one.
@@ -1704,8 +1706,8 @@ in the request the mock server received; no kind case makes a second start's pod
   as the `reason` field (`SignInStartFailureTest`); no deliberately failed start on a cluster has been read in the log.
 - **Seat renewal by an orchestrator in a cluster.** The orchestrator renews a seat's file; a renewal on Kubernetes ran
   against nothing.
-- **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one;
-  no test starts two.
+- **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one, and
+  two while a deploy waits for the old one; no test starts two.
 - **A log follower that fails to open its watch** fails the start with a named reason (a one-byte log read comes
   first, because the watch does not check the HTTP status); proven against the mock server only.
 - **The same pod name after a worker restart.** A start for a sign-in whose pod an earlier worker made is
