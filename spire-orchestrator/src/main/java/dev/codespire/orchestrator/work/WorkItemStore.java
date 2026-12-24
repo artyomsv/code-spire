@@ -27,6 +27,7 @@ public class WorkItemStore {
     @Inject EncryptionService encryption;
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
+    @Inject WorkItemTitles titles;
 
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
@@ -96,8 +97,10 @@ public class WorkItemStore {
             if (dev.codespire.orchestrator.factory.BuildDefaults.GENERATED.equals(buildDefaults.get(c, current.repositoryId(), false).preparation()))
                 next = WorkDraftLifecycle.admitGenerated(previous, next);
             next = transitions.admission(next, history.size());
-            if (next.equals(previous)) { sources.health(current.id(), "healthy"); return id; }
+            // The title is no part of the decision: it is kept beside it, also when nothing was decided.
+            if (next.equals(previous)) { titles.refresh(c, id, evidence.title()); sources.health(current.id(), "healthy"); return id; }
             appendDecision(c, history, next, deliveryId);
+            titles.refresh(c, id, evidence.title());
             sources.health(current.id(), "healthy");
             return id;
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

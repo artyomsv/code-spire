@@ -88,6 +88,16 @@ class WorkItemChangeTriggersTest extends WorkFixture {
         }
     }
 
+    /** V170: a title is on the list and on the detail, so it is no bookkeeping column. */
+    @Test
+    void aChangedTicketTitleNotifiesItsItem() throws Exception {
+        try (NoticeTap tap = NoticeTap.listen()) {
+            tap.drain(QUIET);
+            executeWith("UPDATE work_item SET title=? WHERE id=?", new byte[]{1}, itemId);
+            assertEquals(List.of(itemId), tap.drain(QUIET));
+        }
+    }
+
     @Test
     void aRolledBackWriteNotifiesNothing() throws Exception {
         try (NoticeTap tap = NoticeTap.listen()) {

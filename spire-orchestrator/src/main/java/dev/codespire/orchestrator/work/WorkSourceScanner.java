@@ -25,6 +25,7 @@ public class WorkSourceScanner {
     @Inject WorkSourceRegistry sources;
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemStore store;
+    @Inject WorkItemTitles titles;
     private record Candidate(UUID batch, int position, WorkIssueLocation issue) {}
     private static final int MAX_ITEMS_PER_SWEEP = 10;
 
@@ -149,7 +150,9 @@ public class WorkSourceScanner {
                         rs.next(); if (rs.getObject(1) != null) return Stage.STALE;
                     }
                 }
-                var pending = toVerify(c, new Scope(source, policy), page);
+                var scope = new Scope(source, policy);
+                var pending = toVerify(c, scope, page);
+                titles.refresh(c, listedTitles(scope, page));
                 if (pending.isEmpty()) {
                     advance(c, source.id(), page.nextCursor());
                     return Stage.ADVANCED;
@@ -171,6 +174,14 @@ public class WorkSourceScanner {
             if (!unchangedIdle(c, scope, candidate)) pending.add(issue);
         }
         return pending;
+    }
+
+    /** What the list says, so a ticket that needs no read of its own still gets its new title. */
+    private static Map<String, String> listedTitles(Scope scope, WorkPage<ListedIssue> page) {
+        Map<String, String> listed = new HashMap<>();
+        for (ListedIssue candidate : page.items())
+            if (candidate.title() != null) listed.put(scope.id(candidate.issue()), candidate.title());
+        return listed;
     }
 
     private record Batch(UUID sourceId, String nextCursor) {}

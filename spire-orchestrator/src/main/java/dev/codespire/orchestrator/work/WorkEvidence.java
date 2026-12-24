@@ -5,11 +5,19 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
 
-/** Complete audit and two matching current-label reads, bounded as one remote observation. */
-public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure) {
+/**
+ * Complete audit and two matching current-label reads, bounded as one remote observation.
+ *
+ * @param title the ticket's title at the second read, or null when it was not read; ticket text, so never log it
+ */
+public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, String title) {
     private static final int MAX_AUDIT_PAGES = 20;
     private static final int MAX_AUDIT_EVENTS = 2000;
     public WorkEvidence { labels = List.copyOf(labels); }
+
+    public WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure) {
+        this(issue, labels, failure, null);
+    }
 
     public static WorkEvidence collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
         FutureTask<WorkEvidence> task = new FutureTask<>(() -> read(factory.get(), issue, hint));
@@ -48,6 +56,6 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
         // A verified hint can explain an unknown label, but cannot complete a missing audit page.
         if (!complete && hint != null) history.addFirst(hint);
         return new WorkEvidence(after.ticket().location(), LabelReconciler.reconcile(
-                requested.ref(), after.ticket().currentLabels(), history, complete), null);
+                requested.ref(), after.ticket().currentLabels(), history, complete), null, after.ticket().title());
     }
 }
