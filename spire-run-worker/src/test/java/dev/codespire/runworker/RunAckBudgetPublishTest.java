@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -112,6 +113,26 @@ class RunAckBudgetPublishTest {
         budget.maxAgeMs -= 1;
         assertTrue(assertThrows(IllegalStateException.class, () -> budget.check(null)).getMessage()
                 .contains(RunAckBudget.WORK_CHANNEL));
+    }
+
+    /** 1800 + 420 + 960 + 60 for a run that pushes, and without the publication for a review. */
+    @Test
+    void theLongestRunIsThatOfTheLongerLane() {
+        assertEquals(Duration.ofSeconds(3240), budget.longestRun());
+
+        budget.buildLane = BuildLaneTest.lane("off");
+        assertEquals(Duration.ofSeconds(2280), budget.longestRun());
+    }
+
+    /** 1800 + 2 x 960 + 60, and before it the 3 minutes for an earlier build's checks with the minute of a removal. */
+    @Test
+    void theLongestBuildWaitsForTheChecksOfTheBuildBefore() {
+        HeldRunLauncherTest.HeldRuntime holding = new HeldRunLauncherTest.HeldRuntime();
+        holding.drainWindow = Duration.ofSeconds(60);
+        holding.publishWindow = Duration.ofSeconds(960);
+        budget.runtime = holding;
+
+        assertEquals(Duration.ofSeconds(4020), budget.longestRun());
     }
 
     @Test

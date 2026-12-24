@@ -242,8 +242,13 @@ spire:
     # process is given: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period
     # are both 60 s. Above it, the process is killed in the middle of the reports. The messaging library then
     # waits for the run pools (smallrye.messaging.worker below), and StopTime refuses to start when this budget
-    # and that wait do not fit in the 60 s together: with the shipped pools it must be below 53s.
+    # and that wait do not fit in the 60 s together: with the shipped pools it must be below 53s, and below 49.5s when
+    # drain-seconds is set.
     shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
+    # How long the pod of this worker may drain before it is stopped, in seconds. The chart sets it from
+    # runWorker.drainSeconds, which also is the time of the pod's preStop hook; nothing else may set it. Above 0 the
+    # worker refuses to start when its longest run could take longer (DrainTime). 0: nothing asks it to drain.
+    drain-seconds: ${SPIRE_RUN_DRAIN_SECONDS:0}
     # How long this worker may go without writing its lease heartbeat before it stops being live
     # (HeartbeatLiveness, artyomsv/code-spire#555). A sibling's watchdog reaps a lease older than
     # orphan-stale-after-seconds, so a worker that is up but cannot write the database must end first:
