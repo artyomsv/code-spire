@@ -10,4 +10,5 @@ refs: artyomsv/code-spire#643
   item of a closed ticket keeps the number in the list until a label is added or removed on the ticket, or it is opened again; its own page
   still shows the title. The items of a source that is switched off keep the number until it is switched on
   and scanned.
+- When a source gets another account, its items show their number until that account has read the ticket.
 - The text and the comments of a ticket are still not stored.

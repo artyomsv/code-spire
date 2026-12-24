@@ -1511,6 +1511,10 @@ forge for the title of every row on every visit, and a read that was slow or fai
 - **The tracker's time decides which read is newer, not the order in which reads finish.** A list page can be read before a rename and stored
   after the delivery that saw it. So the ticket's own time of its last change (`updated_at`, in Jira `updated`) is stored with the title, and an
   older read is dropped. GitHub gives whole seconds: of two reads with the same time, the one that finishes last wins.
+- **It is shown only while the account that saw it still reads the tracker.** A new account may not be allowed to read a confidential ticket,
+  so `title_account` names the account and the bot behind its token. When either changes, the title counts as none, also in the comparison of
+  times, until the new account observes the ticket. The check is made at each read, so changing an account locks no item. A new token of the same
+  bot keeps the titles: Code Spire does not measure what a token may read.
 - **It never stops anything.** Titles are written under a savepoint, so a title that cannot be encrypted or stored undoes the titles alone
   (SQL `SAVEPOINT` statements, because the pool refuses `Connection.rollback(Savepoint)` inside a JTA transaction); the decision or the scan page beside it commits, and the next observation tries again. A title that cannot be decrypted counts as none: the
   row shows the ticket's number, and the next observation writes it again. A row that another transaction holds is left for the next observation, because the scan holds

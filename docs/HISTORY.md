@@ -4669,6 +4669,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A copy for the screens must not stop the work.** A failed encryption undid the admission beside it (found in review). The titles now have a
     savepoint of their own. It is set with SQL statements: Agroal refuses `Connection.rollback(Savepoint)` on a connection that is part of a
     JTA transaction, and a test on a connection outside the pool does not show that.
+  - **A stored copy outlives the right to read it.** After a source got an account with less access, the list still showed the titles that the
+    earlier one had seen (found in review). The account now goes with the title, and a title of another account is not shown.
 
   Upgrading (orchestrator V170 runs at start, nothing to set): existing items get their title at the next scan. The scan of a
   GitHub source lists open tickets only, so scans leave the item of a closed ticket with its number in the list until a label is added or

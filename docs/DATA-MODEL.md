@@ -25,7 +25,9 @@ V170 adds `work_item.title_changed_at` and `work_item.title` (BYTEA, artyomsv/co
 upgrade; there is no backfill. `WorkItemTitles` is its only reader and writer: it keeps the stored bytes of an unchanged title, because
 the same title encrypts to other bytes and any other value of the column sends a `work_item_changed` notice (V104).
 `title_changed_at` is the tracker's own time of the ticket's last change when that title was read; a read with an older time, or with none,
-does not replace the title. It is in the clear and sends no notice. On GitHub the scan lists open tickets only, so scans leave the row of a closed
+does not replace the title. It is in the clear and sends no notice.
+`title_account` (`<scm_provider.id>:<bot_account_id>`, in the clear) names the account that saw the title. A title is served only while the
+source reads its tracker as that account; after a change of the account it counts as none until the new account observes the ticket. On GitHub the scan lists open tickets only, so scans leave the row of a closed
 ticket as it is, NULL included, until a label delivery observes the ticket or it is opened again.
 
 V65–V71 add staged source pages and recoverable tracker effects, clamp and gate projections,

@@ -173,8 +173,8 @@ returns `{slots, inUse, waiting, workers: [{arm, slots, seenAt}]}`: `slots` is n
 is every row in the line, and `workers` are those seen in the last 90 s. Each answer is one database snapshot
 (`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
 item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
-`GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then or
-when it cannot be decrypted, and the screens then show `issueKey` (artyomsv/code-spire#643). Both have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
+`GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
+when it cannot be decrypted, or when the source's account has changed since, and the screens then show `issueKey` (artyomsv/code-spire#643). Both have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
 null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the
 front of the line that find a free slot. A position counts the rows ahead as sent and still at work, so it is a forecast: a run that ends, new work or a longer wait can

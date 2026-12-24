@@ -4,8 +4,12 @@
 --
 -- title_changed_at is the tracker's own time of the ticket's last change when the title was read. Two reads can finish in
 -- the wrong order, and it is what keeps the older one from replacing the newer title.
+--
+-- title_account is the account that saw the title: <scm_provider.id>:<bot_account_id>. A title is shown only while the
+-- source still reads its tracker as that account, because another one may not be allowed to read the ticket.
 ALTER TABLE work_item ADD COLUMN title BYTEA;
 ALTER TABLE work_item ADD COLUMN title_changed_at TIMESTAMPTZ;
+ALTER TABLE work_item ADD COLUMN title_account TEXT;
 
 -- The update trigger of V104 with one more bookkeeping column. A changed title is shown, so it sends the item's id; a
 -- comment on the ticket moves title_changed_at alone, and no screen shows that. Encrypting the same title twice gives
