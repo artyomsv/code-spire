@@ -109,13 +109,14 @@ class WorkerRuntimesTest {
         assertEquals(RuntimeType.DOCKER, with(Optional.empty()).select(" Docker ", NO_CLIENT, NO_CONFIG).type());
     }
 
-    /** Its disk is the only copy of a build, and nothing there makes a second publisher. */
+    /** A build that a store has leaves nothing here, so its row and not a unit remembers what its publisher did. */
     @Test
-    void dockerRemovesNoDiskOfABuildAndTakesNoPermitBack() {
+    void dockerRemovesTheWholeUnitOfAStoredBuildAndTakesPermitsBack() {
         PublicationRuntime runtime = (PublicationRuntime) docker(with(Optional.empty()));
 
-        assertFalse(runtime.dropsKeptWork());
-        assertFalse(runtime.takesBackPermits());
+        assertTrue(runtime.dropsKeptWork());
+        assertTrue(runtime.takesBackPermits());
+        assertFalse(runtime.unitOutlivesItsWork());
     }
 
     @Test
