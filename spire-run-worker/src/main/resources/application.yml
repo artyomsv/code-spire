@@ -106,6 +106,9 @@ spire:
     # to this memory. Under 1024 or 500 refuses startup. The chart sets both from runWorker.runs.limits.
     agent-memory-mib: ${SPIRE_RUN_AGENT_MEMORY_MIB:4096}
     agent-cpu-millis: ${SPIRE_RUN_AGENT_CPU_MILLIS:2000}
+    # The most processes and threads of the same containers, on Docker only. A Java build needs
+    # more than 512. All programs of a host share one number (kernel.pid_max), so nothing raises this by itself. Under 512 refuses startup on Docker.
+    agent-max-tasks: ${SPIRE_RUN_AGENT_MAX_TASKS:512}
     # The arm that places run units (M5): docker or kubernetes. No default, and unset refuses startup, so
     # no install changes arm by accident; the compose files and the dev and test profiles say docker.
     runtime: ${SPIRE_RUN_RUNTIME:}

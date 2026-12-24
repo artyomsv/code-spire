@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpClient;
@@ -41,6 +42,7 @@ class CheckedAddressesTest {
     Path dir;
 
     private SSLContext before;
+    private ProxySelector proxyBefore;
     private HttpsServer server;
     private StoreServer store;
 
@@ -52,13 +54,21 @@ class CheckedAddressesTest {
         server = HttpsServer.create(new InetSocketAddress(0), 0);
         server.setHttpsConfigurator(new HttpsConfigurator(certificate.server()));
         store = new StoreServer(server);
+        // Last, so a start that fails leaves nothing behind. The transfer asks this process, and a factory run has a proxy.
+        proxyBefore = ProxySelector.getDefault();
+        ProxySelector.setDefault(HttpClient.Builder.NO_PROXY);
     }
 
     @AfterEach
     void stop() {
-        store.close();
+        if (proxyBefore != null) {
+            ProxySelector.setDefault(proxyBefore);
+        }
         SSLContext.setDefault(before);
         javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(before.getSocketFactory());
+        if (store != null) {
+            store.close();
+        }
     }
 
     @Test

@@ -43,6 +43,17 @@ class AgentLimitsTest {
         assertRefused("SPIRE_RUN_AGENT_CPU_MILLIS", limits(1024, 499));
     }
 
+    /** Only the Docker arm asks for the threads, so a worker on Kubernetes starts with any number. */
+    @Test
+    void tooFewThreadsAreRefusedWhereTheyAreUsedAndNotAtEveryStartup() {
+        AgentLimits limits = limits(1024, 500);
+        limits.maxTasks = 511;
+
+        assertDoesNotThrow(limits::requireUsable);
+        IllegalStateException refused = assertThrows(IllegalStateException.class, limits::taskLimit);
+        assertTrue(refused.getMessage().contains("SPIRE_RUN_AGENT_MAX_TASKS"), refused.getMessage());
+    }
+
     private static void assertRefused(String variable, AgentLimits limits) {
         IllegalStateException refused = assertThrows(IllegalStateException.class, limits::requireUsable);
         assertTrue(refused.getMessage().contains(variable), refused.getMessage());

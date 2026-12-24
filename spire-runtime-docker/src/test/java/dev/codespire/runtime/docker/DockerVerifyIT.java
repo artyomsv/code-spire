@@ -26,7 +26,8 @@ class DockerVerifyIT {
     /** The questions whether a check may go on: one before anything is made, one before each start, and one before each check is made. */
     static final int BEFORE_THE_PREPARE = 2;
     static final int BEFORE_THE_CHECK = 3;
-    final DockerRunRuntime runtime = new DockerRunRuntime();
+    static final long AGENT_TASKS = 1000;
+    final DockerRunRuntime runtime = new DockerRunRuntime(null, DockerRunRuntime.DEFAULT_EGRESS_IMAGE, AGENT_TASKS);
     final List<String> ids = new ArrayList<>();
     final UUID attempt = UUID.randomUUID();
 
@@ -81,6 +82,15 @@ class DockerVerifyIT {
         VerifyRun run = runtime.verifyHeld(held, KEY,
                 verify(held, Duration.ofSeconds(60), "[ ! -e /handoff/marker ] && [ ! -e /workspace/stray ]"), () -> true);
         assertEquals(0, run.checks().getFirst().exitCode());
+    }
+
+    /** A check builds the repository, as the agent does. Prepare runs this project's own code and keeps the small limit. */
+    @Test void onlyACheckMayHaveTheThreadsOfABuild() {
+        RunHandle held = held("threads", "true");
+        runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> true);
+
+        assertEquals(AGENT_TASKS, threadLimitOf(held.runId(), "-check-0"));
+        assertEquals(TaskLimits.STANDARD, threadLimitOf(held.runId(), "-prepare"));
     }
 
     @Test void aMissingCheckpointIsReportedFromThePrepareExitCode() {
@@ -237,6 +247,12 @@ class DockerVerifyIT {
             Thread.sleep(250);
         }
         fail("no verify check started for " + id);
+    }
+
+    private long threadLimitOf(String id, String nameEnd) {
+        var container = verifyResources(id).stream().filter(found -> found.getNames()[0].endsWith(nameEnd)).findFirst()
+                .orElseThrow(() -> new AssertionError("no verify container of " + id + " ends in " + nameEnd));
+        return runtime.client().inspectContainerCmd(container.getId()).exec().getHostConfig().getPidsLimit();
     }
 
     private String role(String containerId) {
