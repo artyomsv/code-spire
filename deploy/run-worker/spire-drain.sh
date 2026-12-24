@@ -26,7 +26,9 @@ while :; do
         exit 1
     fi
     if [ "$waited" -ge "$answer_within" ] && [ ! -e "$dir/spire-draining" ]; then
-        echo "the run worker did not answer" >&2
+        # Else a worker that was only slow would drain later, when nobody expects it.
+        rm -f "$dir/spire-drain"
+        echo "the run worker did not answer; it is not asked any more" >&2
         exit 2
     fi
     sleep 1

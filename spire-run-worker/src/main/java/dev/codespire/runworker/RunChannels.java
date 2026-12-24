@@ -29,8 +29,17 @@ public class RunChannels {
     private static final Duration READ_ENDS = Duration.ofSeconds(2);
 
     /**
-     * Longer than the library needs to mark the consumer closed, which is the first thing its close does. Not much longer:
-     * a commit that the library starts in this time is lost, and the next worker is then given a record that was acked.
+     * Longer than the library needs to mark the consumer closed, which is the first thing its close does. The hold does not
+     * protect the library's other calls. The close wakes the consumer, and a call that was queued behind the hold fails:
+     *
+     * <ul>
+     *   <li>A commit. The next worker is then given a record that was acked, and its claim refuses it.</li>
+     *   <li>The question for the saved place, which comes with the first record since the partition was assigned. The
+     *       channel's liveness is then down until the restart. The record is not lost, and the drain goes on.</li>
+     * </ul>
+     *
+     * <p>Both can be queued during the read that is under way when the hold is asked for, so for about a second and not
+     * only for the time of the hold.
      */
     private static final Duration HOLD = Duration.ofMillis(20);
 

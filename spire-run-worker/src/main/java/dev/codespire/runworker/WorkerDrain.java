@@ -35,7 +35,7 @@ public class WorkerDrain {
     /** The worker has seen it. Without this answer the script gives up early. */
     static final String SEEN = "spire-draining";
 
-    /** The drain is over. Empty when nothing was left, else one line that says why it ended before that. */
+    /** The drain is over. Empty only when nothing was left, else one line that says why it ended or did not begin. */
     static final String ENDED = "spire-drained";
 
     /** The messaging channels start at {@code LIBRARY_BEFORE}, and {@link #look} may run soon after. */
@@ -68,6 +68,9 @@ public class WorkerDrain {
 
     private boolean isOver;
 
+    /** Over because nothing was in hand. A permit or a recovery can still bring something after that. */
+    private boolean isDrained;
+
     /** A container that is started again keeps its files, and the old question is not for the new process. */
     synchronized void clean(@Observes @Priority(BEFORE_THE_CHANNELS) StartupEvent event) {
         for (String file : List.of(ASKED, SEEN, ENDED)) {
@@ -83,6 +86,7 @@ public class WorkerDrain {
     @Scheduled(every = "1s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public synchronized void look() {
+        takeTheAnswerBack();
         if (isOver || !isSeen && !Files.exists(directory.resolve(ASKED))) {
             return;
         }
@@ -95,11 +99,26 @@ public class WorkerDrain {
         }
     }
 
+    /** Whoever asks again must hear of a publication that began after the drain had ended. */
+    private void takeTheAnswerBack() {
+        if (!isDrained || hand.isEmpty()) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(directory.resolve(ENDED));
+            isDrained = false;
+            isOver = false;
+            LOG.infof("this worker drained and has work again: %s", inHand());
+        } catch (IOException kept) {
+            LOG.warnf(kept, "%s could not be deleted: it still says that nothing is in hand", directory.resolve(ENDED));
+        }
+    }
+
     private void begin() {
         write(SEEN, "");
         if (isRestarted()) {
             LOG.warn("this worker was asked to drain while its liveness is down: it takes the stop as it is");
-            end("nothing was drained, because this worker's liveness is down");
+            end("nothing was drained, because this worker's liveness is down" + stillInHand());
             return;
         }
         // In this order. A command that is read before the channel closes is refused, and the orchestrator sends no more.
@@ -123,20 +142,28 @@ public class WorkerDrain {
     }
 
     private void endWhenDone() {
+        if (hand.isEmpty()) {
+            LOG.info("this worker is drained: nothing is in hand");
+            isDrained = true;
+            end("");
+            return;
+        }
         Duration age = heartbeat.age();
         if (heartbeat.overLimit(age)) {
             LOG.errorf("the drain ends early: the lease heartbeat has not been written for %ds, so another worker will"
                     + " take this one's runs. In hand: %s", age.toSeconds(), inHand());
-            end("the lease heartbeat has not been written for " + age.toSeconds() + " s");
-        } else if (hand.isEmpty()) {
-            LOG.info("this worker is drained: nothing is in hand");
-            end("");
+            end("the lease heartbeat has not been written for " + age.toSeconds() + " s" + stillInHand());
         }
     }
 
-    private void end(String reason) {
+    /** An empty text says that the worker is drained, so a drain that did not get there must give a reason. */
+    private void end(String text) {
         isOver = true;
-        write(ENDED, hand.isEmpty() ? "" : reason + "; still in hand: " + inHand() + "\n");
+        write(ENDED, text);
+    }
+
+    private String stillInHand() {
+        return "; still in hand: " + inHand() + "\n";
     }
 
     private String inHand() {

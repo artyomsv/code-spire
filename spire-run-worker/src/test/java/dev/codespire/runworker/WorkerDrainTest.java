@@ -117,6 +117,59 @@ class WorkerDrainTest {
         assertTrue(answer().contains("heartbeat") && answer().contains("TEST-run"), answer());
     }
 
+    @Test
+    void anIdleWorkerIsDrainedWhateverItsHeartbeatSays() throws IOException {
+        drain.heartbeat.clock = HeartbeatLivenessTest.at(HeartbeatLivenessTest.LIMIT.plusSeconds(1));
+        ask();
+
+        drain.look();
+
+        assertEquals("", answer());
+    }
+
+    /** A delivery that is approved after the drain is still made. */
+    @Test
+    void workThatComesAfterTheEndTakesTheAnswerBackUntilItIsDone() throws IOException {
+        ask();
+        drain.look();
+        assertEquals("", answer());
+
+        hand.during("TEST-publication", () -> {
+            drain.look();
+            assertFalse(has(WorkerDrain.ENDED), "whoever asks again would hear that nothing is left");
+        });
+        drain.look();
+
+        assertEquals("", answer());
+        assertEquals(2, done.size(), "the drain does not begin again: " + done);
+    }
+
+    @Test
+    void aReasonIsNotTakenBack() throws IOException {
+        isDown = true;
+        hand.enter("TEST-run");
+        ask();
+        drain.look();
+        String reason = answer();
+
+        drain.look();
+
+        assertEquals(reason, answer());
+        assertFalse(hand.isDraining());
+    }
+
+    /** It still takes new work, so "nothing is left" would be true for a moment only. */
+    @Test
+    void anIdleWorkerThatIsNotLiveIsNotCalledDrained() throws IOException {
+        isDown = true;
+        ask();
+
+        drain.look();
+
+        assertFalse(hand.isDraining());
+        assertTrue(answer().contains("nothing was drained"), answer());
+    }
+
     /** Then the restart by the probe is under way, and the stop needs the time. */
     @Test
     void aWorkerThatIsNotLiveDoesNotDrain() throws IOException {

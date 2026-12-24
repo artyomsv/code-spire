@@ -475,18 +475,27 @@ store 3600 is enough. If you raised a time limit of the runs, raise it here too.
 | Exit code | Means | Do |
 |---|---|---|
 | 0 | nothing is left | update or restart at once |
-| 1 | work is left. The text says why: the time is over, or the worker cannot go on | run the command again to wait longer, or accept the loss. The worker's log names the runs |
-| 2 | the worker did not answer in 10 seconds | look at its log. A worker that is still starting does not answer yet |
+| 1 | the worker is not drained. The text says why: the time is over, or the worker cannot go on | when the time is over, run the command again to wait longer, or accept the loss. The worker's log names the runs |
+| 2 | the worker did not answer in 10 seconds. The command took its question back, so the worker does not drain later | look at its log. A worker that is still starting does not answer yet: run the command again |
 
 - **A drain cannot be taken back.** A drained worker takes nothing until it starts again. If you do not update, run the same
   `docker compose` command with `restart run-worker` in place of `exec run-worker spire-drain 4260`.
 - After exit code 1 with a reason of the worker, such as a heartbeat that it cannot write, another call shows the same reason at once.
+  When the text says that nothing was drained, the worker still takes new work.
+- After exit code 0 you can ask again at any time. If a delivery began meanwhile, the command waits for it. Give the worker a second to see it.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
   meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.
+  The cancel of a seat sign-in is the exception: it waits for the next worker, and the drain waits for that sign-in, 14 minutes at most.
 - The container can read `unhealthy` in a drain, because its health check asks whether it takes new work. Nothing is wrong. A tool that
   restarts unhealthy containers would end the drain, so switch it off first.
-- To stop waiting, press Ctrl+C. The worker goes on with its drain. To end the command from another terminal, run
-  `touch /tmp/spire-drained` in the container.
+- To stop waiting, press Ctrl+C. The worker goes on with its drain. To end the command from another terminal, run this in the container.
+  The command then ends with exit code 1 and shows your text. If a later call shows that text again, delete `/tmp/spire-drained` and
+  call it once more:
+
+  ```bash
+  echo "ended by hand" > /tmp/ended-by-hand && mv /tmp/ended-by-hand /tmp/spire-drained
+  ```
+
 - A `/fix` that you ask for in a drain of more than 30 minutes may be reported as failed and still run in the new worker. Ask for it after the update.
 - The stop itself does not change: work that is left when the container stops is lost, as before.
 

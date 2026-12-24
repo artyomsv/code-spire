@@ -105,6 +105,7 @@ class DrainScriptTest {
 
         assertEquals(2, ended.code());
         assertTrue(ended.text().contains("did not answer"), ended.text());
+        assertTrue(!isAsked(), "a worker that was only slow would drain later");
     }
 
     @Test

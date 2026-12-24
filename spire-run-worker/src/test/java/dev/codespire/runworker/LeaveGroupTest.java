@@ -226,14 +226,14 @@ class LeaveGroupTest {
     void anUnackedRecordFailsNoChannelAfterTheClose() throws Exception {
         Lane left = new Lane(1, MAX_AGE);
         Lane stays = new Lane(1, MAX_AGE);
-        send(left, "in hand");
         send(stays, "in hand");
-        BuildSlotsCase.await(() -> left.taken.size() == 1 && stays.taken.size() == 1);
-
+        BuildSlotsCase.await(() -> stays.taken.size() == 1);
+        send(left, "in hand"); // Last: its age runs from here, and it must be left before the limit.
+        BuildSlotsCase.await(() -> left.taken.size() == 1);
         channels.leave(left.name);
 
         BuildSlotsCase.await(() -> !stays.isAlive()); // Guards the guard: the age does fail a channel that stays.
-        Thread.sleep(MAX_AGE); // More of the library's looks at the ages. A slow host makes this only longer.
+        Thread.sleep(MAX_AGE.multipliedBy(2)); // Past the limit of the lane that left, and past a look at the ages.
         assertTrue(left.isAlive(), "a record that this worker gave back failed its channel");
     }
 

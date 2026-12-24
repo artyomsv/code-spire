@@ -46,8 +46,13 @@ plays.
 - **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a worker, and no CI job runs the worker as a container or a pod.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
-- **A read that the library queues exactly while its channel closes** fails, and liveness is then down until the restart. The worker holds the reading
-  thread while it closes, which leaves this only when a read lasts longer than 2 seconds. The runs go on, and nothing restarts on it on Docker.
+- **Liveness can go down when a channel closes,** and it is then down until the restart. The worker holds the reading thread while it closes, which protects the
+  library's next read. Two cases are left. A read lasts longer than 2 seconds. Or the first record since the channel got its partition arrives in the read that
+  is under way when the drain leaves that channel, which is about one second for each channel: the library then asks for its saved place, and the close breaks that call.
+  No test holds the second case. The runs and the drain go on, no command is lost, and nothing restarts on it on Docker. In a pod that is not being
+  stopped, the liveness probe restarts the worker with its builds.
+- **A commit in that same second can be lost.** The next worker then gets a command again that was acked, and its claim refuses it.
+- **The cancel of a seat sign-in in a drain is not read** until the next worker starts. The drain waits for that sign-in, 14 minutes at most.
 - **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
   after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
 - **The first command ever sent.** `cs.run-commands` is read from its end by a group that never saved a place. When a drain leaves the very first
@@ -56,7 +61,8 @@ plays.
   for dead. The new worker then runs it too.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
   that got its answer too late.
-- **A drained worker is only a moment.** A permit that comes between the answer and the stop is taken and may be cut, as before.
+- **A drained worker is only a moment.** A permit that comes between the answer and the stop is taken and may be cut, as before. The worker takes its answer back within
+  about a second, so a second `spire-drain` waits for that publication, but one that is asked inside that second gets the old answer.
 - **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
   a worker topic must allow it. No test holds this rule.
 
