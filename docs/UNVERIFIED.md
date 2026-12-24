@@ -1372,6 +1372,10 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   reviewed at Standard on `gpt-6.2-sol` at reasoning `high`, compared with the second reviewer on the same head.
   Whether they find more real issues than noise is unmeasured. PR #526 (a one-label sheet change) was the first: its
   review named both agents as applied and approved with no finding; its call count and cost card were not read.
+- **Native review recovery** (review worker V7, 2026-12-24). Live verification is pending for a
+  lost review response, delayed inline visibility, a lost fallback comment response and a lost
+  result acknowledgement. Check the same-head Re-run separately and confirm that replaying the
+  first command leaves the second review, labels, replies and completed round count unchanged.
 - **Recovery of a failed review post** (V165, 2026-12-24). Live verification remains pending for
   encrypted retention after exhausted retries, fresh credentials on retry and a safe stop after a
   missing or unreadable command. Check that a same-head Re-run replaces the original hold and that

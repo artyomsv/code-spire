@@ -4825,3 +4825,9 @@ A work-item notice refreshes the run rows and totals together from the same deta
   the encrypted result. The scheduler claims the original run, checks the decrypted destination and
   stops with an explanation if recovery is impossible. A same-head replacement retires its predecessor.
   Historical failures stay stopped. Live verification remains pending.
+
+- **Native review recovery (review worker V7, 2026-12-24).** The worker checkpoints the intended
+  review before submission and reconciles uncertain writes against the forge. Missing threads used to
+  trigger a second copy of a finding. They now delay completion. The orchestrator commits thread
+  references, the review snapshot, the aggregate append and hold retirement in one transaction.
+  A delayed completion cannot finish the next run. Live verification remains pending.

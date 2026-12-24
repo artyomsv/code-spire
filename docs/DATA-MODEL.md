@@ -675,6 +675,13 @@ Infra tables (per consuming service):
 - `consumed_event(consumer TEXT, event_id UUID, PRIMARY KEY(consumer,event_id))` — idempotency dedup.
 
 Operational state (not projections — ADR-013 guards):
+- Review worker V7 adds `review_part(review_id, head, run_token, part, receipt)`. The first four
+  columns form the primary key and bind the Tink ciphertext to its row. A transaction-scoped
+  advisory lock admits one writer per part. Separate commits save the intended anchor groups and
+  body findings, fallback rung, accepted review ID, URL, verdict and thread receipts. No diff or
+  credential enters this table. A completed row keeps the final `CommentsPosted` event across
+  Re-run so an old delivery can replay its own result without writing to the forge. These rows
+  never enter the ordinary comment claim map.
 - `comment_idempotency(review_id TEXT, commit TEXT, anchor_key TEXT, posted_ref TEXT NULL,
   posted_at TIMESTAMPTZ NULL, attempt INT NULL, PRIMARY KEY(review_id, commit, anchor_key))` — owned by
   `spire-review-worker` (`comment_id` was renamed `posted_ref` by V4). Row inserted **before** the external post;
@@ -683,7 +690,7 @@ Operational state (not projections — ADR-013 guards):
   `review_id|commit|anchor_key` (`SealedPayloads`, artyomsv/code-spire#529); a plain JSON row from before reads as it
   is, and `SealedPayloadBackfill` seals it once it is a day old;
   on retry, existing rows (reconciled against the PR's bot comments) are skipped — prevents duplicate
-  comments under at-least-once. `anchor_key` = `SUMMARY` or `path:line:side` for inline; `LABEL` is a posted review's
+  comments under at-least-once. `anchor_key` = `SUMMARY` or `path:line:side` for inline; `LABEL:<runToken>` (legacy `LABEL`) is a posted review's
   verdict label attempt, `LLM:agent:<name>#<run>` and `LLM:combined#<run>` a separate review agent's encrypted answer
   (V130 section above), and `LABEL_CI_FAILED#<round>` a skipped run's ci-failed label receipt, its outcome (`applied`,
   `stale` or `failed:<reason>`) in `posted_ref`. A dashboard Re-run deletes the review's rows except the

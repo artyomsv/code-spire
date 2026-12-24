@@ -80,6 +80,15 @@ thread ref of such a summary is `review:<id>`: a reply is the next top-level iss
 the thread gives the review body followed by the issue comments created after `submitted_at`. GitLab and
 Bitbucket post the summary as a comment.
 
+For a native submission the worker adds `<!-- code-spire-run:<token> -->` and
+`<!-- code-spire-part:1 -->` to the first line. Recovery requires the same pull request, bot,
+head and exact first line. Part 1 also accepts the older header with just the matching run token.
+The worker reads root comments by review ID and intended anchor. An incomplete lookup or a missing
+thread leaves delivery unsettled. Only an explicit anchor rejection selects the body-only fallback.
+Each separate inline then carries `<!-- code-spire-inline:<reviewId> -->` on its first line so an
+interrupted write can be found by bot, head, marker and anchor before retrying. A rejected fallback
+anchor moves to the updated body. Labels, replies and the completion event wait for every finding.
+
 ## 6. Reply in thread → `ThreadRef` (opaque)
 
 | provider | `ThreadRef` value | reply call |
