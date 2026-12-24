@@ -33,6 +33,11 @@ import java.util.Optional;
  * {@code .../comments/{id}/replies}.
  */
 public class GitHubCommentSink implements CommentSink, ThreadSource {
+    @Override
+    public Optional<ReviewLimits> reviewLimits() {
+        return Optional.of(new ReviewLimits(50, GitHubReviewApi.BODY_LIMIT, java.time.Duration.ofSeconds(60)));
+    }
+
 
     /** A GitHub login: letters, digits and single inner hyphens, as GitHubIngress reads a mention. */
     private static final java.util.regex.Pattern LOGIN =
@@ -76,6 +81,11 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
     @Override
     public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
         return reviews.find(repo, prId, headCommit, review, botLogin());
+    }
+
+    @Override
+    public Optional<String> findInline(RepoRef repo, long prId, String headCommit, InlineAnchor anchor, String marker) {
+        return reviews.findInline(repo, prId, headCommit, anchor, marker, botLogin());
     }
 
     @Override

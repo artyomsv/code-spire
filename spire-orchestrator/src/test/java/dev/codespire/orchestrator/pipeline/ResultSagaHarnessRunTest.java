@@ -73,6 +73,20 @@ class ResultSagaHarnessRunTest {
         assertTrue(launched.isEmpty(), "a superseded commit's run is never dispatched: " + launched);
     }
 
+    @Test
+    void replayedPreparationDuringPostingRecoveryCannotLaunchASecondHarness() {
+        ResultSaga saga = saga();
+        saga.postPending = new PostPendingStore() {
+            @Override boolean reached(String reviewId, String commit) {
+                return REVIEW_ID.equals(reviewId) && COMMIT.equals(commit);
+            }
+        };
+        saga.on(prepared(COMMIT));
+        assertTrue(launched.isEmpty());
+        assertTrue(emitted.isEmpty());
+        assertTrue(recorded.isEmpty());
+    }
+
     /** The control for the test above: the current commit's prepared review is launched and noted as started. */
     @Test
     void aPreparedReviewOfTheCurrentCommitIsLaunched() {

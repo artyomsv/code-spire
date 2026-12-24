@@ -1,6 +1,7 @@
 package dev.codespire.worker.pipeline;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.tomakehurst.wiremock.client.WireMock;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
@@ -294,6 +295,371 @@ class ReviewWorkerTest {
         return postCommand(findings).withVerdict(assessment, mayApprove ? assessment : ReviewVerdict.COMMENT, mayApprove);
     }
 
+    private static final java.time.Instant START = java.time.Instant.parse("2026-12-24T12:00:00Z");
+
+    private void at(java.time.Instant instant) {
+        worker.postClock = java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC);
+    }
+
+    @Test
+    void realReviewWritesShrinkAfterRefusalAndResumeOnlyWhenDue() throws Exception {
+        var server = new com.github.tomakehurst.wiremock.WireMockServer(
+                com.github.tomakehurst.wiremock.core.WireMockConfiguration.options().dynamicPort());
+        server.start();
+        try {
+            var config = new dev.codespire.scm.github.GitHubConfig(server.baseUrl(), "TEST-token", null);
+            var adapter = new dev.codespire.scm.github.GitHubCommentSink(
+                    new dev.codespire.scm.github.GitHubClient(config, worker.mapper), "TEST-bot");
+            var original = worker.scm;
+            worker.scm = new WorkerScmClients() {
+                @Override public Clients forCommand(ActionCommand command) {
+                    return new Clients(original.forCommand(command).diff(), adapter);
+                }
+            };
+            String base = "/repos/sandbox/demo-repo/pulls/9/";
+            String reviews = base + "reviews";
+            String query = "?per_page=100&page=1";
+            server.stubFor(WireMock.get(reviews + query).willReturn(WireMock.okJson("[]")));
+            server.stubFor(WireMock.post(reviews).willReturn(WireMock.aResponse().withStatus(403)
+                    .withHeader("Retry-After", "7200")
+                    .withBody("You have exceeded a secondary rate limit for content creation. TEST-private")));
+            diffText = NEW_FILE_DIFF;
+            var command = nativeCommand(List.of(finding("src/New.java", 1), finding("src/New.java", 2),
+                    finding("src/New.java", 3)), ReviewVerdict.APPROVE, true).withRunToken("refused");
+            at(START);
+            worker.postComments(command);
+            var failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+            assertTrue(failure.contentCreationLimited() && failure.retryable());
+            assertEquals(7200, failure.retryAfterSeconds());
+            assertFalse(failure.error().contains("TEST-private"));
+            restartPoster();
+            at(START.plusSeconds(7199));
+            worker.postComments(command);
+            assertEquals(failure, emitted.getLast());
+            worker.postComments(command.withDispatchRevision(1));
+            var early = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+            assertTrue(early.contentCreationLimited());
+            assertEquals(START.plusSeconds(7200), early.resumeAt());
+            assertEquals(0, early.part());
+            assertEquals(1, early.dispatchRevision());
+            var writes = WireMock.postRequestedFor(WireMock.urlEqualTo(reviews));
+            server.verify(1, writes);
+            assertEquals(3, worker.mapper.readTree(server.findAll(writes).getFirst().getBody()).path("comments").size());
+
+            for (int i = 1; i <= 3; i++) {
+                server.resetRequests();
+                int id = 100 + i;
+                server.stubFor(WireMock.post(reviews).willReturn(WireMock.okJson("{\"id\":" + id + "}")));
+                server.stubFor(WireMock.get(base + "comments" + query).willReturn(WireMock.okJson("""
+                        [{"id":%d,"pull_request_review_id":%d,"path":"src/New.java","line":%d,"side":"RIGHT"}]
+                        """.formatted(i, id, i))));
+                at(START.plusSeconds(7200 + (i - 1) * 60));
+                worker.postComments(command.withDispatchRevision(i + 1));
+                server.verify(1, writes);
+                var accepted = worker.mapper.readTree(server.findAll(writes).getFirst().getBody());
+                assertEquals(i == 1 ? "APPROVE" : "COMMENT", accepted.path("event").asText());
+                assertEquals(1, accepted.path("comments").size());
+                assertEquals(i, accepted.path("comments").get(0).path("line").asInt());
+                assertTrue(accepted.path("comments").get(0).path("body").asText().contains("msg " + i));
+                assertFalse(accepted.path("body").asText().contains("msg "));
+            }
+            assertEquals(3, lastCommentsPosted().inline().size());
+            assertEquals("101", lastCommentsPosted().reviewRef());
+        } finally {
+            server.stop();
+        }
+    }
+
+    private static RuntimeException limited() {
+        return new GitHubApiException(403, "POST", "/reviews", null, true, null) {
+            @Override public boolean isContentCreationLimited() { return true; }
+        };
+    }
+
+    @Test
+    void standaloneRefusalAfterAnchorRejectionUpdatesAcceptedBodyOnce() {
+        sink.nativeReviews = sink.bounded = true;
+        diffText = NEW_FILE_DIFF;
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = limited();
+        var command = nativeCommand(oneNewFinding(), ReviewVerdict.APPROVE, true).withRunToken("fallback");
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).contentCreationLimited());
+        restartPoster();
+        worker.postComments(command);
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(1, sink.inlineAttempts);
+        assertEquals(1, sink.reviewPosts.size());
+        assertEquals(1, sink.updatedReviewBodies.size());
+        assertTrue(sink.updatedReviewBodies.getFirst().contains("msg 3"));
+        assertEquals("rv-100", lastCommentsPosted().reviewRef());
+    }
+
+    @Test
+    void refusalSplitsBodyAtRealEntriesWithoutRepeatingSummary() {
+        sink.nativeReviews = sink.bounded = true;
+        sink.reviewFailures.add(limited());
+        at(START);
+        var command = nativeCommand(List.of(finding("missing", 1),
+                new Finding(null, null, Severity.INFO, "entry two\n- still two", null),
+                finding("missing", 3), finding("missing", 4)), ReviewVerdict.APPROVE, true).withRunToken("body");
+        worker.postComments(command);
+        worker.postComments(command.withDispatchRevision(1));
+        var wait = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        at(wait.resumeAt());
+        worker.postComments(command.withDispatchRevision(2));
+        assertTrue(lastCommentsPosted().inline().isEmpty());
+        assertEquals(2, sink.reviewPosts.size());
+        String primary = sink.reviewPosts.getFirst().bodyMd();
+        String continued = sink.reviewPosts.getLast().bodyMd();
+        assertTrue(primary.contains("msg 1") && primary.contains("still two") && !primary.contains("msg 3"));
+        assertTrue(continued.contains("msg 3") && continued.contains("msg 4"));
+        assertFalse(continued.contains("summary") || continued.contains("entry two"));
+    }
+
+    @Test
+    void repeatedRefusalsReachBodyThenStopAtTheSummary() {
+        diffText = NEW_FILE_DIFF;
+        sink.nativeReviews = sink.bounded = true;
+        var command = nativeCommand(List.of(finding("src/New.java", 1), finding("src/New.java", 2)),
+                ReviewVerdict.REQUEST_CHANGES, true).withRunToken("minimum");
+        for (int i = 0; i < 4; i++) {
+            sink.reviewFailures.add(limited());
+            var dispatch = command.withDispatchRevision(i);
+            worker.postComments(dispatch);
+            var failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+            assertEquals(i < 3, failure.retryable());
+            assertTrue(failure.contentCreationLimited());
+            restartPoster();
+            worker.postComments(dispatch);
+            assertEquals(failure, emitted.getLast());
+            assertEquals(i + 1, sink.attempts.size());
+        }
+        assertEquals(List.of(2, 1, 0, 0), sink.attempts.stream().map(r -> r.comments().size()).toList());
+        assertTrue(sink.attempts.get(2).bodyMd().contains("msg 1"));
+        assertFalse(sink.attempts.get(3).bodyMd().contains("msg 1"));
+        assertTrue(((ReviewFailed) emitted.getLast()).error().contains("No smaller"));
+        assertTrue(sink.reviewPosts.isEmpty());
+    }
+
+    @Test
+    void crashBeforeFailureCheckpointReconcilesAndAvoidsAnUnchangedWrite() {
+        diffText = NEW_FILE_DIFF;
+        sink.nativeReviews = sink.bounded = true;
+        var command = nativeCommand(List.of(finding("src/New.java", 1), finding("src/New.java", 2)),
+                ReviewVerdict.APPROVE, true).withRunToken("interrupted");
+        sink.reviewFailures.add(limited());
+        idempotency = new InMemoryIdempotency() {
+            boolean interrupt = true;
+            @Override ReviewPartStore parts() {
+                return new ReviewPartStore(null, null) {
+                    @Override <T> T exclusive(Key key, java.util.function.Supplier<T> work) { return work.get(); }
+                    @Override String load(Key key) { return parts.get(key); }
+                    @Override void save(Key key, String json) {
+                        if (interrupt && json.contains("\"contentCreationLimited\":true")) {
+                            interrupt = false;
+                            throw new IllegalStateException("TEST crash");
+                        }
+                        parts.put(key, json);
+                    }
+                };
+            }
+        };
+        worker.idempotency = idempotency;
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> worker.postComments(command));
+        assertTrue(emitted.isEmpty());
+        restartPoster();
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertEquals(1, sink.attempts.size());
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(1, sink.reviewPosts.getFirst().comments().size());
+    }
+
+    @Test
+    void refusalOfAContinuationKeepsPrimaryAndSplitsOnlyRemainingGroups() {
+        sink.nativeReviews = sink.bounded = true;
+        diffText = NEW_FILE_DIFF.replace("+1,3", "+1,54") + "+added\n".repeat(51);
+        var findings = java.util.stream.IntStream.rangeClosed(1, 54)
+                .mapToObj(i -> finding("src/New.java", i)).toList();
+        var command = nativeCommand(findings, ReviewVerdict.APPROVE, true).withRunToken("later");
+        at(START);
+        worker.postComments(command);
+        at(START.plusSeconds(60));
+        sink.reviewFailures.add(limited());
+        worker.postComments(command.withDispatchRevision(1));
+        restartPoster();
+        at(START.plusSeconds(70));
+        worker.postComments(command.withDispatchRevision(2));
+        at(START.plusSeconds(130));
+        worker.postComments(command.withDispatchRevision(3));
+        assertEquals(List.of(50, 4, 2, 2), sink.attempts.stream().map(r -> r.comments().size()).toList());
+        assertEquals(54, lastCommentsPosted().inline().size());
+        assertEquals("rv-100", lastCommentsPosted().reviewRef());
+        assertEquals(ReviewVerdict.COMMENT, sink.reviewPosts.get(1).verdict());
+    }
+
+    @Test
+    void failedDispatchCannotWriteAgainUntilANewRevisionArrives() {
+        sink.nativeReviews = sink.bounded = true;
+        sink.reviewFailures.add(new BitbucketApiException(503, "POST", "/reviews"));
+        var command = nativeCommand(oneNewFinding(), ReviewVerdict.APPROVE, true).withRunToken("retry");
+        worker.postComments(command);
+        var failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        worker.postComments(command);
+        assertEquals(failure, emitted.getLast());
+        assertTrue(sink.reviewPosts.isEmpty());
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(1, lastCommentsPosted().dispatchRevision());
+        assertEquals(1, sink.reviewPosts.size());
+    }
+
+    private void restartPoster() {
+        var restarted = new ReviewWorker();
+        restarted.scm = worker.scm;
+        restarted.mapper = new ObjectMapper();
+        restarted.idempotency = idempotency;
+        restarted.results = worker.results;
+        worker = restarted;
+    }
+
+    @Test
+    void anOlderUncertainSubmissionIsReconciledBeforeApplyingTheCeiling() {
+        sink.nativeReviews = true;
+        diffText = NEW_FILE_DIFF.replace("+1,3", "+1,51") + "+added\n".repeat(48);
+        var findings = java.util.stream.IntStream.rangeClosed(1, 51)
+                .mapToObj(i -> finding("src/New.java", i)).toList();
+        var command = nativeCommand(findings, ReviewVerdict.APPROVE, true).withRunToken("upgrade");
+        sink.loseResponse = true;
+        worker.postComments(command);
+        assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        restartPoster();
+        sink.bounded = true;
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(51, lastCommentsPosted().inline().size());
+        assertEquals(1, sink.reviewPosts.size());
+
+        sink.bounded = false;
+        sink.reviewFailures.add(new BitbucketApiException(503, "POST", "/reviews"));
+        var missed = command.withRunToken("miss");
+        worker.postComments(missed);
+        assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        restartPoster();
+        sink.bounded = true;
+        at(START);
+        worker.postComments(missed.withDispatchRevision(1));
+        assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        assertEquals(50, sink.reviewPosts.getLast().comments().size());
+    }
+
+    @Test
+    void boundedReviewKeepsSharedAnchorsAndSettlesOnlyAfterThePacedContinuation() {
+        sink.nativeReviews = sink.bounded = true;
+        at(START);
+        diffText = NEW_FILE_DIFF.replace("+1,3", "+1,51") + "+added\n".repeat(48);
+        var findings = new ArrayList<Finding>();
+        for (int i = 1; i <= 51; i++) findings.add(finding("src/New.java", i));
+        findings.add(new Finding("src/New.java", new LineRange(51, 51), Severity.BLOCKER, "urgent", null));
+        findings.add(finding("missing", 99));
+        findings.add(new Finding(null, null, Severity.INFO, "no location", null));
+        var command = postCommand(oneStillOpenVerdict("prior"), findings, null)
+                .withVerdict(ReviewVerdict.REQUEST_CHANGES, ReviewVerdict.REQUEST_CHANGES, true)
+                .withRunToken("paced");
+        worker.postComments(command);
+        var wait = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        assertEquals(START.plusSeconds(60), wait.resumeAt());
+        assertEquals(1, wait.part());
+        var first = sink.reviewPosts.getFirst();
+        assertEquals(50, first.comments().size());
+        String shared = first.comments().getFirst().bodyMd();
+        assertTrue(shared.contains("msg 51") && shared.indexOf("urgent") > shared.indexOf("msg 51"));
+        assertEquals(1, first.comments().get(1).anchor().newLine().intValue());
+        assertTrue(first.bodyMd().contains("msg 99"));
+        assertTrue(first.bodyMd().contains("no location"));
+        assertTrue(sink.repliedThreads.isEmpty());
+        restartPoster();
+        var next = command.withDispatchRevision(1);
+        at(wait.resumeAt().minusMillis(1));
+        worker.postComments(next);
+        at(wait.resumeAt());
+        worker.postComments(command);
+        assertEquals(wait, emitted.getLast());
+        assertEquals(1, sink.reviewPosts.size());
+        worker.postComments(next);
+        var last = sink.reviewPosts.getLast();
+        assertEquals(ReviewVerdict.COMMENT, last.verdict());
+        assertEquals(50, last.comments().getFirst().anchor().newLine().intValue());
+        assertTrue(last.firstLine().contains("code-spire-part:2"));
+        assertFalse(last.bodyMd().contains("summary"));
+        assertFalse(last.bodyMd().contains("Verdict"));
+        var result = lastCommentsPosted();
+        assertEquals("rv-100", result.reviewRef());
+        assertTrue(result.reviewUrl().endsWith("/rv-100"));
+        assertEquals(ReviewVerdict.REQUEST_CHANGES, result.postedVerdict());
+        assertEquals(51, result.inline().size());
+        assertEquals(1, result.threadOutcomes().size());
+        worker.postComments(next);
+        assertEquals(result, lastCommentsPosted());
+        assertEquals(List.of("prior"), sink.repliedThreads);
+        assertTrue(sink.dismissals.isEmpty());
+        assertEquals(2, sink.reviewPosts.size());
+    }
+
+    @Test
+    void oversizedSharedAnchorAndUnanchoredTextSurviveUtf8PageBreaksAndOnlyOneDismissal() {
+        sink.nativeReviews = sink.bounded = true;
+        at(START);
+        String text = "🧪".repeat(18_000);
+        var command = nativeCommand(List.of(
+                new Finding("src/A.java", new LineRange(2, 2), Severity.MAJOR, "begin" + text + "end", null),
+                finding("src/A.java", 2),
+                new Finding("missing", new LineRange(4, 4), Severity.INFO, "loose" + text + "<tag>", null)),
+                ReviewVerdict.APPROVE, false).withRunToken("long");
+        worker.postComments(command);
+        while (emitted.getLast() instanceof IntegrationEvent.PostProgress wait) {
+            assertTrue(wait.part() < 10);
+            at(wait.resumeAt());
+            worker.postComments(command.withDispatchRevision(wait.dispatchRevision() + 1));
+        }
+        assertTrue(lastCommentsPosted().inline().isEmpty());
+        assertEquals(1, sink.dismissals.size());
+        StringBuilder all = new StringBuilder();
+        for (var page : sink.reviewPosts) {
+            assertTrue(ReviewPlan.bytes(page.bodyMd()) <= 65_000);
+            assertFalse(page.bodyMd().contains("\uFFFD"));
+            all.append(page.bodyMd().substring(page.firstLine().length()).stripLeading());
+        }
+        assertTrue(all.toString().contains("begin" + text + "end"));
+        assertTrue(all.toString().contains("loose" + text + "&lt;tag>"));
+        assertTrue(all.toString().contains("msg 2"));
+        assertEquals(1, sink.reviewPosts.stream().filter(p -> p.bodyMd().contains("**Verdict:** approve")).count());
+    }
+
+    @Test
+    void rejectedAnchorBodyUpdateCannotClipAFindingAfterVerdictDowngrade() {
+        sink.nativeReviews = sink.bounded = true;
+        at(START);
+        sink.reviewFailures.add(new CommentSink.ReviewVerdictRefused("TEST", null));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = new TestScmException(422, false, 0);
+        var command = nativeCommand(List.of(
+                new Finding("missing", new LineRange(5, 5), Severity.INFO, "loose" + "a".repeat(40_000), null),
+                new Finding("src/A.java", new LineRange(2, 2), Severity.MAJOR, "b".repeat(30_000) + "tail", null)),
+                ReviewVerdict.APPROVE, true).withRunToken("fallback");
+        worker.postComments(command);
+        var wait = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        String updated = sink.updatedReviewBodies.getFirst();
+        assertTrue(updated.contains("**Verdict:** approve") && updated.contains("loose"));
+        assertTrue(ReviewPlan.bytes(updated) <= 65_000);
+        at(wait.resumeAt());
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(ReviewVerdict.COMMENT, lastCommentsPosted().postedVerdict());
+        assertTrue(sink.reviewPosts.getLast().bodyMd().contains("tail"));
+        assertFalse(sink.reviewPosts.getLast().bodyMd().contains("Verdict"));
+    }
+
     private static final String KEY_A2 = "src/A.java:2:NEW";
 
     @Test
@@ -401,7 +767,7 @@ class ReviewWorkerTest {
     }
 
     private static final String HEADER = "### Code Spire review (`" + COMMIT + "`)";
-    private static final String RUN_MARKER = " <!-- code-spire-run:run-2 -->";
+    private static final String RUN_MARKER = " <!-- code-spire-run:run-2 --> <!-- code-spire-part:1 -->";
 
     @Test
     void aReRunPostsANewReviewBesideTheEarlierRunsReview() {
@@ -442,20 +808,95 @@ class ReviewWorkerTest {
     }
 
     @Test
-    void aCrashAfterABodyOnlyPostFallsBackToInline() {
-        // The first attempt took the D7 ladder (a body-only review) and died before the mark. The
-        // redelivery finds that review with no inline comment for the finding: the finding is posted
-        // one by one, not reported as failed, and the body is updated as the ladder would have done.
+    void missingThreadsDoNotProveAnAnchorRejection() {
         sink.nativeReviews = true;
-        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
-        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
-        worker.postComments(nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true));
+        var command = nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, false)
+                .withRunToken("run-2");
+        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.COMMENT, Map.of()));
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        sink.foundReview = Optional.empty();
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertTrue(sink.calls.isEmpty());
+        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.COMMENT, Map.of(KEY_A2, "c-9")));
+        worker.postComments(command);
+        assertEquals(List.of("dismiss"), sink.calls);
+        assertEquals("c-9", lastCommentsPosted().inline().getFirst().threadRef());
+    }
 
-        assertTrue(sink.reviewPosts.isEmpty(), "the found review is reused");
-        assertEquals(List.of("inline", "body"), sink.calls);
+    @Test
+    void aLostReviewResponseAndFinalAcknowledgementReplayOneReceipt() {
+        sink.nativeReviews = true;
+        sink.loseResponse = true;
+        var verdict = new FindingVerdict("t-1", "src/A.java", 1, FindingVerdict.Status.STILL_OPEN, "TEST");
+        var command = new PostComments(REVIEW_ID, REPO, 9, COMMIT,
+                postCommand(List.of(finding("src/A.java", 2))).findings(), "TEST-secret", List.of(verdict), null)
+                .withVerdict(ReviewVerdict.APPROVE, ReviewVerdict.APPROVE, true).withRunToken("run-2");
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertTrue(sink.repliedThreads.isEmpty());
+        ResultsEmitter normal = worker.results;
+        worker.results = new ResultsEmitter() {
+            @Override public void emit(IntegrationEvent event) {
+                emitted.add(event);
+                throw new IllegalStateException("lost ack");
+            }
+        };
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> worker.postComments(command));
+        CommentsPosted accepted = lastCommentsPosted();
+        worker.results = normal;
+        worker.postComments(command);
+        assertEquals(accepted, lastCommentsPosted());
+        assertEquals("c-101", accepted.inline().getFirst().threadRef());
+        assertEquals(List.of("t-1"), sink.repliedThreads);
+        assertEquals(1, sink.reviewPosts.size());
+        assertFalse(idempotency.parts.get(ReviewPart.primary(command)).contains("TEST-secret"));
+        worker.postComments(command.withRunToken("run-3"));
+        assertEquals(2, sink.reviewPosts.size());
         assertEquals(1, lastCommentsPosted().inline().size());
-        assertEquals("c-100", lastCommentsPosted().inline().getFirst().threadRef());
-        assertFalse(sink.updatedReviewBodies.getFirst().contains("Could not be posted inline"), "nothing failed");
+        worker.postComments(command);
+        assertEquals(accepted, lastCommentsPosted());
+        assertEquals(2, sink.reviewPosts.size());
+    }
+
+    @Test
+    void aSavedDowngradeAndBodyOnlyRungSurviveALostReviewResponse() {
+        sink.nativeReviews = true;
+        sink.reviewFailures.add(new CommentSink.ReviewVerdictRefused("TEST", null));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.loseResponse = true;
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = new TestScmException(422, false, 0);
+        var command = nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true)
+                .withRunToken("run-2");
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        worker.postComments(command);
+        worker.postComments(command);
+        assertEquals(List.of("review", "body"), sink.calls);
+        assertEquals(1, sink.inlineAttempts);
+        assertEquals(ReviewVerdict.COMMENT, lastCommentsPosted().postedVerdict());
+        assertTrue(lastCommentsPosted().inline().isEmpty());
+        assertTrue(sink.reviewPosts.getFirst().comments().isEmpty());
+        assertTrue(sink.updatedReviewBodies.getFirst().contains("msg 2"));
+        assertTrue(sink.updatedReviewBodies.getFirst().contains("**Verdict:** approve"));
+    }
+
+    @Test
+    void aLostFallbackResponseIsReadBackBeforeAnySecondInline() {
+        sink.nativeReviews = true;
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.loseInline = true;
+        var command = nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true)
+                .withRunToken("run-2");
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertTrue(sink.updatedReviewBodies.isEmpty());
+        worker.postComments(command);
+        worker.postComments(command);
+        assertEquals("c-101", lastCommentsPosted().inline().getFirst().threadRef());
+        assertEquals(List.of("review", "inline", "body"), sink.calls);
     }
 
     @Test
@@ -593,8 +1034,7 @@ class ReviewWorkerTest {
     @Test
     void aPostedFindingShowsItsFailureScenario() {
         sink.nativeReviews = true;
-        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
-        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
         Finding finding = new Finding("src/A.java", new LineRange(2, 2), Severity.MAJOR, FindingCategory.CORRECTNESS,
                 "TEST divides by the count", null, null, "TEST an empty list gives a count of 0");
         worker.postComments(nativeCommand(List.of(finding), ReviewVerdict.APPROVE, true));
@@ -607,8 +1047,7 @@ class ReviewWorkerTest {
     @Test
     void aSharedCommentOnTheFallbackIsEscapedWhole() {
         sink.nativeReviews = true;
-        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
-        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
         Finding opens = new Finding("src/A.java", new LineRange(2, 2), Severity.INFO, "TEST zero\n~~~", null);
         Finding closes = new Finding("src/A.java", new LineRange(2, 2), Severity.INFO,
                 "TEST one\n~~~\n<b>TEST HTML</b>", null);
@@ -627,8 +1066,7 @@ class ReviewWorkerTest {
     @Test
     void theInlineFallbackCarriesEveryFindingAtTheAnchor() {
         sink.nativeReviews = true;
-        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
-        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
         Finding second = new Finding("src/A.java", new LineRange(2, 2), Severity.INFO, "TEST-second concern", null);
         worker.postComments(nativeCommand(List.of(finding("src/A.java", 2), second), ReviewVerdict.APPROVE, true));
         assertEquals(1, sink.inlineBodies.size(), "one inline post for the anchor");
@@ -651,16 +1089,14 @@ class ReviewWorkerTest {
     }
 
     @Test
-    void aRedeliveryAfterADowngradedPostReportsTheAcceptedVerdict() {
-        // The first attempt asked APPROVE, the forge refused it (own pull request), COMMENT was accepted, and
-        // the attempt died after the mark. The look-up misses: the mark, not the command, says what stands.
+    void aDowngradedMarkWithoutThreadReceiptsStaysUnsettled() {
+        // The verdict in the mark says nothing about whether the intended comments were accepted.
         sink.nativeReviews = true;
         idempotency.markPosted(REVIEW_ID, COMMIT, "REVIEW", "review:rv-9:COMMENT");
         worker.postComments(nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true));
         assertTrue(sink.reviewPosts.isEmpty(), "the REVIEW claim is honoured");
-        assertEquals(ReviewVerdict.COMMENT, lastCommentsPosted().postedVerdict(), "what GitHub accepted, not what was asked");
-        assertTrue(sink.updatedReviewBodies.getFirst().contains("**Verdict:** approve"),
-                "the body update keeps the verdict line a COMMENT review owes: " + sink.updatedReviewBodies.getFirst());
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertTrue(sink.updatedReviewBodies.isEmpty());
     }
 
     @Test
@@ -818,9 +1254,9 @@ class ReviewWorkerTest {
     @Test
     void summaryFailureEmitsReviewFailedAndNoCommentsPosted() {
         sink.failSummary = true;
-        worker.postComments(postCommand(List.of(finding("src/A.java", 2))));
-
+        worker.postComments(postCommand(List.of(finding("src/A.java", 2))).withRunToken("TEST-run"));
         ReviewFailed failed = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        assertEquals("TEST-run", failed.runToken());
         assertEquals("post-comments", failed.phase());
         assertTrue(failed.retryable(), "a 503 on the summary is transient");
         assertTrue(emitted.stream().noneMatch(CommentsPosted.class::isInstance));
@@ -1512,6 +1948,16 @@ class ReviewWorkerTest {
 
         /** The native path answers (true) or stays the port default, empty (false). */
         boolean nativeReviews;
+        boolean bounded;
+
+        @Override public Optional<ReviewLimits> reviewLimits() {
+            return bounded ? Optional.of(new ReviewLimits(50, 65_000, java.time.Duration.ofMinutes(1)))
+                    : Optional.empty();
+        }
+
+        boolean loseResponse;
+        boolean loseInline;
+        final List<ReviewSubmission> attempts = new ArrayList<>();
         final List<ReviewSubmission> reviewPosts = new ArrayList<>();
         /** Thrown by successive postReview calls, first in first out; a successful call records instead. */
         final Deque<RuntimeException> reviewFailures = new ArrayDeque<>();
@@ -1542,6 +1988,7 @@ class ReviewWorkerTest {
             if (!nativeReviews) {
                 return Optional.empty();
             }
+            attempts.add(review);
             if (!reviewFailures.isEmpty()) {
                 throw reviewFailures.pop();
             }
@@ -1551,6 +1998,12 @@ class ReviewWorkerTest {
             Map<String, String> threads = new HashMap<>();
             for (ReviewSubmission.InlineComment comment : review.comments()) {
                 threads.putIfAbsent(comment.anchor().anchorKey(), "c-" + ids++);
+            }
+            if (loseResponse) {
+                loseResponse = false;
+                foundReviewBody = review.bodyMd();
+                foundReview = Optional.of(new PostedReview(id, review.verdict(), threads, "https://forge.example.test/TEST/" + id));
+                throw new BitbucketApiException(503, "POST", "/reviews");
             }
             return Optional.of(new PostedReview(id, review.verdict(), threads, "https://forge.example.test/TEST/" + id));
         }
@@ -1593,7 +2046,17 @@ class ReviewWorkerTest {
             String id = "c-" + ids++;
             inlinePosts.add(id);
             inlineBodies.add(bodyMd);
+            if (loseInline) {
+                loseInline = false;
+                throw new BitbucketApiException(503, "POST", "/comments");
+            }
             return new CommentRef(id, new ThreadRef(id), CommentKind.INLINE);
+        }
+
+        @Override
+        public Optional<String> findInline(RepoRef repo, long prId, String head, InlineAnchor anchor, String marker) {
+            assertEquals(marker, inlineBodies.getFirst().lines().findFirst().orElseThrow());
+            return Optional.of(inlinePosts.getFirst());
         }
 
         @Override

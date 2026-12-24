@@ -20,6 +20,11 @@ public interface ScmApiException {
         return status() == 404;
     }
 
+    /** A definite refusal of a content write. Retrying the same payload will not help. */
+    default boolean isContentCreationLimited() {
+        return false;
+    }
+
     default boolean isRateLimited() {
         return status() == 429;
     }

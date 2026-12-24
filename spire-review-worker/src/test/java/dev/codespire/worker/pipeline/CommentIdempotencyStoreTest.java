@@ -25,6 +25,33 @@ class CommentIdempotencyStoreTest {
     @Inject
     CommentIdempotencyStore store;
 
+    @Inject javax.sql.DataSource source;
+
+    @Test
+    void partCheckpointsAreExclusiveEncryptedAndSurviveAnOwnerCrash() throws Exception {
+        var parts = store.parts();
+        var key = new ReviewPartStore.Key(reviewId(), "abc", "first", 1);
+        String membership = "TEST-private-finding";
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                parts.exclusive(key, () -> {
+                    assertNull(store.parts().exclusive(key, () -> "concurrent writer"));
+                    parts.save(key, membership);
+                    throw new IllegalStateException("TEST interrupted");
+                }));
+        assertEquals(membership, store.parts().exclusive(key, () -> store.parts().load(key)));
+        assertNull(parts.load(new ReviewPartStore.Key(key.reviewId(), "abc", "second", 1)));
+        assertNull(parts.load(new ReviewPartStore.Key(key.reviewId(), "abc", "first", 2)));
+        assertTrue(store.postedFor(key.reviewId(), key.head()).isEmpty());
+        try (var c = source.getConnection();
+             var ps = c.prepareStatement("SELECT receipt FROM review_part WHERE review_id = ?")) {
+            ps.setString(1, key.reviewId());
+            try (var rows = ps.executeQuery()) {
+                assertTrue(rows.next());
+                assertFalse(rows.getString(1).contains(membership));
+            }
+        }
+    }
+
     private String reviewId() {
         return "review::sandbox/idempotency#" + UUID.randomUUID();
     }

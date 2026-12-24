@@ -4,10 +4,11 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.ActionCommand.PostComments;
+import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import org.jboss.logging.Logger;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -16,106 +17,295 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Optional;
 
-/**
- * A review's post while it is not yet on the forge (V142). The saga {@link #hold holds} each {@code PostComments} it
- * sends, with no forge credential; {@code CommentsPosted} or a terminal failure ends it ({@link #done}). A due retry of a
- * post failure sends the held post again ({@link #heldFor}) instead of reviewing the head again: a harness review's run
- * has already answered, and its round never starts a second run, so a retry from the diff waited for ever
- * (stukans/monorepo PR 2036, 2026-12-15).
- *
- * <p>Fail-soft both ways: a post that could not be held, or a held post that cannot be read, leaves the retry to start
- * from the diff, as before V142. Stored encrypted with AAD = reviewId, as every stored finding is (ADR-014).
- */
+/** The phase and encrypted command change together. SQL failures propagate so the scheduler can defer a read. */
 @ApplicationScoped
 public class PostPendingStore {
+    @Inject DataSource dataSource;
+    @Inject EncryptionService encryption;
+    @Inject ObjectMapper mapper;
+    @Inject ReviewRoundLock rounds;
 
-    private static final Logger LOG = Logger.getLogger(PostPendingStore.class);
-
-    @Inject
-    DataSource dataSource;
-
-    @Inject
-    EncryptionService encryption;
-
-    @Inject
-    ObjectMapper mapper;
-
-    /**
-     * {@code post}, held first in {@code store}; a saga built by a unit test has no store, and holds nothing. The saga
-     * sends what this returns, so the held post and the sent one are the same.
-     */
-    static PostComments holding(PostPendingStore store, PostComments post) {
-        if (store != null) {
-            store.hold(post);
-        }
-        return post;
+    void underLock(String reviewId, Runnable action) {
+        rounds.holding(reviewId, () -> {
+            action.run();
+            return true;
+        });
     }
 
-    /** {@link #done} through {@code store}, which a saga built by a unit test does not have. */
-    static void release(PostPendingStore store, String reviewId) {
-        if (store != null) {
-            store.done(reviewId);
-        }
+    /** The deadline covers a crash before broker acknowledgement. A replay cannot replace the first answer. */
+    boolean hold(PostComments post) {
+        PostRun run = PostRun.of(post);
+        if (run.token() == null) throw new IllegalStateException("Missing posting run token");
+        String encrypted = write(post.withScmCredential(null));
+        return update(run, """
+                WITH won AS (
+                    UPDATE review_status SET post_state = 'pending', retry_at = now() + interval '2 minutes'
+                     WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state IS NULL
+                       AND archived_at IS NULL
+                    RETURNING review_id, commit_sha, run_token
+                )
+                INSERT INTO review_post_pending (review_id, commit_sha, run_token, post)
+                SELECT review_id, commit_sha, run_token, ? FROM won
+                ON CONFLICT (review_id) DO UPDATE SET commit_sha = EXCLUDED.commit_sha,
+                    run_token = EXCLUDED.run_token, post = EXCLUDED.post, created_at = now()
+                """, ps -> ps.setString(4, encrypted));
     }
 
-    /** Holds {@code post} as the review's post, replacing an earlier one; a post with no run token is not held. */
-    public void hold(PostComments post) {
-        if (post.runToken() == null) {
-            return;
-        }
+    void dispatched(PostRun run) {
+        update(run, """
+                UPDATE review_status SET retry_at = NULL, post_wait_reason = NULL, post_resume_at = NULL
+                 WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
+                """, ps -> {});
+    }
+
+    /** A stale scheduler claim can retire its own payload, never project a successful delivery. */
+    void discard(PostRun run) {
+        update(run, """
+                WITH ended AS (
+                    UPDATE review_status SET post_state = NULL, retry_at = NULL,
+                           post_wait_reason = NULL, post_resume_at = NULL
+                     WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
+                    RETURNING review_id, commit_sha, run_token
+                )
+                DELETE FROM review_post_pending p USING ended e
+                 WHERE (p.review_id, p.commit_sha, p.run_token) = (e.review_id, e.commit_sha, e.run_token)
+                """, ps -> {});
+    }
+
+    /** A completed run keeps its marker until superseded, even after the sensitive payload is retired. */
+    void done(PostRun run) {
+        update(run, """
+                WITH finished AS (
+                    UPDATE review_status SET post_state = 'posted', retry_at = NULL, post_wait_reason = NULL, post_resume_at = NULL,
+                           status = 'completed', stage = %d, updated_at = now()
+                     WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
+                    RETURNING review_id, commit_sha, run_token
+                )
+                DELETE FROM review_post_pending p USING finished f
+                 WHERE (p.review_id, p.commit_sha, p.run_token) = (f.review_id, f.commit_sha, f.run_token)
+                """.formatted(dev.codespire.orchestrator.readmodel.ReviewProjection.STAGE_DONE), ps -> {});
+    }
+
+    boolean schedule(PostRun run, int attempt, java.time.Instant due, String reason) {
+        return update(run, """
+                WITH target AS (SELECT ?::text AS id, ?::text AS head, ?::text AS token)
+                UPDATE review_status SET post_revision = post_revision + 1, attempt = ?,
+                       retry_at = greatest(post_resume_at, ?), post_resume_at = greatest(post_resume_at, ?),
+                       post_wait_reason = ?, note = 'Review posting failed. Retrying.',
+                       updated_at = now()
+                  FROM target WHERE review_id = target.id AND commit_sha = target.head
+                   AND run_token = target.token AND post_state = 'pending' AND archived_at IS NULL
+                """, ps -> {
+            ps.setInt(4, attempt);
+            ps.setTimestamp(5, java.sql.Timestamp.from(due));
+            ps.setTimestamp(6, java.sql.Timestamp.from(due));
+            ps.setString(7, reason);
+        });
+    }
+
+    boolean fail(PostRun run, String note) {
+        return fail(run, note, null, null);
+    }
+
+    boolean fail(PostRun run, String note, java.time.Instant due, String reason) {
+        return update(run, """
+                WITH target AS (SELECT ?::text AS id, ?::text AS head, ?::text AS token)
+                UPDATE review_status SET post_state = 'failed', status = 'failed', retry_at = NULL,
+                       post_wait_reason = coalesce(?, post_wait_reason), post_resume_at = greatest(post_resume_at, ?),
+                       note = ?, error_detail = NULL, updated_at = now()
+                  FROM target WHERE review_id = target.id AND commit_sha = target.head
+                   AND run_token = target.token AND post_state = 'pending'
+                """, ps -> {
+            ps.setString(4, reason);
+            ps.setTimestamp(5, due == null ? null : java.sql.Timestamp.from(due));
+            ps.setString(6, note);
+        });
+    }
+
+    boolean current(dev.codespire.orchestrator.readmodel.ReviewProjection.RetryClaim claim) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     INSERT INTO review_post_pending (review_id, commit_sha, run_token, post) VALUES (?, ?, ?, ?)
-                     ON CONFLICT (review_id) DO UPDATE SET commit_sha = EXCLUDED.commit_sha,
-                         run_token = EXCLUDED.run_token, post = EXCLUDED.post, created_at = now()
+                     SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ?
+                       AND run_token IS NOT DISTINCT FROM ? AND post_state IS NOT DISTINCT FROM ?
+                       AND (post_state IS NULL OR pr_state = 'OPEN')
+                       AND post_revision = ? AND archived_at IS NULL AND retry_at IS NOT DISTINCT FROM ? AND lower(status) = 'reviewing'
                      """)) {
-            ps.setString(1, post.reviewId());
-            ps.setString(2, post.commit());
-            ps.setString(3, post.runToken());
-            ps.setString(4, write(post.withScmCredential(null)));
-            ps.executeUpdate();
-        } catch (SQLException | RuntimeException e) {
-            // The post is still sent; only its retry falls back to starting from the diff.
-            LOG.warnf(e, "Could not hold the post of %s; a retry of it starts from the diff", post.reviewId());
+            new PostRun(claim.reviewId(), claim.commit(), claim.token()).bind(ps);
+            ps.setString(4, claim.postState());
+            ps.setInt(5, claim.revision());
+            ps.setTimestamp(6, claim.lease());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not check retry claim", e);
         }
     }
 
-    /** The held post of this very run, with no forge credential, or empty when there is none or it cannot be read. */
-    public Optional<PostComments> heldFor(String reviewId, String commit, String runToken) {
-        if (runToken == null) {
-            return Optional.empty();
+    boolean revision(PostRun run, int revision) {
+        return run.token() != null && exists(run, "post_state = 'pending' AND run_token = ? AND archived_at IS NULL "
+                + "AND lower(status) = 'reviewing' AND post_revision = " + revision);
+    }
+
+    boolean reached(String reviewId, String commit) {
+        return exists(new PostRun(reviewId, commit, null), "post_state IS NOT NULL");
+    }
+
+    /** A repeated failure while waiting for the next dispatch cannot spend another attempt. */
+    int failureAttempt(PostRun run) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("""
+                     SELECT attempt FROM review_status WHERE review_id = ? AND commit_sha = ? AND run_token = ?
+                       AND post_state = 'pending' AND retry_at IS NULL
+                     """)) {
+            run.bind(ps);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not check posting attempt", e);
         }
+    }
+
+    /** Joined JDBC writes include the thread refs, timeline, aggregate append and retirement.
+     * The round lock is acquired outside this transaction. A failing write leaves the hold replayable. */
+    @jakarta.transaction.Transactional
+    public void complete(PostRun run, Runnable effects) {
+        if (!pending(run)) return;
+        effects.run();
+        done(run);
+    }
+
+    boolean pending(PostRun run) {
+        return run.token() != null && exists(run, "post_state = 'pending' AND run_token = ? AND archived_at IS NULL "
+                + "AND lower(status) = 'reviewing' FOR UPDATE");
+    }
+
+    private boolean exists(PostRun run, String condition) {
+        String sql = "SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ? AND " + condition;
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, run.reviewId());
+            ps.setString(2, run.commit());
+            if (run.token() != null) ps.setString(3, run.token());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not check posting progress", e);
+        }
+    }
+
+    private static final String FAILED = """
+            WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_revision = ?
+              AND status = 'failed' AND post_state = 'failed' AND run_round > 0
+              AND archived_at IS NULL AND pr_state = 'OPEN' AND retry_at IS NULL
+            """;
+
+    /** Reject stale clicks before contacting the provider. Recheck after that read in the transaction below. */
+    void checkFailure(PostRun run, int revision) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT 1 FROM review_status " + FAILED)) {
+            run.bind(ps);
+            ps.setInt(4, revision);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new PostingRetry.Refused(PostingRetry.STALE);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not check posting failure", e);
+        }
+        requirePost(run, false);
+    }
+
+    /** The phase transition, locked ciphertext validation and aggregate append commit together.
+     * Keep the worker cursor, token, wait reason and provider minimum even after exhaustion. */
+    @jakarta.transaction.Transactional
+    public void resume(PostRun run, int revision, java.util.function.IntConsumer transition) {
+        String sql = """
+                UPDATE review_status SET status = 'reviewing', post_state = 'pending', attempt = 1,
+                    post_revision = post_revision + 1, retry_at = greatest(now(), post_resume_at),
+                    note = 'Retrying the saved review post.', updated_at = now()
+                """ + FAILED + " RETURNING run_round";
+        int round;
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            run.bind(ps);
+            ps.setInt(4, revision);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new PostingRetry.Refused(PostingRetry.STALE);
+                round = rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not resume posting", e);
+        }
+        requirePost(run, true);
+        transition.accept(round);
+    }
+
+    private void requirePost(PostRun run, boolean lock) {
+        try {
+            if (heldFor(run, lock).isEmpty()) throw new PostingRetry.Refused(PostingRetry.MISSING);
+        } catch (Unreadable unreadable) {
+            throw new PostingRetry.Refused(PostingRetry.UNREADABLE);
+        }
+    }
+
+    /** Empty means missing. A malformed, substituted or credential-bearing command is never dispatched. */
+    Optional<PostComments> heldFor(PostRun run) {
+        return heldFor(run, false);
+    }
+
+    private Optional<PostComments> heldFor(PostRun run, boolean lock) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      SELECT post FROM review_post_pending WHERE review_id = ? AND commit_sha = ? AND run_token = ?
-                     """)) {
-            ps.setString(1, reviewId);
-            ps.setString(2, commit);
-            ps.setString(3, runToken);
+                     """ + (lock ? " FOR UPDATE" : ""))) {
+            run.bind(ps);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? read(reviewId, rs.getString(1)) : Optional.empty();
+                return rs.next() ? Optional.of(read(run, rs.getString(1))) : Optional.empty();
             }
         } catch (SQLException e) {
-            LOG.warnf(e, "Could not read the held post of %s; its retry starts from the diff", reviewId);
-            return Optional.empty();
+            throw new IllegalStateException("Could not access stored post", e);
         }
     }
 
-    /** The review's post is on the forge, or the review ended: nothing is held for it any more. */
-    public void done(String reviewId) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("DELETE FROM review_post_pending WHERE review_id = ?")) {
-            ps.setString(1, reviewId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            // A leftover row is replaced by the review's next post and matches no later run's token.
-            LOG.warnf(e, "Could not remove the held post of %s", reviewId);
+    public String unavailableReason(PostingRetry.Binding binding) {
+        try {
+            requirePost(new PostRun(binding.reviewId(), binding.head(), binding.runToken()), false);
+            return null;
+        } catch (PostingRetry.Refused refused) {
+            return refused.getMessage();
         }
+    }
+
+    static final class Unreadable extends RuntimeException {
+    }
+
+    /** Validate the failed header's hold without exposing its contents to the work-item API. */
+    public boolean readable(String review, String head, String token, String stored) {
+        if (stored == null || token == null) return false;
+        try {
+            read(new PostRun(review, head, token), stored);
+            return true;
+        } catch (Unreadable invalid) {
+            return false;
+        }
+    }
+
+    private PostComments read(PostRun run, String stored) {
+        try {
+            String json = encryption.decryptString(stored, run.reviewId());
+            if (mapper.readValue(json, ActionCommand.class) instanceof PostComments post
+                    && run.reviewId().equals(ReviewIds.reviewId(post.repo(), post.prId()))
+                    && run.equals(PostRun.of(post)) && post.scmCredential() == null && post.findings() != null) {
+                return post;
+            }
+        } catch (JsonProcessingException | RuntimeException invalid) {
+            // Parser diagnostics can contain source. Never pass them to the operator or log.
+        }
+        throw new Unreadable();
     }
 
     private String write(PostComments post) {
         try {
-            // As the bus writes it, so the type name and every component read back as sent.
             return encryption.encryptString(mapper.writerFor(ActionCommand.class).writeValueAsString(post),
                     post.reviewId());
         } catch (JsonProcessingException e) {
@@ -123,13 +313,17 @@ public class PostPendingStore {
         }
     }
 
-    private Optional<PostComments> read(String reviewId, String stored) {
-        try {
-            ActionCommand command = mapper.readValue(encryption.decryptString(stored, reviewId), ActionCommand.class);
-            return Optional.of((PostComments) command);
-        } catch (JsonProcessingException | RuntimeException e) { // a row that is not a post is a ClassCastException
-            LOG.errorf(e, "The held post of %s could not be read; its retry starts from the diff", reviewId);
-            return Optional.empty();
+    private interface Binder {
+        void bind(PreparedStatement ps) throws SQLException;
+    }
+
+    private boolean update(PostRun run, String sql, Binder bind) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            run.bind(ps);
+            bind.bind(ps);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not persist posting progress", e);
         }
     }
 }

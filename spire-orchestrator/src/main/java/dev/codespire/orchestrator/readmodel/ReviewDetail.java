@@ -87,7 +87,9 @@ public record ReviewDetail(
         /** The new findings the rounds did not post (severity ladder), the newest round first; they do not block. */
         List<DeferredFindingView> deferred,
         /** The review waits for checks that cannot start — see {@link ReviewSummary}. */
-        boolean waitsOnConflict) {
+        boolean waitsOnConflict,
+        dev.codespire.orchestrator.pipeline.PostingRetry.Binding postingRetry,
+        String postingUnavailable) {
 
     /** A finding a round did not post: its round, the commit it was found at, its place and its severity slug. */
     public record DeferredFindingView(int round, String commit, String path, int line, String severity, String message) {

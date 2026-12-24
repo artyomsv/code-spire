@@ -115,7 +115,7 @@ public class WorkItemResource {
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
                        boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
-                       FactoryQueueView.Place queue, Costs costs) {}
+                       FactoryQueueView.Place queue, Costs costs, Instant postNextAttemptAt) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -196,19 +196,21 @@ public class WorkItemResource {
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
         WorkPolicy.Profile selected = item.policy().selected();
+        var display = reviewStatuses.display(item);
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
-                item.generation(), item.phase(), item.workflowStatus(), item.reason(),
+                item.generation(), item.phase(), item.workflowStatus(), display.reason(),
                 selected == null ? null : new Profile(selected.id(), selected.name(), selected.version()), events.size(), events.getLast().occurredAt(),
                 item.policy().ignored(), WorkItemMilestones.of(events),
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs());
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),display.postNextAttemptAt());
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
 
+    @Inject WorkReviewStatusReader reviewStatuses;
     @Inject WorkLandEffects landing;
     @Inject dev.codespire.orchestrator.factory.LandSettings landSettings;
 

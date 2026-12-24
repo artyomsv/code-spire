@@ -28,6 +28,7 @@ public final class EventKeys {
             case IntegrationEvent.AgentReviewGenerated e -> e.reviewId();
             case IntegrationEvent.FindingsMerged e -> e.reviewId();
             case IntegrationEvent.ReviewFailed e -> e.reviewId();
+            case IntegrationEvent.PostProgress e -> e.reviewId();
             case IntegrationEvent.CommentsPosted e -> e.reviewId();
             case IntegrationEvent.FollowUpGenerated e -> e.reviewId();
             case IntegrationEvent.FollowUpPosted e -> e.reviewId();

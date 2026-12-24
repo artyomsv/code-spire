@@ -276,12 +276,49 @@ round. A row is replaced only by a later round's, and a person's Re-run deletes 
 `review.automatic-restart`, a JSON object of five values: no row is the defaults, and a damaged row or a failed read
 starts nothing.
 
-V142 adds `review_post_pending`, one row per review: the last `PostComments` the saga sent and the forge has not yet
-confirmed. `post` is the command's JSON with no forge credential, Tink-encrypted with AAD = `review_id` (its findings
-quote the source); `commit_sha` and `run_token` tie it to the run that sent it. `CommentsPosted` of that run, a
-terminal failure or a refusal (a cap or the harness) deletes it; a later post replaces it. A due retry finds it by the review's current commit and run token
-and sends the post again instead of a `FetchDiff`, only while the aggregate still reviews that commit (a closed, merged or
-stopped review's held post is deleted, not sent); no row, or one that cannot be read, starts from the diff as before.
+V142 stores one pending `PostComments` per review in `review_post_pending`. The command contains the
+publishable findings without the forge credential or diff. Tink encrypts it with `review_id` as associated
+data. The decrypted review ID, destination, commit and run token must match the claimed run.
+
+V165 adds `review_status.post_state`. A null value means posting has not started. The first hold atomically
+sets `pending` and saves the encrypted command before dispatch. A two-minute lease in `retry_at` covers
+a lost dispatch until the broker acknowledges it. Each posting retry claims a fresh lease, checks the
+aggregate and run under the round lock, and packs the current credential. A storage outage defers the
+claim. If the saved command is missing or unreadable, the run fails with a safe explanation.
+
+V166 adds `post_revision`, `post_part`, `post_resume_at` and `post_wait_reason` to this row.
+A matching `PostProgress` advances the revision and records the settled part, deadline and
+`pacing` without changing the failure attempt. The scheduler leases the due revision in
+`retry_at`. A lost dispatch can be reclaimed with that same revision. Broker acknowledgement
+clears the wait. A scheduled failure advances the revision too. Old results cannot complete,
+fail or delay a newer dispatch. Supersession resets all four fields.
+
+Failure waits use `content_creation` or `backoff`. Both deadline columns take the latest of any
+outstanding pacing deadline, policy backoff and valid provider delay. A terminal posting failure
+sets `failed`, clears `retry_at` and retains the encrypted command and recovery deadline in
+`post_resume_at`. A failed row cannot be claimed automatically.
+
+Manual recovery compares the displayed review, commit, run token and failure revision under
+the round lock. The conditional update requires an open, unarchived failed posting row with a
+known round and no scheduled attempt. It locks and validates the matching encrypted command
+and appends `ReviewPostingResumed` in the same transaction. A refusal rolls back the update.
+The winner sets `post_state=pending`, `status=reviewing`, `attempt=1`, increments `post_revision`
+and schedules `retry_at` no earlier than `post_resume_at`. The run token, settled part, wait
+reason and worker receipts (including the smaller plan) survive. Only the matching completion
+or replacement retires the held command. A dispatch lease can outlast the displayed minimum.
+
+For an active work item in review, both work-item GETs read the delivered PR and head.
+The current run supplies `reason` (`review_post_pacing`, `review_post_content_creation` or
+`review_post_backoff`) and `postNextAttemptAt` (an ISO instant). The Review step shows the
+time in the browser's time zone. Dispatch, completion and supersession clear the display.
+A terminal failure has no scheduled attempt. It reports `review_post_failed` for a readable
+saved command or `review_post_unavailable` for missing, mismatched or unreadable data.
+The recovery minimum stays private. V167 sends committed changes to the work-item feed
+for active reviews in the repository, including when only the deadline changes.
+
+Matching completion sets `posted` and removes the command. A change of head or run token retires the
+previous run's hold and resets the phase and due time. The migration recognizes matching V142 holds
+and scheduled post failures. It schedules no historical failures and cannot restore discarded commands.
 
 ## Separate review agents (orchestrator V130, review agents increment 2b)
 
@@ -667,6 +704,19 @@ Infra tables (per consuming service):
 - `consumed_event(consumer TEXT, event_id UUID, PRIMARY KEY(consumer,event_id))` — idempotency dedup.
 
 Operational state (not projections — ADR-013 guards):
+- Review worker V7 adds `review_part(review_id, head, run_token, part, receipt)`. The first four
+  columns form the primary key and bind the Tink ciphertext to its row. A transaction-scoped
+  advisory lock on the primary admits one writer per run. The encrypted primary holds the
+  rendered pages, current part, dispatch revision, earliest next write and accumulated thread
+  references. The worker saves the smaller queue, body entry boundaries and refusal together.
+  A failed bounded submission replays its failure until a new revision arrives. After an interrupted
+  write the worker checks for remote acceptance first. A definite miss on the same dispatch
+  conservatively reduces the request because the original response is unavailable.
+  Separate commits save the intended anchor groups and
+  body findings, fallback rung, accepted review ID, URL, verdict and thread receipts. No diff or
+  credential enters this table. A completed row keeps the final `CommentsPosted` event across
+  Re-run so an old delivery can replay its own result without writing to the forge. These rows
+  never enter the ordinary comment claim map.
 - `comment_idempotency(review_id TEXT, commit TEXT, anchor_key TEXT, posted_ref TEXT NULL,
   posted_at TIMESTAMPTZ NULL, attempt INT NULL, PRIMARY KEY(review_id, commit, anchor_key))` — owned by
   `spire-review-worker` (`comment_id` was renamed `posted_ref` by V4). Row inserted **before** the external post;
@@ -675,7 +725,7 @@ Operational state (not projections — ADR-013 guards):
   `review_id|commit|anchor_key` (`SealedPayloads`, artyomsv/code-spire#529); a plain JSON row from before reads as it
   is, and `SealedPayloadBackfill` seals it once it is a day old;
   on retry, existing rows (reconciled against the PR's bot comments) are skipped — prevents duplicate
-  comments under at-least-once. `anchor_key` = `SUMMARY` or `path:line:side` for inline; `LABEL` is a posted review's
+  comments under at-least-once. `anchor_key` = `SUMMARY` or `path:line:side` for inline; `LABEL:<runToken>` (legacy `LABEL`) is a posted review's
   verdict label attempt, `LLM:agent:<name>#<run>` and `LLM:combined#<run>` a separate review agent's encrypted answer
   (V130 section above), and `LABEL_CI_FAILED#<round>` a skipped run's ci-failed label receipt, its outcome (`applied`,
   `stale` or `failed:<reason>`) in `posted_ref`. A dashboard Re-run deletes the review's rows except the

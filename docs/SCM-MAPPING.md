@@ -75,10 +75,45 @@ only · **CONTEXT** → both set, `side=NEW` by default.
 
 On GitHub the summary is the body of a pull request review (ADR-047), posted with
 `POST …/pulls/{number}/reviews` `{commit_id, event: APPROVE|REQUEST_CHANGES|COMMENT, body, comments[]}`
-with every inline finding in its `comments` array; the issue-comment form above is the legacy path. The
+with up to 50 inline anchor groups in each request; the issue-comment form above is the legacy path. The
 thread ref of such a summary is `review:<id>`: a reply is the next top-level issue comment, and reading
 the thread gives the review body followed by the issue comments created after `submitted_at`. GitLab and
 Bitbucket post the summary as a comment.
+
+The worker groups the final findings by resolved anchor and ranks each group by its most severe
+finding (Blocker, Major, Minor, Info, Nit). Ties and findings within an anchor retain input order.
+GitHub advertises these limits through `CommentSink.reviewLimits()`. Each rendered body and inline
+comment has a budget of 65,000 UTF-8 bytes. Unanchored findings and oversized groups go into body
+lists. Whole entries move to the next body when possible. Longer entries split between Unicode
+code points. Markers, escaping, declined entries and the possible verdict line count toward the limit.
+
+The primary review carries the summary and configured verdict, including the self-review fallback.
+Only this part may release a standing hold. Continuations use COMMENT and carry no verdict line.
+The worker checkpoints each settled part and waits at least 60 seconds before the next submission,
+measured from settlement even after reconciliation. The scheduler resumes the saved post.
+These conservative limits do not establish how GitHub counts content creation.
+
+A 403 or 429 on review or inline creation must identify both a secondary rate limit and content
+creation before the worker reduces the request. Zero remaining primary quota, permission errors,
+other throttles, read-back errors and 422 fallbacks do not trigger this reduction. The worker
+halves the refused inline count, rounding down, and packs outstanding groups in the same order.
+At one inline group, remaining findings move to body lists within the byte budget. Body refusals
+move entries to fresh continuations while preserving the primary summary. A refused standalone
+fallback goes into the accepted review's body update. An indivisible refusal stops automatic posting
+and keeps the encrypted review for recovery.
+
+Each refusal spends one failure attempt. The scheduler waits until pacing, policy backoff and any
+valid Retry-After seconds have all elapsed. A long provider delay can exceed the backoff cap.
+Missing or malformed headers leave the bounded policy in force. No ordered consumer sleeps.
+
+For a native submission the worker adds `<!-- code-spire-run:<token> -->` and
+`<!-- code-spire-part:N -->` to the first line, starting at 1. Recovery requires the same pull request, bot,
+head and exact first line. Part 1 also accepts the older header with just the matching run token.
+The worker reads root comments by review ID and intended anchor. An incomplete lookup or a missing
+thread leaves delivery unsettled. Only an explicit anchor rejection selects the body-only fallback.
+Each separate inline then carries `<!-- code-spire-inline:<reviewId> -->` on its first line so an
+interrupted write can be found by bot, head, marker and anchor before retrying. A rejected fallback
+anchor moves to the updated body. Labels, replies and the completion event wait for every finding.
 
 ## 6. Reply in thread → `ThreadRef` (opaque)
 

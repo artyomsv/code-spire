@@ -43,6 +43,16 @@ class ReviewLifecycleTest {
     }
 
     @Test
+    void aReplayedPostingCompletesOnlyAnActiveRoundOnce() {
+        var requested = new ReviewRequested("abc123", "OPENED");
+        var posted = new RecordCommentsPosted("abc123", "review:1", 2);
+        var completed = new ReviewCompleted("abc123", "review:1");
+        assertEquals(List.of(completed), when(given(requested), posted));
+        assertTrue(when(given(requested, completed), posted).isEmpty());
+        assertTrue(when(given(requested, new ReviewCancelled("closed")), posted).isEmpty());
+    }
+
+    @Test
     void newCommitStartsReview() {
         var events = when(given(), new RequestReview("abc123", "OPENED", false));
         assertEquals(List.of(new ReviewRequested("abc123", "OPENED")), events);

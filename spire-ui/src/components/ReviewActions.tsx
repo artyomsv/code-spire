@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { Archive, ArchiveRestore, ExternalLink, RotateCw } from 'lucide-react';
-import { archiveReview, rerunReview, unarchiveReview, type ReviewDetail, type ReviewStatus } from '../api';
+import { archiveReview, rerunReview, retryPosting, unarchiveReview, type PostingRetry, type ReviewDetail, type ReviewStatus } from '../api';
 import { openInLabel, safeHttpUrl } from '../render';
 import { canAdminister } from '../auth';
 import { useMe } from '../hooks/useMe';
@@ -63,6 +64,7 @@ export default function ReviewActions({ review, onChanged }: Props) {
   // A merged or closed pull request is never reviewed again: the API answers 409 (spired.dev #468, where a
   // re-run of a merged pull request sat "reviewing" for good). Missing reads as open, as the column defaults.
   const prOpen = (review.prState ?? 'OPEN') === 'OPEN';
+  const failure = review.postingRetry;
   const rerunnable = prOpen && (OFFERS_RERUN[review.status] ?? false);
 
   return (
@@ -75,6 +77,10 @@ export default function ReviewActions({ review, onChanged }: Props) {
             </a>
           </Tooltip>
         )}
+        {admin && !archived && prOpen && review.status === 'failed' && failure &&
+          failure.reviewId === review.id && failure.head === review.sha && (
+            <RetryPosting key={JSON.stringify(failure)} review={review} failure={failure} onChanged={onChanged} />
+          )}
         {/* Withdrawn while archived: the pull request is retired, so the API answers 409. */}
         {admin && !archived && rerunnable && (
           <Tooltip label="Re-run review on the same commit">
@@ -100,6 +106,8 @@ export default function ReviewActions({ review, onChanged }: Props) {
           </Tooltip>
         )}
       </div>
+
+      {review.status === 'failed' && review.postingUnavailable && <p>{review.postingUnavailable}</p>}
 
       {confirmRerun && (
         <ConfirmDialog
@@ -188,6 +196,23 @@ export default function ReviewActions({ review, onChanged }: Props) {
           onClose={() => setConfirmUnarchive(false)}
         />
       )}
+    </>
+  );
+}
+
+function RetryPosting({ review, failure, onChanged }: Props & { failure: PostingRetry }) {
+  const retry = useMutation({
+    mutationFn: () => retryPosting(review, failure),
+    onSettled: () => onChanged(),
+    retry: false,
+  });
+  return (
+    <>
+      <button type="button" className="btn" disabled={retry.isPending || retry.isSuccess}
+        title="Post the saved review without starting another paid review" onClick={() => retry.mutate()}>
+        {retry.isPending ? 'Scheduling…' : retry.isSuccess ? 'Posting scheduled' : 'Retry posting'}
+      </button>
+      {retry.error && <span role="alert">{retry.error.message}</span>}
     </>
   );
 }

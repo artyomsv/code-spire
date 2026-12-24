@@ -74,7 +74,7 @@ class GitHubApiTest {
     void fetchesPullRequest() {
         server.stubFor(get(urlEqualTo("/repos/sandbox/demo-repo/pulls/42"))
                 .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("""
-                        { "number": 42, "title": "Add feature", "body": "desc",
+                        { "number": 42, "title": "Add feature", "state": "open", "body": "desc",
                           "head": { "ref": "feature/x", "sha": "abc123def456" },
                           "base": { "ref": "main", "sha": "base000" },
                           "user": { "id": 5150, "login": "jdoe" },
@@ -82,6 +82,7 @@ class GitHubApiTest {
                         """)));
 
         PullRequest pr = diffSource.fetchPullRequest(REPO, 42);
+        assertTrue(pr.openAt("abc123def456"));
         assertEquals("Add feature", pr.title());
         assertEquals("feature/x", pr.sourceBranch());
         assertEquals("main", pr.targetBranch());

@@ -24,6 +24,9 @@ public sealed interface DomainEvent {
     record ReviewCompleted(String commit, String summaryCommentId) implements DomainEvent {
     }
 
+    record ReviewPostingResumed(String commit, int round) implements DomainEvent {
+    }
+
     record ReviewFailedTerminally(String commit, String phase) implements DomainEvent {
     }
 

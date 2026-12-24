@@ -4820,6 +4820,41 @@ Run history on the detail page links each run ID and shows its kind and individu
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
 
+- **Review posting recovery (V165, 2026-12-24).** The saga saves the credential-free command before
+  dispatch, and tracks posting independently of the ciphertext. A terminal posting failure retains
+  the encrypted result. The scheduler claims the original run, checks the decrypted destination and
+  stops with an explanation if recovery is impossible. A same-head replacement retires its predecessor.
+  Historical failures stay stopped. Live verification remains pending.
+
+- **Native review recovery (review worker V7, 2026-12-24).** The worker checkpoints the intended
+  review before submission and reconciles uncertain writes against the forge. Missing threads used to
+  trigger a second copy of a finding. They now delay completion. The orchestrator commits thread
+  references, the review snapshot, the aggregate append and hold retirement in one transaction.
+  A delayed completion cannot finish the next run. Live verification remains pending.
+
+- **Paced GitHub reviews (V166, 2026-12-24).** Each request carries at most 50 anchor groups,
+  highest severity first. The worker saves the remaining parts and a one-minute deadline.
+  The scheduler resumes with current credentials after a restart. The round stays open until
+  every part settles, then records the primary verdict and all inline threads together.
+  Verification on a live pull request with more than 80 findings remains pending.
+
+- **Smaller retries after content refusals (2026-12-24).** Repeating the same review after a
+  content creation limit could exhaust every attempt. The worker now records a smaller plan
+  before reporting the refusal. The scheduler honors provider delays beyond the backoff cap
+  and retains the deadline when automatic retries stop. The cause and exact threshold of the
+  refusals on artyomsv/code-spire#720 remain unverified.
+
+- **Review posting on work items (V167, 2026-12-24).** The Review step distinguishes a pause
+  between parts, a content creation limit and a retry after another error. A changed deadline
+  refreshes the page even when the workflow revision stays the same. Failed posts report whether
+  the saved review is readable and hide the internal minimum retry time.
+
+- **Manual posting recovery (2026-12-24).** Administrators can retry a failed post from the
+  review page. The failure revision fences concurrent clicks. The original round retains
+  accepted parts, reduced submissions and provider waits, including after harness reviews.
+  A missing or unreadable saved post explains why recovery is unavailable. Re-run still
+  starts a new paid review. Live large-review and recovery evidence remains pending.
+
 ## 2026-12-23 — Factory activity sender attribution
 
 The review on artyomsv/code-spire#652 exposed a gap in factory activity delivery. A submitted review,

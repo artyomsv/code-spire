@@ -54,6 +54,7 @@ import java.util.Set;
         @JsonSubTypes.Type(value = IntegrationEvent.AgentReviewGenerated.class, name = "AgentReviewGenerated"),
         @JsonSubTypes.Type(value = IntegrationEvent.FindingsMerged.class, name = "FindingsMerged"),
         @JsonSubTypes.Type(value = IntegrationEvent.ReviewFailed.class, name = "ReviewFailed"),
+        @JsonSubTypes.Type(value = IntegrationEvent.PostProgress.class, name = "PostProgress"),
         @JsonSubTypes.Type(value = IntegrationEvent.CommentsPosted.class, name = "CommentsPosted"),
         @JsonSubTypes.Type(value = IntegrationEvent.FollowUpGenerated.class, name = "FollowUpGenerated"),
         @JsonSubTypes.Type(value = IntegrationEvent.FollowUpPosted.class, name = "FollowUpPosted"),
@@ -469,31 +470,61 @@ public sealed interface IntegrationEvent {
         public enum Outcome { LABELLED, STALE, FAILED }
     }
 
-    /**
-     * @param credentialRejected the provider refused the credential (not a transient fault), so the orchestrator can
-     *                           flag it for the operator instead of leaving a dead token inferred from repeated failures
-     * @param llmKeyId           the pool id of the API key a failed {@code generate} was sent with, not a secret, so
-     *                           that key is checked and not the one the round uses by now; null for any other phase and
-     *                           from an older worker
-     */
-    record ReviewFailed(String reviewId, String commit, String phase, String error,
-                        boolean retryable, int attempt, boolean credentialRejected, String llmKeyId)
+    /** runToken identifies a posting failure. Older workers and other phases leave it null. */
+    record ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
+                        int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision,
+                        boolean contentCreationLimited, Integer retryAfterSeconds)
             implements IntegrationEvent {
+        public ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
+                            int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision) {
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, runToken,
+                    dispatchRevision, false, null);
+        }
 
-        /** Every failure that is not about an API key. */
+        public ReviewFailed withPostingLimit(boolean content, Integer seconds) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    llmKeyId, runToken, dispatchRevision, content, seconds);
+        }
+
+        public ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
+                        int attempt, boolean credentialRejected, String llmKeyId, String runToken) {
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, runToken, 0);
+        }
+
+        public ReviewFailed withDispatchRevision(int revision) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    llmKeyId, runToken, revision, contentCreationLimited, retryAfterSeconds);
+        }
+
+        public ReviewFailed(String reviewId, String commit, String phase, String error,
+                            boolean retryable, int attempt, boolean credentialRejected, String llmKeyId) {
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, null);
+        }
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt, boolean credentialRejected) {
             this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null);
         }
 
-        /** Call sites and in-flight records from before the credential signal existed. */
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt) {
             this(reviewId, commit, phase, error, retryable, attempt, false);
         }
 
         public ReviewFailed withLlmKeyId(String keyId) {
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId);
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    keyId, runToken, dispatchRevision, contentCreationLimited, retryAfterSeconds);
+        }
+        public ReviewFailed withRunToken(String token) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    llmKeyId, token, dispatchRevision, contentCreationLimited, retryAfterSeconds);
+        }
+    }
+
+    record PostProgress(String reviewId, String commit, String runToken, int part, int dispatchRevision,
+                        java.time.Instant resumeAt, boolean contentCreationLimited) implements IntegrationEvent {
+        public PostProgress(String reviewId, String commit, String runToken, int part, int dispatchRevision,
+                            java.time.Instant resumeAt) {
+            this(reviewId, commit, runToken, part, dispatchRevision, resumeAt, false);
         }
     }
 
@@ -512,7 +543,20 @@ public sealed interface IntegrationEvent {
     record CommentsPosted(String reviewId, long prId, String commit, String summaryThreadRef,
                           List<PostedInline> inline, List<ThreadOutcome> threadOutcomes,
                           ReviewVerdict postedVerdict, String reviewRef, String reviewUrl,
-                          String labelFailure, String runToken) implements IntegrationEvent {
+                          String labelFailure, String runToken, int dispatchRevision) implements IntegrationEvent {
+        public CommentsPosted(String reviewId, long prId, String commit, String summaryThreadRef,
+                          List<PostedInline> inline, List<ThreadOutcome> threadOutcomes,
+                          ReviewVerdict postedVerdict, String reviewRef, String reviewUrl,
+                          String labelFailure, String runToken) {
+            this(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
+                    postedVerdict, reviewRef, reviewUrl, labelFailure, runToken, 0);
+        }
+
+        public CommentsPosted withDispatchRevision(int revision) {
+            return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
+                    postedVerdict, reviewRef, reviewUrl, labelFailure, runToken, revision);
+        }
+
 
         public CommentsPosted {
             inline = inline == null ? null : List.copyOf(inline);
@@ -565,19 +609,19 @@ public sealed interface IntegrationEvent {
         /** What the forge now holds, enumerated once, next to the record. */
         public CommentsPosted withPostedReview(ReviewVerdict postedVerdict, String reviewRef, String reviewUrl) {
             return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
-                    postedVerdict, reviewRef, reviewUrl, labelFailure, runToken);
+                    postedVerdict, reviewRef, reviewUrl, labelFailure, runToken, dispatchRevision);
         }
 
         /** Why the verdict label call failed, or null; every other component carried over. */
         public CommentsPosted withLabelFailure(String replacement) {
             return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
-                    postedVerdict, reviewRef, reviewUrl, replacement, runToken);
+                    postedVerdict, reviewRef, reviewUrl, replacement, runToken, dispatchRevision);
         }
 
         /** The token of the run that posted, from {@code PostComments.runToken}; every other component carried over. */
         public CommentsPosted withRunToken(String replacement) {
             return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
-                    postedVerdict, reviewRef, reviewUrl, labelFailure, replacement);
+                    postedVerdict, reviewRef, reviewUrl, labelFailure, replacement, dispatchRevision);
         }
     }
 

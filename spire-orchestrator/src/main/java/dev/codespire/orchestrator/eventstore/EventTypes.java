@@ -20,6 +20,7 @@ public final class EventTypes {
             DomainEvent.ReviewOutcomeRecorded.class,
             DomainEvent.ReviewCompleted.class,
             DomainEvent.ReviewFailedTerminally.class,
+            DomainEvent.ReviewPostingResumed.class,
             DomainEvent.ReviewCancelled.class,
             DomainEvent.ThreadOpened.class,
             DomainEvent.FollowUpRecorded.class,

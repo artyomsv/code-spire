@@ -9,6 +9,12 @@ public class GitHubApiException extends RuntimeException implements ScmApiExcept
     private final boolean rateLimited;
     private final Integer retryAfterSeconds;
     private final String detail;
+    private final boolean contentCreationLimited;
+
+    @Override
+    public boolean isContentCreationLimited() {
+        return contentCreationLimited;
+    }
 
     public GitHubApiException(int status, String method, String path) {
         this(status, method, path, null);
@@ -22,7 +28,13 @@ public class GitHubApiException extends RuntimeException implements ScmApiExcept
     /** rateLimited marks GitHub's 403-shaped (secondary) and GraphQL rate limits explicitly. */
     public GitHubApiException(int status, String method, String path, String detail,
                               boolean rateLimited, Integer retryAfterSeconds) {
+        this(status, method, path, detail, rateLimited, retryAfterSeconds, false);
+    }
+
+    GitHubApiException(int status, String method, String path, String detail,
+                       boolean rateLimited, Integer retryAfterSeconds, boolean contentCreationLimited) {
         super(message(status, method, path, detail));
+        this.contentCreationLimited = contentCreationLimited;
         this.status = status;
         this.rateLimited = rateLimited;
         this.retryAfterSeconds = retryAfterSeconds;

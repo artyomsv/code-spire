@@ -21,6 +21,12 @@ import java.util.Optional;
  */
 public interface CommentSink {
 
+    record ReviewLimits(int inlineGroups, int bodyBytes, java.time.Duration spacing) {}
+
+    default Optional<ReviewLimits> reviewLimits() {
+        return Optional.empty();
+    }
+
     ScmType type();
 
     CommentRef postSummary(RepoRef repo, long prId, String bodyMd);
@@ -73,12 +79,21 @@ public interface CommentSink {
     }
 
     /**
-     * The review this bot already posted for {@code headCommit} whose body starts with
+     * The review this bot already posted for {@code headCommit} whose first line equals
      * {@code review.firstLine()}, if any — the recovery read before a post (ADR-047 §5.1 step 3).
      * Its {@code inlineThreads} are read back for {@code review.comments()}.
      */
     default Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
         return Optional.empty();
+    }
+
+    /** Recovery of a separately submitted fallback comment by its exact first line and anchor. */
+    default Optional<String> findInline(RepoRef repo, long prId, String headCommit, InlineAnchor anchor, String marker) {
+        throw new LookupIncomplete();
+    }
+
+    /** Absence could not be established. A retry must read again before writing. */
+    final class LookupIncomplete extends RuntimeException {
     }
 
     /**

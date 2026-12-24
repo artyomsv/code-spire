@@ -97,6 +97,39 @@ class GitHubReviewSinkTest {
         server.stubFor(get(urlEqualTo(REVIEWS + "?per_page=100&page=1")).willReturn(okJson(json)));
     }
 
+    private static final String CONTENT = "You have exceeded a secondary rate limit for content creation.";
+
+    @Test
+    void onlyContentCreationOnTheWriteCanResize() {
+        var review = new ReviewSubmission(ReviewVerdict.COMMENT, BODY, List.of(single("A", 1)));
+        for (String message : List.of("Resource not accessible by integration", "secondary rate limit", CONTENT)) {
+            server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(aResponse().withStatus(403)
+                    .withHeader("X-RateLimit-Remaining", message.equals(CONTENT) ? "0" : "100")
+                    .withBody(message)));
+            var failure = assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD, review));
+            assertEquals(false, failure.isContentCreationLimited());
+        }
+        server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(aResponse().withStatus(403)
+                .withHeader("Retry-After", "-1").withBody(CONTENT + " TEST-private")));
+        var refusal = assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD, review));
+        assertTrue(refusal.isContentCreationLimited());
+        org.junit.jupiter.api.Assertions.assertNull(refusal.retryAfterSeconds());
+        assertEquals(false, refusal.getMessage().contains("TEST-private"));
+        server.verify(4, postRequestedFor(urlEqualTo(REVIEWS)));
+        stubCreated(501);
+        server.stubFor(get(urlEqualTo(PR_COMMENTS + "?per_page=100&page=1"))
+                .willReturn(aResponse().withStatus(403).withBody(CONTENT)));
+        var accepted = sink.postReview(REPO, 42, HEAD, review).orElseThrow();
+        assertEquals("501", accepted.reviewRef());
+        assertTrue(accepted.inlineThreads().isEmpty());
+    }
+
+    @Test
+    void exposesConservativeReviewLimits() {
+        assertEquals(new CommentSink.ReviewLimits(50, 65_000, java.time.Duration.ofMinutes(1)),
+                sink.reviewLimits().orElseThrow());
+    }
+
     @Test
     void postsAnApprovingReviewWithInlineCommentsInOneCall() {
         stubCreated(501);
@@ -183,7 +216,7 @@ class GitHubReviewSinkTest {
     @Test
     void aReviewIdMissingFromA2xxIsAFailure() {
         server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(okJson("{}")));
-        assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD,
+        assertThrows(CommentSink.LookupIncomplete.class, () -> sink.postReview(REPO, 42, HEAD,
                 new ReviewSubmission(ReviewVerdict.COMMENT, BODY, List.of())));
     }
 
@@ -252,12 +285,63 @@ class GitHubReviewSinkTest {
     }
 
     @Test
-    void findReviewIsEmptyWhenTheBotLoginIsUnknown() {
+    void unknownBotCannotEstablishAbsence() {
         GitHubCommentSink anonymous = new GitHubCommentSink(new GitHubClient(
                 new GitHubConfig(server.baseUrl(), "TEST-token-do-not-print", "unused"), new ObjectMapper()));
         server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(503)));
-        assertTrue(anonymous.findReview(REPO, 42, HEAD, new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())).isEmpty(),
-                "an unknown login cannot identify the bot's review; the caller posts");
+        assertThrows(CommentSink.LookupIncomplete.class, () -> anonymous.findReview(REPO, 42, HEAD,
+                new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())));
+    }
+
+    @Test
+    void exactPartHeaderAcceptsTheOldPrimaryButNeverAPrefixOrAnotherPart() {
+        String run = HEADER + " <!-- code-spire-run:one -->";
+        String part = run + " <!-- code-spire-part:1 -->";
+        stubReviews("""
+                [{"id":1,"state":"APPROVED","commit_id":"%s","body":"%s\\nold","user":{"login":"TEST-bot"}},
+                 {"id":2,"state":"COMMENTED","commit_id":"%s","body":"%s extra","user":{"login":"TEST-bot"}},
+                 {"id":3,"state":"COMMENTED","commit_id":"%s","body":"%s <!-- code-spire-part:2 -->","user":{"login":"TEST-bot"}}]
+                """.formatted(HEAD, run, HEAD, part, HEAD, run));
+        assertEquals("1", sink.findReview(REPO, 42, HEAD,
+                new ReviewSubmission(ReviewVerdict.APPROVE, part, List.of())).orElseThrow().reviewRef());
+        assertTrue(sink.findReview(REPO, 42, HEAD, new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())).isEmpty());
+    }
+
+    @Test
+    void aFailedReadBackRetainsAcceptanceAndFindRecoversOnlyItsOwnThread() {
+        stubCreated(510);
+        server.stubFor(get(urlEqualTo(PR_COMMENTS + "?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
+        var review = new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of(single("a", 4)));
+        var accepted = sink.postReview(REPO, 42, HEAD, review).orElseThrow();
+        assertEquals("510", accepted.reviewRef());
+        assertTrue(accepted.inlineThreads().isEmpty());
+        stubReviews("""
+                [{"id":510,"state":"APPROVED","commit_id":"%s","body":"%s","user":{"login":"TEST-bot"}}]
+                """.formatted(HEAD, HEADER));
+        assertEquals("510", sink.findReview(REPO, 42, HEAD, review).orElseThrow().reviewRef());
+        stubComments(510, """
+                [{"id":90,"path":"a","line":4,"side":"RIGHT","in_reply_to_id":91},
+                 {"id":91,"path":"a","line":4,"side":"RIGHT"}]
+                """);
+        assertEquals(Map.of("a:4:NEW", "91"), sink.findReview(REPO, 42, HEAD, review).orElseThrow().inlineThreads());
+        server.verify(1, postRequestedFor(urlEqualTo(REVIEWS)));
+    }
+
+    @Test
+    void incompleteLookupCannotAuthorizeAWrite() {
+        stubReviews("{}");
+        assertThrows(CommentSink.LookupIncomplete.class, () -> sink.findReview(REPO, 42, HEAD,
+                new ReviewSubmission(ReviewVerdict.COMMENT, BODY, List.of())));
+    }
+
+    @Test
+    void separateFallbackLookupRequiresBotHeadMarkerAndAnchor() {
+        stubComments(511, """
+                [{"id":1,"path":"a","line":4,"side":"RIGHT","original_commit_id":"%s","body":"mark extra","user":{"login":"TEST-bot"}},
+                 {"id":2,"path":"a","line":4,"side":"RIGHT","original_commit_id":"%s","body":"mark\\ntext","user":{"login":"TEST-bot"}}]
+                """.formatted(HEAD, HEAD));
+        assertEquals(Optional.of("2"), sink.findInline(REPO, 42, HEAD, single("a", 4).anchor(), "mark"));
+        assertTrue(sink.findInline(REPO, 42, OLD_HEAD, single("a", 4).anchor(), "mark").isEmpty());
     }
 
     @Test

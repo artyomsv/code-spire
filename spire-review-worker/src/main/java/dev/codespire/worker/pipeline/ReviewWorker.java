@@ -56,6 +56,7 @@ import java.util.Optional;
  */
 @ApplicationScoped
 public class ReviewWorker {
+    java.time.Clock postClock = java.time.Clock.systemUTC();
 
     private static final Logger LOG = Logger.getLogger(ReviewWorker.class);
     static final String SUMMARY_KEY = "SUMMARY";
@@ -271,81 +272,200 @@ public class ReviewWorker {
     }
 
     public void postComments(PostComments command) {
+        IntegrationEvent result;
         try {
-            WorkerScmClients.Clients clients = scm.forCommand(command);
-            DiffSource diffSource = clients.diff();
-            CommentSink commentSink = clients.comments();
-            PullRequest pr = diffSource.fetchPullRequest(command.repo(), command.prId());
-            if (!Commits.matches(pr.headCommit(), command.commit())) {
-                LOG.infof("Abandoning PostComments for %s: PR head moved past %s",
-                        command.reviewId(), command.commit());
-                return;
+            if (command.assessment() == null) {
+                result = deliver(command, null);
+            } else {
+                ReviewPartStore store = idempotency.parts();
+                ReviewPartStore.Key key = ReviewPart.primary(command);
+                result = store.exclusive(key, () -> resume(command, store, key));
             }
-            // The target head this review saw, so the next round knows whether the base moved back (PR #535).
-            new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
-            // Anchors are resolved against the diff — one more idempotent GET.
-            Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
-            ReviewResult review = command.findings();
-            Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
-
-            // Reconciliation (ADR-019): reply into (and where supported, resolve) each
-            // verdict's existing thread BEFORE posting genuinely new findings. Idempotent
-            // per-thread, so redelivery reconstructs outcomes from the claim map for free.
-            List<CommentsPosted.ThreadOutcome> outcomes = actOnVerdicts(commentSink, command);
-
-            // Fix 1: one budget per message, shared across every finding's retry loop.
-            BackoffBudget backoffBudget = new BackoffBudget(rateLimitBudgetSeconds);
-            if (command.assessment() != null) {
-                NativeReviewPost.Rendering rendering = new NativeReviewPost.Rendering(
-                        (unanchored, failed) -> renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
-                                + DeclinedSection.after(command),
-                        this::renderInline,
-                        (anchor, body) -> {
-                            CommentRef ref = postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
-                            pace();
-                            return ref;
-                        });
-                Optional<NativeReviewPost.Outcome> nativeOutcome = new NativeReviewPost(
-                        new NativeReviewPost.Ports(idempotency, commentSink, rendering), command, diff).run();
-                if (nativeOutcome.isPresent()) {
-                    NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
-                    List<CommentsPosted.PostedInline> posted = new ArrayList<>(outcome.inline());
-                    InlineRecovery.recover(previouslyPosted, posted);
-                    results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                            NativeReviewPost.REF_PREFIX + outcome.reviewRef(), posted, outcomes)
-                            .withPostedReview(outcome.postedVerdict(), outcome.reviewRef(), outcome.reviewUrl())
-                            .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
-                            .withRunToken(command.runToken()));
-                    return;
-                }
-            }
-
-            List<CommentsPosted.PostedInline> posted = new ArrayList<>();
-            List<Finding> unanchored = new ArrayList<>();
-            List<Finding> failed = new ArrayList<>();
-            for (Finding finding : review.findings()) {
-                postOneInline(commentSink, command, diff, finding, posted, unanchored, failed, backoffBudget);
-            }
-
-            String summaryThreadRef = postSummary(commentSink, command, review, unanchored, failed);
-            if (summaryThreadRef == null) {
-                return; // summary failure already emitted ReviewFailed
-            }
-            InlineRecovery.recover(previouslyPosted, posted);
-            results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                    summaryThreadRef, posted, outcomes).withRunToken(command.runToken()));
         } catch (RuntimeException e) {
-            Throwable cause = WorkerFailures.unwrap(e);
-            LOG.warnf(cause, "PostComments failed for %s", command.reviewId());
-            emitPostCommentsFailed(command, cause);
+            if (e instanceof CheckpointFailure) throw e;
+            LOG.warnf("PostComments failed for %s", command.reviewId());
+            emitPostCommentsFailed(command, WorkerFailures.unwrap(e));
+            return;
         }
+        // A broker failure is not a forge refusal. Redelivery reconstructs the same settled event.
+        if (result != null) results.emit(result);
+    }
+
+    private IntegrationEvent resume(PostComments command, ReviewPartStore store, ReviewPartStore.Key key) {
+        ReviewPart part = new ReviewPart(mapper, store, key);
+        var state = part.receipt;
+        int revision = command.dispatchRevision();
+        if (state.result != null) {
+            return revision > state.result.dispatchRevision() ? state.result.withDispatchRevision(revision) : state.result;
+        }
+        if (state.failure != null && revision == state.failure.dispatchRevision()) return state.failure;
+        // A scheduler clock ahead of ours may dispatch before the worker deadline. Return
+        // the outstanding wait without spending another attempt or losing the dispatch.
+        if (state.failure != null && revision > state.failure.dispatchRevision()
+                && revision >= state.revision && postClock.millis() < state.resumeMillis) {
+            state.revision = revision + 1;
+            part.save();
+        }
+        if (state.resumeMillis != 0 && (revision < state.revision || postClock.millis() < state.resumeMillis)) {
+            return progress(command, state);
+        }
+        if (revision < state.revision) return null;
+        if (revision > state.revision || state.failure != null) {
+            state.revision = revision;
+            state.failure = null;
+            part.save();
+        }
+        try {
+            return deliver(command, part);
+        } catch (RuntimeException e) {
+            if (e instanceof CheckpointFailure || state.pages == null) throw e;
+            // Reload the last committed cursor. A failed checkpoint may have mutated the in-memory queue.
+            ReviewPart saved = new ReviewPart(mapper, store, key);
+            if (saved.receipt.result != null) return saved.receipt.result;
+            if (saved.receipt.revision > revision) return progress(command, saved.receipt);
+            saved.receipt.failure = postFailure(command, WorkerFailures.unwrap(e));
+            saved.save();
+            return saved.receipt.failure;
+        }
+    }
+
+    private IntegrationEvent.PostProgress progress(PostComments command, ReviewPart.Receipt state) {
+        return new IntegrationEvent.PostProgress(command.reviewId(), command.commit(), command.runToken(),
+                state.current - 1, command.dispatchRevision(), java.time.Instant.ofEpochMilli(state.resumeMillis),
+                state.failure != null && state.failure.contentCreationLimited());
+    }
+
+    private IntegrationEvent deliver(PostComments command, ReviewPart part) {
+        WorkerScmClients.Clients clients = scm.forCommand(command);
+        DiffSource diffSource = clients.diff();
+        CommentSink commentSink = clients.comments();
+        PullRequest pr = diffSource.fetchPullRequest(command.repo(), command.prId());
+        if (!pr.open() || (command.dispatchRevision() > 0 && !pr.openAt(command.commit()))) {
+            return new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
+                    "Pull request is no longer open on this head.", false, 1)
+                    .withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
+        }
+        if (!Commits.matches(pr.headCommit(), command.commit())) {
+            LOG.infof("Abandoning PostComments for %s: PR head moved past %s",
+                    command.reviewId(), command.commit());
+            return null;
+        }
+        // The target head this review saw, so the next round knows whether the base moved back (PR #535).
+        new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
+        // Anchors are resolved against the diff — one more idempotent GET.
+        Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
+        ReviewResult review = command.findings();
+        // Fix 1: one budget per message, shared across every finding's retry loop.
+        BackoffBudget backoffBudget = new BackoffBudget(rateLimitBudgetSeconds);
+        if (command.assessment() != null) {
+            NativeReviewPost.Rendering rendering = new NativeReviewPost.Rendering(
+                    (unanchored, failed) -> renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
+                            + DeclinedSection.after(command),
+                    this::renderInline,
+                    (anchor, body) -> {
+                        if (commentSink.reviewLimits().isPresent()) {
+                            return commentSink.postInline(command.repo(), command.prId(), diff.headCommit(), anchor, body);
+                        }
+                        CommentRef ref = postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
+                        pace();
+                        return ref;
+                    });
+            NativeReviewPost nativePost = new NativeReviewPost(
+                    new NativeReviewPost.Ports(idempotency, commentSink, rendering, part), command, diff);
+            Optional<NativeReviewPost.Outcome> nativeOutcome;
+            try {
+                nativeOutcome = nativePost.run();
+            } catch (RuntimeException failure) {
+                Throwable cause = WorkerFailures.unwrap(failure);
+                boolean content = cause instanceof ScmApiException api && api.isContentCreationLimited();
+                if (part.receipt.pages == null || (!content && !(cause instanceof NativeReviewPost.InterruptedWrite))) {
+                    throw failure;
+                }
+                return refused(command, part, nativePost, content,
+                        content ? ((ScmApiException) cause).retryAfterSeconds() : null);
+            }
+            if (nativeOutcome.isPresent()) {
+                NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
+                var state = part.receipt;
+                state.inline.addAll(outcome.inline());
+                if (state.pages != null) {
+                    state.pages.addAll(outcome.overflow());
+                    if (state.current < state.pages.size()) {
+                        state.current++;
+                        state.revision = command.dispatchRevision() + 1;
+                        var due = postClock.instant().plus(commentSink.reviewLimits().orElseThrow().spacing());
+                        state.resumeMillis = due.plusNanos(999_999).toEpochMilli();
+                        part.save();
+                        return progress(command, state);
+                    }
+                }
+                var primary = state.accepted;
+                state.result = new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
+                        NativeReviewPost.REF_PREFIX + primary.reviewRef(), state.inline, actOnVerdicts(commentSink, command))
+                        .withPostedReview(primary.verdict(), primary.reviewRef(), primary.reviewUrl())
+                        .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
+                        .withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
+                part.save();
+                return part.receipt.result;
+            }
+        }
+
+        Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
+        List<CommentsPosted.ThreadOutcome> outcomes = actOnVerdicts(commentSink, command);
+        List<CommentsPosted.PostedInline> posted = new ArrayList<>();
+        List<Finding> unanchored = new ArrayList<>();
+        List<Finding> failed = new ArrayList<>();
+        for (Finding finding : review.findings()) {
+            postOneInline(commentSink, command, diff, finding, posted, unanchored, failed, backoffBudget);
+        }
+
+        String summaryThreadRef = postSummary(commentSink, command, review, unanchored, failed);
+        if (summaryThreadRef == null) {
+            return null; // summary failure already emitted ReviewFailed
+        }
+        InlineRecovery.recover(previouslyPosted, posted);
+        return new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
+                summaryThreadRef, posted, outcomes).withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
     }
 
     /** A PostComments, or its summary, that failed on its one attempt. */
     private void emitPostCommentsFailed(PostComments command, Throwable cause) {
-        results.emit(new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
-                cause.getMessage(), WorkerFailures.isRetryable(cause), 1,
-                WorkerFailures.isCredentialRejected(cause)));
+        results.emit(postFailure(command, cause));
+    }
+
+    private static final class CheckpointFailure extends RuntimeException {
+        CheckpointFailure(RuntimeException cause) { super(cause); }
+    }
+
+    private ReviewFailed refused(PostComments command, ReviewPart part, NativeReviewPost post,
+                                 boolean content, Integer seconds) {
+        try {
+            boolean smaller = post.reduce();
+            String reason = content ? "Content creation limited." : "Review write interrupted.";
+            if (!smaller) reason += " No smaller review submission is available.";
+            var state = part.receipt;
+            state.failure = new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
+                    reason, smaller, 1).withRunToken(command.runToken())
+                    .withDispatchRevision(command.dispatchRevision()).withPostingLimit(content, seconds);
+            if (seconds != null && seconds > 0) {
+                long due = postClock.instant().plusSeconds(seconds).plusNanos(999_999).toEpochMilli();
+                state.resumeMillis = Math.max(state.resumeMillis, due);
+            }
+            // A single encrypted write publishes both the resized queue and the replayable failure.
+            part.save();
+            return state.failure;
+        } catch (RuntimeException unavailable) {
+            // Never acknowledge a refusal with a generic failure and an unchanged plan.
+            throw new CheckpointFailure(unavailable);
+        }
+    }
+
+    private ReviewFailed postFailure(PostComments command, Throwable cause) {
+        Integer delay = cause instanceof ScmApiException api && api.isRateLimited() ? api.retryAfterSeconds() : null;
+        return new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
+                "Review posting failed.", WorkerFailures.isRetryable(cause), 1,
+                WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken())
+                .withDispatchRevision(command.dispatchRevision()).withPostingLimit(false, delay);
     }
 
     // --- reconciliation thread actions (ADR-019) ---
@@ -381,7 +501,7 @@ public class ReviewWorker {
         boolean resolvedByBot = false;
         boolean humanResolved = false;
         if (closing) {
-            String resolveKey = "resolve:" + verdict.threadRef();
+            String resolveKey = "resolve:" + runPrefix(command) + verdict.threadRef();
             switch (idempotency.claim(command.reviewId(), command.commit(), resolveKey)) {
                 case CommentIdempotencyStore.Claim.AlreadyPosted a -> {
                     resolvedByBot = "bot".equals(a.postedRef());
@@ -413,8 +533,12 @@ public class ReviewWorker {
         }
     }
 
+    private static String runPrefix(PostComments command) {
+        return command.runToken() == null ? "" : command.runToken() + ":";
+    }
+
     private String postReply(CommentSink sink, PostComments command, ThreadRef thread, FindingVerdict verdict) {
-        String replyKey = "reply:" + thread.value();
+        String replyKey = "reply:" + runPrefix(command) + thread.value();
         switch (idempotency.claim(command.reviewId(), command.commit(), replyKey)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 return already.postedRef();
@@ -529,7 +653,7 @@ public class ReviewWorker {
             } catch (RuntimeException e) {
                 Throwable cause = WorkerFailures.unwrap(e);
                 if (attempt >= MAX_INLINE_ATTEMPTS || !(cause instanceof ScmApiException api)
-                        || !api.isRateLimited()) {
+                        || api.isContentCreationLimited() || !api.isRateLimited()) {
                     throw e;
                 }
                 if (budget.isExhausted()) {
@@ -598,7 +722,7 @@ public class ReviewWorker {
                     yield summary.thread().value();
                 } catch (RuntimeException e) {
                     Throwable cause = WorkerFailures.unwrap(e);
-                    LOG.warnf(cause, "Summary post failed for %s", command.reviewId());
+                    LOG.warnf("Summary post failed for %s", command.reviewId());
                     emitPostCommentsFailed(command, cause);
                     yield null;
                 }

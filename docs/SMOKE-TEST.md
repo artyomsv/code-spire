@@ -1,5 +1,35 @@
 # Smoke Test Runbook
 
+## Recover a failed review post
+
+**Live proof pending.** Use an authorized test PR linked to a work item. Record its URL,
+full head, review ID, run token and round. Keep credentials and review contents out of the log.
+
+1. Use more than 80 publishable findings with distinguishable locations. Compare the review
+   with the publishable set after filtering. Record each accepted part's time, inline group
+   count and body finding count. Expect severe groups first, at most 50 inline groups per
+   submission and at least 60 seconds between parts. These are conservative settings.
+   The 403s on artyomsv/code-spire#720 do not establish a cause or a GitHub threshold.
+2. Watch the linked item's Review step. Pacing follows a settled part. Content creation
+   indicates a provider refusal. Backoff covers other retryable errors. The local time is
+   the earliest scheduled attempt. A scheduler sweep or provider outage can delay it.
+   Check that the time clears on dispatch, terminal failure and completion.
+3. In a controlled test deployment, let posting exhaust its retries. Record the accepted
+   parts, last refusal, minimum retry time, harness runs and charges. Repair permissions or
+   credentials if needed. Open the same review as an administrator and select **Retry posting**.
+   **Re-run** starts a fresh paid review and replaces the saved result. A viewer should see
+   neither action. Two tabs retrying the same failure should schedule just one resume.
+4. Check that the same round resumes only outstanding work after its minimum wait, with the
+   current credential and any reduced part size. Check that there is no new generation,
+   verification, harness run or charge. A moved head, close, stop, replacement or completion
+   must prevent a stale retry. Missing or unreadable data should give an explanation.
+   Recovery cannot reconstruct a discarded result. An indivisible refusal may require the
+   provider limit to reset before another manual attempt can succeed.
+5. Verify one verdict, every intended finding visible exactly once across bodies and threads,
+   and no continuation dismissing a hold. Confirm the linked item advances only after final
+   delivery. Record the outcome and evidence in [UNVERIFIED](UNVERIFIED.md) before marking
+   live verification complete.
+
 ## M3 final upgrade (slice 10)
 
 **Production VERIFY and LAND remain unavailable. No live item-build proof is claimed.** The

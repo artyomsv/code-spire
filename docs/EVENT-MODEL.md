@@ -42,7 +42,7 @@
 `ReviewGenerated`, `ReviewFailed`, `CommentsPosted`, `FollowUpGenerated`, `FollowUpPosted`.
 
 **Domain events** (aggregate-sourced): `ReviewRequested`, `ReviewSuperseded`, `ReviewOutcomeRecorded`,
-`ReviewCompleted`, `ReviewFailedTerminally`, `ReviewCancelled`, `ThreadOpened`, `FollowUpRecorded`.
+`ReviewCompleted`, `ReviewFailedTerminally`, `ReviewPostingResumed`, `ReviewCancelled`, `ThreadOpened`, `FollowUpRecorded`.
 
 **Aggregate (Decider):** `ReviewLifecycle` (stream id = `review::{workspace}/{repoSlug}#{prId}`, per CONTRACT §2).
 
@@ -102,7 +102,22 @@
   enters the verify step above as one `ReviewGenerated`. Nothing finished, or one failed under "Fail the review",
   ends the review `ReviewFailed` (phase `agents`).
 - **Plugin (`CommentSink`):** posts inline findings + a summary comment as the **one bot account**.
-- **Event:** `CommentsPosted` → Decider → `ReviewCompleted {prId, commit}`.
+- **Delivery:** GitHub receives up to 50 inline anchor groups per submission, in stable order
+  by highest severity. Unanchored findings and overflow lists respect the 65,000 UTF-8 byte
+  body limit. Only the first review carries the summary and verdict. The worker reconciles
+  uncertain writes by run and part before replay. It keeps accepted identities when a content
+  refusal shrinks outstanding work. At one inline it tries body delivery where possible.
+- **Wait:** `PostProgress` schedules the next part at least 60 seconds after settlement without
+  consuming a failure attempt. On refusal, `ReviewFailed` carries the reason and provider delay.
+  The latest applicable deadline wins. Both the ceiling and spacing are conservative choices.
+- **Recovery:** exhaustion or an indivisible refusal leaves a failed posting round. An admin's
+  **Retry posting** sends `ResumePosting` under the round lock. `ReviewPostingResumed` returns
+  that round to reviewing without `ReviewRequested`. The scheduler checks the claim, open PR,
+  head, round and hold. The worker checks the live PR again before delivery. The original
+  generation, verification and harness steps stay finished.
+- **Completion:** only one logical `CommentsPosted` with the primary reference, URL and actual
+  verdict plus all inline thread references can complete the round. A partial delivery leaves
+  the work item waiting. The saved result supports replay after a lost acknowledgement.
 
 ### S7 — State View: live status
 - **View `ReviewStatusView`:** folds S2–S6 events into per-PR progress; pushed over WebSockets to

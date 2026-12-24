@@ -55,6 +55,20 @@ class ReviewStopResourceTest {
         }, RunCommandEmitter.class);
     }
 
+    @Test
+    @TestSecurity(user = "test-viewer", roles = "spire-viewer")
+    void viewersCannotRetryPosting() {
+        given().contentType("application/json").body("{}")
+                .post("/api/reviews/TEST-WS/TEST-REPO/7/retry-posting").then().statusCode(403);
+    }
+
+    @Test
+    void retryRequiresTheDisplayedFailureEvenForAdmins() {
+        given().contentType("application/json").body("{}")
+                .post("/api/reviews/TEST-WS/TEST-REPO/7/retry-posting").then().statusCode(409)
+                .body(containsString("no longer current"));
+    }
+
     /** The #468 shape: a re-run of a merged pull request left it reviewing with no run row. */
     @Test
     void aReviewingReviewOfAMergedPullRequestWithNoRunIsStopped() {
