@@ -4,6 +4,7 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.factory.ToolchainImages;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
@@ -80,7 +81,8 @@ public class WorkPreparationSweep {
     /** Whether this refusal was decided without asking the forge, the tracker or the agent. */
     private static boolean settledLocally(String reason) {
         return reason.equals("build_defaults_missing") || reason.equals("model_disabled")
-                || reason.equals("catalogue_unavailable") || reason.startsWith("model_pricing_incomplete:");
+                || reason.equals("catalogue_unavailable") || reason.equals(ToolchainImages.UNCONFIGURED)
+                || reason.startsWith("model_pricing_incomplete:");
     }
 
     @Scheduled(every = "${spire.work-preparation-interval:20s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
@@ -242,7 +244,8 @@ public class WorkPreparationSweep {
                 setup.baseBranch(), head, setup.harness(), setup.model(),
                 actor == null ? "system:build-defaults@" + setup.revision() : actor,
                 WorkPreparation.VERIFY_BINDING, setup.effort(), setup.payWith(),
-                setup.verifyCommands(), setup.verifyTimeoutSeconds()).withAgentInternet(internet.get(item.repositoryId()).setting());
+                setup.verifyCommands(), setup.verifyTimeoutSeconds()).withAgentInternet(internet.get(item.repositoryId()).setting())
+                .withToolchain(setup.toolchain());
 
         // The saved setup is compared again INSIDE the registration's own transaction: it was read
         // before a forge call this waited on, and a repository whose setup or internet setting changed since is refused.
@@ -277,7 +280,7 @@ public class WorkPreparationSweep {
             if (!unpriced.isEmpty()) return "model_pricing_incomplete:"
                     + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
             // The setup was checked against the image it was saved for; the harness may run another now.
-            return catalogues.refusal(setup.harness(), setup.model(), setup.effort()).orElse(null);
+            return catalogues.refusal(setup.image(), setup.model(), setup.effort()).orElse(null);
         } catch (dev.codespire.orchestrator.llm.LlmModelRegistry.CatalogueUnavailable unavailable) {
             return "catalogue_unavailable";
         }
@@ -312,7 +315,8 @@ public class WorkPreparationSweep {
         var winner = prepared.preparation();
         String text = "Prepared by the factory from this ticket.\n\n"
                 + "- Specification digest: `" + winner.specification().sha256() + "`\n"
-                + "- Plan: one step, built from " + winner.harness() + " on " + winner.model() + "\n"
+                + "- Plan: one step, built from " + winner.harness() + " on " + winner.model()
+                + (winner.toolchain() == null ? "" : " in the agent image " + winner.toolchain()) + "\n"
                 + "- Starts from `" + winner.baseBranch() + "` at `" + winner.baseCommit() + "`\n\n"
                 + "Editing this ticket does not change what was prepared; prepare it again to pick up an edit." + WorkDraftComments.internet(winner.agentInternet());
         try { effects.enqueue(UUID.randomUUID(), id, revision, WorkSourceEffects.Kind.COMMENT, text); }

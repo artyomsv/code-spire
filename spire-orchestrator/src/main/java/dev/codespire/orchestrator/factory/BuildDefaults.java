@@ -41,21 +41,32 @@ public class BuildDefaults {
      * @param verifyCommands the checks verify runs, in order (M4); empty means no build is verified
      * @param verifyTimeoutSeconds the limit for all of them together
      * @param preparation {@link #COMPOSED} or {@link #GENERATED} (M4 slice 3); composed when no row exists
+     * @param toolchain the toolchain image builds and their checks run in ({@link ToolchainImages}), or null for the
+     *     harness's own image
      */
     public record Defaults(long revision, String baseBranch, String harness, String model, String effort,
                            String payWith, List<String> verifyCommands, long verifyTimeoutSeconds,
-                           String updatedBy, Instant updatedAt, String preparation) {
-        public static Defaults none() { return new Defaults(0, null, null, null, null, null, List.of(), DEFAULT_VERIFY_SECONDS, null, null, COMPOSED); }
+                           String updatedBy, Instant updatedAt, String preparation, String toolchain) {
+        public static Defaults none() { return new Defaults(0, null, null, null, null, null, List.of(), DEFAULT_VERIFY_SECONDS, null, null, COMPOSED, null); }
         public boolean set() { return revision > 0; }
+        /** The image a build of this setup runs in. */
+        public HarnessImage image() { return new HarnessImage(harness, toolchain); }
     }
 
     /**
      * @param effort null for the model's own default
      * @param payWith null or blank for an API key, which is what every setup paid with before part F
      * @param preparation null keeps the stored value: a form that does not offer the choice must not reset it
+     * @param toolchain a name listed for the harness; null or blank for the harness's own image
      */
     public record Input(long expectedRevision, String baseBranch, String harness, String model, String effort,
-                        String payWith, List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation) {
+                        String payWith, List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation, String toolchain) {
+        /** Every caller written before the toolchain images builds in the harness's own image. */
+        public Input(long expectedRevision, String baseBranch, String harness, String model, String effort, String payWith,
+                     List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation) {
+            this(expectedRevision, baseBranch, harness, model, effort, payWith, verifyCommands, verifyTimeoutSeconds, preparation, null);
+        }
+
         /** Every caller written before the preparation setting keeps what is stored. */
         public Input(long expectedRevision, String baseBranch, String harness, String model, String effort, String payWith,
                      List<String> verifyCommands, Long verifyTimeoutSeconds) {
@@ -103,7 +114,7 @@ public class BuildDefaults {
      * against the saved one INSIDE the transaction that registers the result (M3.5 part C).
      */
     public Defaults get(Connection c, UUID repository, boolean lock) throws SQLException {
-        String sql = "SELECT revision,base_branch,harness,model,effort,pay_with,updated_by,updated_at,verify_commands,verify_timeout_seconds,preparation"
+        String sql = "SELECT revision,base_branch,harness,model,effort,pay_with,updated_by,updated_at,verify_commands,verify_timeout_seconds,preparation,toolchain"
                 + " FROM repository_build_defaults WHERE repository_id=?" + (lock ? " FOR UPDATE" : "");
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setObject(1, repository);
@@ -119,7 +130,7 @@ public class BuildDefaults {
         return new Defaults(rs.getLong("revision"), rs.getString("base_branch"), rs.getString("harness"), rs.getString("model"),
                 rs.getString("effort"), rs.getString("pay_with"), List.of((String[]) rs.getArray("verify_commands").getArray()),
                 rs.getLong("verify_timeout_seconds"), rs.getString("updated_by"), rs.getTimestamp("updated_at").toInstant(),
-                rs.getString("preparation"));
+                rs.getString("preparation"), rs.getString("toolchain"));
     }
 
     /**
@@ -144,7 +155,8 @@ public class BuildDefaults {
             throw new Refused("harness_unconfigured");
         if (model == null || !DispatchRequestParser.isModelName(model)) throw new Refused("model_name_invalid");
         String payWith = HarnessRefusals.buildSetupPayWith(harness, input.payWith());
-        checkAgainstTheHarness(harness, model, effort);
+        HarnessImage image = new HarnessImage(harness, input.toolchain());
+        checkAgainstTheHarness(image, model, effort);
         if (payWith.equals(dev.codespire.contract.work.PayWith.SUBSCRIPTION)) {
             // A subscription is not priced per token, so the model needs no rates and no catalogue entry
             // — the harness's own list above is what says it can run. What it does need is a seat.
@@ -174,20 +186,21 @@ public class BuildDefaults {
                 throw new Refused("build_defaults_changed");
             try (PreparedStatement ps = c.prepareStatement("""
                     INSERT INTO repository_build_defaults(repository_id,base_branch,harness,model,effort,updated_by,pay_with,
-                        verify_commands,verify_timeout_seconds,preparation)
-                    VALUES (?,?,?,?,?,?,?,?,?,COALESCE(?::text,'composed'))
+                        verify_commands,verify_timeout_seconds,toolchain,preparation)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,COALESCE(?::text,'composed'))
                     ON CONFLICT (repository_id) DO UPDATE SET base_branch=excluded.base_branch,harness=excluded.harness,
                         model=excluded.model,effort=excluded.effort,updated_by=excluded.updated_by,updated_at=now(),
                         pay_with=excluded.pay_with,verify_commands=excluded.verify_commands,
-                        verify_timeout_seconds=excluded.verify_timeout_seconds,
+                        verify_timeout_seconds=excluded.verify_timeout_seconds,toolchain=excluded.toolchain,
                         preparation=CASE WHEN ?::text IS NULL THEN repository_build_defaults.preparation ELSE excluded.preparation END,
                         revision=repository_build_defaults.revision+1
                     """)) {
                 ps.setObject(1, repository); ps.setString(2, branch); ps.setString(3, harness);
                 ps.setString(4, model); ps.setString(5, effort); ps.setString(6, actor); ps.setString(7, payWith);
                 ps.setArray(8, c.createArrayOf("text", commands.toArray())); ps.setLong(9, timeout);
+                ps.setString(10, image.toolchain());
                 // Twice: null keeps what is stored, and a first save with none takes the column default.
-                ps.setString(10, preparation); ps.setString(11, preparation);
+                ps.setString(11, preparation); ps.setString(12, preparation);
                 ps.executeUpdate();
             }
             // Saving a setup is the repair for "this repository has no build setup", so the items that
@@ -217,9 +230,12 @@ public class BuildDefaults {
      *
      * <p>A thinking level, though, IS refused when the list is unknown. There is nothing to check it
      * against, and a level the model does not offer would be passed to the vendor as it stands.
+     *
+     * <p>A toolchain image is asked about itself, not about the harness's own image, and one that this deployment does
+     * not list is refused by name.
      */
-    private void checkAgainstTheHarness(String harness, String model, String effort) {
-        catalogues.refusal(harness, model, effort).ifPresent(reason -> { throw new Refused(reason); });
+    private void checkAgainstTheHarness(HarnessImage image, String model, String effort) {
+        catalogues.refusal(image, model, effort).ifPresent(reason -> { throw new Refused(reason); });
     }
 
     /**

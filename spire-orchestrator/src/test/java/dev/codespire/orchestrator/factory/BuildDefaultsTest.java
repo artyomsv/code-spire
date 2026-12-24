@@ -358,6 +358,29 @@ class BuildDefaultsTest {
                 .body("reason", is("repository_unknown"));
     }
 
+    /** A build that must compile names an image the operator listed; a free reference is no name and is refused. */
+    @Test
+    void aSetupChoosesAListedAgentImageByName() {
+        assertEquals("toolchain_unconfigured", refusal(inImage(0, "test-gone")));
+        assertEquals("toolchain_unconfigured", refusal(inImage(0, "TEST-registry/any-image:1")));
+
+        assertEquals("test-java", defaults.save(repository, inImage(0, "test-java"), "TEST-operator").toolchain());
+        assertEquals(new HarnessImage("codex", "test-java"), defaults.get(repository).image());
+        assertNull(defaults.save(repository, inImage(1, ""), "TEST-operator").toolchain(), "blank is the harness's own image");
+    }
+
+    @Test
+    void theOptionsOfferTheNamesAndNeverTheImages() {
+        String options = given().get("/api/repositories/" + repository + "/factory/build/options").then().statusCode(200)
+                .body("toolchains.codex", is(List.of("test-java"))).extract().asString();
+
+        assertFalse(options.contains("TEST-java-image"), options);
+    }
+
+    private BuildDefaults.Input inImage(long revision, String toolchain) {
+        return new BuildDefaults.Input(revision, "main", "codex", model, null, null, List.of(), null, null, toolchain);
+    }
+
     @Test
     void aBranchHeadNeedsABranchAndAnExistingRepository() {
         given().get("/api/repositories/" + repository + "/factory/branch-head").then().statusCode(400);

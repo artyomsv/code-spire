@@ -37,8 +37,17 @@ public class RunFunding {
     @Inject LlmModelRegistry models;
     @Inject HarnessCatalogues catalogues;
 
-    /** What a run is asked to run with, and whether a subscription seat pays for it. */
-    public record Choice(String harness, String model, String effort, boolean subscription) {}
+    /**
+     * What a run is asked to run with, and whether a subscription seat pays for it.
+     *
+     * @param toolchain the toolchain image the preparation bound, or null for the harness's own image
+     */
+    public record Choice(String harness, String model, String effort, boolean subscription, String toolchain) {
+        /** A run that never compiles: a specification, a plan, a review or a reply uses the harness's own image. */
+        public Choice(String harness, String model, String effort, boolean subscription) {
+            this(harness, model, effort, subscription, null);
+        }
+    }
 
     /** The pool member that pays, what the agent is handed, and the exact image the checked list was read from. */
     public record Funded(HarnessCredentialPool.PoolMember member, String handedOver, String image) {}
@@ -91,7 +100,8 @@ public class RunFunding {
         try { if (!choice.subscription() && models.isDisabled(choice.model())) throw new IllegalStateException("model_disabled"); }
         catch (LlmModelRegistry.CatalogueUnavailable unreadable) { throw new IllegalStateException("catalogue_unavailable"); }
         // Approved against the image the harness ran then; it may run another by now (§6A.4b).
-        HarnessCatalogues.Admission admission = catalogues.admit(choice.harness(), choice.model(), choice.effort());
+        HarnessCatalogues.Admission admission = catalogues.admit(new HarnessImage(choice.harness(), choice.toolchain()),
+                choice.model(), choice.effort());
         if (admission.refusal() != null) throw new IllegalStateException(admission.refusal());
         if (!choice.subscription()) {
             java.util.List<dev.codespire.contract.review.TokenType> unpriced = pricer.unpricedTypes(choice.model(), choice.harness());

@@ -151,7 +151,9 @@ public class WorkPreparationResource {
         var checks=buildDefaults.get(item.repositoryId());
         try { preparation=new WorkPreparation(input.specification(),input.plan(),input.baseBranch(),input.baseCommit(),input.harness(),input.model(),actor,
                 WorkPreparation.VERIFY_BINDING,null,null,checks.verifyCommands(),checks.verifyTimeoutSeconds())
-                .withAgentInternet(internet.get(item.repositoryId()).setting()); }
+                .withAgentInternet(internet.get(item.repositoryId()).setting())
+                // The checks above are the setup's, so its image is too; a name belongs to one harness only.
+                .withToolchain(input.harness()!=null && input.harness().equals(checks.harness())?checks.toolchain():null); }
         catch(IllegalArgumentException | NullPointerException invalid) { throw new BadRequestException(invalid.getMessage()); }
         var result=transitions.prepare(id,input.expectedRevision(),preparation);
         // The reason is the contract other code keys on; the detail says which rule refused, so the

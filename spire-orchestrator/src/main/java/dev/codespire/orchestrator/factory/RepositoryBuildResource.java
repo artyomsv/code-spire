@@ -52,10 +52,12 @@ public class RepositoryBuildResource {
      * @param preparations the preparation values a save accepts (M4 slice 3)
      * @param subscriptionHarnesses the listed harnesses a subscription seat may pay for (harness reviews 3b)
      * @param buildHarnesses the listed harnesses that may build; the others only review (harness reviews 3b)
+     * @param toolchains per build harness, the names of the toolchain images a setup may choose; never an image reference
      */
     public record Options(List<String> harnesses, Map<String, List<String>> reportedTypes,
                           Map<String, HarnessModels> models, long verifyMaxSeconds, List<String> preparations,
-                          List<String> subscriptionHarnesses, List<String> buildHarnesses) {}
+                          List<String> subscriptionHarnesses, List<String> buildHarnesses,
+                          Map<String, List<String>> toolchains) {}
 
     /**
      * The models a harness can run, as its image declares them, and why there are none when there are none.
@@ -74,6 +76,7 @@ public class RepositoryBuildResource {
                                 List<String> keyPriced) {}
 
     @Inject HarnessCatalogues catalogues;
+    @Inject ToolchainImages toolchains = new ToolchainImages();
     /** @param account the role whose account answered, so a reviewer-confirmed head is not read as factory push access */
     public record Head(String branch, String commit, String account) {}
 
@@ -92,7 +95,9 @@ public class RepositoryBuildResource {
                 harnesses.stream().collect(java.util.stream.Collectors.toMap(harness -> harness, this::modelsOf)),
                 config.wallClockSeconds(), List.of(BuildDefaults.COMPOSED, BuildDefaults.GENERATED),
                 harnesses.stream().filter(HarnessPolicy::allowsSubscription).toList(),
-                harnesses.stream().filter(HarnessPolicy::allowsBuilds).toList());
+                harnesses.stream().filter(HarnessPolicy::allowsBuilds).toList(),
+                harnesses.stream().filter(HarnessPolicy::allowsBuilds)
+                        .collect(java.util.stream.Collectors.toMap(harness -> harness, toolchains::namesFor)));
     }
 
     private HarnessModels modelsOf(String harness) {

@@ -6,6 +6,7 @@ import dev.codespire.contract.work.WorkDraft;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.AgentInternetSettings;
+import dev.codespire.orchestrator.factory.BuildDefaults;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -54,10 +55,12 @@ public class WorkDraftResource {
      *     of it changes the setup's revision, which refuses a draft made before, so what is shown is what is registered
      * @param checksDeclared whether the repository's build setup has a check command now. With none, no build of
      *     the plan is verified, and the plan decision is the last moment to say so before a run is spent
+     * @param toolchain the toolchain image the build setup names now, or null for the harness's own image. As with the
+     *     internet setting, a change of it changes the setup's revision, which refuses a draft made before
      */
     public record View(Written specification, Plan plan, Revisions revisions, String ticketLink, AgentInternet agentInternet,
-                       boolean checksDeclared) {}
-    @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
+                       boolean checksDeclared, String toolchain) {}
+    @Inject BuildDefaults buildDefaults;
 
     @GET
     public View read(@PathParam("id") String id) {
@@ -67,9 +70,10 @@ public class WorkDraftResource {
         WorkDraft draft = item.draft();
         if (draft == null) throw new WebApplicationException(Response.status(404).type(MediaType.APPLICATION_JSON)
                 .entity(Map.of("reason", "draft_missing")).build());
+        BuildDefaults.Defaults setup = buildDefaults.get(item.repositoryId());
         return new View(written(history, item, draft.specification()), plan(history, item, draft),
                 new Revisions(draft.specificationRevisions(), draft.planRevisions()), item.issue().link().toString(),
-                internet.get(item.repositoryId()).setting(), !buildDefaults.get(item.repositoryId()).verifyCommands().isEmpty());
+                internet.get(item.repositoryId()).setting(), !setup.verifyCommands().isEmpty(), setup.toolchain());
     }
 
     private Written written(List<EventEnvelope> history, WorkItemEvent item, WorkPreparation.Artifact artifact) {
