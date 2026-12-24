@@ -100,6 +100,22 @@ class DockerVerifyIT {
         assertTrue(volumes(held.runId()).stream().noneMatch(volume -> volume.getName().contains(attempt.toString())));
     }
 
+    /** A pull can take minutes, and another worker can take the check over meanwhile. */
+    @Test void theQuestionComesAfterThePull() {
+        RunHandle held = held("pull", "true");
+        VerifyUnitSpec spec = verify(held, Duration.ofSeconds(60), "true");
+        ContainerSpec prepare = new ContainerSpec("spire-test-no-such-image-" + System.nanoTime() + ":never",
+                spec.prepare().argv(), spec.prepare().environment(), spec.prepare().mounts());
+        VerifyUnitSpec missing = new VerifyUnitSpec(spec.runId(), spec.attemptId(), prepare, spec.checks(), spec.enterprise(),
+                spec.memoryBytes(), spec.nanoCpus(), spec.diskBytes(), spec.timeout());
+        List<String> asked = new ArrayList<>();
+        assertThrows(RuntimeException.class, () -> runtime.verifyHeld(held, KEY, missing, () -> {
+            asked.add("TEST asked");
+            return false;
+        }));
+        assertEquals(List.of(), asked);
+    }
+
     @Test void verifyResourcesKeepTheUnitHeldAndAreNeverItsHandle() {
         RunHandle held = held("handle", "true");
         runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> true);
