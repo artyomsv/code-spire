@@ -137,7 +137,7 @@ class WorkItemTitles {
         }
     }
 
-    /** An unchanged title keeps its bytes, so a ticket that changed elsewhere sends no change notice (V170). */
+    /** An unchanged title keeps its bytes, so a ticket that changed elsewhere sends no change notice (V172). */
     private Update update(String id, Stored now, TicketTitle title) {
         byte[] ciphertext = title.text().equals(now.text()) ? now.ciphertext()
                 : encryption.encrypt(title.text().getBytes(StandardCharsets.UTF_8), aad(id));

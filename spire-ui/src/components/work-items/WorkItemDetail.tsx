@@ -76,7 +76,7 @@ function useDetail() {
 
 type DetailView = ReturnType<typeof useDetail> & { item: Detail };
 
-/** The title the server keeps; an item that no scan observed since V170 has none, so the ticket read below fills in. */
+/** The title the server keeps; an item that no scan observed since V172 has none, so the ticket read below fills in. */
 function titleOf(item: Detail, tracker: DetailView['tracker']): string | null {
   return item.title ?? tracker.value?.title ?? null;
 }

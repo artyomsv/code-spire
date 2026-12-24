@@ -88,7 +88,7 @@ class WorkItemChangeTriggersTest extends WorkFixture {
         }
     }
 
-    /** V170: a title is on the list and on the detail, so it is no bookkeeping column. */
+    /** V172: a title is on the list and on the detail, so it is no bookkeeping column. */
     @Test
     void aChangedTicketTitleNotifiesItsItem() throws Exception {
         try (NoticeTap tap = NoticeTap.listen()) {
@@ -180,7 +180,7 @@ class WorkItemChangeTriggersTest extends WorkFixture {
         return switch (write) {
             // WorkActivityPoller, 20 items per pass every 30 s.
             case "activity poll" -> new Write("UPDATE work_item SET activity_polled_at=now() WHERE id=?", itemId);
-            // WorkItemTitles: the ticket changed, its title did not (V170).
+            // WorkItemTitles: the ticket changed, its title did not (V172).
             case "ticket changed elsewhere" -> new Write("UPDATE work_item SET title_changed_at=now() WHERE id=?", itemId);
             // WorkItemStore.reserve.
             case "slot reservation" -> new Write("UPDATE work_item SET slot_reserved=NOT slot_reserved WHERE id=?", itemId);

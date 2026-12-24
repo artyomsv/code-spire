@@ -20,7 +20,7 @@ not change identity. Redelivery records, event append, projection and outbox sha
 transaction; a failed projection rolls all of them back. A scan page advances its cursor only
 with the reconciled page. Source failure records health and preserves existing workflow.
 
-V170 adds `work_item.title_changed_at` and `work_item.title` (BYTEA, artyomsv/code-spire#643, ADR-043 amended): the ticket's title when it was last observed,
+V172 adds `work_item.title_changed_at` and `work_item.title` (BYTEA, artyomsv/code-spire#643, ADR-043 amended): the ticket's title when it was last observed,
 **Tink-encrypted**, AAD `work-item:<id>:title`. NULL until a scan or a label delivery observes the ticket after the
 upgrade; there is no backfill. `WorkItemTitles` is its only reader and writer: it keeps the stored bytes of an unchanged title, because
 the same title encrypts to other bytes and any other value of the column sends a `work_item_changed` notice (V104).
@@ -28,7 +28,7 @@ the same title encrypts to other bytes and any other value of the column sends a
 does not replace the title. It is in the clear and sends no notice.
 `title_account` (`<scm_provider.id>:<bot_account_id>:<SHA-256 of the encrypted token>`, in the clear) names the account and the token that saw the
 title. A title is served only while the source reads its tracker with both; after a change of either it counts as none until the ticket is observed again.
-`work_item.title_refused` and `work_source.titles_refused` (V170) are true while the tracker refuses the present account the ticket, or the whole
+`work_item.title_refused` and `work_source.titles_refused` (V172) are true while the tracker refuses the present account the ticket, or the whole
 repository or project (401, 404, or a 403 that is no rate limit). The title stays stored and is not served until a later read succeeds (`WorkTitleAccess`). It is
 not served either while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the row of a closed
 ticket as it is, NULL included, until a label delivery observes the ticket or it is opened again.
@@ -776,7 +776,7 @@ includes the account platform separately from the source type.
 ## 8. Encryption at the data layer (recap, see SECURITY.md)
 - **Encrypted:** `event_log.payload`, `snapshot.state` (Tink AES-GCM envelope, `key_id`, rotation);
   **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source);
-  `work_item.title` (AAD `work-item:<id>:title`, V170).
+  `work_item.title` (AAD `work-item:<id>:title`, V172).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
   `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);

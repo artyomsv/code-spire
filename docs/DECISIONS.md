@@ -1501,7 +1501,7 @@ the existing Tink encryption boundary with stream/effect associated data.
 
 **Amended 2026-12-24, for titles only (artyomsv/code-spire#643, operator decision 2026-12-21).** The list asked the
 forge for the title of every row on every visit, and a read that was slow or failed left a bare number. So
-`work_item.title` (V170) now keeps the title, encrypted with Tink under `work-item:<id>:title`.
+`work_item.title` (V172) now keeps the title, encrypted with Tink under `work-item:<id>:title`.
 
 - **It is a copy for the screens and no evidence.** No decision, identity, digest or prompt reads it. It is in no event, outbox row,
   Kafka message or log line. A specification is still composed from the ticket as it is read at that moment.

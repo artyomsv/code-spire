@@ -154,6 +154,8 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
   except a failed download.
 - **A rolling update of two orchestrators** in which the older one reads a task prepared with an agent image was not tried.
 
+---
+
 ## Ticket titles on work items (2026-12-24, artyomsv/code-spire#643)
 
 **The claim.** The Work items list shows each ticket's title without a forge read, a renamed ticket normally shows its new title after
@@ -166,7 +168,7 @@ decrypted, a row that another transaction holds, a page that is stored after a n
 `WorkSourceParityCases`: a scan of each tracker stores the title. `WorkItems.list.test.tsx`: the server's title and no tracker read.
 
 **What is open.**
-- **Nothing ran live.** V170 ran on no real database, and no real rename was followed.
+- **Nothing ran live.** V172 ran on no real database, and no real rename was followed.
 - **GitLab and Jira.** Their list pages give no title to the scan (`ListedIssue.title` is null), so the title comes from the full
   read that each of their tickets still gets at every scan. When a scan stops reading their unchanged tickets, their list must give the
   title, or a rename is not seen.
@@ -184,7 +186,7 @@ decrypted, a row that another transaction holds, a page that is stored after a n
   do not observe closed tickets, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
   switched on, and items that never had one get it at the next scan.
-- **Migration order.** V165 to V168 are held by other open changes. A database that ran V170 first refuses to start when one of them
+- **Migration order.** V165 to V168 are held by other open changes. A database that ran V172 first refuses to start when one of them
   arrives (docs/HISTORY.md, "Merge order"). Nothing in CI catches that, because CI always starts from an empty database.
 - **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
   not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.

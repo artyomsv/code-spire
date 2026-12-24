@@ -576,7 +576,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   no rollback without a backup. The page is Settings → AI providers (`components/ai-providers/`)
   (docs/superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md; docs/UNVERIFIED.md, "AI providers").
 
-- **Ticket titles** (artyomsv/code-spire#643, V170, ADR-043 amended for titles only; built, not live-proven). `work_item.title` is
+- **Ticket titles** (artyomsv/code-spire#643, V172, ADR-043 amended for titles only; built, not live-proven). `work_item.title` is
   Tink-encrypted under `work-item:<id>:title` and goes through `WorkItemTitles` only. An observation writes it: the scan from the list
   page (`ListedIssue.title`), a full ticket read through `WorkEvidence.title`. An unchanged title keeps its bytes, or every scan sends a
   change notice. `title_changed_at`, the tracker's time, decides which read is newer: a new source must give it (`TrackerTime`). A title
