@@ -3,24 +3,31 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.secrets.SecretScrub;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Filter;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** The row of a permit that was given back, on the real tables: what the next permit and the next worker make of it. */
 @QuarkusTest
 class HeldBuildNextPermitTest extends HeldBuildCase {
+    private static final String SILENT = "{\"event\":\"failed\",\"cause\":\"STORE_UNAVAILABLE\",\"detail\":\"TEST\"}";
+
     private final List<UUID> takenBack = new ArrayList<>();
     private RunCommand.ExecuteWorkRun held;
     private RunCommand.PublishWorkRun permit;
@@ -132,5 +139,95 @@ class HeldBuildNextPermitTest extends HeldBuildCase {
 
         assertTrue(returned.get(30, TimeUnit.SECONDS));
         assertEquals("ready", rowOf(held).state());
+    }
+
+    private Future<?> clearing() {
+        return threads.submit(() -> declined.clearGivenBack(held.runId(), (binding, attempt) -> takenBack.add(attempt)));
+    }
+
+    /** The claim has the lock and moves the row on, so what was read before the wait is out of date. */
+    @Test
+    void aClaimThatWasFasterKeepsItsPublisher() throws Exception {
+        givenBack(permit);
+        Future<?> clearing;
+        try (LockHolder claim = new LockHolder(held)) {
+            clearing = clearing();
+            until(() -> claim.waiting() == 1);
+            execute("UPDATE runworker.work_run SET state='publishing' WHERE run_id=?", held.runId());
+        }
+
+        clearing.get(30, TimeUnit.SECONDS);
+        assertEquals(List.of(), takenBack);
+    }
+
+    /** Then nobody knows whether the arm still has the old publisher, and the next permit must not be claimed. */
+    @Test
+    void aLockThatIsNotGivenIsAFailure() throws Exception {
+        givenBack(permit);
+        try (LockHolder other = new LockHolder(held)) {
+            Future<?> clearing = clearing();
+            until(() -> other.waiting() == 1);
+            other.refuseWaiting();
+
+            ExecutionException refused = assertThrows(ExecutionException.class, () -> clearing.get(30, TimeUnit.SECONDS));
+
+            assertInstanceOf(IllegalStateException.class, refused.getCause());
+        }
+        assertEquals(List.of(), takenBack);
+    }
+
+    /** Nothing is left of a permit there, so a long check does not hold up the claim's own answer. */
+    @Test
+    void aBuildWithoutAnEarlierPermitWaitsForNoLock() throws Exception {
+        try (LockHolder check = new LockHolder(held)) {
+            clearing().get(10, TimeUnit.SECONDS);
+            assertEquals(0, check.waiting());
+        }
+        assertEquals(List.of(), takenBack);
+    }
+
+    /** What a cluster says of a pod may quote the pod, and the pod has the link to the build. */
+    @Test
+    void theTextOfAnArmThatRefusesIsNotLogged() {
+        fixture.runtime.publisher = mayStart -> SILENT;
+        fixture.runtime.takesBack = attempt -> {
+            throw new IllegalStateException("TEST http://test-store.example/TEST");
+        };
+
+        String logged = LoggedText.of(WorkRunWorker.class, () -> {
+            fixture.builds.publish(permit);
+            fixture.builds.publish(later(permit));
+        });
+
+        assertTrue(logged.contains("its publisher was not removed"), logged);
+        assertTrue(logged.contains("the publisher of its last permit was not removed"), logged);
+        assertFalse(logged.contains("test-store.example"), logged);
+    }
+
+    /** The filter of the log cleans that line, and it knows only the secrets that are still held. */
+    @Test
+    void theReasonOfThePublisherIsLoggedWhileItsSecretsAreHeld() {
+        String secrets = held.runId() + WorkRunWorker.PUBLICATION_SECRETS;
+        fixture.runtime.publisher = mayStart -> {
+            LiveSecrets.register(secrets, () -> SecretScrub.none());
+            return SILENT;
+        };
+        List<Boolean> isHeld = new ArrayList<>();
+        Logger log = Logger.getLogger(WorkRunWorker.class.getName());
+        Filter before = log.getFilter();
+        log.setFilter(entry -> {
+            if (entry.getMessage().contains("nothing was pushed")) {
+                isHeld.add(LiveSecrets.holds(secrets));
+            }
+            return true;
+        });
+        try {
+            fixture.builds.publish(permit);
+        } finally {
+            log.setFilter(before);
+        }
+
+        assertEquals(List.of(true), isHeld);
+        assertFalse(LiveSecrets.holds(secrets), "the next permit brings its own");
     }
 }

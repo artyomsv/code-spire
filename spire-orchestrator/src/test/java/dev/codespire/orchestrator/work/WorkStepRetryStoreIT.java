@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.store.HeldIn;
@@ -94,5 +95,24 @@ class WorkStepRetryStoreIT extends WorkStepsFixture {
         silent.clear();
         dispatcher.drain();
         assertEquals(first.runId(), last().execution().startFromRunId());
+    }
+
+    /** The step starts where its refused build should have: from the step before, here from the base. */
+    @Test
+    void aRetryAfterARefusedPushNeedsNoStoreOfTheStepsOwnBuild() throws Exception {
+        String id = building("autonomous", 244, 2);
+        storedStep();
+        verifyResults.apply(failed(verifies.getLast()));
+        assertEquals(200, retry(id).status());
+        dispatcher.drain();
+        saga.on(refused());
+        silent.add(buildStore);
+        asked.clear();
+
+        retryRefusal(store.load(id).gate(), 200, "phase_started");
+        dispatcher.drain();
+
+        assertNull(last().execution().startFromRunId());
+        assertEquals(List.of(), asked);
     }
 }

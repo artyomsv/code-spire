@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeType;
@@ -106,6 +107,15 @@ class WorkerRuntimesTest {
     void dockerIsSelectedByName() {
         assertEquals(RuntimeType.DOCKER, docker(with(Optional.empty())).type());
         assertEquals(RuntimeType.DOCKER, with(Optional.empty()).select(" Docker ", NO_CLIENT, NO_CONFIG).type());
+    }
+
+    /** Its disk is the only copy of a build, and nothing there makes a second publisher. */
+    @Test
+    void dockerRemovesNoDiskOfABuildAndTakesNoPermitBack() {
+        PublicationRuntime runtime = (PublicationRuntime) docker(with(Optional.empty()));
+
+        assertFalse(runtime.dropsKeptWork());
+        assertFalse(runtime.takesBackPermits());
     }
 
     @Test

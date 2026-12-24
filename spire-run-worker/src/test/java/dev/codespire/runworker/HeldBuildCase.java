@@ -209,6 +209,15 @@ abstract class HeldBuildCase {
             }
         }
 
+        /** The database ends the statements that wait for a lock of this holder, as it does after a lock timeout. */
+        void refuseWaiting() throws SQLException {
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT pg_cancel_backend(pid) FROM pg_locks WHERE NOT granted AND ?=ANY(pg_blocking_pids(pid))")) {
+                ps.setInt(1, process);
+                ps.executeQuery().close();
+            }
+        }
+
         private static int count(PreparedStatement query) throws SQLException {
             try (ResultSet row = query.executeQuery()) {
                 row.next();

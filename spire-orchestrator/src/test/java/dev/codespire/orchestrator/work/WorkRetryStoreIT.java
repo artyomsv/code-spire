@@ -1,8 +1,12 @@
 package dev.codespire.orchestrator.work;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -16,6 +20,7 @@ import dev.codespire.worksource.WorkSourceSignal;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.ServiceUnavailableException;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -202,5 +207,57 @@ class WorkRetryStoreIT extends WorkBuildStoreCase {
         assertEquals(200, accepted.status(), accepted.reason());
         assertEquals("deliver", store(id).phase());
         assertEquals(List.of(), asked);
+    }
+
+    /** Nothing can be read from it any more, so a wait for it would never end. */
+    @Test
+    void aRetryDoesNotWaitForADeletedStore() throws Exception {
+        UUID store = select("a");
+        String id = atTheVerifyGate(HeldIn.store(store), this::failed);
+        silent.add(store);
+        execute("UPDATE build_store SET deleted_at = now(), access_key_enc = NULL, secret_key_enc = NULL WHERE id = ?", store);
+
+        assertEquals(200, answer(id, true).status());
+        dispatcher.drain();
+
+        assertEquals(verifies.getLast().runId(), heldCommands.getLast().execution().startFromRunId());
+        assertEquals(List.of(), asked);
+    }
+
+    /** Such an outage ends soon, and the answer of the person must not be lost with it. */
+    @Test
+    void anApprovalOnTheTicketIsTriedAgainWhenTheTrackerIsDown() throws Exception {
+        String id = atTheVerifyGate(HeldIn.disk("unreachable"), this::failed);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/55")).willReturn(aResponse().withStatus(503)));
+
+        assertThrows(ServiceUnavailableException.class, () -> commented(id, "TEST-outage", true));
+
+        assertTheGateIsOpen(id);
+        assertEquals(0, count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id = ? AND delivery_id = 'TEST-outage'", id));
+    }
+
+    /** Else a pass would leave the slot empty that another build waits for. */
+    @Test
+    void aBuildThatIsHeldBackTakesNoSlot() throws Exception {
+        UUID store = select("a");
+        String id = atTheVerifyGate(HeldIn.store(store), this::failed);
+        assertEquals(200, answer(id, true).status());
+        silent.add(store);
+
+        assertFalse(builds.dispatch(new FactoryTurn(store(id).progress().attemptId(), counts -> true)));
+    }
+
+    /** The claim refuses the row, and that needs no store. */
+    @Test
+    void aSuspendedItemIsNotHeldBack() throws Exception {
+        UUID store = select("a");
+        String id = atTheVerifyGate(HeldIn.store(store), this::failed);
+        assertEquals(200, answer(id, true).status());
+        silent.add(store);
+
+        control.suspend(id, "scm", "TEST-takeover", "TEST-human", null);
+
+        assertEquals("build / suspended", store(id).phase() + " / " + store(id).workflowStatus());
+        assertFalse(retryStores.holdsBack(id, store(id).progress().attemptId()));
     }
 }

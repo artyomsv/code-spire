@@ -117,6 +117,20 @@ class ObjectStoreAnswerTest extends StandInStore {
         }
     }
 
+    /** Such a reader is common, and the close of a connection reads what is left of the answer first. */
+    @Test
+    void aReaderThatClosesTheContentMayStopEarlyToo() throws IOException {
+        try (RawStore raw = new RawStore("HTTP/1.1 200 OK\r\nContent-Length: 100000", Duration.ofMillis(500));
+             ObjectStore store = ObjectStore.open(connection(raw.endpoint()))) {
+            Integer first = assertTimeoutPreemptively(Duration.ofSeconds(12), () -> store.read("one", READ_LIMIT, content -> {
+                try (content) {
+                    return content.read();
+                }
+            }).orElseThrow());
+            assertEquals((int) 'x', first);
+        }
+    }
+
     @Test
     void theTextOfAFailedReaderDoesNotLeave() {
         server.stubFor(get(anyUrl()).willReturn(aResponse().withStatus(200).withBody("abc")));
