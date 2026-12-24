@@ -196,22 +196,20 @@ class VerifyWebTest {
         assertEquals(List.of(), verify.left());
     }
 
-    /** A worker that died mid-verify left its web proxy; only the attempt's label finds it. */
+    /** A worker that died mid-verify left its web proxy; whoever takes the check over removes it by the attempt alone. */
     @Test
-    void aNewAttemptStartsByRemovingAnotherAttemptsWebProxy() {
-        VerifyUnit other = VerifyMocks.unit(
+    void theRemovalOfAnAttemptTakesItsWebProxy() {
+        VerifyUnit dead = VerifyMocks.unit(
                 VerifyMocks.spec(VerifyMocks.OTHER_ATTEMPT, Duration.ofSeconds(60), "TEST-one").withInternet(LISTED));
-        client.secrets().inNamespace(VerifyMocks.NAMESPACE).resource(VerifyPods.webSecret(other)).create();
-        client.network().v1().networkPolicies().inNamespace(VerifyMocks.NAMESPACE).resource(VerifyPolicies.web(other)).create();
-        client.pods().inNamespace(VerifyMocks.NAMESPACE).resource(VerifyPods.web(other, 60)).create();
+        client.secrets().inNamespace(VerifyMocks.NAMESPACE).resource(VerifyPods.webSecret(dead)).create();
+        client.network().v1().networkPolicies().inNamespace(VerifyMocks.NAMESPACE).resource(VerifyPolicies.web(dead)).create();
+        client.pods().inNamespace(VerifyMocks.NAMESPACE).resource(VerifyPods.web(dead, 60)).create();
+        assertNotNull(verify.pod(dead.webPod()), "the case this test is for");
 
-        CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), () -> true);
-        verify.units.awaitPod(VerifyMocks.preparePod());
+        verify.units.runtime().removeVerify(MockUnits.handle(VerifyMocks.RUN), VerifyMocks.OTHER_ATTEMPT);
 
-        assertNull(verify.pod(other.webPod()));
-        assertNull(verify.webSecret());
-        assertFalse(verify.left().contains("NetworkPolicy/" + VerifyNames.policyOf(other.webPod())), verify.left().toString());
-        verify.prepareEnds(1);
-        VerifyMocks.resultOf(verifying);
+        assertEquals(List.of(), verify.left());
+        assertNull(client.secrets().inNamespace(VerifyMocks.NAMESPACE)
+                .withName(VerifyPods.webSecret(dead).getMetadata().getName()).get());
     }
 }
