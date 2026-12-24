@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.orchestrator.factory.FactoryConfig;
+import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -11,20 +12,22 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
- * How many factory runs the run workers can take, and how many they have. A specification, a plan, a build, a
- * {@code /fix} and a check each hold one slot; a review never does.
+ * How many factory runs the run workers can take, and which worker has a free slot. {@link SlotCount} has the rule for whose
+ * slot a command takes. A specification, a plan, a build, a {@code /fix} and a check each hold one slot; a review never does.
  *
  * <p>Every slot comes back. A run gives its slot back when its status changes, or after {@link #holdLimit} when no
- * status ever comes (an orchestrator that died between the claim and the send leaves the run {@code queued}). A check
- * gives it back when it is answered, and {@link WorkVerifyDeadline} answers for a silent one.
+ * status ever comes and no worker lists it (an orchestrator that died between the claim and the send leaves the run
+ * {@code queued}). A check gives it back when it is answered, and {@link WorkVerifyDeadline} answers for a silent one.
  *
  * <p>A build that ended keeps its slot until its item goes on, because that makes the row of its check
  * ({@link WorkItemRunBridge}). Without this a pass between the two gives the slot to a new build, and the check waits
@@ -46,32 +49,12 @@ public class FactorySlots {
      */
     static final Duration HANDOVER_LIMIT = Duration.ofMinutes(2);
 
-    /** The runs that a worker may still have. {@code awaiting_delivery} is not one: see {@link #HANDED_OVER}. */
+    /** The runs that a worker may still have. {@code awaiting_delivery} is not one: see {@link SlotRows}. */
     static final String OPEN_RUN = "r.kind NOT IN ('REVIEW','RECONCILE','FOLLOWUP')"
             + " AND r.status IN ('queued','running','dispatch_uncertain')";
 
     /** One bind: the hold limit in seconds. */
     static final String SLOT_ENDS_AT = "COALESCE(r.agent_started_at, r.started_at) + make_interval(secs => ?)";
-
-    /**
-     * One bind: the handover limit in seconds. The item completes the attempt of the build in the transaction that makes
-     * what comes next: the check, the next step, the delivery or a gate. From then on that row counts, not the build, also
-     * when {@code ready_processed} is not written yet. The late result of a stopped item completes no attempt, and only
-     * {@code ready_processed} ends that one. A run that no work item asked for has no effect row and never waits here.
-     */
-    private static final String HANDED_OVER = "SELECT r.repository_id FROM factory_run r JOIN work_run_effect b ON b.run_id = r.run_id"
-            + " JOIN work_phase_attempt a ON a.id = b.attempt_id"
-            + " WHERE r.status = 'awaiting_delivery' AND NOT b.ready_processed AND a.state = 'started'"
-            + " AND now() < r.work_ready_at + make_interval(secs => ?)";
-
-    private static final String CAPACITY = "SELECT count(*), COALESCE(sum(build_slots) FILTER"
-            + " (WHERE seen_at > now() - make_interval(secs => ?)), 0), now() FROM run_worker";
-
-    private static final String IN_USE = "SELECT repository_id, count(*) FROM (SELECT r.repository_id FROM factory_run r"
-            + " WHERE " + OPEN_RUN + " AND now() < " + SLOT_ENDS_AT
-            + " UNION ALL " + HANDED_OVER
-            + " UNION ALL SELECT w.repository_id FROM work_verify_effect e JOIN work_item w ON w.id = e.work_item_id"
-            + " WHERE e.state IN ('sent','uncertain')) holders GROUP BY repository_id";
 
     /** The transaction holds it to its end, so the next claim counts what this one took. */
     private static final String TRY_LOCK = "SELECT pg_try_advisory_xact_lock(hashtextextended('factory-queue', 0))";
@@ -92,16 +75,39 @@ public class FactorySlots {
      * The slots at one moment.
      *
      * @param isGated      false when no worker ever reported: nothing is held back
-     * @param capacity     the slots of every worker seen lately
-     * @param inUse        the slots taken, one whose run names no repository included
-     * @param byRepository the slots taken by each repository
+     * @param capacity     the slots of every worker that takes factory work now
+     * @param inUse        the slots taken on those workers, with {@code unplaced}
+     * @param unplaced     the commands that count against the total, because no worker at work has them
+     * @param byRepository the open commands of each repository, one on a worker that takes no more work included. For the fair
+     *                     order only
      * @param now          the database's clock
+     * @param workers      what each worker that takes factory work has
      */
-    public record Usage(boolean isGated, long capacity, int inUse, Map<UUID, Integer> byRepository, Instant now) {
+    public record Usage(boolean isGated, long capacity, int inUse, long unplaced, Map<UUID, Integer> byRepository, Instant now,
+                        List<WorkerLoad> workers) {
 
-        /** The free slots; without a gate there is always one. */
+        /** The totals alone, with no worker known by name. */
+        Usage(boolean isGated, long capacity, int inUse, Map<UUID, Integer> byRepository, Instant now) {
+            this(isGated, capacity, inUse, inUse, byRepository, now, List.of());
+        }
+
+        /** The free slots; without a gate there is always one. A worker with too many runs takes nothing from the others. */
         public long free() {
-            return isGated ? Math.max(0, capacity - inUse) : Long.MAX_VALUE;
+            if (!isGated) {
+                return Long.MAX_VALUE;
+            }
+            return Math.max(0, workers.isEmpty() ? capacity - inUse
+                    : workers.stream().mapToLong(WorkerLoad::free).sum() - unplaced);
+        }
+
+        /**
+         * Where a command goes: to the worker with the most room, then the first by id. With no slot free it is the least loaded
+         * one, for the runs that do not wait. By its key when no worker says which partitions it reads.
+         */
+        RunTarget target(String commandId) {
+            return workers.stream().max(Comparator.comparingInt(WorkerLoad::room)
+                            .thenComparing(WorkerLoad::workerId, Comparator.reverseOrder()))
+                    .map(worker -> worker.target(commandId)).orElse(RunTarget.BY_KEY);
         }
 
         /** Workers are known and none of them takes factory work now. */
@@ -137,58 +143,38 @@ public class FactorySlots {
     }
 
     public Usage usage(Connection c) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(CAPACITY)) {
-            ps.setLong(1, WORKER_SILENCE.toSeconds());
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                Map<UUID, Integer> byRepository = inUse(c);
-                int inUse = byRepository.values().stream().mapToInt(Integer::intValue).sum();
-                return new Usage(rs.getLong(1) > 0, rs.getLong(2), inUse, byRepository, rs.getTimestamp(3).toInstant());
-            }
-        }
-    }
-
-    /** A run without a repository counts under the null key. */
-    private Map<UUID, Integer> inUse(Connection c) throws SQLException {
-        Map<UUID, Integer> inUse = new HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement(IN_USE)) {
-            ps.setLong(1, holdLimit.toSeconds());
-            ps.setLong(2, HANDOVER_LIMIT.toSeconds());
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    inUse.put(rs.getObject(1, UUID.class), rs.getInt(2));
-                }
-            }
-        }
-        return inUse;
+        return SlotCount.of(SlotRows.workers(c), SlotRows.open(c, holdLimit), SlotRows.now(c));
     }
 
     /**
-     * Whether the claim on {@code c} may take a slot for its row now. The answer is good until that transaction ends, because it
-     * then holds the lock. The lock is tried and never waited for: a claim holds row locks already and takes more after
+     * The slots, when the claim on {@code c} may take one for its row now. The answer is good until that transaction ends,
+     * because it then holds the lock. The lock is tried and never waited for: a claim holds row locks already and takes more after
      * this, so two orchestrators that wait here could wait for each other. A claim that did not get it stays pending
      * for the next pass.
      */
-    private boolean hasFree(Connection c, FactoryTurn turn) throws SQLException {
+    private Optional<Usage> withFree(Connection c, FactoryTurn turn) throws SQLException {
         // Counted before the lock too: with no gate no claim may miss its turn because another one holds the lock.
-        if (!usage(c).isGated()) {
-            return true;
+        Usage before = usage(c);
+        if (!before.isGated()) {
+            return Optional.of(before);
         }
         try (PreparedStatement ps = c.prepareStatement(TRY_LOCK); ResultSet rs = ps.executeQuery()) {
             rs.next();
             if (!rs.getBoolean(1)) {
-                return false;
+                return Optional.empty();
             }
         }
         // The counts before the rows: a check whose row is made in between is then in the rows, or its build still in the counts.
         FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c), FactoryQueueRows.pending(c));
-        return now.usage().free() > 0 && turn.isStillFirst().test(now);
+        return now.usage().free() > 0 && turn.isStillFirst().test(now) ? Optional.of(now.usage()) : Optional.empty();
     }
 
-    /** For a claim, inside its transaction, after every check that can refuse or defer the row without a slot. */
-    void requireFree(Connection c, FactoryTurn turn) throws SQLException {
-        if (!hasFree(c, turn)) {
-            throw new NoFreeSlot();
-        }
+    /**
+     * For a claim, inside its transaction, after every check that can refuse or defer the row without a slot.
+     *
+     * @return where the command goes. The claim writes it down, or the next claim would choose the same worker again
+     */
+    RunTarget requireFree(Connection c, FactoryTurn turn) throws SQLException {
+        return withFree(c, turn).orElseThrow(NoFreeSlot::new).target(turn.attemptId().toString());
     }
 }

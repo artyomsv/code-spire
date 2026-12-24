@@ -1,0 +1,141 @@
+package dev.codespire.orchestrator.work;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.contract.event.RunWorkerStatus;
+import dev.codespire.orchestrator.work.SlotCount.Listing;
+import dev.codespire.orchestrator.work.SlotCount.Worker;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** What is kept of a worker's status, on the real tables. */
+@QuarkusTest
+class RunWorkersTest {
+
+    private static final String WORKER = "TEST-one";
+
+    @Inject DataSource dataSource;
+    @Inject RunWorkerStatusConsumer statuses;
+
+    @BeforeEach
+    @AfterEach
+    void forgetTheWorkers() throws SQLException {
+        execute("DELETE FROM run_worker");
+    }
+
+    private void execute(String sql) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.executeUpdate();
+        }
+    }
+
+    private void says(long sequence, List<String> holds) {
+        statuses.keep(new RunWorkerStatus(WORKER, "DOCKER", 2, sequence, Instant.EPOCH, List.of(3, 5), holds, false));
+    }
+
+    private Worker worker() throws SQLException {
+        try (Connection c = dataSource.getConnection()) {
+            List<Worker> all = SlotRows.workers(c).all();
+            assertEquals(1, all.size());
+            return all.getFirst();
+        }
+    }
+
+    private Map<String, Boolean> listed() throws SQLException {
+        return worker().listings().stream().collect(Collectors.toMap(Listing::holdId, Listing::isHeld));
+    }
+
+    @Test
+    void anIdThatLeftTheListKeepsItsRow() throws SQLException {
+        says(1, List.of("TEST-a", "TEST-b"));
+        execute("UPDATE run_worker_hold SET seen_at=now()-interval '5 minutes'");
+
+        says(2, List.of("TEST-b"));
+
+        assertEquals(Map.of("TEST-a", false, "TEST-b", true), listed());
+        Instant recent = Instant.now().minusSeconds(120);
+        assertEquals(List.of(), worker().listings().stream().filter(listing -> listing.seenAt().isBefore(recent)).toList(),
+                "both have the time of this status");
+    }
+
+    /** The two minutes count from the status without it, not from the newest one. */
+    @Test
+    void theTimeAnIdLeftDoesNotMove() throws SQLException {
+        says(1, List.of("TEST-a"));
+        says(2, List.of());
+        execute("UPDATE run_worker_hold SET seen_at=now()-interval '5 minutes'");
+        Instant left = worker().listings().getFirst().seenAt();
+
+        says(3, List.of());
+
+        assertEquals(left, worker().listings().getFirst().seenAt());
+    }
+
+    @Test
+    void anIdThatCameBackIsHeldAgain() throws SQLException {
+        says(1, List.of("TEST-a"));
+        says(2, List.of());
+        says(3, List.of("TEST-a"));
+
+        assertEquals(Map.of("TEST-a", true), listed());
+    }
+
+    @Test
+    void anOldStatusChangesNoList() throws SQLException {
+        says(7, List.of("TEST-a"));
+
+        says(7, List.of());
+        says(6, List.of("TEST-b"));
+
+        assertEquals(Map.of("TEST-a", true), listed());
+    }
+
+    /** Null is an older version: it says nothing, which is not the same as "none". */
+    @Test
+    void aStatusWithoutTheListsTouchesNone() throws SQLException {
+        says(1, List.of("TEST-a"));
+
+        statuses.keep(new RunWorkerStatus(WORKER, "DOCKER", 2, 2, Instant.EPOCH));
+
+        assertEquals(Map.of("TEST-a", true), listed());
+        assertNull(worker().partitions());
+    }
+
+    @Test
+    void thePartitionsAndTheStopAreKept() throws SQLException {
+        says(1, List.of());
+        assertEquals(List.of(3, 5), worker().partitions());
+        assertFalse(worker().isStopped());
+
+        statuses.keep(new RunWorkerStatus(WORKER, "DOCKER", 0, 2, Instant.EPOCH, List.of(), List.of("TEST-a"), true));
+
+        assertEquals(List.of(), worker().partitions());
+        assertTrue(worker().isStopped());
+        assertEquals(Map.of("TEST-a", true), listed());
+    }
+
+    @Test
+    void afterADayOnlyWhatLeftIsForgotten() throws SQLException {
+        says(1, List.of("TEST-gone", "TEST-held"));
+        says(2, List.of("TEST-held"));
+        execute("UPDATE run_worker_hold SET seen_at=now()-interval '25 hours'");
+
+        statuses.keep(new RunWorkerStatus(WORKER, "DOCKER", 2, 3, Instant.EPOCH));
+
+        assertEquals(Map.of("TEST-held", true), listed());
+    }
+}

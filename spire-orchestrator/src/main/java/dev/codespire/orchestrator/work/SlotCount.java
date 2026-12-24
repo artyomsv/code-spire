@@ -1,0 +1,189 @@
+package dev.codespire.orchestrator.work;
+
+import java.time.Instant;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Whose slot a command takes. What a worker says of itself is stronger than the row of the command: a worker lists an id
+ * for as long as one of its threads works on it.
+ *
+ * <ul>
+ * <li>Listed by a worker at work: that worker's, with no limit of time.
+ * <li>Listed last by a worker that stopped or went silent: the total's, until the row closes or the hold limit passes.
+ *     Its containers may still be there.
+ * <li>On its way to a worker that can take it: that worker's.
+ * <li>Gone from the list of its worker: the total's for {@link FactorySlots#HANDOVER_LIMIT}, because its result travels on
+ *     another topic and its check comes after it. Then nobody's.
+ * <li>A build whose item did not go on yet, and everything else: the total's.
+ * </ul>
+ *
+ * <p>With workers of an older version nothing is ever listed, so each command counts against the total.
+ */
+final class SlotCount {
+
+    /**
+     * One id in the list of one worker.
+     *
+     * @param isHeld whether its last status still lists the id
+     * @param seenAt when the id was listed last, or when it left the list
+     */
+    record Listing(String holdId, boolean isHeld, Instant seenAt) {
+    }
+
+    /**
+     * The last status of one worker.
+     *
+     * @param partitions null when the worker is of a version that does not say
+     * @param listings   every id that it listed and that is not forgotten
+     */
+    record Worker(String id, int slots, Instant seenAt, boolean isStopped, List<Integer> partitions, List<Listing> listings) {
+
+        private boolean isAtWork(Instant now) {
+            return !isStopped && seenAt.isAfter(now.minus(FactorySlots.WORKER_SILENCE));
+        }
+    }
+
+    /** Every worker that is not forgotten. None of them: no worker ever reported, and there is no gate. */
+    record Workers(List<Worker> all) {
+    }
+
+    /**
+     * A command that is open in the database.
+     *
+     * @param id           the run, or the attempt of a check
+     * @param repository   null for a run that names none
+     * @param dispatchedTo the worker it was sent to, or null when it went by its key
+     * @param isPastLimit  whether it had no news for the hold limit
+     * @param isHandover   whether it is a finished build whose item did not go on yet
+     */
+    record Holder(String id, UUID repository, String dispatchedTo, boolean isPastLimit, boolean isHandover) {
+    }
+
+    /** What a listing says of an open command, the strongest first. */
+    private enum Claim { AT_WORK, ORPHAN, LEFT, NEVER_LISTED }
+
+    private final Instant now;
+
+    /** The workers whose status counts, by id. */
+    private final Map<String, Worker> atWork = new HashMap<>();
+
+    /** The partitions of each worker that gives slots. */
+    private final Map<String, List<Integer>> giving;
+
+    /** The newest listing of each id, one of a worker at work before any other. */
+    private final Map<String, Listing> newest = new HashMap<>();
+
+    private final Map<String, Claim> claims = new HashMap<>();
+
+    private final Map<String, Integer> sent = new HashMap<>();
+
+    private final Map<UUID, Integer> byRepository = new HashMap<>();
+
+    private long unplaced;
+
+    private SlotCount(Workers workers, Instant now) {
+        this.now = now;
+        workers.all().stream().filter(worker -> worker.isAtWork(now)).forEach(worker -> atWork.put(worker.id(), worker));
+        this.giving = partitionsOfTheGivers(atWork.values());
+        for (Worker worker : workers.all()) {
+            for (Listing listing : worker.listings()) {
+                keep(listing, claimOf(worker, listing));
+            }
+        }
+    }
+
+    static FactorySlots.Usage of(Workers workers, List<Holder> open, Instant now) {
+        SlotCount count = new SlotCount(workers, now);
+        open.forEach(count::add);
+        return count.usage(!workers.all().isEmpty());
+    }
+
+    private Claim claimOf(Worker worker, Listing listing) {
+        if (!listing.isHeld()) {
+            return Claim.LEFT;
+        }
+        return atWork.containsKey(worker.id()) ? Claim.AT_WORK : Claim.ORPHAN;
+    }
+
+    private void keep(Listing listing, Claim claim) {
+        Listing known = newest.get(listing.holdId());
+        boolean isStronger = known == null || claims.get(listing.holdId()) != Claim.AT_WORK
+                && (claim == Claim.AT_WORK || listing.seenAt().isAfter(known.seenAt()));
+        if (isStronger) {
+            newest.put(listing.holdId(), listing);
+            claims.put(listing.holdId(), claim);
+        }
+    }
+
+    private void add(Holder holder) {
+        Claim claim = claims.getOrDefault(holder.id(), Claim.NEVER_LISTED);
+        if (claim == Claim.AT_WORK) {
+            // Its worker's list has it already.
+            countFor(holder);
+        } else if (holder.isHandover()) {
+            addUnplaced(holder);
+        } else if (claim == Claim.LEFT) {
+            if (now.isBefore(newest.get(holder.id()).seenAt().plus(FactorySlots.HANDOVER_LIMIT))) {
+                addUnplaced(holder);
+            }
+        } else if (!holder.isPastLimit()) {
+            if (claim == Claim.NEVER_LISTED && holder.dispatchedTo() != null && !giving.getOrDefault(holder.dispatchedTo(), List.of()).isEmpty()) {
+                sent.merge(holder.dispatchedTo(), 1, Integer::sum);
+                countFor(holder);
+            } else {
+                addUnplaced(holder);
+            }
+        }
+    }
+
+    private void addUnplaced(Holder holder) {
+        unplaced++;
+        countFor(holder);
+    }
+
+    private void countFor(Holder holder) {
+        byRepository.merge(holder.repository(), 1, Integer::sum);
+    }
+
+    /**
+     * The workers that give slots, each with the partitions it owns. A partition belongs to the worker that was seen last of
+     * those that name it: a dead worker's status still counts for a while after the broker gave its partitions away. While
+     * one worker owns a partition, one that owns none gives no slots, because no command can be sent to it.
+     */
+    private static Map<String, List<Integer>> partitionsOfTheGivers(Collection<Worker> atWork) {
+        List<Worker> withSlots = atWork.stream().filter(worker -> worker.slots() > 0)
+                .sorted(Comparator.comparing(Worker::seenAt).reversed().thenComparing(Worker::id)).toList();
+        Map<Integer, String> owners = new HashMap<>();
+        for (Worker worker : withSlots) {
+            if (worker.partitions() != null) {
+                worker.partitions().forEach(partition -> owners.putIfAbsent(partition, worker.id()));
+            }
+        }
+        Map<String, List<Integer>> givers = new HashMap<>();
+        for (Worker worker : withSlots) {
+            List<Integer> owned = owners.keySet().stream().filter(partition -> worker.id().equals(owners.get(partition))).sorted().toList();
+            if (owners.isEmpty() || !owned.isEmpty()) {
+                givers.put(worker.id(), owned);
+            }
+        }
+        return givers;
+    }
+
+    private FactorySlots.Usage usage(boolean isGated) {
+        List<WorkerLoad> loads = giving.keySet().stream().sorted().map(this::loadOf).toList();
+        long capacity = loads.stream().mapToLong(WorkerLoad::slots).sum();
+        long inUse = unplaced + loads.stream().mapToLong(WorkerLoad::taken).sum();
+        return new FactorySlots.Usage(isGated, capacity, Math.toIntExact(inUse), unplaced, byRepository, now, loads);
+    }
+
+    private WorkerLoad loadOf(String id) {
+        Worker worker = atWork.get(id);
+        int listed = Math.toIntExact(worker.listings().stream().filter(Listing::isHeld).count());
+        return new WorkerLoad(id, worker.slots(), giving.get(id), listed, sent.getOrDefault(id, 0));
+    }
+}
