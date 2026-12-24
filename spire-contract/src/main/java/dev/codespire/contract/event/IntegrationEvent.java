@@ -74,10 +74,21 @@ public sealed interface IntegrationEvent {
 
     enum CloseReason { MERGED, DECLINED }
 
-    /** Signed actor id for authorization. Only a merge carries the forge's separate merger id. */
+    /**
+     * Signed actor id for authorization. Only a merge carries the forge's separate merger id.
+     *
+     * @param command the factory or reviewer command a comment starts with ({@code fix}, {@code approve}), whether or
+     *     not this deployment runs it; null for prose, for anything but a comment and from an older gateway
+     */
     record RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
                               String reviewId, String commentId, boolean fixCommand, String mergedBy,
-                              ActivityAttribution attribution) implements IntegrationEvent {
+                              ActivityAttribution attribution, String command) implements IntegrationEvent {
+        public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                                  String reviewId, String commentId, boolean fixCommand, String mergedBy,
+                                  ActivityAttribution attribution) {
+            this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, mergedBy, attribution, null);
+        }
+
         public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
                                   String reviewId, String commentId, boolean fixCommand) {
             this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, null);
@@ -90,12 +101,17 @@ public sealed interface IntegrationEvent {
 
         public RepositoryActivity withMergedBy(String value) {
             return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
-                    value, attribution);
+                    value, attribution, command);
         }
 
         public RepositoryActivity withAttribution(ActivityAttribution value) {
             return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
-                    mergedBy, value);
+                    mergedBy, value, command);
+        }
+
+        public RepositoryActivity withCommand(String value) {
+            return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
+                    mergedBy, attribution, value);
         }
     }
 

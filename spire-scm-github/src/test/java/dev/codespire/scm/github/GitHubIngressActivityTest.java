@@ -41,8 +41,11 @@ class GitHubIngressActivityTest {
         var root=payload().put("action","created");root.putObject("issue").put("number",42).putObject("pull_request");
         root.putObject("comment").put("id",18).put("body","  /FIX  TEST-finding  ");
         var activity=(RepositoryActivity)events(root,"issue_comment").getFirst();assertTrue(activity.fixCommand());assertEquals("18",activity.commentId());
+        assertEquals("fix",activity.command());
         ((ObjectNode)root.path("comment")).put("body","TEST says /fix");
-        assertFalse(((RepositoryActivity)events(root,"issue_comment").getFirst()).fixCommand());
+        activity=(RepositoryActivity)events(root,"issue_comment").getFirst();assertFalse(activity.fixCommand());assertNull(activity.command());
+        ((ObjectNode)root.path("comment")).put("body","/approve");
+        activity=(RepositoryActivity)events(root,"issue_comment").getFirst();assertFalse(activity.fixCommand());assertEquals("approve",activity.command());
     }
     /** A pull request closed on GitHub, merged or not, at the item branch's head. */
     ObjectNode closed(String action,boolean merged)throws Exception {

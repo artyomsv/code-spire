@@ -28,7 +28,7 @@ class BitbucketCloudIngressActivityTest {
         return root;
     }
     @Test void humanCommentRetainsRegisteredFixPrecedence()throws Exception {
-        var activity=(RepositoryActivity)events(comment(),"pullrequest:comment_created").getFirst();assertEquals("comment",activity.kind());assertTrue(activity.fixCommand());assertEquals(42,activity.prId());
+        var activity=(RepositoryActivity)events(comment(),"pullrequest:comment_created").getFirst();assertEquals("comment",activity.kind());assertTrue(activity.fixCommand());assertEquals("fix",activity.command());assertEquals(42,activity.prId());
     }
     @Test void forkCommentCannotClaimTheLocalBranch()throws Exception {
         var root=comment();((ObjectNode)root.path("pullrequest").path("source").path("repository")).put("uuid","TEST-other-repository");

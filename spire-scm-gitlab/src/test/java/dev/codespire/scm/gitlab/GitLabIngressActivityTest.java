@@ -28,7 +28,7 @@ class GitLabIngressActivityTest {
         return root;
     }
     @Test void humanNoteRetainsRegisteredFixPrecedence()throws Exception {
-        var activity=(RepositoryActivity)events(note(),"Note Hook").getFirst();assertEquals("comment",activity.kind());assertTrue(activity.fixCommand());assertEquals(42,activity.prId());
+        var activity=(RepositoryActivity)events(note(),"Note Hook").getFirst();assertEquals("comment",activity.kind());assertTrue(activity.fixCommand());assertEquals("fix",activity.command());assertEquals(42,activity.prId());
     }
     @Test void systemNoteIsNotHumanTakeover()throws Exception {
         var root=note();((ObjectNode)root.path("object_attributes")).put("system",true);assertTrue(events(root,"Note Hook").isEmpty());

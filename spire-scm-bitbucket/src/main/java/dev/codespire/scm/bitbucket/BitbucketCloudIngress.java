@@ -304,7 +304,8 @@ public class BitbucketCloudIngress implements ScmIngress {
         return List.of(new IntegrationEvent.RepositoryActivity(repo(root),comment?"comment":approval?"approval":"push",actor,
                 "refs/heads/"+source.path("branch").path("name").asText(""),source.path("commit").path("hash").asText(null),
                 pr.path("id").asLong(),null,comment?root.path("comment").path("id").asText(null):null,
-                comment && commands.contains("fix") && body.split("\\s+",2)[0].equalsIgnoreCase("/fix")));
+                comment && commands.contains("fix") && body.split("\\s+",2)[0].equalsIgnoreCase("/fix"))
+                .withCommand(comment?dev.codespire.worksource.SlashCommand.word(body):null));
     }
 
     private static String header(RawWebhook raw, String name) {

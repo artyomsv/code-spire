@@ -52,6 +52,16 @@ class GitHubWorkIngressTest {
         assertEquals("50001",signal.issue().ref().issueId());assertEquals("900123",signal.hint().trackerActorId());
         assertEquals(LabelEvent.Action.ADD,signal.hint().action());assertEquals(LabelEvent.Origin.WEBHOOK,signal.hint().origin());
     }
+    @Test void aCommentCarriesItsCommandAndTimeAndNoText() throws Exception {
+        ObjectNode root=body().put("action","created");
+        ObjectNode comment=root.putObject("comment").put("id",70001).put("body","/approve TEST-private-words").put("created_at","2026-09-13T12:00:00Z");
+        comment.putObject("user").put("id",900123);
+        byte[] body=mapper.writeValueAsBytes(root);
+        WorkSourceActivity activity=ingress.translate(headers(body,"issue_comment"),body,"https://api.github.com").getFirst().activity();
+        assertEquals(new WorkSourceActivity.Command("approve",false),activity.command());
+        assertEquals(java.time.Instant.parse("2026-09-13T12:00:00Z"),activity.occurredAt());
+        assertFalse(activity.toString().contains("TEST-private-words"));
+    }
     @Test void unrelatedEventKindsDoNotEnterWorkIngress() throws Exception {
         byte[] body=mapper.writeValueAsBytes(body());assertTrue(ingress.translate(headers(body,"pull_request"),body,"https://api.github.com").isEmpty());
     }

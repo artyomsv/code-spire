@@ -150,7 +150,8 @@ public class GitLabIngress implements ScmIngress {
             String body=attributes.path("note").asText("").strip();
             return List.of(new IntegrationEvent.RepositoryActivity(repo(root),"comment",actor,
                     "refs/heads/"+mr.path("source_branch").asText(""),mr.path("last_commit").path("id").asText(null),
-                    mr.path("iid").asLong(),null,attributes.path("id").asText(null),commands.contains("fix") && body.split("\\s+",2)[0].equalsIgnoreCase("/fix")));
+                    mr.path("iid").asLong(),null,attributes.path("id").asText(null),commands.contains("fix") && body.split("\\s+",2)[0].equalsIgnoreCase("/fix"))
+                    .withCommand(dev.codespire.worksource.SlashCommand.word(body)));
         }
         return List.of();
     }

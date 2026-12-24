@@ -56,7 +56,7 @@ public final class GitHubWorkIngress implements WorkSourceIngress {
                 JsonNode comment=root.path("comment"),user=comment.path("user");
                 String actor=user.path("id").isIntegralNumber()?id(user.path("id")):null;
                 return List.of(new WorkSourceSignal(scope,location,null,WorkSourceActivity.comment(
-                        id(comment.path("id")),actor,comment.path("body").asText(""))));
+                        id(comment.path("id")),actor,comment.path("body").asText("")).at(time(comment.path("created_at")))));
             }
             LabelEvent hint = null;
             if ("labeled".equals(action) || "unlabeled".equals(action)) {
@@ -72,6 +72,11 @@ public final class GitHubWorkIngress implements WorkSourceIngress {
         } catch (Exception malformed) {
             throw new WorkSourceException("Malformed GitHub work-source control facts.");
         }
+    }
+    /** Null when GitHub sent no readable time: the comment still counts, but a command that needs its time is refused. */
+    private static Instant time(JsonNode value) {
+        try { return value.isTextual() ? Instant.parse(value.textValue()) : null; }
+        catch (java.time.format.DateTimeParseException unreadable) { return null; }
     }
     private static String id(JsonNode value) {
         if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 1)

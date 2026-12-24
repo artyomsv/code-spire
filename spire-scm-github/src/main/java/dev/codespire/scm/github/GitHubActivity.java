@@ -5,6 +5,7 @@ import dev.codespire.contract.event.ActivityAttribution;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.worksource.SlashCommand;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -70,9 +71,10 @@ final class GitHubActivity {
     private List<IntegrationEvent> comment(String action, JsonNode target, String description) {
         if (!"created".equals(action)) return List.of();
         JsonNode comment = root.path("comment");
+        String body = comment.path("body").asText("");
         return List.of(new RepositoryActivity(repo(), "comment", actorId(), null, null, target.path("number").asLong(),
-                null, comment.path("id").asText(null), ingress.isFixCommand(comment.path("body").asText("")))
-                .withAttribution(attribution(description)));
+                null, comment.path("id").asText(null), ingress.isFixCommand(body))
+                .withAttribution(attribution(description)).withCommand(SlashCommand.word(body)));
     }
 
     private RepoRef repo() {

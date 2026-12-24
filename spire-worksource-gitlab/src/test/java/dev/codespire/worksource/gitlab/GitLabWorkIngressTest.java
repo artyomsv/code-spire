@@ -20,6 +20,13 @@ class GitLabWorkIngressTest {
         var signal=comments(note()).getFirst();assertEquals("900123",signal.activity().actorId());
         assertEquals(1,signal.activity().answer().generation());assertEquals("50001",signal.issue().ref().issueId());
     }
+    @Test void aNoteCarriesItsTimeInEitherFormAndNeverFailsOnAnother()throws Exception {
+        var root=note();var attributes=(ObjectNode)root.path("object_attributes");
+        var expected=java.time.Instant.parse("2026-09-13T12:00:00Z");
+        attributes.put("created_at","2026-09-13 12:00:00 UTC");assertEquals(expected,comments(root).getFirst().activity().occurredAt());
+        attributes.put("created_at","2026-09-13T12:00:00Z");assertEquals(expected,comments(root).getFirst().activity().occurredAt());
+        attributes.put("created_at","TEST-unreadable");assertNull(comments(root).getFirst().activity().occurredAt());
+    }
     @Test void systemIssueNoteIsNotHumanActivity()throws Exception {
         var root=note();((ObjectNode)root.path("object_attributes")).put("system",true);assertTrue(comments(root).isEmpty());
     }
