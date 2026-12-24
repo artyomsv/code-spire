@@ -98,13 +98,27 @@ class ResultSagaBlockerThresholdTest {
         assertFalse(decidedForTheLimit(), fx.timelineLines.toString());
     }
 
+    private ResultSaga postSaga() {
+        ResultSaga saga = fx.saga();
+        saga.postPending = new PostPendingStore() {
+            @Override void underLock(String id, Runnable work) { work.run(); }
+            @Override void done(PostRun run) { }
+
+            @Override
+            boolean pending(PostRun run) {
+                return run.equals(new PostRun(REVIEW_ID, COMMIT, "TEST-run-7"));
+            }
+        };
+        return saga;
+    }
+
     /**
      * Final review I1: round N's post arrives after Re-run as full review replaced the run token on the same head. It
      * must not complete the new run, or that run counts as round 2 and reviews in DELTA.
      */
     @Test
     void aPostOfAnEarlierRunCompletesNothing() {
-        fx.saga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-6",
+        postSaga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-6",
                 List.of(), List.of()).withRunToken("TEST-run-6"));
 
         assertTrue(fx.handledCommands.stream()
@@ -112,15 +126,15 @@ class ResultSagaBlockerThresholdTest {
                 fx.handledCommands.toString());
     }
 
-    /** The control: the current run's post completes it, and a post with no token (an older worker) does too. */
+    /** A tokenless completion cannot be assigned to a run on a shared head. */
     @Test
     void aPostOfTheCurrentRunCompletesIt() {
-        fx.saga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-7",
+        postSaga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-7",
                 List.of(), List.of()).withRunToken("TEST-run-7"));
-        fx.saga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-7",
+        postSaga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-7",
                 List.of(), List.of()));
 
-        assertEquals(2, fx.handledCommands.stream()
+        assertEquals(1, fx.handledCommands.stream()
                 .filter(dev.codespire.contract.command.RecordCommand.RecordCommentsPosted.class::isInstance).count());
     }
 

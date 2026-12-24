@@ -336,7 +336,7 @@ public class ReviewWorker {
                     summaryThreadRef, posted, outcomes).withRunToken(command.runToken()));
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
-            LOG.warnf(cause, "PostComments failed for %s", command.reviewId());
+            LOG.warnf("PostComments failed for %s", command.reviewId());
             emitPostCommentsFailed(command, cause);
         }
     }
@@ -598,7 +598,7 @@ public class ReviewWorker {
                     yield summary.thread().value();
                 } catch (RuntimeException e) {
                     Throwable cause = WorkerFailures.unwrap(e);
-                    LOG.warnf(cause, "Summary post failed for %s", command.reviewId());
+                    LOG.warnf("Summary post failed for %s", command.reviewId());
                     emitPostCommentsFailed(command, cause);
                     yield null;
                 }
