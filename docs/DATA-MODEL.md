@@ -440,6 +440,13 @@ becomes empty by itself. It also adds to `work_verify_effect`:
 - `needs_slot`: false for a check with no commands, which is answered without a run worker. True for every row from before V160;
   the claim of such a row still answers it without a slot.
 
+V181 (artyomsv/code-spire#678) adds `expires_at` (nullable): when the orchestrator stops waiting for the check, by the clock of the database, set with the claim and sent with the check. A row
+from before V181 has none, and its end is counted from `sent_at` as above.
+
+It also adds `run_cancel`, the cancel of a run that somebody asked for: `run_id` (key, deleted with its `factory_run`), `reason`, `requested_at`, and `sent_at`, which is null while the
+broker has not taken the cancel since it was asked for or since the run was told as started. A row stays after the end of its run and is then not read. And `factory_run.cancelled_before_start`: true
+only when the run worker said that it refused the cancelled run before it made anything. False also means that nobody said it, so such a run counts for the caps of `/fix`.
+
 `factory_run.slot_ack_at` is when a person dismissed the bell's row about a run past the slot limit. It is not `attention_ack_at`,
 which dismisses a refused push.
 

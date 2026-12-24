@@ -83,6 +83,7 @@ export default {
       'Its sagas read what happened (`cs.results`, `cs.run-results`) and send the next command (`cs.commands`, `cs.agent-reviews`, `cs.run-commands`, `cs.review-runs`).',
       'It runs the factory pipeline for a work item: intake, specification and plan, approval gates, build, verify, deliver, land.',
       'It keeps the read models that the dashboard shows, and pushes changes over WebSockets.',
+      'It stores the cancel of a manual run or a `/fix` (`run_cancel`) and sends it again until the run ends, because no run worker may be up to read it.',
       'It keeps settings: accounts, repositories, AI providers with their keys and budgets, subscription seats, prompts, spend caps.',
     ] },
     { h: 'What it does not do', items: [

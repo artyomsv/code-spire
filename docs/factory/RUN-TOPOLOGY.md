@@ -397,12 +397,14 @@ hold and a publish permit ride `cs.run-control` and never wait for a slot. The w
 refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker
 gives those commands to the next worker. Runs, checks and sign-ins end in their own time. `cs.run-control` stays open: a cancel, a hold and a permit work as before.
 Only the cancel of a sign-in waits for the next worker, because it comes on the topic that starts one.
-The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. Each call of the script has a directory of its own in `/tmp` for its question
-and its answer (`DrainRequests`), so a call that comes later is judged again and waits for a publication that began meanwhile. A channel that the worker left does not count in its
+The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. A stored result that the broker has not taken is in hand too (`UnsentAnswers`): when
+the broker stays away, the time of the caller ends the wait, and the next worker sends the result. The worker makes `/tmp/spire-drain` at its start for its own user alone, and uses no link and no directory of
+another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again and waits for a publication that began meanwhile. A channel that the worker left does not count in its
 liveness. The operator runs the drain on Docker; the chart does not call it yet.
 
-**A command that waited while no worker took it** is read by the next one, also when the group never saved a place. The worker does not begin a check that is older than its own limit
-plus 15 minutes, because the orchestrator has reported it by then (`VerifyWait`, one rule for both).
+**A command that waited while no worker took it** is read by the next one, also when the group never saved a place. The worker does not begin a check past its end,
+its own limit plus 15 minutes after the claim, because the orchestrator has reported it by then (`VerifyWork.expiresAt`, one moment for both). A cancel is stored in `run_cancel` and sent again
+until the run ends, because a worker reads `cs.run-control` only from its own start on (`RunCancels`).
 
 **When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
 `SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a

@@ -40,7 +40,8 @@ to the next worker.
 
 **What tests show.** `LeaveGroupTest` holds the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and four
 more drain a whole worker on a real broker and a real database with a stand-in runtime. `DrainScriptTest` runs the script against the worker's own code for
-the files, and `DrainRequestRacesTest` has one test for each race between callers and worker.
+the files, `DrainRequestRacesTest` has one test for each race between callers and worker, and `PrivateDrainDirectoryTest` one for each way in which another user
+could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stand-in for the broker.
 
 **What is open.**
 - **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a whole worker, and no CI job runs the worker as a container or a pod.
@@ -54,20 +55,28 @@ the files, and `DrainRequestRacesTest` has one test for each race between caller
   approve it, and the result and the clean-up come after that.
 - **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
   after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
-- **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled before it is reported as failed, and only when that review fix really starts. A worker that drains keeps that cancel for the next one.
-  The broker is asked while the item and the review are locked, so a broker that does not answer holds both for 10 seconds, and the review fix then waits for the next pass.
-  When the database fails between the cancel and the commit, the row still says queued and the cancel is out; the next pass ends it. Read from the code, not tested.
-  When no worker at all is up at that moment, nobody reads the cancel, and the new worker runs the `/fix` too. One of the two pushes is then refused, because both expect the
-  same head. Not repaired: it needs a cancel that waits for a worker.
+- **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled and reported as failed, and only when that review fix really starts. A worker that drains keeps that cancel for the next one.
+  The end of the `/fix`, its cancel and the review fix are stored in one transaction, and the review fix is not sent before the broker has the cancel.
+- **A cancel that was asked for while no worker was up** is stored (`run_cancel`) and sent again: every 30 seconds for a day, and at once when the run is told as started. The first
+  worker that joins may begin the run before it reads the cancel, so a sandbox can exist for a moment and its agent can make a first model call. A run that ends before the cancel
+  arrives keeps its result, and a `/fix` that is so short can push. For a withdrawn `/fix` that push then meets the one of the review fix, and the forge refuses the second. No test runs
+  this with a real broker and two workers.
+- **Other cancels are not in that table.** The hold of a work item (Stop, Take over) has a repeat of its own. The cancel of a review run (a new push, a closed pull request) is sent once, as before:
+  when no worker is up, the old review still runs and is charged, and its result is not posted.
 - **A check that was sent just as the drain began,** and that waits longer than its own time limit plus 15 minutes, is reported as `verify_could_not_run`. A person must
-  then answer its gate. The next worker does not begin the old check: it asks the time of the record by the same rule. The clocks of the database, the
-  orchestrator and the worker are in it, so clocks that are far apart move that limit. A run worker of an older version still runs it.
+  then answer its gate. The next worker does not begin the old check: the end is stored once, by the clock of the database, and is sent with the check.
+  The orchestrator and the worker each compare it with their own clock, so clocks that are far apart still move it. An older orchestrator sends no end, and the worker then
+  counts from the time of the message. A run worker of an older version still runs the check.
+- **A drain while the broker is away** waits for the results of builds and publications that are stored and not sent, until the time of the caller is over. The stop then comes, and
+  the next worker sends them. The result of a run that has no stored row (a `/fix`, a review) is sent once, and its redelivery or the watchdog answers for it, as before.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
   that got its answer too late.
 - **A drained worker is only a moment.** The answer is true when it is written: nothing can begin in that moment. The script reads it within about a second. A permit that comes
   after the answer is taken and may be cut by the stop, as before. A new call of `spire-drain` then waits for that publication.
-- **A call as another user.** The worker cannot take a request of root in its container, so such a call ends with exit code 2. The guide's commands use the worker's own user.
+- **A call as another user.** The requests are in `/tmp/spire-drain`, which only the worker's user can enter, so the script refuses every other caller, root too, with exit code 2. The guide's
+  commands use the worker's own user. Another user of the container who makes that directory first can stop the drain from working, not start one: the worker then says in its log
+  that it cannot be drained.
 - **The drain does not wait for the clean-up after a dead worker.** Every worker ends the silent checks and the unfinished builds of a dead one, also in a drain, and that is not
   in hand. A stop in the middle of it loses no work. An unfinished build is ended by the next pass of a worker of its arm. A check that was just taken over has a new sign of life, so when
   the stop cannot give it back, a worker with the build lane on ends it after 10 minutes, and one with the lane off after 2 hours. A run of a dead worker can lose its

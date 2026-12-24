@@ -430,11 +430,13 @@ private range, or that is loopback or link-local. The gate's `/tmp` limit grew b
 is evicted: two for each of its two phases (the proof, whose files go first, and the upload), and two more because a proof can need more.
 
 **Amended 2026-12-24 (artyomsv/code-spire#678, a worker that drains; built, not live-proven).** A run worker can be asked to finish before it is stopped, on both arms;
-the chart does not ask yet. The question and the answer are files in `/tmp` of its container, in a directory
-of each call's own, so there is no port and no credential for it. A drain is not a stop: runs end
+the chart does not ask yet. The question and the answer are files in `/tmp/spire-drain` of its container, a directory
+that only the worker's own user can enter, and each call has one of its own in there. So there is no port and no credential for it. A drain is not a stop: runs end
 in their own time, and only new work is refused, before its claim and without an ack. The worker leaves its consumer groups, because a paused channel keeps its partition
-and a record that waits there fails it. A permit is still used, because it ends in minutes and there may be no other worker. What is in hand is counted in memory. The
-outbox tables are not asked: their rows belong to every worker, and one that the broker refuses is sent by the next.
+and a record that waits there fails it. A permit is still used, because it ends in minutes and there may be no other worker. What is in hand is counted in memory, and so is a run that this worker finished and
+whose stored result the broker has not taken. The other rows of the outbox tables are not asked: they belong to every worker. When the broker stays away, the time of the caller ends the
+drain, and the next worker sends the result. A cancel is stored at the orchestrator and sent until its run ends, because no worker may be up to read it. The other way, a
+control topic that a new worker reads from its start, would give it every old permit and hold too.
 
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.

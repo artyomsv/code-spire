@@ -421,10 +421,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   before you remove, record or report anything: an interrupted wait looks like a failed run. `RunSlotPools` makes both run
   pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
   **A worker drains** (artyomsv/code-spire#678; built, not live-proven; on Docker by hand, the chart does not call it yet): `spire-drain <seconds>` asks `WorkerDrain` with
-  files of its own (`DrainRequests`: change them there and in the script together, and never keep an answer for a later call). A drain is not a stop: never call `RunRegistry.stop()` in it. What is not in `WorkInHand` is cut by the stop that follows: a new consumer of new work
-  must `enter` before its claim and leave the command unacked when refused, and long work outside the two dispatchers needs its own `during`. `RunChannels` closes an
-  internal class of the messaging library; `LeaveGroupTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check that waited too long is not begun (`VerifyWait`): never write
-  that rule a second time.
+  files of its own in `/tmp/spire-drain`, which only the worker's user can enter (`DrainRequests`: change them there and in the script together, and never keep an answer for a later call). A drain is not a stop: never call `RunRegistry.stop()` in it. What is not in `WorkInHand` is cut by the stop that follows: a new consumer of new work
+  must `enter` before its claim and leave the command unacked when refused, and long work outside the two dispatchers needs its own `during`. A stored answer that the broker has not taken stays in hand (`UnsentAnswers`). `RunChannels` closes an
+  internal class of the messaging library; `LeaveGroupTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
+  once, with the claim, and never counted again. Cancel a manual run or a `/fix` through `RunCancels` (V181): a `CancelRun` that is only sent is lost when no worker is up, and the cancel of a review run still is. In a transaction use
+  `RunCancels.record`, and send after the commit: never wait for the broker under a lock.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
   with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the

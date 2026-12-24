@@ -482,7 +482,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 |---|---|---|
 | 0 | nothing is left | update or restart at once |
 | 1 | the worker is not drained. The text says why: the time is over, or the worker cannot go on | when the time is over, run the command again to wait longer, or accept the loss. The worker's log names the runs |
-| 2 | the worker did not answer in 10 seconds, or in the time you gave when that is shorter. The command took its question back, so the worker does not drain later. Or the worker started again meanwhile, and does not drain | look at its log. A worker that is still starting does not answer yet: run the command again |
+| 2 | the text says which: the worker did not answer in 10 seconds, or in the time you gave when that is shorter (the command took its question back, so the worker does not drain later); it started again meanwhile and does not drain; it is not ready yet; or the command ran as another user than the worker, root for example | look at the log of the worker. When it is still starting, run the command again. As another user nothing was asked: run the command as it is above |
 | 64 | the command was called with anything but one whole number from 1 to 99999. Nothing was asked | correct the number |
 
 - **A drain cannot be taken back.** A drained worker takes nothing until it starts again. If you do not update, run the same
@@ -490,6 +490,8 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 - When the reason after exit code 1 is a heartbeat that the worker cannot write, the worker also stops by itself, usually within about
   30 seconds, and Docker starts it again. The runs in hand are lost and the new worker takes new work, so ask for the drain again before the update.
   When the text says that nothing was drained, the worker still takes new work.
+- A result that the message broker has not taken counts as work, so the drain waits for it. The worker's log names such a run with "its answer is not sent". When the
+  broker stays away, the command ends with 1 at its time limit. The result is stored, and the next worker sends it.
 - After exit code 0 you can ask again at any time, and each call gets an answer of its own. If a delivery began meanwhile, the new call waits for it.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
   meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.
@@ -500,7 +502,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 - To stop waiting, press Ctrl+C. The worker goes on with its drain. To end the command from another terminal, use the same `docker compose`
   command with `exec run-worker pkill -f bin/spire-drain`. It ends every call that waits, each with exit code 143.
 - A `/fix` that you ask for in a drain of more than 30 minutes may be reported as failed, when a review fix takes its place. It is then cancelled, and the new
-  worker does not run it. Ask for it again after the update.
+  worker does not run it, or ends it a moment after its start. Ask for it again after the update.
 - A check that was sent just as the drain began, and that waits longer than its own time limit plus 15 minutes, is reported as
   `verify_could_not_run`. A person must then answer its gate. The next worker does not begin the old check.
 - The stop itself does not change: work that is left when the container stops is lost, as before.

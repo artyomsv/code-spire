@@ -88,6 +88,9 @@ does not descend from it as `START_NOT_DESCENDED`; the orchestrator refuses a pl
 is not the required start it recorded with the dispatch claim, `phase_evidence_mismatch` on the run effect, and fails
 the step as a failed run does: the verify gate opens on the chain's head, `UNVERIFIED / step_run_failed`.
 
+**When a check is over.** `VerifyWork.expiresAt` is the moment after which the orchestrator reports the check as `verify_could_not_run`: its time limit plus 15 minutes from the claim, stored as
+`work_verify_effect.expires_at`. A run worker does not begin a check past it. Null, from an older orchestrator, means that the time of the message counts (`VerifyWait`).
+
 **Where a finished build is kept** (artyomsv/code-spire#674, ADR-053). Null in each field means the disk of the run worker's arm, so an
 older command, an older stored spec and an older result keep their meaning. `ExecuteWorkRun.store` is the store that the
 finished build is to go to; `startStore` is the store of the build it starts from, which can be another one.
@@ -267,16 +270,23 @@ lock per review that the cancellation shares, and refused as `review_run_cancell
 `OPEN` or V108's `review_run_superseded` has ended the call's round or a later one, so a cancellation during funding is
 never lost and a later round on a head seen before is still admitted.
 
+**The cancel of one run** (artyomsv/code-spire#678). `POST /api/runs/{runId}/cancel`, and a review fix that takes the place of a `/fix`, store the cancel in `run_cancel` before
+anything is sent, and 202 says that it is stored. `RunCancels` sends `CancelRun` at once, again when `RunStarted` arrives, and every 30 s while the run waits or works, for a day at
+most. A run at `awaiting_delivery` gets only a cancel that the broker never took. The end of the run ends it. A `CancelRun` twice is the same as once, and a run id that was
+cancelled stays cancelled at the worker.
+
 **The vendor's request id.** The model proxy writes `spire-request <route> <status> id=<id>` for an answer that carries
 `x-request-id`, `openai-request-id` or `request-id` (the first of them; `[A-Za-z0-9_-]{1,128}`, never a value holding
 the credential). The run worker keeps the last id of each route, and the detail of a run its agent failed ends with the
 last one on a model call, `; last model request: <id>`. An old run worker ignores the line.
 
 **What is known of a failure, in parts (artyomsv/code-spire#626).** `RunFailed.facts` is `RunFailureFacts(code, message,
-sessionId, requestId, pushed)`: the error code and the message as the harness reported them, the harness's session, the
+sessionId, requestId, pushed, beforeStart)`: the error code and the message as the harness reported them, the harness's session, the
 request id above, and whether a commit of the run reached the forge. Each part is null when nobody recorded it, and
 `pushed` is null for "not known": a publisher whose end was not seen is never "nothing was pushed". A publisher that failed
-says on its `failed` line whether it had pushed before (`pushedBefore`); a line without the field is "not known". `detail`
+says on its `failed` line whether it had pushed before (`pushedBefore`); a line without the field is "not known".
+`beforeStart` is true when the worker refused the run before it made anything for it, and null when nobody said so, an older worker for example. Only a cancelled `/fix` with
+true is left out of its two caps (`factory_run.cancelled_before_start`). `detail`
 is the older summary of the same failure, cut and joined for a person: a consumer reads `facts` and never a fact out of
 `detail`. The run worker removes control characters from each part, then the run's credentials; from the code and the
 message it also removes what looks like another credential, an email address, or the query of an address (`FailureText`).
@@ -574,7 +584,7 @@ at most once per generation and reviewed head (`work_review_fix`, V152); a secon
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push. Both read under one transaction lock per review
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
-left queued for 30 minutes without starting does not hold a batch back: when the batch starts, that run is cancelled and marked failed. Without a batch (a limit, a hand-over, a changed review) it stays queued and still runs. When the broker does not take the cancel, the batch waits. The wait is read from the item's
+left queued for 30 minutes without starting does not hold a batch back: when the batch starts, every such run is marked failed and its cancel is stored, in the transaction that records the batch. Without a batch (a limit, a hand-over, a changed review, another `/fix` that did start) all of them stay queued and still run. The batch's run is not dispatched before the broker has each cancel, and not while a worker has started such a run all the same (`StaleManualFixes.holdsBack`). The wait is read from the item's
 history, so a later wait reason does not lose it; a `/fix` that ended and moved the pull request hands the item over. A
 findings batch uses only the posted review the observer saw: the review row is read under a share lock and its run token
 must match (a re-run of the head refuses the request with `review_changed`). A batch owns the pull request while it is
