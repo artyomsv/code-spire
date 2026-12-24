@@ -1,5 +1,6 @@
 package dev.codespire.runtime;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -33,6 +34,41 @@ public interface PublicationRuntime extends RunRuntime {
     /** Recheck durable cancellation around publisher creation/start; an existing exited instance is observed. */
     Finalization publishHeld(RunHandle handle,PublicationKey binding,UUID permitId,
                              RunUnitSpec publication,Consumer<String> lines,java.util.function.BooleanSupplier mayStart);
+
+    /**
+     * {@link #publishHeld} for a build that may be in a build store: its publisher then has a {@link StoreLink} and mounts no
+     * disk of the build. An arm with a mark of its own never asks {@link HeldStart#marked}, which is the default.
+     *
+     * <p>A publication with neither a link nor a mount is only good to read a publisher that is there. It starts none.
+     */
+    default Finalization publishHeld(RunHandle handle,PublicationKey binding,UUID permitId,
+                                     RunUnitSpec publication,Consumer<String> lines,HeldStart start) {
+        return publishHeld(handle,binding,permitId,publication,lines,start.allowed());
+    }
+
+    /**
+     * Whether a build whose work is in a build store still needs something of its unit here. True for an arm that keeps the
+     * permit of a publication on the unit. An arm that says no keeps nothing after {@link #dropKeptWork}: such a build is
+     * known by its row alone, and the caller writes down where its publisher reads and that it starts.
+     */
+    default boolean unitOutlivesItsWork() {
+        return true;
+    }
+
+    /**
+     * Whether this permit's publisher is not here. Asked only where {@link #unitOutlivesItsWork} is false, and there the
+     * caller's own mark says whether it had started.
+     *
+     * @throws RuntimeCallFailedException when the arm gives no answer, which is never "gone"
+     */
+    default boolean publisherGone(RunHandle handle,UUID permitId) {
+        throw new UnsupportedOperationException("this arm knows its publishers by its unit");
+    }
+
+    /** The longest {@link #publishHeld} may hold its caller for a build that is read from a build store. */
+    default Duration storedPublishWindow() {
+        return publishWindow();
+    }
 
     /** Whether this arm can do {@link #takeBackPermit}. While it cannot, a publication that found no build is over. */
     default boolean takesBackPermits() {
@@ -85,6 +121,11 @@ public interface PublicationRuntime extends RunRuntime {
         return false;
     }
 
+    /** The longest {@link #storeKeptWork} may hold its caller. Zero for an arm that has no such container. */
+    default Duration keepWindow() {
+        return Duration.ZERO;
+    }
+
     /**
      * Whether {@link #dropKeptWork} of this arm can remove anything. While it cannot, nobody asks a build store about the
      * builds it has only to keep their disks, and nobody asks one before a build starts from a checkpoint or is published:
@@ -96,8 +137,9 @@ public interface PublicationRuntime extends RunRuntime {
     }
 
     /**
-     * Removes the kept work of a build that a build store holds, and keeps the unit findable and its hold. Idempotent:
-     * a caller that died before it wrote the answer down asks again.
+     * Removes the kept work of a build that a build store holds. An arm whose {@link #unitOutlivesItsWork} keeps the unit
+     * findable and its hold; every other arm removes all of it. Idempotent: a caller that died before it wrote the answer
+     * down asks again.
      *
      * @return whether the work is gone from this arm; the default removes nothing
      */
@@ -118,6 +160,16 @@ public interface PublicationRuntime extends RunRuntime {
      */
     default boolean checkpointReadable(RunHandle handle) {
         return true;
+    }
+
+    /**
+     * Whether this unit can be checked and published from its own disk. It may ask for more than {@link #checkpointReadable}:
+     * an arm can need the ended containers of the build too.
+     *
+     * @throws RuntimeCallFailedException when the arm gives no answer, which is never "no"
+     */
+    default boolean isWholeOnDisk(RunHandle handle) {
+        return checkpointReadable(handle);
     }
 
     /** Explicit release by the owning control plane; ordinary destroy must refuse held resources. */

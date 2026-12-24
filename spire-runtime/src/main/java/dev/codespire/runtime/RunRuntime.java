@@ -142,6 +142,14 @@ public interface RunRuntime {
     }
 
     /**
+     * How long after its unit was described an init container may still read a link that the description holds: the image
+     * pull and the clone. The default is the time that {@link #create} may take.
+     */
+    default Duration fetchWindow() {
+        return unitHoldWindow();
+    }
+
+    /**
      * The longest {@link #salvage} may hold its caller after the agent is gone: the window the
      * publisher is given to finish its final bundle on its own before it is stopped. The worker's
      * ack budget adds it to the run's wall clock, and reads it from the arm rather than from a

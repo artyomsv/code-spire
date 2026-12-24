@@ -23,6 +23,7 @@ import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
 import com.github.dockerjava.transport.DockerHttpClient;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.HostMount;
 import dev.codespire.runtime.Mount;
@@ -599,8 +600,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .exec();
     }
 
-    private String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
-                                   PublicationKey binding, UUID permit) {
+    String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
+                           PublicationKey binding, UUID permit) {
         HostConfig host = hostConfigFor(spec, container);
 
         List<String> env = new ArrayList<>();
@@ -998,7 +999,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return resourceLabels(handle.runId()).stream().anyMatch(labels -> labels.containsKey(PUBLICATION_HOLD_LABEL));
     }
 
-    private List<Map<String, String>> resourceLabels(String runId) {
+    List<Map<String, String>> resourceLabels(String runId) {
         List<Map<String, String>> labels = new ArrayList<>();
         containersOf(runId).forEach(container -> labels.add(container.getLabels()));
         client.listVolumesCmd().withFilter("label", List.of(RUN_ID_LABEL + "=" + runId))
@@ -1007,10 +1008,17 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return labels;
     }
 
-    private void requireHeld(RunHandle handle, PublicationKey binding) {
+    void requireHeld(RunHandle handle, PublicationKey binding) {
+        requireOnly(binding, handle);
+        if (resourceLabels(handle.runId()).isEmpty()) {
+            throw new IllegalStateException("The retained resources do not match the publication binding");
+        }
+    }
+
+    /** Nothing of the run may be here, but nothing that is here may belong to another binding. */
+    void requireOnly(PublicationKey binding, RunHandle handle) {
         java.util.Objects.requireNonNull(binding);
-        List<Map<String, String>> resources = resourceLabels(handle.runId());
-        if (resources.isEmpty() || resources.stream()
+        if (resourceLabels(handle.runId()).stream()
                 .anyMatch(labels -> !binding.value().equals(labels.get(PUBLICATION_HOLD_LABEL)))) {
             throw new IllegalStateException("The retained resources do not match the publication binding");
         }
@@ -1080,28 +1088,89 @@ public final class DockerRunRuntime implements PublicationRuntime {
         }
     }
 
-    private static Finalization publicationCancelledBeforeStart(Consumer<String> lines) {
+    /** A build that a build store has is published without its unit ({@link DockerStoredPublication}). */
+    @Override
+    public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec publication,
+                                    Consumer<String> lines, HeldStart start) {
+        if (!DockerStoredPublication.isFor(publication.publisher())) {
+            return publishHeld(handle, binding, permitId, publication, lines, start.allowed());
+        }
+        if (!handle.runId().equals(publication.runId())) {
+            throw new IllegalArgumentException("A publication must name its retained run");
+        }
+        return storedPublication().publish(new DockerStoredPublication.Permit(handle, binding, permitId),
+                new DockerStoredPublication.Asked(publication, start, lines));
+    }
+
+    private DockerStoredPublication storedPublication() {
+        return new DockerStoredPublication(this, client);
+    }
+
+    @Override
+    public Duration storedPublishWindow() {
+        return DockerStoredPublication.WINDOW;
+    }
+
+    @Override
+    public boolean publisherGone(RunHandle handle, UUID permitId) {
+        return storedPublication().isGone(handle, permitId);
+    }
+
+    @Override
+    public boolean takesBackPermits() {
+        return true;
+    }
+
+    @Override
+    public void takeBackPermit(RunHandle handle, PublicationKey binding, UUID permitId) {
+        storedPublication().takeBack(new DockerStoredPublication.Permit(handle, binding, permitId));
+    }
+
+    static Finalization publicationCancelledBeforeStart(Consumer<String> lines) {
         lines.accept("{\"event\":\"failed\",\"cause\":\"PUBLICATION_CANCELLED\",\"detail\":\"The publisher was not started\"}");
         return Finalization.faulted("publication was cancelled before its publisher started");
     }
 
     @Override
     public void destroyHeld(RunHandle handle, PublicationKey binding) {
-        requireHeld(handle, binding);
-        // Explicit ownership is required even when only volumes survived a partial teardown.
-        // A daemon refusal is not success: callers retain cleanup work until every removal succeeds.
-        for (Container container : containersOf(handle.runId())) {
-            try {
-                client.removeContainerCmd(container.getId()).withForce(true).exec();
-            } catch (NotFoundException gone) { /* idempotent removal */ }
-        }
-        for (var volume : client.listVolumesCmd().withFilter("label", List.of(RUN_ID_LABEL + "=" + handle.runId()))
-                .exec().getVolumes()) {
-            try {
-                client.removeVolumeCmd(volume.getName()).exec();
-            } catch (NotFoundException gone) { /* idempotent removal */ }
-        }
-        networks.removeNetworks(handle.runId());
+        keptWork().removeAll(handle, binding);
+    }
+
+    private DockerKeptWork keptWork() {
+        return new DockerKeptWork(this, client, networks);
+    }
+
+    /** The containers and volumes are the whole unit, and the caller's row knows a build without them. */
+    @Override
+    public boolean unitOutlivesItsWork() {
+        return false;
+    }
+
+    /** A clone mounts the handoff volume alone, so the ended containers of the build may be gone. */
+    @Override
+    public boolean checkpointReadable(RunHandle handle) {
+        return keptWork().isCheckpointHere(handle);
+    }
+
+    @Override
+    public boolean isWholeOnDisk(RunHandle handle) {
+        return keptWork().isWhole(handle);
+    }
+
+    @Override
+    public Duration keepWindow() {
+        return DockerKeptWork.UPLOAD_WINDOW;
+    }
+
+    @Override
+    public boolean dropKeptWork(RunHandle handle, PublicationKey binding) {
+        return keptWork().drop(handle, binding);
+    }
+
+    /** From the description of a unit to the end of its clone: the pull of the image, the clone, and time between them. */
+    @Override
+    public Duration fetchWindow() {
+        return PULL_TIMEOUT.plus(INIT_TIMEOUT).plusMinutes(5);
     }
 
     /**
@@ -1150,7 +1219,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         kill.quietly(containerId);
     }
 
-    private Optional<String> containerOf(String runId, String role) {
+    Optional<String> containerOf(String runId, String role) {
         return containerRecordOf(runId, role).map(Container::getId);
     }
 
@@ -1163,7 +1232,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .findFirst();
     }
 
-    private List<com.github.dockerjava.api.command.InspectVolumeResponse> volumesOf(String runId) {
+    List<com.github.dockerjava.api.command.InspectVolumeResponse> volumesOf(String runId) {
         var volumes = client.listVolumesCmd()
                 .withFilter("label", List.of(RUN_ID_LABEL + "=" + runId))
                 .exec()
@@ -1171,7 +1240,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return volumes == null ? List.of() : volumes;
     }
 
-    private List<Container> containersOf(String runId) {
+    List<Container> containersOf(String runId) {
         return client.listContainersCmd()
                 .withShowAll(true)
                 .withLabelFilter(Map.of(RUN_ID_LABEL, runId))
@@ -1188,7 +1257,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     /** Stops a container that outlived its wait; nothing to do if it exited in between. */
-    private void stopQuietly(String id) {
+    void stopQuietly(String id) {
         try {
             client.stopContainerCmd(id).withTimeout(STOP_GRACE_SECONDS).exec();
         } catch (RuntimeException alreadyGone) {
