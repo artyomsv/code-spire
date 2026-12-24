@@ -20,10 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * The post the saga holds until it is on the forge (V142): held as sent, kept for a scheduled retry, and released when
- * the post lands or the review ends, by a failure or a refusal, so no copy of the findings outlives its review.
- */
+/** Delivery belongs to one run even when a replacement reviews the same commit. */
 class ResultSagaPostHoldTest {
 
     /** The run token the fixture's projection reports for the current run. */
@@ -39,7 +36,19 @@ class ResultSagaPostHoldTest {
         saga.on(ResultSagaVerdictFixture.generated());
 
         ActionCommand.PostComments sent = assertInstanceOf(ActionCommand.PostComments.class, fixture.emitted.getLast());
-        assertEquals(List.of(sent), posts.held);
+        assertEquals(List.of(sent.withScmCredential(null)), posts.held);
+        saga.on(ResultSagaVerdictFixture.generated());
+        assertEquals(1, fixture.emitted.size());
+        assertEquals(1, posts.held.size());
+    }
+
+    @Test
+    void aFailedHoldCannotDispatch() {
+        posts.offline = true;
+        ResultSaga saga = saga();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> saga.on(ResultSagaVerdictFixture.generated()));
+        assertTrue(fixture.emitted.isEmpty());
     }
 
     @Test
@@ -58,12 +67,30 @@ class ResultSagaPostHoldTest {
     }
 
     @Test
-    void aTerminalFailure_releasesTheHeldPost() {
+    void aTerminalFailure_keepsTheHeldPost() {
         ResultSaga saga = endingSaga(3);
 
         saga.onReviewFailed(failure(false), FailureOutlook.STAYS);
+        assertTrue(posts.released.isEmpty());
+        assertEquals(1, posts.failures.size());
+    }
 
-        assertEquals(List.of(REVIEW_ID), posts.released);
+    @Test
+    void exhaustedBudgetKeepsPostWithoutSchedulingAnotherReview() {
+        endingSaga(1).onReviewFailed(failure(true), FailureOutlook.CAN_GO_AWAY);
+        assertTrue(posts.failures.getFirst().contains("stopped"));
+        assertTrue(posts.released.isEmpty());
+        assertTrue(fixture.emitted.isEmpty());
+    }
+
+    @Test
+    void staleAndUntaggedPostingFailuresAreIgnored() {
+        ResultSaga saga = endingSaga(3);
+        saga.on(failure(false).withRunToken("old"));
+        saga.on(failure(true).withRunToken(null));
+        assertTrue(posts.failures.isEmpty());
+        assertTrue(posts.scheduled.isEmpty());
+        assertTrue(fixture.handledCommands.isEmpty());
     }
 
     /** A scheduled retry sends the held post again, so it stays held until then. */
@@ -78,27 +105,17 @@ class ResultSagaPostHoldTest {
         };
 
         saga.onReviewFailed(failure(true), FailureOutlook.STAYS);
+        assertEquals(List.of(2), posts.scheduled);
 
         assertTrue(posts.released.isEmpty(), posts.released.toString());
     }
 
-    /** A cap refusal of a later head ends the review: an earlier run's held post must not outlive it. */
     @Test
-    void aCapRefusal_releasesTheHeldPost() {
+    void refusalsCannotDeleteAnotherRunsPost() {
         ResultSaga saga = endingSaga(3);
-
         saga.refuseForTest(REVIEW_ID, COMMIT, "diff", 1, CapRefusal.diffTooLarge(900, 1));
-
-        assertEquals(List.of(REVIEW_ID), posts.released);
-    }
-
-    @Test
-    void aHarnessRefusal_releasesTheHeldPost() {
-        ResultSaga saga = endingSaga(3);
-
         saga.acceptHarnessRefusal(REVIEW_ID, COMMIT, new HarnessReviewStart.Refused("TEST-harness", "TEST-reason"));
-
-        assertEquals(List.of(REVIEW_ID), posts.released);
+        assertTrue(posts.released.isEmpty());
     }
 
     private ResultSaga saga() {
@@ -166,7 +183,7 @@ class ResultSagaPostHoldTest {
     }
 
     private static ReviewFailed failure(boolean retryable) {
-        return new ReviewFailed(REVIEW_ID, COMMIT, "post-comments", "TEST-boom", retryable, 1);
+        return new ReviewFailed(REVIEW_ID, COMMIT, "post-comments", "TEST-boom", retryable, 1).withRunToken(CURRENT_RUN);
     }
 
     /** What the saga holds and releases; nothing reaches a database. */
@@ -174,19 +191,34 @@ class ResultSagaPostHoldTest {
         private final List<ActionCommand.PostComments> held = new ArrayList<>();
         private final List<String> released = new ArrayList<>();
 
+        private final List<String> failures = new ArrayList<>();
+        private boolean offline;
+        private final List<Integer> scheduled = new ArrayList<>();
+
+        @Override void underLock(String id, Runnable work) { work.run(); }
+        @Override boolean reached(String id, String commit) { return !held.isEmpty(); }
+        @Override boolean pending(PostRun run) { return run.equals(new PostRun(REVIEW_ID, COMMIT, CURRENT_RUN)); }
+        @Override int failureAttempt(PostRun run) { return pending(run) ? 1 : 0; }
+        @Override void dispatched(PostRun run) { assertTrue(pending(run)); }
+        @Override void done(PostRun run) { released.add(run.reviewId()); }
+
         @Override
-        public void hold(ActionCommand.PostComments post) {
+        boolean hold(ActionCommand.PostComments post) {
+            if (offline) throw new IllegalStateException("unavailable");
             held.add(post);
+            return true;
         }
 
         @Override
-        public Optional<ActionCommand.PostComments> heldFor(String reviewId, String commit, String runToken) {
-            return Optional.empty();
+        boolean fail(PostRun run, String note) {
+            failures.add(note);
+            return true;
         }
 
         @Override
-        public void done(String reviewId) {
-            released.add(reviewId);
+        boolean schedule(PostRun run, int attempt, java.time.Instant due) {
+            scheduled.add(attempt);
+            return true;
         }
     }
 }

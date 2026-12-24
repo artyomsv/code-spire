@@ -6,13 +6,13 @@ import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.readmodel.ReviewProjection.RetryClaim;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -24,7 +24,7 @@ import java.util.Optional;
  * already sent its post, into that {@code PostComments} again.
  *
  * <p>Because the wait lives in the database rather than on a thread, a retry survives an orchestrator
- * restart, and {@link ReviewProjection#claimDueRetries} clears the due time in the same statement that
+ * restart, and {@link ReviewProjection#claimRuns} clears the due time in the same statement that
  * reads it — so overlapping sweeps, or replicas, cannot dispatch one attempt twice.
  */
 @ApplicationScoped
@@ -65,72 +65,70 @@ public class ReviewRetryScheduler {
     @Scheduled(every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     void dispatchDueRetries() {
-        List<String> due = projection.claimDueRetries(Instant.now());
-        for (String reviewId : due) {
-            dispatch(reviewId);
-        }
-    }
-
-    /**
-     * One claimed review. A failure here must not abandon the rest of the batch, and it must not leave the
-     * review waiting on a retry that will never arrive: the claim already cleared {@code retry_at}, so the
-     * run would sit in {@code reviewing} forever. Re-scheduling one tick later lets the next sweep try
-     * again, bounded by the attempt budget the saga already applied.
-     */
-    private void dispatch(String reviewId) {
-        try {
-            ReviewIds.Parsed parsed = ReviewIds.parse(reviewId);
-            Optional<String> commit = projection.commitOf(reviewId);
-            Optional<String> credential = workerCredentials.packForReview(reviewId);
-            if (commit.isEmpty() || credential.isEmpty()) {
-                // The provider was removed, or the row lost its commit: nothing to retry against. Leave
-                // it alone — the operator can re-run, and inventing a dispatch here would fail anyway.
-                LOG.warnf("Skipping due retry for %s — %s", reviewId,
-                        commit.isEmpty() ? "no current commit on the review" : "no provider credential");
-                return;
+        for (RetryClaim due : projection.claimRuns(Instant.now())) {
+            try {
+                posts.underLock(due.reviewId(), () -> dispatch(due));
+            } catch (RuntimeException failure) {
+                defer(due, failure);
             }
-            String head = commit.orElseThrow(() -> new IllegalStateException("No current commit on " + reviewId));
-            String packed = credential.orElseThrow(
-                    () -> new IllegalStateException("No provider credential for " + reviewId));
-            retryFor(new Due(reviewId, parsed, head, packed)).ifPresent(retry -> {
-                LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
-                        retry.getClass().getSimpleName());
-                commands.emit(retry);
-            });
-        } catch (RuntimeException e) {
-            LOG.warnf(e, "Could not dispatch the due retry for %s — re-scheduling for the next sweep", reviewId);
-            projection.rescheduleRetry(reviewId, Instant.now().plusSeconds(5));
         }
     }
 
-    /** A claimed retry: the review, its current head and the credential packed for it now. */
-    private record Due(String reviewId, ReviewIds.Parsed parsed, String head, String packed) {
-    }
-
-    /**
-     * What a due retry sends: a run that reached its post sends that post again, any other starts from the diff. Empty
-     * when the held post's run has ended (a close, a merge or a stop): its post must never reach the forge, so it is
-     * deleted. A FetchDiff retry was dropped by the saga's current-run guard; a held post goes to the worker, so it is
-     * checked here.
-     */
-    private Optional<ActionCommand> retryFor(Due due) {
-        Optional<ActionCommand.PostComments> held = projection.runTokenOf(due.reviewId())
-                .flatMap(token -> posts.heldFor(due.reviewId(), due.head(), token));
-        if (held.isPresent() && !reviewingOn(due.reviewId(), due.head())) {
-            LOG.infof("Dropping due retry for %s: the review no longer runs on %s, so its post is not sent",
-                    due.reviewId(), due.head());
-            posts.done(due.reviewId());
-            return Optional.empty();
+    private void defer(RetryClaim due, RuntimeException failure) {
+        LOG.warnf(failure, "Deferring retry for %s after a dispatch failure", due.reviewId());
+        try {
+            projection.rescheduleRetry(due, Instant.now().plusSeconds(5));
+        } catch (RuntimeException unavailable) {
+            LOG.errorf(unavailable, "Could not restore retry for %s", due.reviewId());
         }
-        return Optional.of(held.<ActionCommand>map(post -> post.withScmCredential(due.packed()))
-                .orElseGet(() -> new ActionCommand.FetchDiff(due.reviewId(), due.parsed().repo(), due.parsed().prId(),
-                        due.head(), due.packed(), targets.isUntrustedReview(due.reviewId()))));
     }
 
-    /** The saga's current-run guard: the review is in progress, on this very commit. */
-    private boolean reviewingOn(String reviewId, String commit) {
-        ReviewState state = lifecycle.currentState(reviewId);
-        return state.isReviewing() && commit.equals(state.currentCommit());
+    private void dispatch(RetryClaim due) {
+        String id = due.reviewId();
+        PostRun run = new PostRun(id, due.commit(), due.token());
+        if (!posts.current(due)) return;
+        ReviewState state = lifecycle.currentState(id);
+        if (!state.isReviewing() || !due.commit().equals(state.currentCommit())) {
+            if (due.postState() != null && state.status() != ReviewState.Status.FAILED) {
+                posts.done(run);
+            }
+            return;
+        }
+        if (due.postState() != null) {
+            post(run);
+            return;
+        }
+        ReviewIds.Parsed parsed = ReviewIds.parse(id);
+        workerCredentials.packForReview(id).ifPresent(credential ->
+                commands.emit(new ActionCommand.FetchDiff(id, parsed.repo(), parsed.prId(), due.commit(),
+                        credential, targets.isUntrustedReview(id))));
+    }
+
+    private void post(PostRun run) {
+        Optional<ActionCommand.PostComments> held;
+        try {
+            held = posts.heldFor(run);
+        } catch (PostPendingStore.Unreadable invalid) {
+            fail(run, "Posting cannot resume because the saved review is unreadable.");
+            return;
+        }
+        if (held.isEmpty()) {
+            fail(run, "Posting cannot resume because the saved review is missing.");
+            return;
+        }
+        Optional<String> credential = workerCredentials.packForReview(run.reviewId());
+        if (credential.isEmpty()) {
+            fail(run, "Posting cannot resume because the provider credential is unavailable.");
+            return;
+        }
+        commands.emit(held.orElseThrow().withScmCredential(credential.orElseThrow()));
+    }
+
+    private void fail(PostRun run, String note) {
+        if (posts.fail(run, note)) {
+            lifecycle.handle(run.reviewId(), new dev.codespire.contract.command.RecordCommand.RecordFailure(
+                    run.commit(), "post-comments", false));
+        }
     }
 
     /** "8s" / "2m 30s", for the retry's note: read by an operator wondering why nothing is happening yet. */

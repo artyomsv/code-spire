@@ -78,11 +78,12 @@ class ReviewRetryScheduleIT {
     void aFailedDispatchCanBePutBackOnTheClock() {
         String reviewId = seedReview(9004L);
         projection.scheduleRetry(reviewId, 2, "waiting", testClock.minusSeconds(1));
-        assertTrue(projection.claimDueRetries(testClock).contains(reviewId));
+        ReviewProjection.RetryClaim claim = projection.claimRuns(testClock).stream()
+                .filter(run -> run.reviewId().equals(reviewId)).findFirst().orElseThrow();
 
         // The claim already cleared the due time, so a dispatch failing afterwards would otherwise leave
         // the review waiting on a retry nobody sends.
-        projection.rescheduleRetry(reviewId, testClock.minusSeconds(1));
+        projection.rescheduleRetry(claim, testClock.minusSeconds(1));
         assertTrue(projection.claimDueRetries(testClock).contains(reviewId), "claimable again");
     }
 

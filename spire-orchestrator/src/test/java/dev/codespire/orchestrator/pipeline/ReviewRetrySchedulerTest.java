@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.review.ModelUsage;
@@ -10,6 +12,7 @@ import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.readmodel.ReviewProjection.RetryClaim;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -38,6 +41,12 @@ class ReviewRetrySchedulerTest {
     private final List<String> released = new ArrayList<>();
 
     /** What the aggregate says: in progress on {@link #COMMIT} unless a test ends it. */
+    private String phase = "pending";
+    private String token = RUN_TOKEN;
+    private RuntimeException readFailure;
+    private final List<RetryClaim> deferred = new ArrayList<>();
+    private final List<String> failures = new ArrayList<>();
+    private final List<RecordCommand> recorded = new ArrayList<>();
     private ReviewState.Status status = ReviewState.Status.REVIEWING;
     private String currentCommit = COMMIT;
 
@@ -78,12 +87,49 @@ class ReviewRetrySchedulerTest {
     }
 
     @Test
-    void withNoHeldPostTheRetryStartsFromTheDiff() {
+    void onlyAPrePostRetryStartsFromTheDiff() {
+        phase = null;
         scheduler(Optional.empty()).dispatchDueRetries();
 
         ActionCommand.FetchDiff fetch = assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst());
         assertEquals(1, emitted.size());
         assertEquals(COMMIT, fetch.commit());
+    }
+
+    @Test
+    void missingPayloadEndsTheRunWithoutGeneration() {
+        scheduler(Optional.empty()).dispatchDueRetries();
+        assertTrue(emitted.isEmpty());
+        assertTrue(failures.getFirst().contains("missing"));
+        assertInstanceOf(RecordCommand.RecordFailure.class, recorded.getFirst());
+        assertTrue(deferred.isEmpty());
+    }
+
+    @Test
+    void unreadablePayloadDoesNotRestartGeneration() {
+        readFailure = new PostPendingStore.Unreadable();
+        scheduler(Optional.empty()).dispatchDueRetries();
+        assertTrue(emitted.isEmpty());
+        assertTrue(failures.getFirst().contains("unreadable"));
+        assertTrue(deferred.isEmpty());
+    }
+
+    @Test
+    void transientStorageFailureRestoresOnlyTheClaimedRun() {
+        readFailure = new IllegalStateException("database offline");
+        scheduler(Optional.empty()).dispatchDueRetries();
+        assertEquals(List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, phase)), deferred);
+        assertTrue(emitted.isEmpty());
+        assertTrue(failures.isEmpty());
+    }
+
+    @Test
+    void replacementOnSameHeadInvalidatesTheClaim() {
+        token = "replacement";
+        scheduler(Optional.of(post())).dispatchDueRetries();
+        assertTrue(emitted.isEmpty());
+        assertTrue(asked.isEmpty());
+        assertTrue(released.isEmpty());
     }
 
     private static ActionCommand.PostComments post() {
@@ -94,27 +140,7 @@ class ReviewRetrySchedulerTest {
 
     private ReviewRetryScheduler scheduler(Optional<ActionCommand.PostComments> held) {
         ReviewRetryScheduler scheduler = new ReviewRetryScheduler();
-        scheduler.projection = new ReviewProjection() {
-            @Override
-            public List<String> claimDueRetries(Instant now) {
-                return List.of(REVIEW_ID);
-            }
-
-            @Override
-            public Optional<String> commitOf(String reviewId) {
-                return Optional.of(COMMIT);
-            }
-
-            @Override
-            public Optional<String> runTokenOf(String reviewId) {
-                return Optional.of(RUN_TOKEN);
-            }
-
-            @Override
-            public void rescheduleRetry(String reviewId, Instant dueAt) {
-                throw new AssertionError("the dispatch failed: " + reviewId);
-            }
-        };
+        scheduler.projection = projection();
         scheduler.workerCredentials = new WorkerCredentials() {
             @Override
             public Optional<String> packForReview(String reviewId) {
@@ -133,25 +159,59 @@ class ReviewRetrySchedulerTest {
                 return false;
             }
         };
-        scheduler.posts = new PostPendingStore() {
+        scheduler.posts = store(held);
+        scheduler.lifecycle = lifecycle();
+        return scheduler;
+    }
+
+    private ReviewProjection projection() {
+        return new ReviewProjection() {
             @Override
-            public Optional<ActionCommand.PostComments> heldFor(String reviewId, String commit, String runToken) {
-                asked.add(reviewId + "|" + commit + "|" + runToken);
+            public List<RetryClaim> claimRuns(Instant now) {
+                return List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, phase));
+            }
+
+            @Override
+            public void rescheduleRetry(RetryClaim claim, Instant dueAt) {
+                deferred.add(claim);
+            }
+        };
+    }
+
+    private PostPendingStore store(Optional<ActionCommand.PostComments> held) {
+        return new PostPendingStore() {
+            @Override void underLock(String id, Runnable work) { work.run(); }
+            @Override boolean current(RetryClaim due) { return token.equals(due.token()); }
+            @Override void done(PostRun run) { released.add(run.reviewId()); }
+
+            @Override
+            Optional<ActionCommand.PostComments> heldFor(PostRun run) {
+                asked.add(run.reviewId() + "|" + run.commit() + "|" + run.token());
+                if (readFailure != null) throw readFailure;
                 return held;
             }
 
             @Override
-            public void done(String reviewId) {
-                released.add(reviewId);
+            boolean fail(PostRun run, String note) {
+                failures.add(note);
+                return true;
             }
         };
-        scheduler.lifecycle = new ReviewLifecycleService() {
+    }
+
+    private ReviewLifecycleService lifecycle() {
+        return new ReviewLifecycleService() {
+            @Override
+            public List<DomainEvent> handle(String id, RecordCommand command) {
+                recorded.add(command);
+                return List.of();
+            }
+
             @Override
             public ReviewState currentState(String reviewId) {
                 return new ReviewState(reviewId, REPO, 7L, status, currentCommit, java.util.Set.of(), null,
                         java.util.Map.of(), java.util.Set.of(), 1);
             }
         };
-        return scheduler;
     }
 }

@@ -1,6 +1,9 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.PostComments;
+import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.LineRange;
 import dev.codespire.contract.review.ModelUsage;
@@ -23,6 +26,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * A review's held post on a real database (V142): read back whole with no credential, only for its own commit and run,
@@ -45,7 +49,7 @@ class PostPendingStoreIT {
 
     private static PostComments post(String reviewId, String runToken, String message) {
         Finding finding = new Finding("src/TEST.java", new LineRange(3, 3), Severity.MAJOR, null, message, null);
-        return new PostComments(reviewId, new RepoRef("TEST-WS", "TEST-repo"), 7, COMMIT,
+        return new PostComments(reviewId, ReviewIds.parse(reviewId).repo(), 7, COMMIT,
                 new ReviewResult(List.of(finding), "TEST-summary", ModelUsage.of("TEST-model", 10, 5)),
                 "TEST-credential")
                 .withVerdict(ReviewVerdict.APPROVE, ReviewVerdict.APPROVE, true)
@@ -53,66 +57,101 @@ class PostPendingStoreIT {
                 .withVerdictLabels(true);
     }
 
-    @Test
-    void aHeldPostReadsBackWholeWithNoCredential() {
-        String reviewId = reviewId();
-        PostComments sent = post(reviewId, "TEST-run-1", "TEST-message");
-        store.hold(sent);
+    @Inject ReviewProjection projection;
+    @Inject EncryptionService encryption;
 
-        assertEquals(Optional.of(sent.withScmCredential(null)), store.heldFor(reviewId, COMMIT, "TEST-run-1"));
-        store.done(reviewId);
+    private PostComments start(String id) {
+        projection.registerHeader(id, ReviewIds.parse(id).repo(), 7, "TEST-title", "alice", "TEST-id",
+                "feature", "main", COMMIT, "https://example.test/pr/7", "github", "reviewing",
+                ReviewProjection.STAGE_COMMENTS);
+        return post(id, projection.runTokenOf(id).orElseThrow(), "TEST-plain-finding");
     }
 
     @Test
-    void anotherRunOrCommitFindsNothing() {
-        String reviewId = reviewId();
-        store.hold(post(reviewId, "TEST-run-1", "TEST-message"));
-
-        assertTrue(store.heldFor(reviewId, COMMIT, "TEST-run-2").isEmpty(), "a re-run's token");
-        assertTrue(store.heldFor(reviewId, "fedcba9876543210fedcba9876543210fedcba98", "TEST-run-1").isEmpty(),
-                "another head");
-        store.done(reviewId);
+    void terminalFailureRetainsEncryptedPostWithoutCredentialsOrDiff() {
+        String id = reviewId();
+        PostComments sent = start(id);
+        PostRun run = PostRun.of(sent);
+        assertTrue(store.hold(sent));
+        assertTrue(store.fail(run, "Posting failed"));
+        assertFalse(store.pending(run));
+        assertTrue(store.reached(id, COMMIT));
+        assertFalse(store.schedule(run, 2, java.time.Instant.now()));
+        assertEquals(Optional.of(sent.withScmCredential(null)), store.heldFor(run));
+        String column = stored(id).orElseThrow();
+        assertFalse(column.contains("TEST-plain-finding"));
+        String json = encryption.decryptString(column, id);
+        assertFalse(json.contains("TEST-credential"));
+        assertFalse(json.contains("\"diff\""));
+        assertTrue(json.contains("TEST-plain-finding"));
     }
 
     @Test
-    void aLaterPostReplacesTheEarlierOne() {
-        String reviewId = reviewId();
-        store.hold(post(reviewId, "TEST-run-1", "TEST-first"));
-        store.hold(post(reviewId, "TEST-run-2", "TEST-second"));
-
-        assertTrue(store.heldFor(reviewId, COMMIT, "TEST-run-1").isEmpty());
-        assertEquals("TEST-second", store.heldFor(reviewId, COMMIT, "TEST-run-2").orElseThrow()
-                .findings().findings().getFirst().message());
-        store.done(reviewId);
+    void replacementRetiresOnlyItsPredecessorAndRejectsLateWrites() {
+        String id = reviewId();
+        PostComments old = start(id);
+        PostRun previous = PostRun.of(old);
+        assertTrue(store.hold(old));
+        PostComments replacement = start(id);
+        PostRun current = PostRun.of(replacement);
+        assertTrue(stored(id).isEmpty());
+        assertTrue(store.hold(replacement));
+        assertFalse(store.hold(old));
+        assertFalse(store.hold(post(id, current.token(), "replay")));
+        assertFalse(store.fail(previous, "late"));
+        assertFalse(store.schedule(previous, 2, java.time.Instant.now()));
+        store.done(previous);
+        assertTrue(store.heldFor(previous).isEmpty());
+        assertEquals(Optional.of(replacement.withScmCredential(null)), store.heldFor(current));
+        store.done(current);
+        assertTrue(stored(id).isEmpty());
+        assertFalse(store.hold(replacement));
     }
 
     @Test
-    void doneLeavesNothingHeld() {
-        String reviewId = reviewId();
-        store.hold(post(reviewId, "TEST-run-1", "TEST-message"));
-
-        store.done(reviewId);
-
-        assertTrue(store.heldFor(reviewId, COMMIT, "TEST-run-1").isEmpty());
+    void missingAndDamagedRowsStillBelongToPosting() throws Exception {
+        String id = reviewId();
+        PostComments sent = start(id);
+        PostRun run = PostRun.of(sent);
+        assertTrue(store.hold(sent));
+        replacePayload(id, "invalid");
+        assertThrows(PostPendingStore.Unreadable.class, () -> store.heldFor(run));
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("DELETE FROM review_post_pending WHERE review_id = ?")) {
+            ps.setString(1, id);
+            ps.executeUpdate();
+        }
+        assertTrue(store.pending(run));
+        assertTrue(store.heldFor(run).isEmpty());
+        assertFalse(store.hold(sent));
     }
 
     @Test
-    void aPostWithNoRunTokenIsNotHeld() {
-        String reviewId = reviewId();
-        store.hold(post(reviewId, null, "TEST-message"));
-
-        assertFalse(stored(reviewId).isPresent());
+    void ciphertextOfAnotherRunWithTheSameAssociatedDataIsRejected() throws Exception {
+        String id = reviewId();
+        assertTrue(store.hold(start(id)));
+        String stale = stored(id).orElseThrow();
+        PostComments next = start(id);
+        assertTrue(store.hold(next));
+        replacePayload(id, stale);
+        assertThrows(PostPendingStore.Unreadable.class, () -> store.heldFor(PostRun.of(next)));
+        assertTrue(store.heldFor(new PostRun(id, "other-head", next.runToken())).isEmpty());
     }
 
     @Test
-    void theFindingsAndTheCredentialAreNotStoredInPlainText() {
-        String reviewId = reviewId();
-        store.hold(post(reviewId, "TEST-run-1", "TEST-plain-finding"));
+    void noRunTokenCannotDispatch() {
+        String id = reviewId();
+        assertThrows(IllegalStateException.class, () -> store.hold(start(id).withRunToken(null)));
+        assertTrue(stored(id).isEmpty());
+    }
 
-        String column = stored(reviewId).orElseThrow();
-        assertFalse(column.contains("TEST-plain-finding"), "the finding is encrypted");
-        assertFalse(column.contains("TEST-credential"), "the credential is encrypted, and is not held at all");
-        store.done(reviewId);
+    private void replacePayload(String id, String payload) throws Exception {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE review_post_pending SET post = ? WHERE review_id = ?")) {
+            ps.setString(1, payload);
+            ps.setString(2, id);
+            assertEquals(1, ps.executeUpdate());
+        }
     }
 
     private Optional<String> stored(String reviewId) {

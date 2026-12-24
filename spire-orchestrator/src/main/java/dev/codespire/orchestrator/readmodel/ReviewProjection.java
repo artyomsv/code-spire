@@ -433,14 +433,11 @@ public class ReviewProjection {
      * in {@code reviewing} (the run IS still in flight, just waiting) and records when it comes due.
      */
     public void scheduleRetry(String reviewId, int attempt, String note, Instant dueAt) {
-        // Guarded like projectTerminalFailure, and for the worse half of the same defect: a replayed
-        // RETRYABLE failure would drag a refused review back to 'reviewing' with a fresh due time, and
-        // the sweeper would then re-run the pipeline and spend again on a review policy already refused.
-        // refuse() clears retry_at for exactly that reason; this is the second defence, on the write.
+        // Never restart a refused review or one that has already reached posting.
         update("""
                 UPDATE review_status
                    SET attempt = ?, status = 'reviewing', stage = ?, note = ?, retry_at = ?, updated_at = now()
-                 WHERE review_id = ? AND lower(status) <> 'refused'
+                 WHERE review_id = ? AND lower(status) <> 'refused' AND post_state IS NULL
                 """, ps -> {
             ps.setInt(1, attempt);
             ps.setInt(2, STAGE_DIFF);
@@ -451,37 +448,33 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
-    /**
-     * Claim every review whose retry has come due, clearing {@code retry_at} in the SAME statement that
-     * reads it. Only one caller can win a given row, so replicas (or an overlapping sweep) cannot both
-     * dispatch the same attempt — the claim IS the dispatch permit.
-     *
-     * <p>Skips archived reviews. {@link #archiveReview} already clears {@code retry_at}, and this is
-     * the second of the two defences on purpose: a due time can arrive AFTER the archive lands — from
-     * a result still in flight, or a replica mid-dispatch — and resurrecting a retired review minutes
-     * later is exactly the outcome archival promises will not happen.
-     */
+    public record RetryClaim(String reviewId, String commit, String token, String postState) {}
+
     public List<String> claimDueRetries(Instant now) {
-        List<String> claimed = new ArrayList<>();
+        return claimRuns(now).stream().map(RetryClaim::reviewId).toList();
+    }
+
+    /** Only one sweeper wins. Capture the run and its phase before a re-run can replace either. */
+    public List<RetryClaim> claimRuns(Instant now) {
+        List<RetryClaim> claimed = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      UPDATE review_status SET retry_at = NULL, updated_at = now()
                       WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL
-                      RETURNING review_id
+                        AND (post_state IS NULL OR post_state = 'pending') AND lower(status) = 'reviewing'
+                      RETURNING review_id, commit_sha, run_token, post_state
                      """)) {
             ps.setTimestamp(1, Timestamp.from(now));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    claimed.add(rs.getString(1));
+                    claimed.add(new RetryClaim(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)));
                 }
             }
         } catch (SQLException e) {
-            // A sweep that cannot read the DB must not kill the scheduler: the next tick tries again,
-            // and the rows stay claimable because nothing was cleared.
             LOG.warnf(e, "Could not claim due review retries");
             return List.of();
         }
-        claimed.forEach(this::broadcast);
+        claimed.forEach(run -> broadcast(run.reviewId()));
         return claimed;
     }
 
@@ -491,14 +484,18 @@ public class ReviewProjection {
                 ps -> ps.setString(1, reviewId));
     }
 
-    /**
-     * Put a claimed retry back on the clock. The claim already cleared the due time, so a dispatch that
-     * fails afterwards would otherwise leave the review waiting on a retry nobody will send.
-     */
-    public void rescheduleRetry(String reviewId, Instant dueAt) {
-        update("UPDATE review_status SET retry_at = ?, updated_at = now() WHERE review_id = ?", ps -> {
+    /** A failed dispatch can restore only its own claim, never a later wait or another run. */
+    public void rescheduleRetry(RetryClaim run, Instant dueAt) {
+        update("""
+                UPDATE review_status SET retry_at = ?, updated_at = now() WHERE review_id = ?
+                  AND commit_sha = ? AND run_token IS NOT DISTINCT FROM ? AND post_state IS NOT DISTINCT FROM ?
+                  AND retry_at IS NULL AND archived_at IS NULL AND lower(status) = 'reviewing'
+                """, ps -> {
             ps.setTimestamp(1, Timestamp.from(dueAt));
-            ps.setString(2, reviewId);
+            ps.setString(2, run.reviewId());
+            ps.setString(3, run.commit());
+            ps.setString(4, run.token());
+            ps.setString(5, run.postState());
         });
     }
 
