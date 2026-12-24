@@ -48,6 +48,7 @@ class AbandonedPublicationTest {
 
         assertEquals("SALVAGE_FAILED", failed.cause());
         assertFalse(failed.retryable());
+        assertNull(failed.facts().pushed());
     }
 
     @Test
@@ -58,6 +59,7 @@ class AbandonedPublicationTest {
         assertEquals("SANDBOX_LOST", failed.cause());
         assertTrue(failed.detail().contains("nothing was pushed") && failed.detail().contains("TEST-no room"),
                 failed.detail());
+        assertEquals(false, failed.facts().pushed());
     }
 
     @Test

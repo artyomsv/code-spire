@@ -52,7 +52,7 @@ final class LaneResults {
      * An operator raises the record limit; nobody re-runs anything.
      */
     private static RunResult compact(RunResult.RunFinished finished) {
-        return new RunResult.RunFailed(finished.runId(), "RESULT_UNPUBLISHABLE",
+        RunResult.RunFailed failed = new RunResult.RunFailed(finished.runId(), "RESULT_UNPUBLISHABLE",
                 "the broker refused the run's full result (" + finished.changedPaths().size()
                         + " changed paths, " + finished.blocked().size() + " blocked); the branch"
                         + (finished.pushedRef() == null ? " was not pushed" : " is at " + finished.pushedRef()),
@@ -60,6 +60,8 @@ final class LaneResults {
                 // The agent's spend survives the result being too large to publish, and this failure is the ONLY record
                 // of it that reaches the orchestrator. The hosts survive too: capped at the arm, they are not the bulk.
                 finished.tokenUsage(), finished.egress()).withPayer(finished.payer());
+        // A ref is a push somebody saw. No ref is not a proof of the opposite: the publisher may have been silent.
+        return PushFacts.of(failed, finished.pushedRef() == null ? null : Boolean.TRUE);
     }
 
     private boolean publish(RunResult result) {

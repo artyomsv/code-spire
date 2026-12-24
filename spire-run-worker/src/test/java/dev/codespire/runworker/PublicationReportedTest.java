@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Optional;
@@ -33,6 +34,27 @@ class PublicationReportedTest {
         outcome.accept(line);
 
         assertTrue(outcome.publicationReported());
+    }
+
+    /** A bundle nobody could read is not an end either: a later one may have been pushed. */
+    @Test
+    void onlyASettledEndSaysWhetherACommitWasPushed() {
+        assertNull(outcome.pushed());
+        outcome.accept("{\"event\":\"failed\",\"cause\":\"BUNDLE_UNREADABLE\",\"detail\":\"TEST\"}");
+        assertNull(outcome.pushed());
+
+        outcome.accept("{\"event\":\"nothing_to_publish\"}");
+
+        assertEquals(false, outcome.pushed());
+    }
+
+    /** The first checkpoint is on the branch, whatever the forge said to the second. */
+    @Test
+    void anEarlierPushStaysAPush() {
+        outcome.accept("{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST\",\"changed\":[]}");
+        outcome.accept("{\"event\":\"failed\",\"cause\":\"PUSH_REJECTED\",\"detail\":\"TEST\"}");
+
+        assertEquals(true, outcome.pushed());
     }
 
     @Test

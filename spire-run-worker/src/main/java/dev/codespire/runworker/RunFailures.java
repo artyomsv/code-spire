@@ -2,7 +2,9 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.secrets.SecretScrub;
@@ -12,6 +14,7 @@ import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The one place the worker turns a failure into a {@link RunResult.RunFailed}.
@@ -61,6 +64,26 @@ public class RunFailures {
         return new RunResult.RunFailed(command.runId(), cause,
                 clip(scrubFor(command).clean(detail)),
                 RunFailureCause.of(cause).isRetryable(), null, List.of()).withPayer(command.payer());
+    }
+
+    /**
+     * The same failure with what the harness reported and the vendor's request id, each on its own. Every part goes through
+     * the detail's scrub: control characters first, so a credential that one breaks up is whole when it is looked for, then
+     * the credentials, and the record's own bounds last, so a cut never leaves half of one.
+     */
+    RunResult.RunFailed reported(RunCommand.ExecuteRun command, RunResult.RunFailed failed, ReportedFailure reported,
+                                 Optional<String> requestId) {
+        if (reported.equals(ReportedFailure.NONE) && requestId.isEmpty()) {
+            return failed;
+        }
+        SecretScrub scrub = scrubFor(command);
+        return failed.withFacts(new RunFailureFacts(clean(scrub, reported.code()), clean(scrub, reported.message()),
+                clean(scrub, reported.sessionId()), clean(scrub, requestId.orElse("")),
+                RunFailureFacts.orNone(failed.facts()).pushed()));
+    }
+
+    private static String clean(SecretScrub scrub, String text) {
+        return scrub.clean(ControlCharacters.strip(text));
     }
 
     /**

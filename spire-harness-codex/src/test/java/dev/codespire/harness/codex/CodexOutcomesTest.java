@@ -1,6 +1,7 @@
 package dev.codespire.harness.codex;
 
 import dev.codespire.harness.FailureCause;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
@@ -41,6 +42,29 @@ class CodexOutcomesTest {
                 {"type":"error","message":"{\\n  \\"error\\": {\\n    \\"code\\": \\"TEST_restricted\\",\\n    \\"message\\": \\"TEST this key cannot be used.\\"\\n  }\\n}"}""");
 
         assertEquals("exit 1, no output; codex reported: TEST_restricted: TEST this key cannot be used.", detail);
+    }
+
+    /** The dashboard shows the parts, so each one arrives on its own and the message keeps its words and its line ends. */
+    @Test
+    void theVendorsCodeItsMessageAndTheSessionAreReportedInParts() {
+        TerminalOutcome outcome = outcomeAfter(started("TEST-01a0"), """
+                {"type":"error","message":"{\\"error\\": {\\"code\\": \\"TEST_restricted\\", \\"message\\": \\"TEST refused.\\\\nSee https://TEST.example.invalid/billing.\\"}}"}""");
+
+        assertEquals(new ReportedFailure("TEST_restricted", "TEST refused.\nSee https://TEST.example.invalid/billing.",
+                "TEST-01a0"), outcome.reported());
+    }
+
+    @Test
+    void aMessageLongerThanTheDetailsLineIsReportedWhole() {
+        TerminalOutcome outcome = outcomeAfter("{\"type\":\"error\",\"message\":\"" + "x".repeat(1_000) + "\"}");
+
+        assertEquals("x".repeat(1_000), outcome.reported().message());
+        assertEquals("", outcome.reported().code(), "a plain text names no code, and none is made up");
+    }
+
+    @Test
+    void aRunThatReportedNothingHasNoParts() {
+        assertEquals(ReportedFailure.NONE, outcomeAfter(AGENT_SPOKE).reported());
     }
 
     @Test

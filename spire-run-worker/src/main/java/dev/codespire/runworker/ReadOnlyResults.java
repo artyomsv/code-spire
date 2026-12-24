@@ -6,6 +6,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.runtime.ModelProxyReport;
 import org.jboss.logging.Logger;
 
@@ -174,11 +175,11 @@ final class ReadOnlyResults {
                 .explain(proxy.report(), proxy.modelCallPaths(), why)
                 .filter(found -> found.cause() == RunFailureCause.CREDENTIAL_REJECTED
                         || found.cause() == RunFailureCause.CREDENTIAL_RATE_LIMITED);
-        if (explained.isEmpty()) {
-            return missing(why, outcome, usage);
-        }
-        return failures.of(execution(), explained.orElseThrow().cause().name(), explained.orElseThrow().detail())
-                .withUsage(usage);
+        RunResult.RunFailed failed = explained.isEmpty() ? missing(why, outcome, usage)
+                : failures.of(execution(), explained.orElseThrow().cause().name(), explained.orElseThrow().detail())
+                        .withUsage(usage);
+        return failures.reported(execution(), failed, ReportedFailure.NONE,
+                proxy.report().lastRequestOn(proxy.modelCallPaths()));
     }
 
     private RunResult.RunFailed missing(String why, PublisherOutcome outcome, Map<String, Long> usage) {

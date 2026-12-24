@@ -7,6 +7,7 @@ import dev.codespire.harness.HarnessCapabilities;
 import dev.codespire.harness.HarnessInvocation;
 import dev.codespire.harness.HarnessType;
 import dev.codespire.harness.PromptDelivery;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
@@ -142,10 +143,12 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
      */
     @Override
     public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
-        Optional<String> result = lastResult(seen);
+        Optional<String> result = lastOf(seen, ClaudeCodeEvents.RESULT);
         if (result.isPresent() && result.orElseThrow().startsWith(ClaudeCodeEvents.ERROR_PREFIX)) {
             return TerminalOutcome.failure(FailureCause.PROVIDER_ERROR,
-                    "claude reported " + result.orElseThrow() + ", exit " + exitCode);
+                    "claude reported " + result.orElseThrow() + ", exit " + exitCode,
+                    new ReportedFailure(result.orElseThrow().substring(ClaudeCodeEvents.ERROR_PREFIX.length()),
+                            lastOf(seen, ClaudeCodeEvents.ERROR).orElse(""), lastOf(seen, ClaudeCodeEvents.SESSION).orElse("")));
         }
         if (result.isEmpty() && !seen.sawAnyOutput()) {
             return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE, "exit " + exitCode + ", no result, no output");
@@ -171,11 +174,11 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
         return latest;
     }
 
-    private static Optional<String> lastResult(RunEventSummary seen) {
+    private static Optional<String> lastOf(RunEventSummary seen, String state) {
         String detail = null;
         for (RunEvent event : seen.events()) {
-            if (event instanceof RunEvent.StateChange state && ClaudeCodeEvents.RESULT.equals(state.state())) {
-                detail = state.detail();
+            if (event instanceof RunEvent.StateChange change && state.equals(change.state())) {
+                detail = change.detail();
             }
         }
         return Optional.ofNullable(detail);

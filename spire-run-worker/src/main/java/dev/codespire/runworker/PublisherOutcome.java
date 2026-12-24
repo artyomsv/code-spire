@@ -36,6 +36,9 @@ public final class PublisherOutcome {
     /** Causes after which the publisher keeps reading — an earlier push is not undone by them. */
     private static final Set<String> NON_TERMINAL_CAUSES = Set.of("BUNDLE_UNREADABLE");
 
+    /** Causes that can come after the forge took a push: the answer was lost, or the publisher stopped at an unknown point. */
+    private static final Set<String> UNCERTAIN_PUSH_CAUSES = Set.of("PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "PUBLISHER_FAILED");
+
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final Logger LOG = Logger.getLogger(PublisherOutcome.class);
@@ -104,6 +107,9 @@ public final class PublisherOutcome {
 
     private boolean nothingToPublish;
 
+    /** A push began, or may have, and its end was not seen: the forge may have taken it before the connection failed. */
+    private boolean pushUncertain;
+
     /**
      * Reads one line. An unparseable one is skipped — the publisher also logs plain text on the
      * same stream — but never silently: a report line that fails to parse is the one case where a
@@ -148,6 +154,7 @@ public final class PublisherOutcome {
             case "failed" -> {
                 failureCause = node.path("cause").asText("PUBLISHER_FAILED");
                 failureDetail = node.path("detail").asText("");
+                pushUncertain |= UNCERTAIN_PUSH_CAUSES.contains(failureCause);
                 failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
                 failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
             }
@@ -171,6 +178,17 @@ public final class PublisherOutcome {
     boolean publicationReported() {
         return nothingToPublish || pushedRef != null || refused()
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+    }
+
+    /**
+     * Whether a commit of this run reached the forge, or null when what the publisher said does not settle it. A publisher
+     * that pushed one checkpoint and failed at a later one did push.
+     */
+    Boolean pushed() {
+        if (pushedRef != null) {
+            return true;
+        }
+        return publicationReported() && !pushUncertain ? Boolean.FALSE : null;
     }
 
     /** Whether a held build's gate said how it ended: a checkpoint, no build at all, a refusal or a failure of its own. */

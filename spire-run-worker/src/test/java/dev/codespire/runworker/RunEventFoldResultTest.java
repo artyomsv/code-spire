@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.harness.FailureCause;
 import dev.codespire.harness.HarnessAdapter;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
@@ -63,6 +64,8 @@ class RunEventFoldResultTest {
         UsageReport usage = adapter.usage(seen);
         assertFalse(usage.isUnknown(), "the error result's usage is still reported");
         assertEquals(0L, usage.tokens(TokenBucket.INPUT));
+        assertEquals(new ReportedFailure("connection_failed", "API Error: TEST-unreachable", "TEST-session"),
+                outcome.reported(), "the fold keeps the parts beside the verdict");
     }
 
     @Test

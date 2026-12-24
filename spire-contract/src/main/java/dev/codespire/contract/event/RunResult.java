@@ -311,18 +311,18 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      */
     record RunFailed(String runId, String cause, String detail, boolean retryable,
                      Map<String, Long> tokenUsage, List<EgressAttempt> egress,
-                     HarnessPayer payer, StepSummary stepSummary) implements RunResult {
+                     HarnessPayer payer, StepSummary stepSummary, RunFailureFacts facts) implements RunResult {
 
         /** A new failure that names no payer. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, null, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, null, null, null);
         }
 
         /** A failure as it was before {@code stepSummary}. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress, HarnessPayer payer) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null, null);
         }
 
         public RunFailed {
@@ -343,22 +343,27 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         /** Rebuild carrying measured usage, enumerating the components once. */
         public RunFailed withUsage(Map<String, Long> usage) {
-            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary);
+            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary, facts);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFailed withEgress(List<EgressAttempt> attempts) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary, facts);
         }
 
         @Override
         public RunFailed withPayer(HarnessPayer member) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary, facts);
         }
 
         /** Rebuild carrying what the agent said it left, enumerating the components once. */
         public RunFailed withStepSummary(StepSummary summary) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary, facts);
+        }
+
+        /** Rebuild carrying what is known beside the cause, enumerating the components once. */
+        public RunFailed withFacts(RunFailureFacts known) {
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, known);
         }
     }
 }

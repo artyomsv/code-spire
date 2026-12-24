@@ -50,6 +50,11 @@ final class LatePublish {
         return outcome;
     }
 
+    /** Whether the publisher was to run after the agent and was never started, so nothing can have been pushed. */
+    boolean neverRan() {
+        return end.state() == PublishEnd.State.NOT_STARTED || (late && end.state() == PublishEnd.State.BESIDE);
+    }
+
     static boolean publishesLate(RunRuntime runtime) {
         return !runtime.publishWindow().isZero();
     }
@@ -159,7 +164,8 @@ final class LatePublish {
         }
         String detail = unknown ? "it is not known whether the agent's work was pushed: " + end.reason()
                 : "the agent's work was not pushed and is gone: " + end.reason();
-        return failures.of(launch.command(), RunFailureCause.SALVAGE_FAILED.name(), detail).withUsage(usageOf(result));
+        return failures.of(launch.command(), RunFailureCause.SALVAGE_FAILED.name(), detail).withUsage(usageOf(result))
+                .withFacts(result instanceof RunResult.RunFailed failed ? failed.facts() : null);
     }
 
     private static Map<String, Long> usageOf(RunResult result) {

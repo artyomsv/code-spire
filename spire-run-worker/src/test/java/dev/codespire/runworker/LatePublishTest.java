@@ -160,6 +160,7 @@ class LatePublishTest {
 
         assertEquals("SALVAGE_FAILED", failed.cause());
         assertTrue(failed.detail().contains("was not pushed"), failed.detail());
+        assertEquals(false, failed.facts().pushed());
         assertTrue(failed.detail().contains("TEST-unschedulable"), failed.detail());
     }
 
@@ -194,6 +195,7 @@ class LatePublishTest {
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, result);
         assertEquals("SALVAGE_FAILED", failed.cause());
         assertTrue(failed.detail().contains("not known"), failed.detail());
+        assertNull(failed.facts().pushed(), "a person who reads that nothing was pushed starts it again");
         assertEquals(false, failed.retryable());
         return failed;
     }

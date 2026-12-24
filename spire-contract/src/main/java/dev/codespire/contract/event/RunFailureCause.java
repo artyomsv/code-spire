@@ -34,32 +34,32 @@ public enum RunFailureCause {
     // --- The request was wrong. The person who asked fixes it. ---
 
     /** Malformed or unacceptable dispatch input. The same command fails the same way. */
-    BAD_COMMAND(false, false),
+    BAD_COMMAND(false, false, "The run could not be started as it was asked for"),
 
     // --- The deployment is misconfigured. An operator fixes configuration. ---
 
     /** The agent or publisher image could not be pulled. A registry blip is transient. */
-    IMAGE_UNAVAILABLE(true, false),
+    IMAGE_UNAVAILABLE(true, false, "An image of the run could not be pulled"),
 
     /** The publisher started without something it needs. Configuration, not weather. */
-    PUBLISHER_MISCONFIGURED(false, true),
+    PUBLISHER_MISCONFIGURED(false, true, "The publisher started without a setting it needs"),
 
     /** No runtime could place the unit — the daemon is down or unreachable. */
-    RUNTIME_UNAVAILABLE(true, false),
+    RUNTIME_UNAVAILABLE(true, false, "The sandbox could not be started"),
 
     // --- Credentials. An operator fixes the registry. ---
 
     /** The forge or the model provider refused the credential. An answer, not a blip. */
-    CREDENTIAL_REJECTED(false, true),
+    CREDENTIAL_REJECTED(false, true, "The credential of the run was refused"),
 
     /**
      * The model vendor limited the run's credential (a 429 on a model call). A seat rests until the vendor's reset;
      * a key is not rested.
      */
-    CREDENTIAL_RATE_LIMITED(false, true),
+    CREDENTIAL_RATE_LIMITED(false, true, "The credential of the run reached a limit of the model vendor"),
 
     /** Every member of the harness credential pool is exhausted or rejected (FR-F12). */
-    ALL_CREDENTIALS_EXHAUSTED(false, true),
+    ALL_CREDENTIALS_EXHAUSTED(false, true, "No harness credential was available"),
 
     // --- The agent ran. Read the run. ---
 
@@ -67,7 +67,7 @@ public enum RunFailureCause {
      * The agent ran to completion and did not deliver. Not retryable: the same prompt against the
      * same commit produces the same result, and the model has already been paid for.
      */
-    AGENT_FAILED(false, true),
+    AGENT_FAILED(false, true, "The agent stopped with an error"),
 
     /**
      * The model provider errored or returned nothing at all, so the agent never got its answer.
@@ -76,43 +76,43 @@ public enum RunFailureCause {
      * places and deserve opposite retry answers. An outage clears; an agent that ran and failed the
      * task will fail it again. Collapsing them cost the retry that a provider blip should get.
      */
-    MODEL_UNAVAILABLE(true, true),
+    MODEL_UNAVAILABLE(true, true, "The model provider returned an error or no answer"),
 
     /** The agent outlived its wall clock and was stopped. */
-    AGENT_TIMEOUT(false, true),
+    AGENT_TIMEOUT(false, true, "The agent ran out of time"),
 
     /**
      * A specification or plan run ended without handing over its artifact file, or handed over one the publisher
      * refused (M4 slice 3). Not retryable by the worker: the same prompt is likely to end the same way, and the
      * model has been paid for; the orchestrator offers its own automatic retry.
      */
-    ARTIFACT_MISSING(false, true),
+    ARTIFACT_MISSING(false, true, "The agent handed over no result"),
 
     /** The agent's egress was blocked, so it could not reach the model or a dependency. */
-    BLOCKED_EGRESS(true, true),
+    BLOCKED_EGRESS(true, true, "A network request of the agent was blocked"),
 
     // --- The sandbox died under the run. Infrastructure. ---
 
     /** Evicted, unreachable, out of memory, or otherwise gone before it finished. */
-    SANDBOX_LOST(true, true),
+    SANDBOX_LOST(true, true, "The sandbox was lost while the run worked"),
 
     // --- Delivery. The push half. ---
 
     /** The init container could not clone the repository. */
-    CLONE_FAILED(true, false),
+    CLONE_FAILED(true, false, "The repository could not be cloned"),
 
     /**
      * The held checkpoint a build was to start from is gone (M4 slice 3, A2): the worker found its unit missing, or the
      * trusted init could not rebuild it. Raised before the agent starts, so nothing was bought. Not retryable here: a
      * plan step never falls back to the base, and the orchestrator opens the verify gate instead.
      */
-    CHECKPOINT_MISSING(false, false),
+    CHECKPOINT_MISSING(false, false, "The saved build to start from is gone"),
 
     /** The push gate refused the change. It refuses the same tree the same way (ADR-037). */
-    GATE_REFUSED(false, true),
+    GATE_REFUSED(false, true, "The change was not allowed to be pushed"),
 
     /** The forge rejected the push for a reason that is not a stale parent. It will reject it again. */
-    PUSH_REJECTED(false, true),
+    PUSH_REJECTED(false, true, "The forge rejected the push"),
 
     /**
      * The push never reached the forge — a network, DNS or TLS fault on the way out.
@@ -122,27 +122,27 @@ public enum RunFailureCause {
      * the opposite of what {@link #CLONE_FAILED} already answers for the identical condition on the
      * way in.
      */
-    PUSH_TRANSPORT_FAILED(true, true),
+    PUSH_TRANSPORT_FAILED(true, true, "The connection to the forge failed during the push"),
 
     /** The branch moved under the run; a retry pushes the same stale parent again. */
-    NON_FAST_FORWARD(false, true),
+    NON_FAST_FORWARD(false, true, "The branch moved while the run worked"),
 
     /** A bundle reached the handoff and could not be read as one. */
-    BUNDLE_UNREADABLE(false, true),
+    BUNDLE_UNREADABLE(false, true, "The commits of the agent could not be read"),
 
     /** A commit the agent made never reached a bundle. */
-    DROPPED_COMMIT(false, true),
+    DROPPED_COMMIT(false, true, "A commit of the agent was not handed over"),
 
     /**
      * A plan step's checkpoint does not descend from the head it started from (M4 slice 3, A2): the history was
      * rewritten under the chain. The agent ran, and the held publisher refuses the checkpoint.
      */
-    START_NOT_DESCENDED(false, true),
+    START_NOT_DESCENDED(false, true, "The build does not continue from the commit it started at"),
 
     // --- The control plane itself. Our bug, or our infrastructure. ---
 
     /** Finalization failed, so the workspace is preserved rather than destroyed (FR-F7). */
-    SALVAGE_FAILED(false, true),
+    SALVAGE_FAILED(false, true, "The end of the run could not be read"),
 
     /**
      * The broker refused the dispatch outright, so the record never reached a partition.
@@ -152,16 +152,16 @@ public enum RunFailureCause {
      * threw, a payload over the topic limit, an authorization failure. It is the only failure cause a
      * retried dispatch re-arms, which is why the distinction has to hold.
      */
-    DISPATCH_FAILED(true, false),
+    DISPATCH_FAILED(true, false, "The run was not sent to a run worker"),
 
     /** Dispatch may or may not have landed, and an operator must resolve which (FR-F10). */
-    DISPATCH_UNCERTAIN(false, true),
+    DISPATCH_UNCERTAIN(false, true, "It is not known whether the run started"),
 
     /** An operator or a policy cancelled the run (FR-F6). */
-    CANCELLED(false, true),
+    CANCELLED(false, true, "The run was cancelled"),
 
     /** The worker failed for a reason of its own that is none of the above. */
-    WORKER_FAILED(true, true),
+    WORKER_FAILED(true, true, "The run worker failed"),
 
     /**
      * The broker refused the run's result, in full and again compacted.
@@ -170,7 +170,7 @@ public enum RunFailureCause {
      * re-run produces a result refused again for the same reason. An operator raises the record
      * limit; nobody re-runs anything. Different person, different action, so its own value.
      */
-    RESULT_UNPUBLISHABLE(false, true),
+    RESULT_UNPUBLISHABLE(false, true, "The result of the run could not be sent"),
 
     /**
      * A wire value this version does not recognise.
@@ -179,7 +179,7 @@ public enum RunFailureCause {
      * throwing, and a writer that selected it would be recording "we did not look", which is
      * exactly what FR-F9 forbids.
      */
-    UNCLASSIFIED(false, true);
+    UNCLASSIFIED(false, true, "The run failed for a reason this version does not know");
 
     /**
      * Every alias that maps onto a value, from the vocabularies that reach the wire.
@@ -228,9 +228,30 @@ public enum RunFailureCause {
 
     private final boolean agentMayHaveSpent;
 
-    RunFailureCause(boolean retryable, boolean agentMayHaveSpent) {
+    private final String title;
+
+    RunFailureCause(boolean retryable, boolean agentMayHaveSpent, String title) {
         this.retryable = retryable;
         this.agentMayHaveSpent = agentMayHaveSpent;
+        this.title = title;
+    }
+
+    /**
+     * The cause as a sentence for a person, without a full stop. The one home of these words: the run page, the review page
+     * and the note under a review thread all take them from here (artyomsv/code-spire#626).
+     */
+    public String title() {
+        return title;
+    }
+
+    /**
+     * A wire value in words with its code, as {@code The agent stopped with an error [AGENT_FAILED]}. A value this version
+     * does not know keeps its own word, which is all there is to look for.
+     */
+    public static String describe(String wireValue) {
+        RunFailureCause cause = of(wireValue);
+        String code = cause == UNCLASSIFIED && wireValue != null && !wireValue.isBlank() ? wireValue.strip() : cause.name();
+        return cause.title + " [" + code + "]";
     }
 
     /**

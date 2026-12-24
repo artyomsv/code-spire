@@ -13,6 +13,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * One {@code --output-format stream-json} line to its normalized events. The shapes are those Claude Code 2.1.319
@@ -32,6 +33,14 @@ final class ClaudeCodeEvents {
 
     /** The state a result line reports under; {@code classify} and the run worker's fold read it. */
     static final String RESULT = "result";
+
+    /** The state an error result's own text is reported under, as the CLI wrote it; never an answer. */
+    static final String ERROR = "error";
+
+    /** The state an error result's session id is reported under: what a report to the vendor names. */
+    static final String SESSION = "session";
+
+    private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
     /** The prefix of a result's detail when the CLI said it failed. */
     static final String ERROR_PREFIX = "error:";
@@ -136,7 +145,24 @@ final class ClaudeCodeEvents {
             events.add(new RunEvent.Usage(at, usage));
         }
         events.add(new RunEvent.StateChange(at, RESULT, outcome(node)));
+        if (node.path("is_error").asBoolean(false)) {
+            events.addAll(reported(node, at));
+        }
         return List.copyOf(events);
+    }
+
+    /** What an error result says beside its reason: the vendor's text and the session, each only when it is there. */
+    private static List<RunEvent> reported(JsonNode node, Instant at) {
+        List<RunEvent> events = new ArrayList<>();
+        JsonNode text = node.path(RESULT);
+        if (text.isTextual() && !text.asText().isBlank()) {
+            events.add(new RunEvent.StateChange(at, ERROR, clip(text.asText())));
+        }
+        String session = node.path("session_id").asText("");
+        if (SESSION_ID.matcher(session).matches()) {
+            events.add(new RunEvent.StateChange(at, SESSION, session));
+        }
+        return events;
     }
 
     private static String outcome(JsonNode node) {

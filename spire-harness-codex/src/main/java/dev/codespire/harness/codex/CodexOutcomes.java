@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.harness.FailureCause;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
@@ -47,30 +48,46 @@ final class CodexOutcomes {
             return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO,
                     "codex login failed with the run's credential (a key or a sign-in file), so the harness never ran");
         }
+        ReportedFailure reported = reported(seen);
         if (!seen.sawAnyOutput()) {
             // Distinct and nameable: the model spent its whole budget and said nothing. Reported as
             // a generic non-zero exit it reads as an infrastructure fault, and the operator looks
             // in the wrong place.
             return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE,
-                    "exit " + exitCode + ", no output" + lastError(seen) + session(seen));
+                    "exit " + exitCode + ", no output" + joined(reported), reported);
         }
         return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO,
-                "exit " + exitCode + lastError(seen) + session(seen));
+                "exit " + exitCode + joined(reported), reported);
     }
 
-    /** The session id Codex gave the run, as {@code "; codex session: …"}, or nothing: what a report to the vendor names. */
+    /** What Codex reported, in parts: its last error, and the session a report to the vendor names. */
+    private static ReportedFailure reported(RunEventSummary seen) {
+        VendorError error = VendorError.in(lastError(seen));
+        return new ReportedFailure(error.code(), error.message(), session(seen));
+    }
+
+    /** The same facts as one line for the detail, which a log and an older dashboard read. */
+    private static String joined(ReportedFailure reported) {
+        String readable = (reported.code().isEmpty() ? reported.message() : reported.code() + ": " + reported.message())
+                .replaceAll("\\s+", " ").strip();
+        String error = readable.isEmpty() ? "" : "; codex reported: " + (readable.length() <= MAX_ERROR_CHARS ? readable
+                : readable.substring(0, MAX_ERROR_CHARS) + "…");
+        return reported.sessionId().isEmpty() ? error : error + "; codex session: " + reported.sessionId();
+    }
+
+    /** The session id Codex gave the run, or the empty text. */
     private static String session(RunEventSummary seen) {
         for (RunEvent event : seen.events()) {
             if (event instanceof RunEvent.StateChange change && change.state().equals(THREAD_STARTED)) {
                 // The first one is Codex's own; the agent can write to the same output later.
-                return SESSION_ID.matcher(change.detail()).matches() ? "; codex session: " + change.detail() : "";
+                return SESSION_ID.matcher(change.detail()).matches() ? change.detail() : "";
             }
         }
         return "";
     }
 
     /**
-     * The last error Codex reported, as {@code "; codex reported: …"}, or nothing. A vendor that refuses the request says
+     * The last error Codex reported, or the empty text. A vendor that refuses the request says
      * why here and nowhere else: without it a key the vendor bars from Codex read only "exit 1, no output", and a review
      * whose later request OpenAI flagged read only "exit 1".
      */
@@ -81,22 +98,21 @@ final class CodexOutcomes {
                 last = change.detail();
             }
         }
-        String readable = readable(last).replaceAll("\\s+", " ").strip();
-        if (readable.isEmpty()) {
-            return "";
-        }
-        return "; codex reported: " + (readable.length() <= MAX_ERROR_CHARS ? readable
-                : readable.substring(0, MAX_ERROR_CHARS) + "…");
+        return last;
     }
 
     /** The vendor's own error body is JSON inside the message: its code and its sentence, or the text as it came. */
-    private static String readable(String message) {
-        try {
-            JsonNode error = JSON.readTree(message).path("error");
-            String sentence = error.path("message").asText("");
-            return sentence.isEmpty() ? message : error.path("code").asText("no code") + ": " + sentence;
-        } catch (JsonProcessingException plainText) {
-            return message;
+    private record VendorError(String code, String message) {
+
+        static VendorError in(String message) {
+            try {
+                JsonNode error = JSON.readTree(message).path("error");
+                String sentence = error.path("message").asText("");
+                return sentence.isEmpty() ? new VendorError("", message)
+                        : new VendorError(error.path("code").asText(""), sentence);
+            } catch (JsonProcessingException plainText) {
+                return new VendorError("", message);
+            }
         }
     }
 }

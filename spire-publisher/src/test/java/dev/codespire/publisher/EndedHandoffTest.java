@@ -87,6 +87,32 @@ class EndedHandoffTest {
         assertEquals("", remoteHead());
     }
 
+    /** A publisher beside its agent says it too: a failed run can then say that nothing was pushed. */
+    @Test
+    void aPublisherBesideAnAgentThatLeftNothingSaysSo() throws Exception {
+        assertEquals(0, publishBesideAnEndedAgent(), lines());
+
+        assertEquals("{\"event\":\"nothing_to_publish\"}", lines().trim());
+    }
+
+    @Test
+    void aPublisherBesideAnAgentThatPushedDoesNotSayThatThereWasNothing() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+
+        assertEquals(0, publishBesideAnEndedAgent(), lines());
+
+        assertTrue(lines().contains(PUSHED), lines());
+        assertFalse(lines().contains("nothing_to_publish"), lines());
+    }
+
+    private int publishBesideAnEndedAgent() throws Exception {
+        Files.writeString(git.handoff.resolve(PublisherMain.DONE_SENTINEL), "");
+        PublisherConfig config = new PublisherConfig(git.originUri(), "main", git.base, BRANCH, List.of(),
+                10_000_000L, null, git.handoff, null);
+        return PublisherMain.publish(config, PublicationPolicy.automatic(),
+                new OutcomeWriter(new PrintStream(output, true, StandardCharsets.UTF_8)));
+    }
+
     @Test
     void aHandoffThatIsNotMountedIsAFailureAndNotAnEmptyOne() throws Exception {
         assertEquals(1, publish(dir.resolve("TEST-not-mounted"), List.of()), lines());
