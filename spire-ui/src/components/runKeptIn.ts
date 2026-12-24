@@ -1,6 +1,6 @@
 const CAUSES: Record<string, string> = {
   keys_unreadable: 'the saved keys of the store could not be read',
-  not_supported: 'this run worker does not put builds in a build store yet',
+  not_supported: 'this run worker does not put builds in a build store',
   not_said: 'this run worker is older than the build store',
   store_unreadable: 'the run worker could not open the store settings that it was sent',
   no_report: 'the upload ended and did not say how',

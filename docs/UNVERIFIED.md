@@ -33,6 +33,34 @@ evidence would settle it**.
 
 ---
 
+## Finished builds in a store, step 4: Docker (2026-12-24, artyomsv/code-spire#675)
+
+**The claim.** On Docker, with S3 selected, a finished build is put in the bucket and nothing of it stays on the host. A check, the next build and the publisher read it
+from the bucket. No build is published twice, also when the run worker or the containers go away in the middle.
+
+**What tests are there for it.**
+- **On a Docker daemon** (`DockerKeptWorkIT`, `DockerStoredPublicationIT`): the upload container and what it gets, the drop, a publisher without a unit, the mark, a second
+  call with one permit, and the removal after a give-back. The publisher is a stand-in script.
+- **On a Docker daemon with a SeaweedFS over `http`** (`StoredBuildDeliveryIT`): a build with nothing left on the daemon is published, checked, and used as the start of another build.
+- **On a real database with a stand-in for the arm** (`HeldPublicationRecoveryTest`, `HeldBuildWithoutUnitTest`): each row of the recovery table in docs/factory/RUN-TOPOLOGY.md.
+
+**What is open.**
+- **No live run** from a ticket to a pull request on Docker with S3 selected.
+- **A killed process.** The points between the choice of the place, the mark, the start and the give-back are tested as rows that a test made. No run worker process was killed at one of them.
+- **A store that goes silent during a delivery on Docker,** from the publisher's exit to the next permit, never ran in one piece. Each half is tested with a stand-in.
+- **`https`, a company CA and a company proxy** with a real upload container. An `http` store behind a proxy must be in `SPIRE_RUN_NO_PROXY`; that comes from reading the code.
+- **The time for a large build.** The publisher may read for 2 minutes. Nobody measured how large a build may be for that. A build that is too large, or an object that does not open, is
+  given back and tried again each minute. The item waits with `build_store_unavailable` until a person stops it.
+- **A volume that a later build still names.** The init container of a build that started from this one's disk stays as long as that build does. Docker should refuse to remove the volume until
+  then, and the drop is tried again. This comes from reading about Docker and is not tested.
+- **The leftovers of a check whose worker died,** when nothing else of the build is on the host. The code asks for them by the run id; no test does this for a stored build.
+- **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
+- **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code.
+
+**What would settle it.** One work item on the local Docker stack with S3 selected and several plan steps, with the run worker killed once during a delivery and the store stopped once.
+
+---
+
 ## Finished builds in a store, step 3: the readers and the freed disk (2026-12-24, artyomsv/code-spire#683)
 
 **The claim.** On Kubernetes a build that is in the store has no disk, and a check, the next build and the publisher read it from the store. A silent
@@ -171,8 +199,6 @@ store, the deletes and the new keys after a change. Proven in CI: the publisher 
 worker's calls against a real SeaweedFS, the rows on both sides against a real database.
 
 **What is open.**
-- **Only the Kubernetes arm uploads** (artyomsv/code-spire#682). On Docker with S3 selected every build stays on its disk, and the
-  run page says that this run worker does not do it yet.
 - **The delete of an object** ran only for rows that a test made.
 - **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
   each side, never over one broker with both services.
@@ -200,7 +226,7 @@ host and the bucket it was saved for. Proven in CI: the client against a real Se
 rows and the answers against a real database, the card with fake reads.
 
 **What is open.**
-- **What uses the store** has sections of its own above: "Finished builds in a store", step 1 and step 2.
+- **What uses the store** has sections of its own above: "Finished builds in a store", steps 1 to 4.
 - **What ran live** (2026-12-23, headless Chrome, an own Compose stack at master `1575ceddc`, SeaweedFS 4.58 over HTTP at a private address): a wrong secret key, a
   test that passed, a save, another bucket with the saved keys (refused, and the store got no request), an address changed by hand in
   the database (refused the same way), and the way back to disk. The keys were ciphertext in the database and in no log, and

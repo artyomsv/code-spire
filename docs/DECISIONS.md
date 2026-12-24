@@ -9,7 +9,7 @@ Architecture decision records for Code Spire. Newest first.
 **Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
 and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is put in
 the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683, built, not
-live-proven). Docker does not use the bucket yet.
+live-proven). Docker does the same since artyomsv/code-spire#675 (built, not live-proven).
 
 **Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
 time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
@@ -118,6 +118,23 @@ everything reads it" above.
   one without permission to start another.
 - Rejected: a claim that is filled from the store before each reader. It needs the disk space that this change frees, and one more pod.
 
+**Amended 2026-12-24 (artyomsv/code-spire#675, step 4: Docker; built, not live-proven).** The rules above hold for Docker too. These points are different:
+- **The upload has a container of its own.** On Docker the gate runs beside the agent, so it may not get a link. After the agent and the gate have ended,
+  a container with `spire-handoff-store` mounts the handoff read-only and sends the one file that the gate proved. It gets the link and the data key, and
+  nothing of the first publisher's environment, which holds the forge credential. It is removed whatever happens. It carries the label of the hold, because one
+  object of a run without it would block each later publication and removal.
+- **Nothing of the build stays.** The drop removes the containers, the volumes and the networks. Kubernetes keeps an anchor with the permit on it; Docker has
+  nothing like it. So a build that a store has needs no unit here: a check, a later step and a permit start without one.
+- **"Is the disk there" is two questions.** A build can start from this one when the handoff volume is there. A check and a publisher also need the ended agent
+  and the first publisher. The drop removes containers first, so a build that is half removed goes to the store. A daemon that gives no answer never means "gone".
+- **The place of a publication is written down and never chosen again.** The run worker writes `publish_from` before it makes the publisher. Without it a
+  worker that starts again could take the other place, and the publisher of the first one may have pushed.
+- **The start of a publisher that reads the store is written down too.** The mark (`publisher_started_at`) is written after the container was made and just before
+  it is started. A container that was only made has done nothing, so a failed create costs nothing. From the mark on the publisher may have pushed, and is only read. When it
+  is gone, for example after `docker container prune`, the delivery ends as `PUBLICATION_UNKNOWN`. Nothing is published a second time.
+- **A permit that is given back:** the row first, then the container. The other order could leave a mark without a container, and that reads as "may have pushed".
+- **The permit of a stored build lives 300 seconds or more,** on both arms. The default of 30 is enough to push from a disk, not to download first. The orchestrator
+  raises it for a build that it knows to be in a store. Rejected: a higher default for all, because the permit is also how long a push may still land after a stop.
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
 saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.

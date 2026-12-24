@@ -602,7 +602,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   seconds are taken before the late publish. A gate whose answer cannot be read is made once more, with no link and no key
   (`PublicationRuntime.gateAgain`), so a gate must never change anything: never give one a side effect. Never make a publisher that pushes a second time. An idle gate
   must say `nothing_to_publish`, or it costs a second one. The rule for a store
-  (`StorePeer`, chart `runWorker.runs.egress.store`) is in `UnitPolicies.towardsTheWeb` only: never add it to `openedWeb`. Docker does not upload yet.
+  (`StorePeer`, chart `runWorker.runs.egress.store`) is in `UnitPolicies.towardsTheWeb` only: never add it to `openedWeb`.
   **Step 3, the readers and the freed disk on Kubernetes** (artyomsv/code-spire#683; not live-proven): `StoredReads` is the one place that says where a build is
   read (store, else disk, else store; with an `http` store the disk first) and that makes a link, for one container just before it starts. Never read a held build another way, and never put its
   environment into a saved unit. The claim goes after the ready is stored and the store gave the same size again (`StoredWork.dropNow`, the sweep); the anchor stays. With an `http` store the size
@@ -612,6 +612,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`DeclinedPermits.giveBack`), then the report, then the mark and the pod (`HeldPublication.cleanUp`, `takeBackPermit`). Never put a removal before a report: the permit ends meanwhile and the item stops. An end that nobody read is never given back. A build that starts from a stored one waits
   in the orchestrator while that store is silent (`WorkRetryStores`): Retry build is refused `build_store_silent` with its gate open (a tracker comment too, with a receipt: never let that 503 throw there). Never ask a store under the item lock. Upgrade: the old run
   worker must be gone first, and a rollback must wait (docs/HISTORY.md, "Upgrading from v0.5.0").
+  **Step 4, Docker** (artyomsv/code-spire#675, run worker V9; not live-proven): the upload is a container of its own (`DockerKeptWork`), after the agent and the gate, never with the first publisher's
+  environment. The drop leaves nothing on the daemon, so `PublicationRuntime.unitOutlivesItsWork()` is false: ask `HeldUnits`, never `discoverUnits` alone, whether a held build can be used. The row
+  remembers the publication (`PublicationPlaces`): the place is chosen once for a permit, and the mark is written after the container was made and just before its start. Marked and gone means
+  "may have pushed": never make a second one.
 
 **Limits that remain:**
 

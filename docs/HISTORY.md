@@ -4620,7 +4620,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 - **Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682).** Third task of part 3 of
   artyomsv/code-spire#666. Tested in CI on kind, not live-proven. With S3 selected, the gate of a held build sends one encrypted
   bundle to the bucket after its checkpoint lines, the run worker asks the store for the size and writes `stored_at`, and the ready
-  says where the build is. The claim stays and everything still reads it. Docker does not upload yet. The new chart value
+  says where the build is. The claim stays and everything still reads it. Docker does the same since artyomsv/code-spire#675. The new chart value
   `runWorker.runs.egress.store` opens a store on a private address or in the cluster, for the pods with trusted code only.
   - **The upload cannot take the gate with it.** It runs in a thread of its own with a time limit, its lines are held back until it ended, and
     the gate's exit code is decided before it starts. The disk limit of the gate's `/tmp` grew by the size of four of the largest bundles: a pod over
@@ -4655,6 +4655,17 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     given back waited until the old publisher was removed, so the permit could end and stop the item. The report of a pushed build waited for its removal in the same way.
 
   Upgrading: follow "Upgrading from v0.5.0". The older run worker must be gone before the new one starts.
+
+- **Finished builds in a store, step 4: Docker (2026-12-24, artyomsv/code-spire#675).** Last coding task of part 3 of artyomsv/code-spire#666. Not live-proven. With S3 selected a run
+  worker on Docker sends each finished build to the bucket with a container of its own, and then removes the containers, the volumes and the networks of the build. A
+  check, a later step, a retry and a delivery work with nothing of the build left on the host.
+  - **Docker keeps nothing that remembers a permit.** On Kubernetes the anchor does. So the row of the build says where its publisher reads and whether it was started (V9). The
+    plan was attacked before the code, and two of the answers are here: a worker that starts again must not choose the place a second time, and the mark comes after the
+    container was made and before it starts.
+  - **A permit of 30 seconds is too short for a download.** A build that is in a store now gets 300 or more, on both arms.
+  - **When the run worker dies after the upload and before the result is saved,** the build is not published. The task text said that it would be. But no row says then that the build is ready.
+
+  Upgrading: follow "Upgrading from v0.5.0".
 
 ## Upgrading from v0.4.0
 
@@ -4770,22 +4781,23 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V169 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V169 and run worker V9 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#675). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
    query of "Upgrading from v0.4.0" gives 0 in every row. It is right for v0.5.0 too: this change adds no state to an effect.
    - What must end is work in progress. The run worker is replaced, and an update under a running build was never tried.
-   - Builds that wait for a decision may stay, also a land fix. They stay on their disk, and V8 only adds empty columns to their rows.
+   - Builds that wait for a decision may stay, also a land fix. They stay on their disk, and V8 and V9 only add empty columns to their rows.
 2. **Make a backup of the database,** as in step 2 of "Upgrading from v0.4.0".
 3. **On Kubernetes, stop the old run worker:** `kubectl -n <namespace> scale deployment/spire-run-worker --replicas=0`. Wait until
    `kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker` shows no pod. A normal update runs the old and the new worker
-   together for a moment, and the old one takes a build without a disk for a lost one.
+   together for a moment, and the old one takes a build without a disk for a lost one. On Docker, stop the old run worker too before the new one starts.
 4. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** With Helm all of
-   this is one `helm upgrade`, which does not keep the order. Each side ignores a field that it does not know. While the orchestrator is
+   this is one `helm upgrade`, which does not keep the order. Each side ignores a field that it does not know. An older orchestrator gives a permit of 30 seconds
+   on Docker. That is too short for a build in a bucket, so its delivery waits until the orchestrator is updated. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V169 and the run worker V8. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V169 and the run worker V9. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
@@ -4807,29 +4819,33 @@ change.
 (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`), raise it to 6300000, the new default. A held build may now have two gate
 pods after its agent, so the run worker needs 5,700,000 at the default times and refuses to start with less. If you raised one of
 these times, the need grows by more: each extra second of `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` counts twice, of `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` five
-times and of `SPIRE_RUN_K8S_SEAL_DEADLINE` four times. On Docker nothing changes.
+times and of `SPIRE_RUN_K8S_SEAL_DEADLINE` four times.
+
+**If you set these record ages yourself on Docker:** the build lane needs 660,000 ms more than before, for the upload after a build. The control lane
+(`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`) needs 1,080,000 or more. The run worker refuses to start with less, also with
+Disk selected. The defaults are enough.
 
 **Check three lists of address blocks before the update, on Kubernetes.** The run worker now refuses to start when a block in
 `runWorker.runs.egress.extraCidrs`, `agentCidrs` or `deniedCidrs` is not a plain `address/prefix`: with a leading zero, a sign, a dot at the end
 or a space, also after a comma in the variable. An older one accepted `010.20.30.40/32`, for example. The chart does not check these lists, so `helm upgrade`
 succeeds and the new pod does not start. Its message names the variable and the block.
 
-**With Disk selected there is nothing to set.** With S3 selected on Kubernetes, the first build after the update is the first one
-in the bucket, and its disk is deleted: at once with an `https://` store, and 45 minutes or more later with an `http://` one, so leave room in the quota for
-those disks. Builds that already wait stay on their disks.
-A store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` in the same update (deploy/README.md,
+**With Disk selected there is nothing to set.** With S3 selected, the first build after the update is the first one
+in the bucket, and its disk is deleted: at once with an `https://` store, and 45 minutes or more later with an `http://` one, so leave room in the quota, or on the Docker host, for
+those disks. Builds that already wait stay on their disks. On Docker the containers of a run must reach the store (deploy/README.md, "Build storage").
+On Kubernetes a store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` in the same update (deploy/README.md,
 "Build storage"). Without it no build fails: it stays on its disk, and the run page says that the store did not answer.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
 another one, make the topic and allow both before the update. The list is sent again every ten minutes, so a lost record is no harm.
 
-**Before you go back with the run worker, on Kubernetes with S3 selected:** the older one cannot read a build in the bucket and takes it for
+**Before you go back with the run worker, with S3 selected:** the older one cannot read a build in the bucket and takes it for
 lost.
 
 1. Select Disk in Settings → General → Build storage and let the new worker run on. A build that began before that still goes to the bucket.
 2. Finish or stop the items whose builds are in the bucket.
-3. Scale the new run worker to 0 and wait until no pod of it is left, as in step 3 above. Only then can no more build lose its disk.
+3. Stop the new run worker. On Kubernetes, scale it to 0 and wait until no pod of it is left, as in step 3 above. Only then can no more build lose its disk.
 4. Run this:
 
    ```sql
@@ -4837,7 +4853,7 @@ lost.
    WHERE released_at IS NULL AND (handoff_dropped_at IS NOT NULL OR (stored_at IS NOT NULL AND state = 'ready'));
    ```
 
-5. When it gives 0, start the older run worker. When it gives more, scale the new one to 1 again, and go on with step 2.
+5. When it gives 0, start the older run worker. When it gives more, start the new one again, and go on with step 2.
 
 A build that failed or was stopped counts until its retention ends (`SPIRE_RUN_HELD_RETENTION`, 7 days). If you do not need any of
 the builds that are left, you may go back earlier.

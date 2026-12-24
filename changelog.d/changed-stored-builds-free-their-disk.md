@@ -1,5 +1,5 @@
 ---
-headline: A build in your S3 bucket no longer uses a disk on Kubernetes
+headline: A build in your S3 bucket no longer uses a disk
 refs: artyomsv/code-spire#683
 ---
 - With S3 selected, the disk of a finished build is deleted as soon as the bucket has the whole build. Checks, later steps, retries and

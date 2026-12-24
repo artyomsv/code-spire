@@ -826,6 +826,34 @@ done, the next permit does it before it is claimed, and is not taken when it fai
 that has no permit on the anchor, and stops when that one still runs. The four pods with trusted code
 (proxy, gate, publisher, prepare) get one more egress rule when the chart names `runWorker.runs.egress.store`.
 
+**The build store on Docker** (artyomsv/code-spire#675). The unit of a held build stays on the daemon while the build waits. With a store selected this is added:
+
+```
+gate         spire-publish-held names the one bundle (store_bundle); it gets no link
+upload       spire-<d>-store, role store-upload: spire-handoff-store, /handoff read-only; at most 11 minutes; always removed
+confirm      the run worker asks the store for the object's size, and writes stored_at
+drop         with the ready saved: every container, volume and network of the run is removed; handoff_dropped_at
+   ... a decision, hours or days later ...
+publishHeld  spire-<d>-publish-<attempt>  mounts nothing of the build; it gets a link for reading and the data key
+```
+
+The place is chosen by the same rule as on Kubernetes (`StoredReads`). A clone needs the handoff volume; a check and a publisher need the ended agent and the first publisher too.
+An unmounted reader reaches the store from Docker's default bridge. Docker has no anchor to keep a permit on, so the row of the build
+remembers what its publisher did. A worker that finds a publication that has not ended does this:
+
+| `publish_from` | `publisher_started_at` | What is on the daemon | What happens |
+|---|---|---|---|
+| null | null | anything | the place is chosen and written, then as below |
+| `STORE` | null | no publisher, or one that was only made | it is made if needed, the mark is written, and it starts |
+| `STORE` | set | its publisher | it is read to its end; no other one is made. When it never started, the permit is given back |
+| `STORE` | set | no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`: it may have pushed |
+| `DISK` | null | the whole unit | as without a store |
+| `DISK` | null | not the whole unit, but its publisher | it is read to its end |
+| `DISK` | null | not the whole unit, and no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`. It never goes to the store then |
+
+A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then the container is removed; then
+the report is sent. When the container could not be removed, the next permit does it before it is claimed.
+
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's
 label, the label `dev.codespire/verify-attempt` and the anchor as its owner.

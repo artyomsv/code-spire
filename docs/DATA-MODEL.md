@@ -418,10 +418,20 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
   gave the same size as the gate (artyomsv/code-spire#682). A reader asks the store first and the disk second; with
   an `http` store the disk first.
 - `handoff_dropped_at`: the disk of the build was removed because the object holds the build (written on Kubernetes since
-  artyomsv/code-spire#683). From here the object is the only copy. A CHECK allows it only after
+  artyomsv/code-spire#683, on Docker since artyomsv/code-spire#675, where the containers and networks go too). From here the object is the only copy. A CHECK allows it only after
   `stored_at`. With an `http` store it comes 45 minutes or more after `stored_at`, when no new upload can start with the link that wrote the object.
 - `object_checked_at`, `object_deleted_at`: the object is a debt of its own. `released_at` is about the disk and does not wait
   for it, so a store that is down holds up no disk. The least recently tried object goes first.
+
+**Run worker V9** (artyomsv/code-spire#675) adds three columns to `work_run`. Each arm writes the first one. Only an arm that keeps no unit of a stored build writes the other two, so today the one on Docker:
+
+- `permit_issued_at`: with `permit_id` it names the one permit of a publication, because one delivery attempt can get several permits.
+- `publish_from` (`DISK` or `STORE`): where the publisher of this permit reads the build. Written once, before the publisher is made. Null for a build that
+  no store has.
+- `publisher_started_at`: written after a publisher that reads the store was made, just before it is started. From here it may have pushed. A CHECK allows it only
+  with `publish_from`.
+
+The claim of the next permit sets `permit_issued_at` and clears the other two.
 
 **The object** is `<path>/<sha256 of the run id>/handoff.v1`: one git bundle, the one that the gate proved, encrypted with Tink streaming AEAD
 (`KeptWorkCipher`, `AES256_GCM_HKDF_1MB`) under the key of its row, with the run id as associated data. One bundle is enough:

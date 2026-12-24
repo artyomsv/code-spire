@@ -756,10 +756,9 @@ docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
 needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
 
-With S3 selected, a run worker on Kubernetes puts each finished build in the bucket, encrypted. When the store has it, the
-disk of the build is deleted, and checks, later steps and deliveries read the bucket. When the upload fails, the build stays on its disk,
-goes on from there, and the run page says why. The time of an upload does not count against the time limit of the ticket. A run worker on
-Docker does not use the bucket yet.
+With S3 selected, a run worker puts each finished build in the bucket, encrypted. When the store has it, the
+disk of the build is deleted (on Docker its containers, volumes and networks), and checks, later steps and deliveries read the bucket. When the upload fails, the build stays on its disk,
+goes on from there, and the run page says why. The time of an upload does not count against the time limit of the ticket.
 
 - **The bucket then has the only copy.** Do not delete the bucket or its objects while builds wait, and set no rule that deletes objects by age.
   A bucket that is gone answers as a build that is gone: the build is lost and must be made again.
@@ -767,6 +766,8 @@ Docker does not use the bucket yet.
   repeated. **Retry build** is refused, says that the store gives no answer, and the decision stays open; press it again later. The next plan
   step, and a retry that already waits for a slot, are sent when the store answers. One answer of the store counts for a minute.
   An `/approve` comment on the ticket is not taken then, and nothing on the ticket says so: write a new comment when the store answers. `/reject` works as always.
+- **An item waits, and the store answers.** The publisher has 2 minutes to download and open the build. A build that is too large for that, or an object that is damaged, is tried
+  again each minute and never delivered. The log of the run worker names the cause. Stop the item, and build it again, with **Disk** selected when the size is the cause.
 - **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
   of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
 - **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works. Leave room for builds whose
@@ -814,6 +815,16 @@ look into the bucket before you delete the place: what is there at that moment s
 3. Enter the address without the bucket, the region, the bucket, the path and both keys. For AWS the address is
    `https://s3.<region>.amazonaws.com`, with "Path-style address" off. Most other stores want it on.
 4. Press **Test**. It writes, reads and deletes one small file, and asks for one that does not exist. Then save.
+
+**On Docker, look at the way to the store too.** The containers that write and read the bucket are on Docker's default bridge. The store must answer
+there, and not only on the host or in the network of a Compose project.
+
+- **Behind a company proxy,** a store with `http://` must be named in `SPIRE_RUN_NO_PROXY`. A signed `http` link is never sent through a proxy, so the upload fails without it and the builds stay on disk.
+- **Use one Docker host for each database.** A second one finds nothing of a build that the first one keeps on its disk. It can still take the build's permit.
+  artyomsv/code-spire#680 is to change that.
+- **What is left of a stopped item.** With Disk, the workspace volume of its build can be read on the host until the retention ends. Of a build in the bucket only the
+  encrypted file is left.
+- **Test does not prove this way.** Look at "Kept in when finished" on the page of the next finished build.
 
 **On Kubernetes, look at the way to the store too.** The pods of a run may open public addresses on port 443 and 80. A store on another
 address or port needs one value of the chart. Give one of the two shapes:
