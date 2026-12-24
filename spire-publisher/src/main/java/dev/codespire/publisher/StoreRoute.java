@@ -23,7 +23,8 @@ import java.util.Optional;
  *
  * <p>A container that can look up no name gets a checked address from the run worker. It is checked here again. An
  * {@code http://} link then goes through the proxy too, when there is one, but only as a tunnel to that address
- * ({@link ConnectRelay}): the proxy looks nothing up and never sees the link.
+ * ({@link ConnectRelay}): the proxy looks nothing up, and the request that it logs has no link. The tunnel carries the
+ * signed request as plain text, so the proxy could read it.
  */
 final class StoreRoute {
 
@@ -54,21 +55,27 @@ final class StoreRoute {
         }
     }
 
+    /** Who says at which address the store is. */
+    private enum AddressSource {
+        PROCESS_NAMES,
+        /** Then this container can look up no name, and an {@code http} link may go through a proxy. */
+        RUN_WORKER
+    }
+
     private final HostLookup names;
 
     private final ProxySelector proxies;
 
-    /** Whether the run worker gave the address, so an {@code http} link may go through a proxy. */
-    private final boolean isGiven;
+    private final AddressSource source;
 
     StoreRoute(HostLookup names, ProxySelector proxies) {
-        this(names, proxies, false);
+        this(names, proxies, AddressSource.PROCESS_NAMES);
     }
 
-    private StoreRoute(HostLookup names, ProxySelector proxies, boolean isGiven) {
+    private StoreRoute(HostLookup names, ProxySelector proxies, AddressSource source) {
         this.names = names;
         this.proxies = proxies;
-        this.isGiven = isGiven;
+        this.source = source;
     }
 
     /** The names and the proxy of this process ({@link CorporateTransport}). */
@@ -88,7 +95,7 @@ final class StoreRoute {
         } catch (IllegalArgumentException notAnAddress) {
             throw new StoreUnavailableException(StoreUnavailableException.ADDRESS_REFUSED);
         }
-        return new StoreRoute(host -> new InetAddress[] {address}, ProxySelector.getDefault(), true);
+        return new StoreRoute(host -> new InetAddress[] {address}, ProxySelector.getDefault(), AddressSource.RUN_WORKER);
     }
 
     Hop to(URI link) throws StoreUnavailableException {
@@ -103,7 +110,7 @@ final class StoreRoute {
             }
         }
         String port = link.getPort() < 0 ? "" : ":" + link.getPort();
-        Optional<InetSocketAddress> proxy = isGiven ? proxyFor(link) : Optional.empty();
+        Optional<InetSocketAddress> proxy = source == AddressSource.RUN_WORKER ? proxyFor(link) : Optional.empty();
         if (proxy.isEmpty()) {
             return new Hop(at(link, literal(found[0]) + port), link.getHost() + port, null);
         }

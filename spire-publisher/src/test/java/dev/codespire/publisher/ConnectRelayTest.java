@@ -22,7 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** A clone reaches the store at the address that the run worker gave it, through its proxy, and the proxy sees no link. */
+/**
+ * A clone reaches the store at the address that the run worker gave it, through its proxy, and the {@code CONNECT} request
+ * that the proxy logs has no link. The tunnel itself carries the signed request as plain text.
+ */
 class ConnectRelayTest extends StoredHandoffCase {
 
     private static final String GIVEN = "10.0.0.7";
@@ -58,7 +61,7 @@ class ConnectRelayTest extends StoredHandoffCase {
     }
 
     @Test
-    void theProxySeesTheAddressAndThePortAlone() throws Exception {
+    void theConnectRequestHasTheAddressAndThePortAlone() throws Exception {
         store.objects.put(OBJECT, "TEST content".getBytes(StandardCharsets.UTF_8));
 
         Path file = read(NAMED);

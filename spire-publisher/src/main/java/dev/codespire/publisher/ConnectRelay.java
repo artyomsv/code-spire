@@ -16,7 +16,11 @@ import java.util.regex.Pattern;
 /**
  * The way of an {@code http} link through a proxy. A client sends a plain request to a proxy with its whole address, and a
  * proxy writes that address into its log, with the signature in it. So the client asks this door on loopback instead, and
- * the proxy only sees {@code CONNECT <address>:<port>}: one tunnel for each connection, always to the one target.
+ * the request line that the proxy logs is {@code CONNECT <address>:<port>}: one tunnel for each connection, always to the
+ * one target.
+ *
+ * <p>This keeps the link out of that log and hides it from nobody: the tunnel then carries the signed {@code http} request
+ * as plain text, so the proxy and everyone on the way to the store could read it.
  */
 final class ConnectRelay implements AutoCloseable {
 
