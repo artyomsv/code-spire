@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunVerification;
+import dev.codespire.contract.work.VerifyWait;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
@@ -11,11 +12,13 @@ import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.secrets.WithoutText;
 import io.quarkus.scheduler.Scheduled;
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -77,6 +80,11 @@ public class WorkVerifyWorker {
 
     /** @return as {@link #checked} */
     private boolean delivered(Message<RunCommand> message, RunCommand.VerifyWork command) {
+        if (isGivenUp(message, command)) {
+            LOG.warnf("verify %s for %s came too late and is not begun", command.attemptId(), command.runId());
+            message.ack().toCompletableFuture().join();
+            return true;
+        }
         stored.learn(command.runId(), command.store());
         HeldClaim claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
         message.ack().toCompletableFuture().join();
@@ -84,6 +92,15 @@ public class WorkVerifyWorker {
         // A refused check is stored finished with its result, so all that is left is to send it.
         LOG.infof("verify %s for %s was not started (%s)", command.attemptId(), command.runId(), claim.answer());
         return true;
+    }
+
+    /**
+     * By the time that the broker keeps with the record: a command waits there while no worker takes it, and an older
+     * orchestrator sends the same. The orchestrator reports such a check by the same rule, so nothing is said here.
+     */
+    private static boolean isGivenUp(Message<RunCommand> message, RunCommand.VerifyWork command) {
+        return message.getMetadata(IncomingKafkaRecordMetadata.class)
+                .map(record -> VerifyWait.isOver(record.getTimestamp(), command.timeoutSeconds(), Instant.now())).orElse(false);
     }
 
     /** @return false when the worker stops: the check is left as it is, and this process's recovery passes it by */

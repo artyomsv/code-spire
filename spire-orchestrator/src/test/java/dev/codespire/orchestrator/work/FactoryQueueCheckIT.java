@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.VerifyWait;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -64,8 +65,8 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         long sent = verifies.getFirst().timeoutSeconds();
         assertTrue(sent <= 20, "the item had less time than the check may take: " + sent);
 
-        assertEquals(0, deadline.expire(Instant.now().plus(WorkVerifyDeadline.GRACE)));
-        assertEquals(1, deadline.expire(Instant.now().plus(WorkVerifyDeadline.GRACE).plusSeconds(30)));
+        assertEquals(0, deadline.expire(Instant.now().plus(VerifyWait.GRACE)));
+        assertEquals(1, deadline.expire(Instant.now().plus(VerifyWait.GRACE).plusSeconds(30)));
         assertEquals(0, slotsInUse());
     }
 

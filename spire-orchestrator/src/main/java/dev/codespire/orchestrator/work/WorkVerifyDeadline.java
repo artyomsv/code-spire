@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.RunVerification;
+import dev.codespire.contract.work.VerifyWait;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.orchestrator.factory.BuildDefaults;
@@ -14,7 +15,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +25,8 @@ import java.util.UUID;
  * the worker never claimed, or a result that could not be read, leaves the attempt sent for ever: builds have
  * an orphan watchdog, verify had nothing. Past its own time limit plus a grace, the attempt is reported
  * unverified, {@code verify_could_not_run}, through the normal result path, so a person sees a gate and can
- * retry or stop. A real result that arrives later matches no open row and changes nothing.
+ * retry or stop. A real result that arrives later matches no open row and changes nothing, and a run worker that finds the
+ * command only then does not begin it ({@link VerifyWait}).
  *
  * <p>This is also what gives a silent check's slot back ({@link FactorySlots}), so no open row may be left behind. The
  * limit counts from the claim: the wait for a slot is not the check's. It is the limit that was sent, which is shorter
@@ -34,9 +35,6 @@ import java.util.UUID;
 @ApplicationScoped
 public class WorkVerifyDeadline {
     private static final Logger LOG = Logger.getLogger(WorkVerifyDeadline.class);
-
-    /** Room past the verify's own limit for queueing, an image pull and the result's way back. */
-    static final Duration GRACE = Duration.ofMinutes(15);
 
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
@@ -65,7 +63,7 @@ public class WorkVerifyDeadline {
     private boolean giveUp(Silent silent, Instant now) {
         WorkItemEvent item = store.load(silent.item());
         long limit = silent.sentLimit() != null ? silent.sentLimit() : declaredLimit(item);
-        if (silent.claimed().plusSeconds(limit).plus(GRACE).isAfter(now)) return false;
+        if (!VerifyWait.isOver(silent.claimed(), limit, now)) return false;
         // The item began a new generation and has no build yet, so no result can name one. Nobody waits for this answer.
         if (item.progress().execution() == null) return close(silent.attempt());
         LOG.warnf("verify %s for %s sent no result within its limit; reported as could not run", silent.attempt(), silent.run());
