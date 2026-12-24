@@ -137,6 +137,26 @@ class GitHubUncertainReviewTest {
         }
     }
 
+    /** Nor are the reviews and their comments: another host's empty list would read as "no review" and post a second one. */
+    @Test
+    void theReviewsAndCommentsAreNotTakenFromAnotherHost() {
+        WireMockServer other = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+        other.start();
+        try {
+            other.stubFor(get(urlEqualTo("/TEST-moved")).willReturn(okJson("[]")));
+            server.stubFor(get(urlEqualTo(REVIEWS_PAGE_1)).willReturn(aResponse().withStatus(302)
+                    .withHeader("Location", other.baseUrl() + "/TEST-moved")));
+            server.stubFor(get(urlEqualTo(COMMENTS_PAGE_1)).willReturn(aResponse().withStatus(302)
+                    .withHeader("Location", other.baseUrl() + "/TEST-moved")));
+            assertThrows(GitHubApiException.class, () -> sink.findReview(REPO, 42, HEAD, WITH_COMMENT));
+            stubOwnReview(512);
+            assertThrows(CommentSink.ReviewThreadsUnread.class, () -> sink.findReview(REPO, 42, HEAD, WITH_COMMENT));
+            other.verify(0, getRequestedFor(urlEqualTo("/TEST-moved")));
+        } finally {
+            other.stop();
+        }
+    }
+
     /** GitHub gave the review its id, so a comment list that cannot be read must not lose it. */
     @Test
     void aCreatedReviewWhoseCommentsCannotBeReadIsKept() {

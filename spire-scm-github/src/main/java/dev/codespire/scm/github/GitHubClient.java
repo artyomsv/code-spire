@@ -79,10 +79,13 @@ public class GitHubClient {
         return parse(send("GET", path, JSON_MEDIA, null));
     }
 
-    /** {@link #getJson} that ends within {@code left}, its redirects and body included. */
+    /**
+     * {@link #getIdentityJson} that ends within {@code left}, its redirects and body included. It establishes what the
+     * forge holds, so another host may not answer it (artyomsv/code-spire#727).
+     */
     JsonNode getJsonWithin(String path, Duration left) {
         GitHubClient bounded = left.compareTo(limit) < 0 ? withRequestLimit(left) : this;
-        return TimedCall.within(left, "GET " + path, () -> bounded.getJson(path));
+        return TimedCall.within(left, "GET " + path, () -> bounded.getIdentityJson(path));
     }
 
     /** Identity and permission evidence may never be supplied by a redirected foreign origin. */

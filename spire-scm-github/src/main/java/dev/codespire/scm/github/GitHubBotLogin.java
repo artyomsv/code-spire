@@ -64,7 +64,7 @@ final class GitHubBotLogin {
 
     /** For the look-up only. From the configured forge: a name from another host would miss the bot's own review. */
     private String read() {
-        return TimedCall.within(LIMIT, "GET /user", () -> client.getIdentityJson("/user")).path("login").asText("");
+        return client.getJsonWithin("/user", LIMIT).path("login").asText("");
     }
 
     /** Never the message: it can hold a part of the forge's answer. */
