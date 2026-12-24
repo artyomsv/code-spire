@@ -909,6 +909,7 @@ check_run_no_drain() {
         too_small "a drain of $value" "runWorker.drainSeconds is \"$value\"; it must be a whole number of seconds" \
             --set runWorker.drainSeconds="$value"
     done
+    has_line "$(deployment "$(run_on --set runWorker.drainSeconds=99999)" spire-run-worker)" '      terminationGracePeriodSeconds: 100059' "the longest drain reaches the pod"
     # The same number from a values file reaches the template as a float.
     file="$(mktemp)"
     printf 'runWorker:\n  drainSeconds: 7200\n' > "$file"
@@ -1906,6 +1907,8 @@ self_test() {
         's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,4}|abc)$/' || broken=1
     breaks "a drain longer than the script takes" check_run_no_drain 'a drain of 100000 is not refused' "$rw" \
         's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,5})$/' || broken=1
+    breaks "the longest drain refused" check_run_no_drain 'not true: the longest drain reaches the pod' "$rw" \
+        's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,3})$/' || broken=1
     breaks "a hook without a drain" check_run_no_drain 'the pod has no hook' "$rw" \
         '/volumeMounts:/,/lifecycle:/s/^          lifecycle:$/          {{- end }}\n          {{- if true }}\n          lifecycle:/' || broken=1
     breaks "a token of its own without a drain" check_run_no_drain 'the pod has no token of its own' "$rw" \
