@@ -41,7 +41,16 @@ class WorkReviewChecksTest {
         List<String> files = List.of("jobs:\n  build:\n  other:\n    name: type, check\n  test-1:\n  legacy:\n");
         LogTail tail = new LogTail("src/Main.ts:44 error TS2322: Type mismatch", true);
         List<CheckAnnotation> annotations = List.of();
+        RelatedFailures related = RelatedFailures.NONE;
         Set<String> reads = ConcurrentHashMap.newKeySet();
+        Set<FailedCheck> discoveries = ConcurrentHashMap.newKeySet();
+
+        @Override public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
+            assertEquals(REPO, repo);
+            assertEquals(HEAD, head);
+            discoveries.add(check);
+            return related;
+        }
 
         @Override public ScmType type() { throw new AssertionError(); }
         @Override public String apiHost() { throw new AssertionError(); }

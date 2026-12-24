@@ -578,6 +578,17 @@ the check runs (`GitHubHeadChecks`, for the land path too) fails when GitHub sen
 reports, because rows that moved between two pages can hide a job. Revalidate the skipped run and delivery under the
 decision locks after reading evidence. The reader itself neither requests a run nor changes the item.
 
+**Related job discovery.** The bound reviewer's `DiffSource.fetchRelatedFailures(repo, head, check)` is a
+metadata read separate from the gate and from log and annotation reads. Unsupported sources return a complete
+empty list. GitHub verifies the Actions app on the exact check run, then checks the job's ID, reviewed head
+and repository-scoped check-run link. Only the job's `run_id` selects the workflow run. The latest listing must
+contain the original failed job and fit in three pages of 100. Related failures must match the same repository,
+head, run and attempt. Job names remain untrusted. Each job carries separate log and annotation handles.
+Sharing a run proves no aggregation relationship, so GitHub leaves `aggregated` false.
+
+Failed or ambiguous reads and truncated listings return incomplete evidence. An invalid candidate can also
+leave verified siblings with `complete=false`. Discovery alone neither adds targets nor removes blockers.
+
 The proposed fallback accepts a mixed batch when at least one failed job supplies a concrete
 error or failing test. Each other failure still has a blocking target marked “Diagnostics
 unavailable for this job.” An alternative diagnostic would have to come from a trusted provider

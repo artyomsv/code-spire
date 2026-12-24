@@ -4826,3 +4826,9 @@ The default check repair scan grew from 256 to 4096 KiB per failed job. The smal
 420 KiB from the end of a 792 KiB log and more than 1 MiB from the end of a 3261 KiB log. Saved limits still
 apply. Clearing the field in Settings → General restores the new default on the next read. The 16 MiB download
 ceiling and failed-step filtering are unchanged.
+
+### 2026-12-24 — Verify related Actions jobs
+
+Added a read-only reviewer capability to identify current failed jobs in the same workflow run.
+It keeps the check-run, job and workflow run IDs separate and rejects a stale original after a rerun.
+The gate, landing decisions and repair dispatch are unchanged.

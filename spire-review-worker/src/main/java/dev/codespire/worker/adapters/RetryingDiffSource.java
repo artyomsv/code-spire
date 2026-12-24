@@ -1,6 +1,7 @@
 package dev.codespire.worker.adapters;
 
 import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
@@ -132,6 +133,11 @@ public class RetryingDiffSource implements DiffSource {
     @Override
     public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return withRetry("fetchCheckLogTail", () -> delegate.fetchCheckLogTail(repo, check, maxBytes));
+    }
+
+    @Override
+    public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
+        return withRetry("fetchRelatedFailures", () -> delegate.fetchRelatedFailures(repo, head, check));
     }
 
     @Override

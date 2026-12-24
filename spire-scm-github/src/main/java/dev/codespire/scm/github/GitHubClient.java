@@ -69,6 +69,11 @@ public class GitHubClient {
         return parse(send("GET", path, URI.create(baseUri + path), JSON_MEDIA, null, true));
     }
 
+    /** Compare provider links with the configured API root, including any enterprise path prefix. */
+    String apiUrl(String path) {
+        return baseUri + path;
+    }
+
     /** The API host, so callers can key per-instance operational state (see {@code DiffSource.apiHost}). */
     public String apiHost() {
         return baseUri.getHost() != null ? baseUri.getHost() : baseUri.toString();

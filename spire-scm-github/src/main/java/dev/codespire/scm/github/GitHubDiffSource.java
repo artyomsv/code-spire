@@ -3,6 +3,7 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.IdentitySource;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.CheckAnnotation;
@@ -207,6 +208,11 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     @Override
     public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return new GitHubCiReads(client).logTail(repo, check, maxBytes);
+    }
+
+    @Override
+    public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
+        return new GitHubRelatedFailures(client).read(repo, head, check);
     }
 
     @Override
