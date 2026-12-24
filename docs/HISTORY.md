@@ -4820,7 +4820,6 @@ Run history on the detail page links each run ID and shows its kind and individu
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
 
-<<<<<<< HEAD
 - **Review posting recovery (V165, 2026-12-24).** The saga saves the credential-free command before
   dispatch, and tracks posting independently of the ciphertext. A terminal posting failure retains
   the encrypted result. The scheduler claims the original run, checks the decrypted destination and
@@ -4855,7 +4854,7 @@ A work-item notice refreshes the run rows and totals together from the same deta
   accepted parts, reduced submissions and provider waits, including after harness reviews.
   A missing or unreadable saved post explains why recovery is unavailable. Re-run still
   starts a new paid review. Live large-review and recovery evidence remains pending.
-=======
+
 ## 2026-12-23 — Factory activity sender attribution
 
 The review on artyomsv/code-spire#652 exposed a gap in factory activity delivery. A submitted review,
@@ -4876,4 +4875,3 @@ The takeover decision now saves the sender login and action alongside the stable
 observed head. Later SCM deliveries during the suspension get receipts without replacing the cause.
 The dashboard shows that cause and the publication warning beside **Recheck and resume**, including
 after reload. Older decisions keep their recorded ID and note.
->>>>>>> spire-base-676e33affc514e5c303e7380003b6f3bcb5ab7af
