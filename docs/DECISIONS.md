@@ -429,6 +429,16 @@ the pod that prepares a check. It is never on the unit pod, a web proxy or the c
 private range, or that is loopback or link-local. The gate's `/tmp` limit grew by the size of four of the largest bundles, because a pod over its limit
 is evicted: two for each of its two phases (the proof, whose files go first, and the upload), and two more because a proof can need more.
 
+**Amended 2026-12-24 (artyomsv/code-spire#678, a worker that drains; built, not live-proven).** A run worker can be asked to finish before it is stopped, on both arms;
+the chart does not ask yet. The question and the answer are files in `/tmp/spire-drain` of its container, a directory
+that only the worker's own user can enter, and each call has one of its own in there. So there is no port and no credential for it. A drain is not a stop: runs end
+in their own time, and only new work is refused, before its claim and without an ack. The worker leaves its consumer groups, because a paused channel keeps its partition
+and a record that waits there fails it. A permit is still used, because it ends in minutes and there may be no other worker. What is in hand is counted in memory, and so is a run or a check that
+this worker finished and whose result the broker has not taken, and a publication whose end this worker has not settled. The other rows of the outbox tables are not asked: they belong to every
+worker. When the broker stays away, the time of the caller ends the drain. The next worker sends a stored result; the result of a `/fix`, a draft or a review is not stored, and is lost. The cancel
+of a run on the build lane is stored at the orchestrator and sent until that run ends, for one day at most, because no worker may be up to read it. A review run's cancel is sent once. The other way, a
+control topic that a new worker reads from its start, would give it every old permit and hold too.
+
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases

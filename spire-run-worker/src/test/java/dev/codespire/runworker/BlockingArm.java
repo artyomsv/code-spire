@@ -59,6 +59,12 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     /** Runs inside each removal of a unit, before it takes effect. */
     volatile Runnable duringDestroy = () -> { };
 
+    /** Runs before a unit is there. */
+    volatile Runnable duringCreate = () -> { };
+
+    /** Runs while the publisher of a permit works. */
+    volatile Runnable duringPublication = () -> { };
+
     private final Set<String> held = ConcurrentHashMap.newKeySet();
 
     private final Map<String, CountDownLatch> ends = new ConcurrentHashMap<>();
@@ -77,6 +83,8 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
         List.of(units, working, threads.keySet(), held, ends.keySet()).forEach(Set::clear);
         List.of(started, interrupted, touched).forEach(List::clear);
         duringDestroy = () -> { };
+        duringCreate = () -> { };
+        duringPublication = () -> { };
         synchronized (this) {
             mostAtOnce = 0;
         }
@@ -115,6 +123,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
 
     @Override
     public RunHandle create(RunUnitSpec spec) {
+        duringCreate.run();
         units.add(spec.runId());
         return new RunHandle(spec.runId(), "TEST-unit");
     }
@@ -174,6 +183,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     public Finalization publishHeld(RunHandle handle, PublicationKey key, UUID permit, RunUnitSpec spec,
             Consumer<String> lines, BooleanSupplier mayStart) {
         touched.add("publish " + handle.runId());
+        duringPublication.run();
         lines.accept(PUSHED);
         return Finalization.salvaged(0, "TEST exited");
     }

@@ -51,7 +51,7 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '172 migrations']),
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '173 migrations']),
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
@@ -83,6 +83,7 @@ export default {
       'Its sagas read what happened (`cs.results`, `cs.run-results`) and send the next command (`cs.commands`, `cs.agent-reviews`, `cs.run-commands`, `cs.review-runs`).',
       'It runs the factory pipeline for a work item: intake, specification and plan, approval gates, build, verify, deliver, land.',
       'It keeps the read models that the dashboard shows, and pushes changes over WebSockets.',
+      'It stores the cancel of a manual run or a `/fix` (`run_cancel`) and sends it again until the run ends, because no run worker may be up to read it.',
       'It keeps settings: accounts, repositories, AI providers with their keys and budgets, subscription seats, prompts, spend caps.',
     ] },
     { h: 'What it does not do', items: [
@@ -109,7 +110,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, 172 migrations up to V180 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
+      'Postgres schema `orchestrator`, 173 migrations up to V181 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

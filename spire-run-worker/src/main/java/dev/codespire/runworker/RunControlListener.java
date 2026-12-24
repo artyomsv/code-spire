@@ -63,6 +63,8 @@ public class RunControlListener {
 
     @Inject WorkRunWorker workRuns;
 
+    @Inject WorkInHand hand;
+
     @Incoming("run-control-in")
     @Blocking(ordered = false)
     public void onControl(RunCommand command) {
@@ -91,7 +93,7 @@ public class RunControlListener {
             return;
         }
         if (command instanceof RunCommand.PublishWorkRun publication) {
-            workRuns.publish(publication);
+            hand.during(publication.runId(), () -> workRuns.publish(publication));
             return;
         }
         if (command instanceof RunCommand.CancelRun cancel) {
@@ -196,7 +198,10 @@ public class RunControlListener {
         // deliberate stop from a fault. Sharper here than for a steer — when the run had already
         // pushed a checkpoint the result is a RunFinished carrying its ref, deliberately not
         // relabelled, so without this line nothing anywhere says a human ended it.
-        run.notes().note(CANCELLED, "stopped by an operator: " + request.reason(), false);
+        // Once: the orchestrator sends the same cancel again while the run goes on. The stop itself is tried each time.
+        if (!run.cancelled()) {
+            run.notes().note(CANCELLED, "stopped by an operator: " + request.reason(), false);
+        }
         stop(run, request.runId());
     }
 

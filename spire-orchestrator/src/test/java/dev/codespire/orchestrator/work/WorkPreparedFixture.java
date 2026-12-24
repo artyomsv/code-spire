@@ -55,6 +55,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
                 heldCommands.add(held);dispatched.add(held.execution());
                 if(brokerFailure!=null)throw brokerFailure;
             }
+            @Override public void control(RunCommand command){onControl(command);}
         },RunCommandEmitter.class);
         QuarkusMock.installMockForType(new WorkRunTransport() {
             @Override public boolean available(){return publicationSupported && super.available();}
@@ -157,6 +158,8 @@ abstract class WorkPreparedFixture extends WorkFixture {
     }
     int slotsInUse() {return factorySlots.usage().byRepository().getOrDefault(repository,0);}
     /** What waits for a slot in this test's repository. */
+    /** No control topic, unless a test takes the commands itself. */
+    void onControl(RunCommand command) {throw new IllegalStateException("TEST has no control topic");}
     List<FactoryOrder.Kind> queueKinds() {
         return queueRows.pending().stream().filter(row->repository.equals(row.repositoryId())).map(FactoryOrder.Pending::kind).toList();
     }

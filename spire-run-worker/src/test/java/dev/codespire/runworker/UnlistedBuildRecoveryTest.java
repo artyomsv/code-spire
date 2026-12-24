@@ -32,5 +32,6 @@ class UnlistedBuildRecoveryTest extends HeldBuildCase {
 
         assertEquals("finished", rowOf(build).state());
         assertEquals("SALVAGE_FAILED", failureOf(build).cause());
+        assertEquals(Boolean.FALSE, failureOf(build).facts().pushed(), "a build with no permit cannot have pushed");
     }
 }

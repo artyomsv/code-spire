@@ -107,6 +107,7 @@ class HeldBuildWithoutUnitTest extends HeldBuildCase {
     @Test
     void aCancelStopsWhatWorksOnIt() {
         RunControlListener listener = new RunControlListener();
+        listener.hand = new WorkInHand();
         listener.runtime = fixture.runtime;
         listener.registry = fixture.builds.registry;
         listener.claims = claims;

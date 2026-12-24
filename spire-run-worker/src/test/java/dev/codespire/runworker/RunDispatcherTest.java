@@ -13,6 +13,7 @@ import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
 import io.smallrye.reactive.messaging.kafka.Record;
 import java.time.Duration;
+import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.Test;
@@ -197,8 +198,11 @@ class RunDispatcherTest {
 
         @Override
         public CompletionStage<Void> send(Record<String, RunResult> record) {
-            if (refuseAll || refuseFinished && record.value() instanceof RunResult.RunFinished) {
-                return CompletableFuture.failedFuture(new IllegalStateException("record too large"));
+            if (refuseAll) {
+                return CompletableFuture.failedFuture(new IllegalStateException("TEST broker away"));
+            }
+            if (refuseFinished && record.value() instanceof RunResult.RunFinished) {
+                return CompletableFuture.failedFuture(new RecordTooLargeException("TEST record too large"));
             }
             sent.add(record.value());
             return CompletableFuture.completedFuture(null);
@@ -460,7 +464,7 @@ class RunDispatcherTest {
 
     @Test
     void aBrokerThatRefusesEverythingStillNeverDeadLettersTheCommand() {
-        // Both the full result and the compact one refused: the loss is logged and the handler
+        // The result is not taken: that is logged, the result is kept, and the handler
         // returns. A throw here reached SmallRye after the manual ack and dead-lettered a record
         // that had already run.
         results.refuseAll = true;

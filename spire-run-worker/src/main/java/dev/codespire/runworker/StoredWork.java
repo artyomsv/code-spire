@@ -74,6 +74,14 @@ final class StoredWork {
      * After the first disk that stayed, a store that gives no answer is not asked for its other builds in this pass.
      */
     void dropFromDisk(PublicationRuntime publication) {
+        try {
+            dropOwed(publication);
+        } catch (RuntimeException failure) {
+            LOG.warn("the builds that are in a build store could not be read", WithoutText.of(failure));
+        }
+    }
+
+    private void dropOwed(PublicationRuntime publication) {
         if (!publication.dropsKeptWork()) {
             return; // Else each pass would ask the store about builds whose disk stays whatever it says.
         }

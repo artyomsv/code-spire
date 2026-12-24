@@ -31,8 +31,10 @@ docker-compose*.yml
 Dockerfile*
 
 # Production build context (Dockerfile): none of this reaches a running service. `infra` is
-# bind-mounted at RUNTIME by the compose files, so excluding it from the image is correct.
+# bind-mounted at RUNTIME by the compose files, so excluding it from the image is correct. The one script
+# of `deploy` that the Dockerfile copies is let in again.
 deploy
+!deploy/run-worker/spire-drain.sh
 docs
 techdebt
 licenses

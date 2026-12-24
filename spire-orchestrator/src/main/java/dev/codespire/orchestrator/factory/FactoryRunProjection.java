@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunIds;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
@@ -748,7 +749,7 @@ public class FactoryRunProjection {
      * <p>Being live is not being re-armable. {@link #queued} re-arms on its own guard, which names
      * {@code DISPATCH_FAILED} alone, so admitting the uncertain cause here publishes nothing.
      */
-    private static final String LIVE = "(status IN ('" + QUEUED + "', '" + RUNNING + "', '"
+    public static final String LIVE = "(status IN ('" + QUEUED + "', '" + RUNNING + "', '"
             + DISPATCH_UNCERTAIN + "', '" + AWAITING_DELIVERY + "') "
             + "OR (status = '" + FAILED + "' AND failure_cause IN ('" + DISPATCH_FAILED + "', '"
             + RunFailureCause.DISPATCH_UNCERTAIN.name() + "')))";
@@ -1141,11 +1142,7 @@ public class FactoryRunProjection {
                 ready.work().workItemId(), ready.work().generation(), ready.work().buildAttemptId(),ready.work().preparationBinding());
     }
 
-    /**
-     * A specification or plan run handed back its artifact (M4 slice 3): it did what it was for, and pushed nothing.
-     * The text itself is not stored here; the draft's own effect row holds it, encrypted (slice 6).
-     */
-    /** A read-only run's answer (a draft or a review): it finished with nothing pushed. */
+    /** A read-only run's answer (a draft or a review), with nothing pushed. A draft's own effect row holds its text, encrypted. */
     private void answered(String runId, long activeWallSeconds) {
         update("UPDATE factory_run SET status = ?, pushed_ref = NULL, active_wall_seconds = ?, failure_cause = NULL,"
                         + " failure_detail = NULL, failure_facts = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,
@@ -1235,8 +1232,9 @@ public class FactoryRunProjection {
         // writing FAILED here threw that away and told whoever stopped the run that it broke.
         String status = cause == RunFailureCause.CANCELLED ? CANCELLED : FAILED;
         update("UPDATE factory_run SET status = ?, failure_cause = ?, failure_detail = ?, failure_facts = ?,"
-                        + " ended_at = now() WHERE run_id = ? AND " + LIVE,
-                failed.runId(), status, cause.name(), detail, RunFailure.toJson(failed.facts()), failed.runId());
+                        + " cancelled_before_start = ?, ended_at = now() WHERE run_id = ? AND " + LIVE,
+                failed.runId(), status, cause.name(), detail, RunFailure.toJson(failed.facts()),
+                cause == RunFailureCause.CANCELLED && RunFailureFacts.orNone(failed.facts()).saysBeforeStart(), failed.runId());
     }
 
     /** Keeps the producer's own spelling readable when this version does not know it. */

@@ -56,8 +56,7 @@ public class WorkReviewFixRows {
     private static final String MANUAL_FIX_LIVE = """
             SELECT 1 FROM factory_run
              WHERE kind = 'FIX' AND review_id = ?
-               AND status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')
-             LIMIT 1""";
+               AND status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')""";
     /**
      * The factory owns the review's pull request: a batch is fixing, or a build of the item started since a batch began
      * may still push, as one a person took over while its permit was out.
@@ -70,8 +69,6 @@ public class WorkReviewFixRows {
                                 WHERE r.work_item_id = f.work_item_id AND r.kind <> 'FIX' AND r.started_at >= f.created_at
                                   AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')))
              LIMIT 1""";
-    /** How long a queued {@code /fix} that never started counts as live. */
-    static final String STALE_QUEUED = "interval '30 minutes'";
     /** What ends every fixing batch of an item when it is appended, beside a hand-off, which records its own reason. */
     private static final Map<String, String> ENDED_BY = Map.of("HUMAN_TAKEOVER", "handed", "WORK_ITEM_RETIRED", "handed");
 
@@ -84,19 +81,17 @@ public class WorkReviewFixRows {
     }
 
     /**
-     * A person's {@code /fix} run recorded queued and never started for {@link #STALE_QUEUED}: its process died between
-     * the row and the launch, so nothing will start it. It is marked failed, as a refused dispatch is, so the loop does not
-     * wait for it for ever. Caller holds {@link #lock}. A launch that did land later pushes against the reviewed head and
-     * loses to the batch's lease, or wins it and the batch's push is refused.
+     * Whether a {@code /fix} holds a batch back: one that has started, or is recent. One that never started does not
+     * ({@link StaleManualFixes}): the batch withdraws it when it starts. Each row is locked first, and the caller holds
+     * {@link #lock}, so the answer stays true until the transaction ends. Ask before anything is written for the batch.
      */
-    static void withdrawStale(Connection c, String reviewId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET status = 'failed', failure_cause = 'DISPATCH_FAILED',"
-                + " failure_detail = ?, ended_at = now() WHERE kind = 'FIX' AND review_id = ? AND status = 'queued'"
-                + " AND agent_started_at IS NULL AND started_at < now() - " + STALE_QUEUED)) {
-            ps.setString(1, "Withdrawn: queued for 30 minutes and never started, so the factory's review fix went ahead.");
-            ps.setString(2, reviewId);
-            ps.executeUpdate();
+    static boolean manualFixHolds(Connection c, String reviewId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM factory_run WHERE kind = 'FIX' AND review_id = ? ORDER BY run_id FOR UPDATE")) {
+            ps.setString(1, reviewId);
+            ps.execute();
         }
+        return exists(c, MANUAL_FIX_LIVE + " AND NOT (" + StaleManualFixes.STALE + ")", reviewId);
     }
 
     /**

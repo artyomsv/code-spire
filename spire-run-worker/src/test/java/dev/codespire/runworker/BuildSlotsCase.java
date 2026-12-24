@@ -43,7 +43,10 @@ abstract class BuildSlotsCase {
 
     static final String CONTROL_LANE = "run-control-in";
 
-    /** The lanes read topics and groups of their own from the start, so a test misses no command and reads no other's. */
+    /**
+     * The lanes read topics and groups of their own from the start, so a test misses no command and reads no other's. Only the
+     * control lane needs a setting for that: the two lanes that bring runs read from the start in production too.
+     */
     public static class OneSlot implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
@@ -52,8 +55,8 @@ abstract class BuildSlotsCase {
             for (String lane : List.of(BUILD_LANE, REVIEW_LANE, CONTROL_LANE)) {
                 overrides.put("mp.messaging.incoming." + lane + ".topic", lane + own);
                 overrides.put("mp.messaging.incoming." + lane + ".group.id", lane + own);
-                overrides.put("mp.messaging.incoming." + lane + ".auto.offset.reset", "earliest");
             }
+            overrides.put("mp.messaging.incoming." + CONTROL_LANE + ".auto.offset.reset", "earliest");
             return overrides;
         }
 

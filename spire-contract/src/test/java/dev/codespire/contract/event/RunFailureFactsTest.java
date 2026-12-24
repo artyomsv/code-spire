@@ -47,6 +47,14 @@ class RunFailureFactsTest {
                 new RunFailureFacts("TEST_code", "TEST", "TEST-s", "TEST-r", null).withPushed(true));
     }
 
+    /** The caps of /fix read it, so nobody may say it by leaving it out. */
+    @Test
+    void onlyWhoSaysSoWasBeforeTheStart() {
+        assertTrue(RunFailureFacts.BEFORE_START.withPushed(false).saysBeforeStart());
+        assertFalse(RunFailureFacts.NONE.saysBeforeStart());
+        assertNull(new RunFailureFacts("TEST_code", null, null, null, null).beforeStart());
+    }
+
     @ParameterizedTest
     @EnumSource(RunFailureCause.class)
     void everyCauseHasATitleOfItsOwnThatIsASentenceAndNotACode(RunFailureCause cause) {

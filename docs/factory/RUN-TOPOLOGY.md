@@ -393,6 +393,36 @@ waits behind a build. The run worker reads two command topics:
 On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
 hold and a publish permit ride `cs.run-control` and never wait for a slot. The worker's start logs both numbers.
 
+**Before the worker stops,** it can drain (artyomsv/code-spire#678): `spire-drain <seconds>` in its container. The worker then
+refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker
+gives those commands to the next worker. Runs, checks and sign-ins end in their own time. `cs.run-control` stays open: a cancel, a hold and a permit work as before.
+Only the cancel of a sign-in waits for the next worker, because it comes on the topic that starts one.
+The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. The worker makes `/tmp/spire-drain` at its start for its own user alone, and uses no link and no directory of
+another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again and waits for a publication that began meanwhile. A channel that the worker left does not count in its
+liveness. The operator runs the drain on Docker; the chart does not call it yet.
+
+What a worker can still owe when a run is over, and whether the drain waits for it:
+
+| Owed | The drain | When the stop comes first |
+|---|---|---|
+| the result of a build, a plan step, a land fix or a review fix | waits (`UnsentAnswers`) | stored: the next worker sends it |
+| the result of a `/fix`, a manual run, a draft, a review or a reply | waits (`OwedResults`) | in memory only: lost, and the log names the run |
+| the result of a check, or a check of this worker that has no result yet | waits (`UnsentChecks`) | stored: the next worker sends it, or ends the check |
+| a publication whose end is not known, or not sent | waits (`UnsentAnswers`) | stored: the next worker settles it |
+| a permit that goes back | waits until that is reported (`DeclinedPermits`) | the permit ends by its time |
+| the upload of a build to the store | waits, it is part of the build | the build is ended as any cut build |
+| the result of a seat sign-in | waits for the sign-in and one more try to send | the orchestrator ends a silent sign-in; sign in again |
+| the answer of a cancel or a hold | waits for the run it stops | stored in the claim or the row |
+| the release of kept work, its disk, its object in the store, and what a dead worker left | does not wait | rows: any worker does it later |
+
+When the broker does not take an answer, that pass ends. In `OwedResults` this answer then goes to the end of the line, and stored answers come in a random order in each pass. So one that is always refused, too large for example, holds no other back. It keeps the drain open
+until the time given to `spire-drain` is over. The script then ends with 1, the operator decides, and a stop names what is left in the log.
+Only a result that can never be sent as it is, too large for example, is replaced by the short `RESULT_UNPUBLISHABLE`. After any other failure the full result is kept.
+
+**A command that waited while no worker took it** is read by the next one, also when the group never saved a place. The worker does not begin a check past its end,
+its own limit plus 15 minutes after the claim, because the orchestrator has reported it by then (`VerifyWork.expiresAt`, one moment for both). The cancel of a run on this lane is stored in `run_cancel` and sent again
+until the run ends, for one day at most, because a worker reads `cs.run-control` only from its own start on (`RunCancels`).
+
 **When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
 `SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
 `/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,

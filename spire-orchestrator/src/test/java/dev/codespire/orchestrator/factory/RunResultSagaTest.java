@@ -44,6 +44,25 @@ class RunResultSagaTest {
         assertEquals(List.of(1), appliedWhenProposed, "the row must exist before it is read");
     }
 
+    /** Its cancel may have gone out before its worker was there. After the row, because the start opens a failed one again. */
+    @Test
+    void onlyAStartAsksForTheCancelOfTheRunAndAfterTheRow() {
+        RecordingProjection recorder = new RecordingProjection();
+        RunResultSaga saga = saga(recorder);
+        List<String> asked = new ArrayList<>();
+        saga.cancels = new RunCancels() {
+            @Override
+            public void started(String runId) {
+                asked.add(runId + " after " + recorder.applied.size());
+            }
+        };
+
+        saga.on(new RunResult.RunStarted(RUN_ID, "TEST-unit"));
+        saga.on(new RunResult.RunFailed(RUN_ID, "WORKER_FAILED", "TEST", true, null, List.of()));
+
+        assertEquals(List.of(RUN_ID + " after 1"), asked);
+    }
+
     @Test
     void everyReadableResultReachesTheProjection() {
         RecordingProjection projection = new RecordingProjection();

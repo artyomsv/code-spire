@@ -114,9 +114,11 @@ final class RunLeaseKeeper implements RunObserver {
             LOG.warnf("run %s: cancelled while its unit was being created; stopping it now", runId);
             // Through the registry, so the terminal result is relabelled CANCELLED instead of
             // reporting the agent failure a killed process produces.
-            lane.registry().cancel(runId);
-            notes.note(RunDispatcher.CANCELLED_NOTE,
-                    "stopped by an operator: cancelled while the sandbox was being created", false);
+            boolean isNoted = lane.registry().cancel(runId).filter(RunRegistry.LiveRun::cancelled).isPresent();
+            if (!isNoted) {
+                notes.note(RunDispatcher.CANCELLED_NOTE,
+                        "stopped by an operator: cancelled while the sandbox was being created", false);
+            }
             lane.runtime().cancel(new RunHandle(runId, unitId));
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: it could not be stopped after a cancel arrived during its"

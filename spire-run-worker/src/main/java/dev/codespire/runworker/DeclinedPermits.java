@@ -262,7 +262,7 @@ public class DeclinedPermits {
     List<RunWorkStoreUnavailable> unreported() {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 SELECT run_id,attempt_id,issued_at FROM runworker.work_publication_declined
-                WHERE reported_at IS NULL ORDER BY issued_at LIMIT ?
+                WHERE reported_at IS NULL ORDER BY random() LIMIT ?
                 """)) {
             ps.setInt(1, BATCH);
             List<RunWorkStoreUnavailable> reports = new ArrayList<>();

@@ -89,6 +89,7 @@ final class HeldPublication {
         worker.declined.clearGivenBack(id, (binding, permit) -> publication.takeBackPermit(handle, binding, permit));
     }
 
+    /** The caller has the run in hand, for a permit as for a recovery, until its answer is sent. */
     void publish(WorkRunStore.Held held, RunHandle handle) {
         String id = held.execution().runId();
         holdSecrets(held);

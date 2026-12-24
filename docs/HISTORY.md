@@ -4739,6 +4739,29 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: follow "Upgrading from v0.5.0". The first pass after the update is a full one and leaves the old items out.
 
+- **A run worker can drain (2026-12-24, artyomsv/code-spire#678).** Second task of part 4 of artyomsv/code-spire#666, first pull request: the worker and Docker. Not live-proven.
+  `spire-drain <seconds>` in the container asks the worker to finish. It refuses new work before the claim, reports 0 slots, leaves the
+  consumer groups, and answers when no run, check, review, sign-in or publication is in hand. The chart does not use it yet.
+  - **Leaving a group is not in the library's public interface.** A pause would keep the partition, and the record that waits in it would fail
+    the channel by its age. So the worker closes the consumer, and `LeaveGroupTest` holds what that does against a real broker.
+  - **One set of files for all callers was too small.** The review found that a second caller could hear an old answer, that one caller could take back the question of
+    another, and that an answer whose write failed was never written again. Now each call has a directory of its own, one rename decides who took the request, and
+    the answer is written while nothing can begin.
+  - **Commands that waited while nobody read them met three older faults.** The first command to a new group was skipped (`run-commands-in` started at the newest message), an
+    expired check still ran, and so did a `/fix` whose place a review fix had taken. All three are repaired.
+  - **The registry of runs could not say when nothing is left.** It learns of a build only when its unit is made, and a claim or an image pull before that
+    can take minutes. `WorkInHand` counts from before the claim.
+  - **The plan was attacked before the code.** The build context left the script out, which would have broken all four service images. A drain that ended with work left
+    answered like one that was done: now it says why. And a file from before a restart could have drained the new process.
+  - **The second review found what a crash or a silent broker leaves.** The questions are now in a directory that only the worker's user can enter. A result that the broker did not
+    take keeps the drain open. A check carries the end that the orchestrator stored. A cancel is stored before it is sent, so a worker that joins later hears it. A review fix gives up
+    all stale `/fix` runs in the transaction of its batch, and no broker is asked under the locks any more. And only a run whose worker says that it never began is left out of the caps.
+  - **"What can a worker still owe?" came up three times,** each time in another corner. The answer is now one table, in docs/factory/RUN-TOPOLOGY.md, "6B". And a withdrawn `/fix`
+    that pushed all the same ends its review fix before anything is spent.
+  - **A run that a stop cut now says that nothing was pushed,** and so does a build that was abandoned before it was ready. Before, both said that it was not known.
+
+  Upgrading: nothing to set. See "Upgrading from v0.5.0".
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -4853,7 +4876,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V180 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V181 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626, artyomsv/code-spire#678). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4873,7 +4896,7 @@ reading the code of both versions.
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V180 and the run worker V10. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V181 and the run worker V10. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker. With defaults, a check becomes eligible for
@@ -4883,6 +4906,18 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
 - A retry or a next step from that build fails with `RUNTIME_UNAVAILABLE` and the detail `held_build_in_use`, and it is not delivered.
 - After a normal stop, an update for example, it is reported within seconds.
 - **To go back to an older run worker,** do steps 1 and 3 first. It ignores the three new columns, so no migration is undone.
+
+**A run worker can finish its work before an update** (artyomsv/code-spire#678), on Docker: deploy/README.md, "Let the run worker finish before you update or restart it".
+- **This update still needs steps 1 and 3.** The worker of v0.5.0 has no `spire-drain`. The first update that can use it is the one after this.
+- **A build, a check or a `/fix` that no worker ever took is run now, late.** That is new for a worker group without a saved place: a new installation, or one whose run worker was
+  away longer than the broker keeps its place. A check that is too old is not begun, and anything that ran is refused as before. To
+  stop an old `/fix` or manual run, cancel it, also before the worker is up: the updated orchestrator stores the cancel and sends it again. A cancel that was asked for before this update is not stored, so ask once more.
+- **V181 only adds:** the table `run_cancel` and two columns. An older orchestrator beside the new one sends a cancel once and stores nothing, and a check that it sends has no end of its own.
+  Then the time of its message counts, as before. A run worker of an older version works with it too.
+- **A cancelled `/fix` counts for the two caps,** unless its run worker says that it never began. Older workers do not say it, and the runs from before the update stay counted.
+- **To go back to an older orchestrator,** nothing must be undone. A cancel that is still stored is then not sent again.
+- **A rule for later releases:** each migration and each change of a topic of the run worker must work with the worker of the release before, because the
+  old one may still finish its work. A release that cannot do this must say so here. No test holds the rule.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
 the repository's build setup: harness, model, thinking level, agent image and payment, a subscription seat included.
@@ -5102,6 +5137,8 @@ supports a new batch. The review start records the consumed revision, round and 
 run token. The decision checks the encrypted readiness report against the saved LEFT numbers and locks
 the worker run and hold again after the provider reads. The original checkpoint never gets a delivery
 permit. Both rounds remain in history and share the item's allowance. No migration is required.
+A `/fix` that never started in 30 minutes does not use the Recheck up: the new batch takes its place. A `/fix` that runs
+is waited for first (artyomsv/code-spire#678).
 
 ## 2026-12-24 — Commands on the ticket
 

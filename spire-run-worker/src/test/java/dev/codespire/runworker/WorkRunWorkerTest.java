@@ -51,6 +51,7 @@ class WorkRunWorkerTest {
         @Override public void buildResult(RunResult result){events.add("build-result");whenStored.run();pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
         @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
+        @Override boolean isUnsent(String id){return pending.stream().anyMatch(result->result.runId().equals(id));}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
         @Override public void released(String id){events.add("released");}
         @Override public List<Held> unfinished(){return List.of(find(command.runId()).orElseThrow());}
@@ -79,7 +80,7 @@ class WorkRunWorkerTest {
         // No check runs in these cases; HeldBuildUsersTest and HeldBuildClaimsTest prove the rule on a real database.
         worker.users=new HeldBuildUsers(){@Override boolean endChecks(String id,Duration limit){return true;}};
         worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed)state="publishing";return permitAllowed;}};
-        worker.declined=declined;worker.stored=builds;worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
+        worker.hand=new WorkInHand();worker.declined=declined;worker.stored=builds;worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.claims=new RunClaimStore(){@Override public boolean taken(String id,String slot){return cancelled;}};
         worker.launcher=new RunLauncher(){@Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution,RunObserver observer,Consumer<RunUnitSpec> saved){
             launches++;launched=execution;
@@ -253,6 +254,7 @@ class WorkRunWorkerTest {
     @Test void durableHoldRecoversReadyRunWithoutM1Cancel(){revoked=true;assertFalse(cancelled);worker.recover();assertEquals("CANCELLED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertEquals(0,publications);assertEquals(1,runtime.cancelled.size());}
     @Test void aFailedLeaseBuysNoHarnessCall(){leaseAvailable=false;execute();assertEquals(0,launches);assertEquals("WORKER_FAILED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());}
     @Test void cancellationAfterTheBuildRetainsItsMeasuredUsage(){lateCancel=true;execute();var failure=assertInstanceOf(RunResult.RunFailed.class,terminal);assertEquals("CANCELLED",failure.cause());assertEquals(ready.tokenUsage(),failure.tokenUsage());}
+    @Test void aBuildWhoseResultTheBrokerRefusedStaysInHand(){reportAccepted=false;execute();assertFalse(worker.hand.isEmpty());reportAccepted=true;worker.flushResults();assertTrue(worker.hand.isEmpty());}
     @Test void aBrokerRefusalKeepsTheResultPending(){reportAccepted=false;execute();assertEquals(List.of(ready),pending);assertFalse(events.contains("ack-result"));}
     @Test void anotherDaemonCannotClaimPublication(){present=false;assertDoesNotThrow(()->worker.publish(permit));assertEquals(0,publicationClaims);assertEquals(0,publications);}
     @Test void anUnheldUnitCannotClaimPublication(){held=false;worker.publish(permit);assertEquals(0,publicationClaims);assertEquals(0,publications);}

@@ -34,6 +34,7 @@ final class SignInWorkerFixture {
 
     HarnessSignInWorker worker() {
         HarnessSignInWorker worker = new HarnessSignInWorker();
+        worker.hand = new WorkInHand();
         worker.runtime = runtime;
         worker.harnesses = new HarnessRegistry();
         worker.ackSeconds = 5;

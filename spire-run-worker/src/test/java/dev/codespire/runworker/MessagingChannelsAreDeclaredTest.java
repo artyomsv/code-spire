@@ -206,6 +206,12 @@ class MessagingChannelsAreDeclaredTest {
                 "the pool's bound is the operator's setting");
     }
 
+    /** A build that was sent before the group ever saved a place must not be skipped, by this worker or the next one. */
+    @Test
+    void aFirstCommandOfTheBuildLaneIsNotSkipped() {
+        assertTrue(channelBlock(applicationYaml(), WORK_CHANNEL).contains("reset: earliest"));
+    }
+
     /** A question sent while the worker's group was still being assigned must not be skipped. */
     @Test
     void anImageQuestionSentBeforeTheWorkerJoinedIsStillAnswered() {

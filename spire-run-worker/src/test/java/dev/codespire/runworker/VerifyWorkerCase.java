@@ -57,6 +57,7 @@ abstract class VerifyWorkerCase {
         }
         @Override public List<RunVerification.RunWorkVerified> unsent() { return List.copyOf(unsent); }
         @Override public void sent(UUID id) { unsent.removeIf(result -> result.verification().attemptId().equals(id)); }
+        @Override boolean isOpen(UUID id) { return running.containsKey(id) || unsent.stream().anyMatch(result -> result.verification().attemptId().equals(id)); }
         @Override public List<RunCommand.VerifyWork> endable(RuntimeType arm, Set<UUID> inHand) { askedWithout.add(inHand); return List.copyOf(running.values()); }
         /** No check here is silent for so long. The rule itself is proven by LaneOffCheckTest. */
         @Override List<RunCommand.VerifyWork> leftByAll(RuntimeType arm, Set<UUID> inHand) { return List.of(); }
@@ -95,6 +96,7 @@ abstract class VerifyWorkerCase {
 
     @BeforeEach void wire() {
         worker.buildLane = BuildLaneTest.lane("on");
+        worker.hand = new WorkInHand();
         worker.store = store;
         worker.runs = runs;
         worker.stored = new FakeStoredBuilds();

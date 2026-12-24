@@ -71,7 +71,7 @@ ExecuteWorkRun(runId: java.lang.String, execution: dev.codespire.contract.comman
 HoldWorkRun(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding)
 PublishWorkRun(runId: java.lang.String, permit: dev.codespire.contract.work.WorkPublicationPermit, scmCredential: java.lang.String, store: dev.codespire.contract.store.SealedBuildStore)
 SteerRun(runId: java.lang.String, instruction: java.lang.String)
-VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, attemptId: java.util.UUID, head: java.lang.String, commands: java.util.List<java.lang.String>, timeoutSeconds: long, store: dev.codespire.contract.store.SealedBuildStore)
+VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, attemptId: java.util.UUID, head: java.lang.String, commands: java.util.List<java.lang.String>, timeoutSeconds: long, store: dev.codespire.contract.store.SealedBuildStore, expiresAt: java.time.Instant)
 
 # RunResult
 RunCredentialObserved(runId: java.lang.String, observedAt: java.time.Instant, numbers: java.util.Map<java.lang.String, java.lang.Double>)

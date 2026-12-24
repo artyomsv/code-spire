@@ -80,6 +80,8 @@ class FinishedReviewAtStopTest {
 
     private void reviewWith(Runnable beforeTheTeardown) {
         ReviewRunDispatcher lane = new ReviewRunDispatcher();
+        lane.hand = new WorkInHand();
+        lane.owed = DispatcherFixture.owedTo(lane.hand, results);
         lane.claims = claims;
         lane.runtime = runtime;
         lane.launcher = new EndedAgent(beforeTheTeardown);

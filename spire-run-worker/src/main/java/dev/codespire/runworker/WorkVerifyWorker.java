@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunVerification;
+import dev.codespire.contract.work.VerifyWait;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
@@ -11,11 +12,13 @@ import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.secrets.WithoutText;
 import io.quarkus.scheduler.Scheduled;
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -53,7 +56,9 @@ public class WorkVerifyWorker {
     @Inject RunRegistry registry;
     @Inject StoredBuilds stored;
     @Inject RunFailures failures;
+    @Inject WorkInHand hand;
     private final ActiveWork<UUID> active = new ActiveWork<>();
+    private final UnsentChecks answers = new UnsentChecks(this);
 
     public CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.VerifyWork command) {
         if (registry.isStopping()) {
@@ -69,7 +74,10 @@ public class WorkVerifyWorker {
         try {
             isLeft = !delivered(message, command);
         } finally {
-            if (!isLeft) active.leave(command.attemptId());
+            if (!isLeft) {
+                active.leave(command.attemptId());
+                answers.keep(command);
+            }
         }
         if (!isLeft) flush();
         return CompletableFuture.completedFuture(null);
@@ -77,6 +85,11 @@ public class WorkVerifyWorker {
 
     /** @return as {@link #checked} */
     private boolean delivered(Message<RunCommand> message, RunCommand.VerifyWork command) {
+        if (isGivenUp(message, command)) {
+            LOG.warnf("verify %s for %s came too late and is not begun", command.attemptId(), command.runId());
+            message.ack().toCompletableFuture().join();
+            return true;
+        }
         stored.learn(command.runId(), command.store());
         HeldClaim claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
         message.ack().toCompletableFuture().join();
@@ -84,6 +97,13 @@ public class WorkVerifyWorker {
         // A refused check is stored finished with its result, so all that is left is to send it.
         LOG.infof("verify %s for %s was not started (%s)", command.attemptId(), command.runId(), claim.answer());
         return true;
+    }
+
+    /** The orchestrator reports such a check at the same end, so nothing is said here. An older one sends no end: then the record's time counts. */
+    private static boolean isGivenUp(Message<RunCommand> message, RunCommand.VerifyWork command) {
+        return Optional.ofNullable(command.expiresAt()).or(() -> message.getMetadata(IncomingKafkaRecordMetadata.class)
+                .map(record -> record.getTimestamp().plus(VerifyWait.of(command.timeoutSeconds()))))
+                .map(end -> VerifyWait.isOver(end, Instant.now())).orElse(false);
     }
 
     /** @return false when the worker stops: the check is left as it is, and this process's recovery passes it by */
@@ -256,10 +276,7 @@ public class WorkVerifyWorker {
     }
 
     public void flush() {
-        for (RunVerification.RunWorkVerified result : store.unsent()) {
-            if (!reporter.report(result)) return;
-            store.sent(result.verification().attemptId());
-        }
+        answers.send();
     }
 
     /** @return false when a removal is still owed: it failed, or this worker cannot see the held build */

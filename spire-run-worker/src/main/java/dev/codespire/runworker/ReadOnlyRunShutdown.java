@@ -159,9 +159,14 @@ public class ReadOnlyRunShutdown {
         }
     }
 
+    /**
+     * Nothing was pushed. Every run that is open here publishes after its agent or never, and it takes its own answer
+     * before that ({@link RunRegistry#answer}). So a {@code /fix} that the stop cuts may be asked for again.
+     */
     private RunResult.RunFailed stoppedResult(String runId) {
-        return new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
+        RunResult.RunFailed stopped = new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
                 RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of()).withPayer(registry.payerOf(runId).orElse(null));
+        return PushFacts.of(stopped, false);
     }
 
     /** Only once the result is out: the preserved lease and the claim tell the watchdog to remove, not to report. */

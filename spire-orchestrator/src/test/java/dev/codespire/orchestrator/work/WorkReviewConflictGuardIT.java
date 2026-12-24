@@ -105,8 +105,10 @@ class WorkReviewConflictGuardIT extends WorkReviewChecksFixture {
         reported(dispatchedFix(), new StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST-reason")));
         handedAtReview(id, "review_fix_conflict_left", HEAD);
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        String manual = staleManualFix();
         observer.advance(id);
         handedAtReview(id, "review_fix_conflict_already_tried", HEAD);
+        stillWaits(manual);
         assertEquals(1, fixResource.get(id).rounds().size());
     }
 

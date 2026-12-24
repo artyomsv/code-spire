@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
@@ -25,6 +26,8 @@ final class RunExecution {
     private static final Logger LOG = Logger.getLogger(RunExecution.class);
 
     static final CompletionStage<Void> DONE = CompletableFuture.completedFuture(null);
+
+    private static final Runnable NOTHING_MORE = () -> { };
 
     private final RunLane lane;
 
@@ -67,7 +70,7 @@ final class RunExecution {
         boolean claimed = lane.claims().claim(execute.runId(), RunDispatcher.EXECUTE_SLOT);
         ack(message);
         if (claimed) {
-            results.emit(lane.failures().of(execute, RunFailureCause.BAD_COMMAND.name(), refusal));
+            say(lane.failures().of(execute, RunFailureCause.BAD_COMMAND.name(), refusal), NOTHING_MORE);
         }
         return DONE;
     }
@@ -101,9 +104,28 @@ final class RunExecution {
         return false;
     }
 
+    /** Nothing was made for the run, and only the result can say so: its start is a message that can be lost. */
     private boolean refuse(RunCommand.ExecuteRun execute, RunFailureCause cause, String detail) {
-        results.emit(lane.failures().of(execute, cause.name(), detail));
+        say(lane.failures().of(execute, cause.name(), detail).withFacts(RunFailureFacts.BEFORE_START), NOTHING_MORE);
         return true;
+    }
+
+    /**
+     * Says a run's last result. One that the broker does not take is sent again ({@link OwedResults}), but not when the
+     * worker stops: then its unit and its lease tell the next worker of the run.
+     *
+     * @param whenTaken runs once the result is out, now or later
+     * @return whether it is out
+     */
+    private boolean say(RunResult result, Runnable whenTaken) {
+        if (results.emit(result)) {
+            whenTaken.run();
+            return true;
+        }
+        if (!lane.registry().isStopping()) {
+            lane.owed().keep(result, whenTaken);
+        }
+        return false;
     }
 
     private void run(RunCommand.ExecuteRun execute, Function<RunObserver, RunResult> launch) {
@@ -184,11 +206,8 @@ final class RunExecution {
      * @return whether it is out
      */
     private boolean publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
-        boolean published = results.emit(asCancellationIfCancelled(execute, result).withPayer(execute.payer()));
-        if (published && !keeper.unitExisted()) {
-            closeReport(execute.runId());
-        }
-        return published;
+        Runnable whenTaken = keeper.unitExisted() ? NOTHING_MORE : () -> closeReport(execute.runId());
+        return say(asCancellationIfCancelled(execute, result).withPayer(execute.payer()), whenTaken);
     }
 
     /**

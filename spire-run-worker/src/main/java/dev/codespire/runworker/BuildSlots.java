@@ -35,6 +35,9 @@ public class BuildSlots {
     @Inject
     BuildLane buildLane;
 
+    @Inject
+    WorkInHand hand;
+
     /** Before the messaging channels start, so a worker with a wrong number takes no run. */
     void check(@Observes @Priority(BEFORE_THE_CHANNELS) StartupEvent event) {
         LOG.info(announcement());
@@ -47,9 +50,9 @@ public class BuildSlots {
                         : "none for factory runs (" + BuildLane.VARIABLE + " is off)");
     }
 
-    /** How many factory runs this worker takes at once: none with its build lane off. */
+    /** How many factory runs this worker takes at once: none with its build lane off, and none in a drain. */
     int offered() {
-        return buildLane.isOn() ? slotsOf(setting) : 0;
+        return buildLane.isOn() && !hand.isDraining() ? slotsOf(setting) : 0;
     }
 
     /** @throws IllegalStateException for anything but a whole number of at least 1, which refuses startup */

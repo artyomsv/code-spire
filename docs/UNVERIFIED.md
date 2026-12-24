@@ -33,6 +33,67 @@ evidence would settle it**.
 
 ---
 
+## A run worker that drains (2026-12-24, artyomsv/code-spire#678)
+
+**The claim.** A run worker that is asked to drain takes no new work, finishes what it has and says when it is done. A command that it did not take goes
+to the next worker.
+
+**What tests show.** `LeaveGroupTest` holds the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and four
+more drain a whole worker on a real broker and a real database with a stand-in runtime. `DrainScriptTest` runs the script against the worker's own code for
+the files, `DrainRequestRacesTest` has one test for each race between callers and worker, and `PrivateDrainDirectoryTest` one for each way in which another user
+could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored cancels, against a stand-in for the broker.
+
+**What is open.**
+- **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a whole worker, and no CI job runs the worker as a container or a pod.
+- **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
+  fails.
+- **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record
+  since the channel got its partition arrives in the last read. The worker leaves the channels that it closed itself out of its liveness, so the probe of a pod does not
+  restart it. It does that with an internal hook of Quarkus. `LivenessAfterALeaveTest` holds it with failures that the test makes. The real break is not reproduced.
+- **A commit in that same second can be lost.** The next worker then gets a command again that was acked, and its claim refuses it.
+- **The cancel of a seat sign-in in a drain is not read** until the next worker starts. The drain waits for that sign-in: a person has 14 minutes at most to
+  approve it, and the result and the clean-up come after that.
+- **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
+  after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
+- **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled and reported as failed, and only when that review fix really starts. A worker that drains keeps that cancel for the next one.
+  The end of the `/fix`, its cancel and the review fix are stored in one transaction, and the review fix is not sent before the broker has the cancel. It then goes with a later pass of the queue, so
+  about 5 seconds after the cancel.
+- **A cancel that was asked for while no worker was up** is stored (`run_cancel`) and sent again: every 30 seconds for a day, and soon after the run is told as started. That last one is sent by another thread. It can come later by the
+  one send that is under way, about 10 seconds when the broker does not answer. The first
+  worker that joins may begin the run before it reads the cancel, so a sandbox can exist for a moment and its agent can make a first model call. A run that ends before the cancel
+  arrives keeps its result, and a `/fix` that is so short can push. When a withdrawn `/fix` pushed, the review fix is not sent: the item is handed over
+  (`review_fix_manual_fix_pushed`) with nothing spent. One case is left: the `/fix` starts after the review fix was sent. The forge then refuses the later push. No test runs
+  this with a real broker and two workers.
+- **Other cancels are not in that table.** The hold of a work item (Stop, Take over) has a repeat of its own. The cancel of a review run (a new push, a closed pull request) is sent once, as before:
+  when no worker is up, the old review still runs and is charged, and its result is not posted.
+- **A check that was sent just as the drain began,** and that waits longer than its own time limit plus 15 minutes, is reported as `verify_could_not_run`. A person must
+  then answer its gate. The next worker does not begin the old check: the end is stored once, by the clock of the database, and is sent with the check.
+  The orchestrator and the worker each compare it with their own clock, so clocks that are far apart still move it. An older orchestrator sends no end, and the worker then
+  counts from the time of the message. A run worker of an older version still runs the check.
+- **A drain while the broker is away** waits for each result that this worker still has to send, until the time of the caller is over. The stop then comes. The next worker sends the stored
+  results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again every 5 seconds, so the stop loses it, and the
+  worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
+  result back, but it keeps a drain open until the time of the caller is over. No test runs this with a real broker that goes away.
+- **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
+- **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
+- **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
+  that got its answer too late.
+- **A drained worker is only a moment.** The answer is true when it is written: nothing can begin in that moment. The script reads it within about a second. A permit that comes
+  after the answer is taken and may be cut by the stop, as before. A new call of `spire-drain` then waits for that publication.
+- **A call as another user.** The requests are in `/tmp/spire-drain`, which only the worker's user can enter, so the script refuses every other caller, root too, with exit code 2. The guide's
+  commands use the worker's own user. Another user of the container who makes that directory first can stop the drain from working, not start one: the worker then says in its log
+  that it cannot be drained.
+- **The drain does not wait for the clean-up after a dead worker.** Every worker ends the silent checks and the unfinished builds of a dead one, also in a drain, and that is not
+  in hand. A stop in the middle of it loses no work. An unfinished build is ended by the next pass of a worker of its arm. A check that was just taken over has a new sign of life, so when
+  the stop cannot give it back, a worker with the build lane on ends it after 10 minutes, and one with the lane off after 2 hours. A run of a dead worker can lose its
+  report when the process ends between the claim of that report and the answer of the broker. All of this comes from reading the code.
+- **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
+  a worker topic must allow it. No test holds this rule.
+
+**What would settle it.** A drain on Docker with a build, a check and a review at work, then the update.
+
+---
+
 ## Finished builds in a store, step 4: Docker (2026-12-24, artyomsv/code-spire#675)
 
 **The claim.** On Docker, with S3 selected, a finished build is sent to the bucket. When the bucket is known to have the whole build, nothing of it stays on the host. A check, the next build and the
@@ -566,13 +627,10 @@ a restarted, a stopped and a dead worker did what the claim says.
 - **A check gives its slot back before the next plan step is in the line.** Its result is stored first, and the row of the next step
   comes after the tracker and the forge were read. A pass in between can give the slot to a new build of another item, and the
   plan then waits for that build. Nothing is lost. Found by reading; it is not repaired and no test holds it.
-- **The first commands to a new run worker can be skipped.** `run-commands-in` starts at `latest`. So on a partition where its group
-  never committed an offset, mainly on a new installation, it does not read what was sent before it got that partition. Work can
-  be sent so early in two ways: before any worker has reported, because then nothing holds it back, and right after the first
-  report, which a worker sends at its start without waiting for its partitions. A skipped run stays `queued` and counts against
-  the slots until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed (90 minutes by default). A skipped check ends as
-  `verify_could_not_run` after its time limit and 15 minutes more. v0.4.0 has the same setting. Found by reading, not reproduced. A change to `earliest` needs care: it
-  would also run old commands that no worker ever took.
+- **The first commands to a new run worker were skipped up to v0.5.0;** repaired with artyomsv/code-spire#678 (`DrainBeforeTheFirstCommandTest`). `run-commands-in` reads from
+  the start of the topic when its group has no saved place, on a new installation or after a place that expired. It then reads every command that the broker still
+  holds. One that ran is refused by its claim, one whose cancel or hold a worker read by that record, and an old check by its age. What is left is a command that no worker took, such as an old
+  `/fix` or a manual run: it runs now, late, also when it was cancelled while no worker was up. A build of an item that was stopped meanwhile costs its run and is never published.
 - **A rolling restart of the run worker.** The old and the new worker count together until the old one reports 0; 1.3 s were seen.
   A pass in that time can send as many runs too many as the old worker had slots. They wait in Kafka. It is not repaired: the
   orchestrator cannot tell a replacement from a second worker.
@@ -670,7 +728,8 @@ fake runtime, and by two held builds at once on kind. **Live-proven 2026-12-22 w
 guide gives, and on the home cluster. A build waited for a slot, a cancel freed one, and a review started beside three builds.
 
 **What is open.**
-- **No stop under a live build.** No worker was stopped or restarted while a build ran. More than three slots were not
+- **No stop under a live build.** No worker was stopped or restarted while a build ran. A drain (artyomsv/code-spire#678) lets the builds end first, and
+  is not live-proven either. More than three slots were not
   tried.
 - **What a real arm does with the interrupt.** The fake runtime answers as a kill does. A real one acts inside its own
   wait before the worker's guard is asked: Docker stops an agent whose wait was interrupted and removes the container of an
@@ -728,7 +787,7 @@ speed yet: the topic has one partition, and nobody ran two of them live.
 answer of the database is a stand-in.
 
 **What is open.**
-- **Two workers never ran live,** not on Kubernetes and not on Docker, and not with two real processes.
+- **Two workers never ran live,** not on Kubernetes and not on Docker, and not with two real processes. A worker that drains beside a new one is such a case too.
 - **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it makes anything, before each start and at each look
   at a pod, and it removes only what is its own. When it freezes between an answer and the next call, it can still make objects of a check that another
   worker has ended by then: a claim, a policy, a Secret with the forge credential and a pod that cannot start, or a volume and a container that is not
@@ -1279,7 +1338,7 @@ API, a missing image, a push during a review and three reviews at once.
 - **The broker during shutdown.** It took one result one second after the stop. If the messaging channel closes first,
   the report fails, the unit and its lease stay, and the watchdog reports the run later.
 - **A review still being created when the worker stops, with the broker away, is lost.** Its unit is removed and its report
-  is not taken, so nothing names the run. The same holds for any result the broker refuses.
+  is not taken, so nothing names the run. Without a stop, a refused result is kept and sent again every 5 seconds (artyomsv/code-spire#678).
 - **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) is proven against fakes only
   (ShutdownBudgetTest, RunWorkerStopGraceTest). The whole stop now ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (45 s): it
   sends every report before it waits for any, and each wait, the wait for a run's own report too, gets only the time
