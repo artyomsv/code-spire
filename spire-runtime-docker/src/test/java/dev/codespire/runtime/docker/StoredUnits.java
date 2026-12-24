@@ -73,11 +73,19 @@ final class StoredUnits {
     }
 
     RunHandle started(String suffix, String agentScript) {
+        return started(suffix, agentScript, "true");
+    }
+
+    RunHandle started(String suffix, String agentScript, String publisherScript) {
+        return runtime.createHeld(unit(suffix, agentScript, publisherScript), KEY);
+    }
+
+    RunUnitSpec unit(String suffix, String agentScript, String publisherScript) {
         List<Mount> both = List.of(Mount.writable("ws", "/workspace"), Mount.writable("handoff", "/handoff"));
-        return runtime.createHeld(new RunUnitSpec(named(suffix), part("true", both), part(agentScript, both),
-                new ContainerSpec(image(), List.of("sh", "-c", "true"), Map.of("SPIRE_PUSH_SECRET", FORGE_SECRET),
+        return new RunUnitSpec(named(suffix), part("true", both), part(agentScript, both),
+                new ContainerSpec(image(), List.of("sh", "-c", publisherScript), Map.of("SPIRE_PUSH_SECRET", FORGE_SECRET),
                         List.of(Mount.readOnly("handoff", "/handoff"))),
-                EnterpriseEnvironment.NONE, EgressPolicy.OFF, 64L << 20, 500_000_000L, 16L << 20, Duration.ofSeconds(30)), KEY);
+                EnterpriseEnvironment.NONE, EgressPolicy.OFF, 64L << 20, 500_000_000L, 16L << 20, Duration.ofSeconds(30));
     }
 
     static ContainerSpec part(String script, List<Mount> mounts) {

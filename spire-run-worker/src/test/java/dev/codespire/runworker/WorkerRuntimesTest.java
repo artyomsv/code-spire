@@ -128,6 +128,18 @@ class WorkerRuntimesTest {
         assertEquals("TEST-runs", ((KubernetesRunRuntime) runtime).config().namespace());
     }
 
+    /** Its anchor stays and carries the mark, so nothing of a publication on Docker may change it. */
+    @Test
+    void kubernetesKeepsItsUnitAndItsTimesForAStoredBuild() {
+        PublicationRuntime runtime = (PublicationRuntime) with(Optional.empty()).select("kubernetes",
+                WorkerRuntimesTest::unusedClient, () -> clusterConfig("TEST-runs"));
+
+        assertTrue(runtime.unitOutlivesItsWork());
+        assertEquals(runtime.publishWindow(), runtime.storedPublishWindow());
+        assertEquals(runtime.unitHoldWindow(), runtime.fetchWindow());
+        assertEquals(Duration.ZERO, runtime.keepWindow());
+    }
+
     @Test
     void anUnsetOrUnknownRuntimeRefusesStartupNamingTheVariable() {
         for (String name : new String[] {null, "", "TEST-podman"}) {

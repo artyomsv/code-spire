@@ -95,6 +95,19 @@ class StoredWorkTest {
         assertEquals(0, base.builds.asked);
     }
 
+    /** A publisher cannot use such a disk, so the store decides. */
+    @Test
+    void aBuildThatIsNotWholeOnTheDiskWaitsForItsStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.onDisk = true;
+        base.runtime.isCut = true;
+
+        base.worker.publish(base.permit);
+
+        assertEquals(0, base.publications);
+        assertEquals("ready", base.state);
+    }
+
     @Test
     void theNextPermitPublishesAndMayBringNewerKeys() {
         base.builds.answer = StoreAnswer.NO_ANSWER;
