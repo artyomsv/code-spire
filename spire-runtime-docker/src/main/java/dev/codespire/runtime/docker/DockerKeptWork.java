@@ -193,7 +193,7 @@ final class DockerKeptWork {
                 .withBinds(binds)
                 .withMemory(first.getMemory())
                 .withNanoCPUs(first.getNanoCPUs())
-                .withPidsLimit(DockerRunRuntime.PIDS_LIMIT)
+                .withPidsLimit(TaskLimits.STANDARD)
                 .withSecurityOpts(List.of("no-new-privileges"))
                 .withCapDrop(Capability.ALL)
                 .withAutoRemove(false);

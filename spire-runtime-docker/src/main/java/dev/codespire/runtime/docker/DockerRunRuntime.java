@@ -119,9 +119,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
     /** Grace between SIGTERM and SIGKILL when the drain window elapses. */
     private static final int STOP_GRACE_SECONDS = 5;
 
-    /** A fork bomb in an unconfined container exhausts the HOST pid_max, not just its own. */
-    static final long PIDS_LIMIT = 512;
-
     /** The one writable path every image has whatever it mounts. */
     static final String TMPFS_MOUNT = "/tmp";
 
@@ -170,6 +167,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
      */
     private final RegistryCredential registry;
 
+    private final long agentTaskLimit;
+
     /** The image a unit's egress proxy runs, built from deploy/egress unless the deployment names another. */
     public static final String DEFAULT_EGRESS_IMAGE = "spire-egress-proxy:latest";
 
@@ -185,7 +184,13 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     public DockerRunRuntime(RegistryCredential registry, String egressImage) {
+        this(registry, egressImage, TaskLimits.STANDARD);
+    }
+
+    /** @param agentTaskLimit how many processes and threads an agent or a check command may have */
+    public DockerRunRuntime(RegistryCredential registry, String egressImage, long agentTaskLimit) {
         this.registry = registry;
+        this.agentTaskLimit = agentTaskLimit;
         DefaultDockerClientConfig config = DefaultDockerClientConfig.createDefaultConfigBuilder().build();
         DockerHttpClient http = new ApacheDockerHttpClient.Builder()
                 .dockerHost(config.getDockerHost())
@@ -198,6 +203,10 @@ public final class DockerRunRuntime implements PublicationRuntime {
 
     DockerClient client() {
         return client;
+    }
+
+    public long agentTaskLimit() {
+        return agentTaskLimit;
     }
 
     @Override
@@ -531,7 +540,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .withNanoCPUs(spec.nanoCpus())
                 // Memory and CPU alone do not bound an unconfined agent. A fork bomb exhausts the
                 // host pid_max; a privilege escalation or a raw socket is available by default.
-                .withPidsLimit(PIDS_LIMIT)
+                .withPidsLimit(container == spec.agent() ? agentTaskLimit : TaskLimits.STANDARD)
                 .withSecurityOpts(List.of("no-new-privileges"))
                 .withCapDrop(Capability.ALL)
                 // salvage() must be able to read the exit code, and an auto-removed container has

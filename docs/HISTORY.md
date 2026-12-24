@@ -4907,6 +4907,8 @@ the repository's build setup: harness, model, thinking level, agent image and pa
   for that task. To go back to an older orchestrator, first let the tickets prepared with an agent image end.
 - An agent behind the run's egress or web proxy now has `JAVA_TOOL_OPTIONS`. A repository whose own scripts read that variable sees a new value.
 - The chart refuses `SPIRE_RUN_AGENT_CPU_MILLIS` and `SPIRE_RUN_AGENT_MEMORY_MIB` in `runWorker.extraEnv`; set `runWorker.runs.limits`.
+- On Docker set `SPIRE_RUN_AGENT_MAX_TASKS` to 4096 for Java builds. An agent and a check command have 512 processes and threads without it, as
+  before, and the first live build on this repository ran out of them (`unable to create native thread`).
 - Migration V171 only adds an empty column. The numbers V165 to V168, V170, V173, V176 and V177 may be missing: they were kept for other changes.
 
 **The active time of a build on Kubernetes is shorter now,** also with Disk selected: the start and the work of its gate pod no longer count. So

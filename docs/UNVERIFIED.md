@@ -180,13 +180,14 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
 `RunUnitSpecTest`). The limits reach the units and the chart's quota (`AgentLimitsTest`, `render.sh`).
 
 **Not proven.**
-- **The acceptance run was not done.** No ticket on this repository was built with this image, and no fast tier was green in a run. It needs a
-  deployment, a model and a person who approves. **Evidence:** an acceptance record with the ticket, the check commands and their output.
-- **The image.** When this was written, no machine had built it. CI builds it for both architectures and reads the model list from it, but nothing starts
-  Gradle or Maven in it. `ApkUpgradeIsNotCachedTest` reads the Dockerfile as one text, so it would not see a stage that loses its upgrade.
-- **The host lists** in deploy/README.md are from memory of the two tools, not from a run. The Sites list of one real run settles them.
-- **Maven behind the proxy.** Its own HTTP client may not read `http.proxyHost`. Gradle is documented to read it; neither was run here.
-- **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`, not measured. No run used raised limits.
+- **No green fast tier in a factory run yet.** On 2026-12-24 a local Docker stack built artyomsv/code-spire#742 with this image. The agent
+  compiled the repository and passed `:spire-arch:test`; its check `testFast` failed, because 512 threads were too few and one test asked the
+  proxy of the run. With both repaired, `testFast` was green in the image by hand (8 GiB, 4 CPUs, a peak of 555 threads, a proxy that opens only the
+  hosts of deploy/README.md). **Evidence:** an acceptance record with a ticket whose own check is green.
+- **The image.** Gradle ran in it on amd64 only. Maven did not run in it, and nothing ran on arm64. `ApkUpgradeIsNotCachedTest` reads the Dockerfile as one text, so it would not see a stage that loses its upgrade.
+- **The host lists.** The Gradle hosts were enough for this repository in one run. The Maven hosts are from memory of the tool.
+- **Maven behind the proxy.** Its own HTTP client may not read `http.proxyHost`. Gradle does.
+- **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`. The run used 8 GiB, and the agent's container was seen at 2.3 GiB; 4 GiB was not tried.
 - **Two images with different models.** The form, the save and the preparation read the list of the chosen image. This is tested with stand-in
   lists; no two real images with different lists were used.
 - **A corporate CA**, or a corporate proxy used with no proxy of the run between, does not reach a JVM, and nothing tells the operator

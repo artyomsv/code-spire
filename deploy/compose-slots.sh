@@ -11,29 +11,29 @@ FAILED=0
 ENV_FILE="$(mktemp)"
 trap 'rm -f "$ENV_FILE"' EXIT
 # A shell's own value would win over the env file.
-unset SPIRE_RUN_REVIEW_CONCURRENCY SPIRE_RUN_BUILD_CONCURRENCY SPIRE_RUN_AGENT_MEMORY_MIB SPIRE_RUN_AGENT_CPU_MILLIS
+unset SPIRE_RUN_REVIEW_CONCURRENCY SPIRE_RUN_BUILD_CONCURRENCY SPIRE_RUN_AGENT_MEMORY_MIB SPIRE_RUN_AGENT_CPU_MILLIS SPIRE_RUN_AGENT_MAX_TASKS
 
-# The run worker's "<reviews>/<builds>/<memory MiB>/<CPU millicores>" as Compose renders them.
+# The run worker's "<reviews>/<builds>/<memory MiB>/<CPU millicores>/<threads>" as Compose renders them.
 slots() {   # slots <compose file>
     docker compose -f "$DEPLOY/$1" --env-file "$ENV_FILE" --profile factory config --format json \
-        | jq -r '.services["run-worker"].environment | "\(.SPIRE_RUN_REVIEW_CONCURRENCY)/\(.SPIRE_RUN_BUILD_CONCURRENCY)/\(.SPIRE_RUN_AGENT_MEMORY_MIB)/\(.SPIRE_RUN_AGENT_CPU_MILLIS)"'
+        | jq -r '.services["run-worker"].environment | "\(.SPIRE_RUN_REVIEW_CONCURRENCY)/\(.SPIRE_RUN_BUILD_CONCURRENCY)/\(.SPIRE_RUN_AGENT_MEMORY_MIB)/\(.SPIRE_RUN_AGENT_CPU_MILLIS)/\(.SPIRE_RUN_AGENT_MAX_TASKS)"'
 }
 
-expect() {   # expect <compose file> <what> <reviews>/<builds>/<memory>/<cpu>
+expect() {   # expect <compose file> <what> <reviews>/<builds>/<memory>/<cpu>/<threads>
     local got
     got="$(slots "$1")" || got="no render"
     if [ "$got" = "$3" ]; then
-        printf '  PASS  %s: %s is %s (reviews/builds/MiB/millicores)\n' "$1" "$2" "$got"
+        printf '  PASS  %s: %s is %s (reviews/builds/MiB/millicores/threads)\n' "$1" "$2" "$got"
     else
-        printf '  FAIL  %s: %s is %s (reviews/builds/MiB/millicores), expected %s\n' "$1" "$2" "$got" "$3"
+        printf '  FAIL  %s: %s is %s (reviews/builds/MiB/millicores/threads), expected %s\n' "$1" "$2" "$got" "$3"
         FAILED=1
     fi
 }
 
 for file in compose.yml compose.ghcr.yml; do
     cat "$DEPLOY/.env.example" > "$ENV_FILE"
-    expect "$file" "the default" 2/1/4096/2000
-    printf '\nSPIRE_RUN_REVIEW_CONCURRENCY=3\nSPIRE_RUN_BUILD_CONCURRENCY=4\nSPIRE_RUN_AGENT_MEMORY_MIB=8192\nSPIRE_RUN_AGENT_CPU_MILLIS=4000\n' >> "$ENV_FILE"
-    expect "$file" "a number set in the env file" 3/4/8192/4000
+    expect "$file" "the default" 2/1/4096/2000/512
+    printf '\nSPIRE_RUN_REVIEW_CONCURRENCY=3\nSPIRE_RUN_BUILD_CONCURRENCY=4\nSPIRE_RUN_AGENT_MEMORY_MIB=8192\nSPIRE_RUN_AGENT_CPU_MILLIS=4000\nSPIRE_RUN_AGENT_MAX_TASKS=2048\n' >> "$ENV_FILE"
+    expect "$file" "a number set in the env file" 3/4/8192/4000/2048
 done
 exit "$FAILED"

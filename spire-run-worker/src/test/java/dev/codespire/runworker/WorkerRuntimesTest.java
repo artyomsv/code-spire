@@ -55,6 +55,14 @@ class WorkerRuntimesTest {
     }
 
     @Test
+    void theConfiguredTaskLimitReachesTheRuntime() {
+        WorkerRuntimes runtimes = with(Optional.empty());
+        runtimes.limits.maxTasks = 1000;
+
+        assertEquals(1000L, ((DockerRunRuntime) docker(runtimes)).agentTaskLimit());
+    }
+
+    @Test
     void theConfiguredRegistryCredentialReachesTheRuntimeThatPulls() {
         RegistryCredential configured =
                 new RegistryCredential("registry.acme.example", "spire", "TEST-registry-secret");
