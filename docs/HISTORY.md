@@ -4906,7 +4906,9 @@ replies be sent first: an older one treats a waiting `reply` row as a phase comm
 
 **A failed run now has its facts in parts** (V175, artyomsv/code-spire#626). No order of the update loses a failure: an
 older worker sends no parts, and the page shows the title and the joined detail. Update the publisher image with the run
-worker, or a failed run on Docker that made no commit says "not known" instead of "nothing was pushed".
+worker, or a failed run says "not known" instead of "nothing was pushed" when it made no commit on Docker or when its
+publisher failed. Update the orchestrator with the dashboard: an older one refuses the review page's question for its
+newest run, and the page then shows no run.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
@@ -5087,4 +5089,8 @@ from each and adds whether anything was pushed, and `RunFailed.facts` carries th
 The run page and the review page share one body: a title, the vendor's words with a safe link, identifiers to copy, and a
 line on what was pushed and charged. Failure texts of a review or a reply on a harness use the same titles. Traps: a
 publisher beside its agent said nothing when there was no commit, so silence had to be told apart from a lost log; and a
-push whose connection failed may have arrived, so it is "not known". Open points are in [UNVERIFIED.md](UNVERIFIED.md).
+push whose connection failed may have arrived, so it is "not known". A publisher that failed on its second bundle had
+pushed the first, so its `failed` line now says `pushedBefore`. A vendor's message holds more than the run's own
+credentials, so its shapes are looked for too, before any cut. A seat with a line that has no amount is "not known" and
+not "no tokens were billed". Twenty replies in a review once hid its run, so the runs list now takes several kinds. Open
+points are in [UNVERIFIED.md](UNVERIFIED.md).

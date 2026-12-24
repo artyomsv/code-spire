@@ -366,18 +366,23 @@ comment on an item at work and on one that is `not_eligible`, and see that nothi
 the request to copy, and one line that says what was pushed and charged, or that it is not known.
 
 **What tests hold it.** The parts of a Codex and a Claude Code failure from written event lines (`CodexOutcomesTest`,
-`ClaudeCodeAdapterTest`), the scrub and the bounds (`RunFailureFactsTest` in the contract and in the run worker), the stored
-column and an old row (`RunDetailReadTest`, `RunFailureTest`), and the page (`RunFailure.test.tsx`).
+`ClaudeCodeReportedTest`), the scrub and the bounds (`FailureTextTest`, and `RunFailureFactsTest` in the contract and in the
+run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), the stored column and an old row
+(`RunFailureDetailTest`, `RunFailureTest`), and the page (`RunFailure.test.tsx`).
 
 **What is open.**
 - Nothing ran live. No real vendor error went through the new fields, and no person looked at the page in a browser.
 - The Claude Code parts come from its `result` line as the tests write it. Which text a real vendor error puts there is not measured.
-- "Nothing was pushed" for a run that ended without a commit on Docker needs the publisher image of this version. An older
-  one says nothing, and the page says "not known".
-- The harness modules cut a line before the run worker looks for credentials in it, as before. A credential that such a cut
-  goes through is found by no scrub. The message is cut much shorter after the scrub, which hides that place for it, but the
-  joined detail keeps it.
-- A `/fix` whose run was started and failed later still says nothing in its thread; only a refused one does.
+- "Nothing was pushed" for a run that ended without a commit on Docker, or whose publisher failed, needs the publisher image
+  of this version. An older one does not say it, and the page says "not known".
+- The code and the message are scrubbed whole and cut after that. The joined detail of a Codex failure is still cut to
+  400 characters before the scrub, so the first part of a credential that this cut goes through can stay in it.
+- The shapes of a credential in `FailureText` are best effort. They were written from the known prefixes of vendors, and a
+  short secret of an unknown shape in a vendor's message is not found.
+- The link to Settings → AI providers for a vendor's refusal is chosen by words in its code. Which codes real vendors send
+  is not measured, and an unknown one shows no link.
+- A `/fix` answers nothing in its thread when it is refused and when its run fails. A refusal is an entry on the review's
+  timeline, and a failed run is on the runs list.
 
 **What would settle it.** One run on a refused or restricted account, on each harness, and a look at both pages.
 
