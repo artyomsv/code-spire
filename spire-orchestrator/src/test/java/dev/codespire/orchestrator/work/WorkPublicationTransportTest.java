@@ -14,7 +14,7 @@ class WorkPublicationTransportTest {
     final List<RunCommand> commands=new ArrayList<>();
     IllegalStateException failure;
     WorkPublicationTransportTest(){transport.emitter=new RunCommandEmitter(){
-        @Override public void dispatch(RunCommand command){throw new AssertionError("Publication must use control, never paid execution");}
+        @Override public void dispatch(RunCommand command, RunTarget target){throw new AssertionError("Publication must use control, never paid execution");}
         @Override public void control(RunCommand command){commands.add(command);if(failure!=null)throw failure;}
     };}
     RunCommand.PublishWorkRun permit(){return new RunCommand.PublishWorkRun("TEST-run",new WorkPublicationPermit(new WorkRunBinding("TEST-item",1,UUID.randomUUID(),"a".repeat(64)),

@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
+import dev.codespire.orchestrator.work.RunPlacement;
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +13,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -39,11 +41,14 @@ class RunLaunchTest {
     /** What the emitter does when asked. Null means it succeeds. */
     private IllegalStateException publishFault;
 
+    private static final RunTarget PLACED = new RunTarget("TEST-worker", 3);
+
     private RunLaunch launch() {
         RunLaunch launch = new RunLaunch();
         launch.emitter = new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
+                assertSame(PLACED, target, "the worker that was chosen and written down");
                 published.add(command.runId());
                 if (publishFault != null) {
                     throw publishFault;
@@ -55,6 +60,12 @@ class RunLaunchTest {
             @Override
             public void control(RunCommand command) {
                 throw new AssertionError("a dispatch must not travel on the control topic");
+            }
+        };
+        launch.placement = new RunPlacement() {
+            @Override
+            public RunTarget place(String runId) {
+                return PLACED;
             }
         };
         launch.projection = new FactoryRunProjection() {

@@ -46,8 +46,14 @@ public class RunCommandEmitter {
     @Channel("review-runs-out")
     Emitter<RunCommand> reviews;
 
-    public void dispatch(RunCommand command) {
-        KafkaSends.sendAndAwait(commands, command.runId(), command,
+    /**
+     * The build lane. The producer is not asked first whether it knows the partition: a send to one above the number it knows
+     * makes it ask the broker again.
+     *
+     * @param target the worker that has room, or {@link RunTarget#BY_KEY}
+     */
+    public void dispatch(RunCommand command, RunTarget target) {
+        KafkaSends.sendAndAwait(commands, new KafkaSends.Address(command.runId(), target.partition()), command,
                 "run command " + command.getClass().getSimpleName() + " for " + command.runId());
     }
 

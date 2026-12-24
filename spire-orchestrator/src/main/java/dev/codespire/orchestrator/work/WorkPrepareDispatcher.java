@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.contract.work.WorkItemEvent;
@@ -8,6 +9,7 @@ import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.factory.WorkDraftAssembly;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -54,6 +56,9 @@ public class WorkPrepareDispatcher {
     /** What a claim works from: its turn, the effect row, the authority observed, and the remote reads. */
     private record Claim(FactoryTurn turn, WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
 
+    /** A claimed run and the worker it goes to, as the claim wrote it down. */
+    private record Claimed(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {}
+
     /** @return whether the run holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the run may go and no slot is free for it */
     public boolean dispatch(FactoryTurn turn) {
@@ -63,10 +68,10 @@ public class WorkPrepareDispatcher {
         WorkItemEvent read = store.load(effect.itemId());
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
-        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(turn, effect, observed, remote)));
-        if (prepared == null) return false;
+        Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(turn, effect, observed, remote)));
+        if (claimed == null) return false;
         RunLaunch.Outcome outcome;
-        try { outcome = transport.dispatch(prepared.command()); }
+        try { outcome = transport.dispatch(claimed.command(), claimed.target()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Draft dispatch outcome is unknown", unknown)); }
         String state = switch (outcome) {
             case RunLaunch.Dispatched ignored -> "sent";
@@ -83,7 +88,7 @@ public class WorkPrepareDispatcher {
         return !"pending".equals(state);
     }
 
-    private WorkDraftAssembly.Prepared claim(Claim claim) {
+    private Claimed claim(Claim claim) {
         UUID attempt = claim.effect().attempt();
         try (Connection c = dataSource.getConnection()) {
             if (!transitions.current(c, claim.observed())) return null;
@@ -98,10 +103,21 @@ public class WorkPrepareDispatcher {
             if (defaults.get(c, item.repositoryId(), false).revision() != claim.remote().setup().revision()) return null;
             if (setupChangedSinceSpecification(claim, item)) { stop(c, history, new Stop(attempt, "draft_setup_changed")); return null; }
             // After the refusals and the deferral, so that those need no free slot.
-            slots.requireFree(c, claim.turn());
-            return claimed(c, claim, item);
+            RunTarget target = slots.requireFree(c, claim.turn());
+            WorkDraftAssembly.Prepared prepared = claimed(c, claim, item);
+            if (prepared == null) return null;
+            sentTo(c, prepared.command().runId(), target);
+            return new Claimed(prepared.command(), target);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist the draft dispatch", failure); }
+    }
+
+    /** In the claim's transaction: the next claim counts the run against this worker. */
+    private static void sentTo(Connection c, String runId, RunTarget target) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET dispatched_to=? WHERE run_id=?")) {
+            ps.setString(1, target.workerId()); ps.setString(2, runId);
+            ps.executeUpdate();
+        }
     }
 
     /** The row is still pending and the item still runs this attempt; a stale row is refused, never dispatched. */
