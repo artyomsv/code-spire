@@ -1146,17 +1146,17 @@ agent_limits() {   # agent_limits <helm args...>
         "$(env_value "$out" spire-run-worker SPIRE_RUN_AGENT_MEMORY_MIB)"
 }
 
-# The agent images with a toolchain: one string in the ConfigMap, which the orchestrator reads.
+# The agent images with a toolchain: one string in the orchestrator's pod template. It is the value and not a reference to
+# the ConfigMap, because only a changed pod template restarts the pod.
 toolchains_of() {   # toolchains_of <rendered>
-    object "$1" ConfigMap spire-config | sed -n 's/^  SPIRE_FACTORY_TOOLCHAIN_IMAGES: //p'
+    env_value "$1" spire-orchestrator SPIRE_FACTORY_TOOLCHAIN_IMAGES
 }
 
 check_toolchain_images() {
     local out got
     out="$(run_on --set image.tag=1.2.3)"
     got="$(toolchains_of "$out")"
-    if [ "$got" = '"codex/java25=ghcr.io/artyomsv/spire-agent-codex-java25:1.2.3"' ] \
-        && deployment "$out" spire-orchestrator | matches 'name: SPIRE_FACTORY_TOOLCHAIN_IMAGES'; then
+    if [ "$got" = 'codex/java25=ghcr.io/artyomsv/spire-agent-codex-java25:1.2.3' ]; then
         pass "with the run worker a toolchain image with no value is the registry's at the chart's tag"
     else
         fail "the toolchain images are '$got' with the run worker on, expected the registry's image at 1.2.3 on the orchestrator"
@@ -1164,7 +1164,7 @@ check_toolchain_images() {
     absent "$out" spire-run-worker SPIRE_FACTORY_TOOLCHAIN_IMAGES
     got="$(toolchains_of "$(run_on --set factory.toolchainImages.codex.java25=null \
         --set factory.toolchainImages.test-harness.test-x=TEST-registry/test-agent:1)")"
-    if [ "$got" = '"test_harness/test-x=TEST-registry/test-agent:1"' ]; then
+    if [ "$got" = 'test_harness/test-x=TEST-registry/test-agent:1' ]; then
         pass "a toolchain image that is set is listed, and a null one is not"
     else
         fail "the set toolchain image is '$got', expected test_harness/test-x alone"
@@ -1179,7 +1179,7 @@ check_toolchain_images() {
     for pair in "test-harness test_harness" "test_harness test-harness"; do
         got="$(toolchains_of "$(run_on --set image.tag=1.2.3 --set factory.toolchainImages.codex.java25=null \
             --set "factory.agentImages.${pair% *}=TEST-registry/test-agent:1" --set "factory.toolchainImages.${pair#* }.test-x=")")"
-        if [ "$got" = '"test_harness/test-x=ghcr.io/artyomsv/spire-agent-test-harness-test-x:1.2.3"' ]; then
+        if [ "$got" = 'test_harness/test-x=ghcr.io/artyomsv/spire-agent-test-harness-test-x:1.2.3' ]; then
             pass "the harness of a toolchain image is found with the two spellings $pair"
         else
             fail "the toolchain image is '$got' with the two spellings $pair, expected the registry's for test_harness"
@@ -1192,8 +1192,24 @@ check_toolchain_images() {
     fi
     too_small "a toolchain name the orchestrator cannot read" 'factory.toolchainImages.codex.TEST_x is not a usable name' \
         --set factory.toolchainImages.codex.TEST_x=TEST-registry/test-agent:1
-    too_small "a toolchain image that holds two" 'which is not one image reference' \
+    too_small "a toolchain image that holds two" 'factory.toolchainImages.codex.test-x is not one image reference' \
         --set-string 'factory.toolchainImages.codex.test-x=TEST-registry/a:1\,TEST-registry/b:1'
+    out="$(run_on --set-string 'factory.toolchainImages.codex.test-x=TEST-user:TEST-secret@TEST-registry/a:1\,b')"
+    if printf '%s' "$out" | matches 'TEST-secret'; then
+        fail "a refused toolchain image is printed with what it holds"
+    else
+        pass "a refused toolchain image is named by its path only"
+    fi
+    too_small "one toolchain image under two spellings of its harness" 'are the same agent image name' \
+        --set factory.toolchainImages.Codex.java25=TEST-registry/test-agent:1
+    # The chart's own images at latest, and every unit image that the install uses at a version.
+    if out="$(run_on --set image.tag=latest --set factory.agentImages.codex=TEST-registry/test-agent:1 \
+        --set runWorker.images.publisher=TEST-registry/test-publisher:1 --set runWorker.images.modelProxy=TEST-registry/test-model:1 \
+        --set runWorker.images.egressProxy=TEST-registry/test-egress:1)" && [ -z "$(toolchains_of "$out")" ]; then
+        pass "a toolchain image nobody asked for does not stop an install at the tag latest"
+    else
+        fail "an install at the tag latest is stopped by a toolchain image nobody asked for: $(printf '%s\n' "$out" | tail -1)"
+    fi
 }
 
 # A quota one step too small is refused, and the message names the key and the smallest value that fits.
@@ -1750,6 +1766,14 @@ self_test() {
         's/(has (\$harness | lower | replace "-" "_") \$agents)/(has $harness $agents)/' || broken=1
     breaks "a toolchain image the orchestrator is not told" check_toolchain_images 'on the orchestrator' templates/orchestrator.yaml \
         's/^- name: SPIRE_FACTORY_TOOLCHAIN_IMAGES$/- name: TEST_OTHER/' || broken=1
+    breaks "a toolchain list that restarts no pod" check_toolchain_images 'on the orchestrator' templates/orchestrator.yaml \
+        's/^  value: {{ \. | quote }}$/  valueFrom: {configMapKeyRef: {name: spire-config, key: TEST_OTHER}}/' || broken=1
+    breaks "one toolchain image listed twice" check_toolchain_images 'two spellings of its harness is not refused' templates/_helpers.tpl \
+        's/{{- if hasKey \$seen \$entry -}}/{{- if false -}}/' || broken=1
+    breaks "a toolchain image at the tag latest" check_toolchain_images 'stopped by a toolchain image nobody asked for' templates/_helpers.tpl \
+        's/\$\.Values\.runWorker\.enabled \$versioned (has/$.Values.runWorker.enabled (has/' || broken=1
+    breaks "a refusal that prints the toolchain image" check_toolchain_images 'printed with what it holds' templates/_helpers.tpl \
+        's/(printf "%s is not one image reference: it holds a comma, an equals sign or a space\." \$path)/(printf "%s is not one image reference: %s" $path $value)/' || broken=1
     # The guide against the chart: a size that the chart changes and the guide does not, and each number column of the guide.
     breaks "a unit that grew and a guide that did not" check_run_quota_guide "one more build slot was refused" "$sizes" \
         's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2500, memoryMi: 4609}/' || broken=1

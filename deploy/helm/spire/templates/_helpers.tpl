@@ -269,11 +269,16 @@ orchestrator keeps its own default. The name comes from the key, so no template 
 {{/*
 The agent images with a toolchain, as the one string the orchestrator reads: harness/name=image entries with commas
 between them, empty when there is none. An entry with no value is the registry's spire-agent-<harness>-<name>, by the
-same rule as an agent image, and is left out when that harness was taken out of factory.agentImages. The orchestrator
-writes a harness with an underscore where an image name has a dash, so both spellings of a key are the same harness.
+same rule as an agent image, and is left out when that harness was taken out of factory.agentImages, or when the chart's
+tag is `latest`: nobody asked for the image, so it must not stop an install that gives each unit image it uses a version.
+The orchestrator writes a harness with an underscore where an image name has a dash, so both spellings of a key are the
+same harness, and one name under both is refused here as the orchestrator refuses it at its start.
+A refusal names the path of a value and never the value, which can hold a credential.
 */}}
 {{- define "spire.toolchainImages" -}}
 {{- $out := list -}}
+{{- $seen := dict -}}
+{{- $versioned := ne (toString (.Values.image.tag | default .Chart.AppVersion)) "latest" -}}
 {{- $agents := list -}}
 {{- range $agent, $_ := .Values.factory.agentImages -}}
 {{- $agents = append $agents ($agent | lower | replace "-" "_") -}}
@@ -290,15 +295,20 @@ writes a harness with an underscore where an image name has a dash, so both spel
 {{- $value := "" -}}
 {{- if $image -}}
 {{- $value = toString $image -}}
-{{- else if and $.Values.runWorker.enabled (has ($harness | lower | replace "-" "_") $agents) -}}
+{{- else if and $.Values.runWorker.enabled $versioned (has ($harness | lower | replace "-" "_") $agents) -}}
 {{- $repo := printf "spire-agent-%s-%s" ($harness | lower | replace "_" "-") $name -}}
 {{- $value = include "spire.runImage" (dict "root" $ "name" $repo "value" "" "path" $path) -}}
 {{- end -}}
 {{- if regexMatch "[,=[:space:]]" $value -}}
-{{- fail (printf "%s is %q, which is not one image reference." $path $value) -}}
+{{- fail (printf "%s is not one image reference: it holds a comma, an equals sign or a space." $path) -}}
 {{- end -}}
 {{- if $value -}}
-{{- $out = append $out (printf "%s/%s=%s" ($harness | lower | replace "-" "_") $name $value) -}}
+{{- $entry := printf "%s/%s" ($harness | lower | replace "-" "_") $name -}}
+{{- if hasKey $seen $entry -}}
+{{- fail (printf "%s and %s are the same agent image name: capitals, dashes and underscores do not tell two harnesses apart. Set one of them to null." (get $seen $entry) $path) -}}
+{{- end -}}
+{{- $_ := set $seen $entry $path -}}
+{{- $out = append $out (printf "%s=%s" $entry $value) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

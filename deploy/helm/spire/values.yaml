@@ -326,8 +326,9 @@ factory:
   # The same agents with a toolchain added, by a name a repository's build setup may choose ("Agent image"): harness
   # name -> name -> image. A build with a chosen image can compile its work, and its checks run in the same image. A
   # name with no value: when this chart deploys the run worker, <image.registry>/spire-agent-<harness>-<name> at the
-  # chart's tag; without the run worker it renders nothing. Give an image to use another or to add your own name, or
-  # null to take a name off the list. A name is lower-case letters, digits and dashes, and starts with a letter.
+  # chart's tag; without the run worker, or when the chart's tag is latest, it renders nothing. Give an image to use
+  # another or to add your own name, or null to take a name off the list. A name is lower-case letters, digits and
+  # dashes, and starts with a letter.
   toolchainImages:
     codex:
       java25: ""

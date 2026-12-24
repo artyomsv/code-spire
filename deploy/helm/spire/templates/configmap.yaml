@@ -16,6 +16,3 @@ data:
   {{- range $key, $image := (include "spire.agentImages" . | fromYaml) }}
   {{ $key }}: {{ $image | quote }}
   {{- end }}
-  {{- with include "spire.toolchainImages" . }}
-  SPIRE_FACTORY_TOOLCHAIN_IMAGES: {{ . | quote }}
-  {{- end }}
