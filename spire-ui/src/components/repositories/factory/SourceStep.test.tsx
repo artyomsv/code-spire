@@ -6,8 +6,9 @@ import * as policies from '../../work-items/workPolicyApi';
 import RepositoryFactory from './RepositoryFactory';
 import * as build from './buildDefaultsApi';
 import * as internet from './agentInternetApi';
+import * as fix from './fixSettingsApi';
 import * as land from './landSettingsApi';
-import { account, buildSetup, internetSetup, landSetup, issueHook, policy, profile, repository, source } from './factoryFixtures';
+import { account, buildSetup, fixSetup, internetSetup, landSetup, issueHook, policy, profile, repository, source } from './factoryFixtures';
 import { queryWrapper } from '../../../test/queryWrapper';
 
 const field = { selector: 'input,select,textarea' };
@@ -30,6 +31,7 @@ beforeEach(() => {
   vi.spyOn(build, 'buildDefaults').mockResolvedValue(buildSetup());
   vi.spyOn(internet, 'agentInternet').mockResolvedValue(internetSetup());
   vi.spyOn(land, 'landSettings').mockResolvedValue(landSetup());
+  vi.spyOn(fix, 'fixSettings').mockResolvedValue(fixSetup());
 });
 async function addSource(options?: Parameters<typeof renderFactory>[0]) {
   vi.mocked(sources.fetchWorkSources).mockResolvedValue([]);

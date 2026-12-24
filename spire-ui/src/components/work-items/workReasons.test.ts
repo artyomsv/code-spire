@@ -80,6 +80,14 @@ describe('land setup reasons (M4 land)', () => {
   });
 });
 
+it.each(['fix_settings_changed', 'fix_settings_required', 'fix_setting_invalid', 'human_takeover'])('%s has a sentence', reason => {
+  expect(workReason(reason)).not.toBe(reason);
+});
+
+it('offers a reload after a stale /fix save', () => {
+  expect(workReason('fix_settings_changed')).toContain('Reload it');
+});
+
 describe('land reasons (M4)', () => {
   it.each(['landed', 'pr_closed_by_human', 'land_head_moved', 'land_checks_timeout', 'land_checks_not_code', 'land_blocked', 'land_pr_draft',
     'land_merge_refused', 'land_merge_method_not_allowed', 'land_fix_attempts_exhausted', 'land_item_limit_reached', 'land_fix_review_blocked',
@@ -191,4 +199,9 @@ describe('harness refusal reasons (harness reviews 3b)', () => {
   it('no longer names Codex when no seat is signed in', () => {
     expect(workReason('subscription_not_signed_in')).toContain('No subscription seat');
   });
+});
+
+// Resume is offered only in some states (WorkItemActions), so the sentence must not send a reader to a button that is not there.
+it('human_takeover names no action', () => {
+  expect(workReason('human_takeover')).not.toMatch(/resume/i);
 });

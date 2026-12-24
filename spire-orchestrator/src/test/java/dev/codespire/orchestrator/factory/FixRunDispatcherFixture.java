@@ -3,9 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.RepoRef;
-import dev.codespire.orchestrator.caps.CapRefusal;
-import dev.codespire.orchestrator.caps.SpendGate;
-import dev.codespire.orchestrator.llm.LlmModelPricer;
+import dev.codespire.contract.work.PayWith;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.readmodel.FindingProjection;
@@ -23,31 +21,23 @@ import java.util.UUID;
  * <p>Every collaborator is faked, and every method a fake carries that this path does not reach throws — an
  * un-overridden one opens a real {@code DataSource} from a unit test, and this project has hit that ten times.
  */
-abstract class FixRunDispatcherFixture {
+abstract class FixRunDispatcherFixture extends FixRunFundingFixture {
 
     static final String REVIEW = "review::acme/web#412";
     static final String THREAD = "thread-aaa";
     static final String COMMENT = "comment-777";
     static final RepoRef REPO = new RepoRef("acme", "web");
-    static final UUID CREDENTIAL_ID = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
-    static final int SECRET_VERSION = 7;
 
     // --- what the fakes are told to answer -------------------------------------------------
 
     FixDispatch.Plan plan = new FixDispatch.Planned("run::github:acme/web:" + THREAD + ":1",
             "feature/login", "feature/login", "cafe1234", "develop", ScmType.GITHUB, "acme", "web");
     Optional<String> existingClaim = Optional.empty();
-    SpendGate.Decision cap = SpendGate.Decision.of(CapRefusal.allow());
     boolean rowAccepted = true;
     RunLaunch.Outcome launchOutcome = new RunLaunch.Dispatched();
     Optional<ScmProvider> account = Optional.of(machineAccount());
-    HarnessCredentialPool.Selection selection =
-            new HarnessCredentialPool.Selection.Chosen(new HarnessCredentialPool.PoolMember(
-                    CREDENTIAL_ID, "pool-1", "openai", "https://example.invalid",
-                    "TEST-harness-key-do-not-print", SECRET_VERSION));
-    String configuredHarness = "codex";
-    String configuredModel = "TEST-model";
-    boolean priceable = true;
+    boolean switchedOn = true;
+    BuildDefaults.Defaults setup = FixSetupFixtures.build("codex", null, PayWith.API_KEY);
     Optional<FindingProjection.FixSpec> spec = Optional.of(new FindingProjection.FixSpec(
             77L, "src/Foo.java", 44, 48, "HIGH", "correctness",
             "the lock is taken in the opposite order here", "take them in the declared order"));
@@ -56,26 +46,26 @@ abstract class FixRunDispatcherFixture {
 
     final List<RunCommand.ExecuteRun> launched = new ArrayList<>();
     final List<FactoryRunProjection.QueuedRun> rows = new ArrayList<>();
-    final List<String> order = new ArrayList<>();
     final List<String> claimsChecked = new ArrayList<>();
     final List<String> plannedFor = new ArrayList<>();
-    final List<Optional<String>> keyKindsAsked = new ArrayList<>();
+    final List<String> handedOver = new ArrayList<>();
+
+    /** How often the switch and the setup were read: once, or a dispatch could join two moments. */
+    int setupReads;
 
     /** The repository's internet setting; null is as installed. */
     dev.codespire.contract.work.AgentInternet internet;
 
-    /** What the run worker last read for the harness; null means nothing was, so the tag is used. */
-    String pinned;
-
     FixRunDispatcher dispatcher() {
         FixRunDispatcher dispatcher = new FixRunDispatcher();
-        dispatcher.catalogues = new HarnessCatalogues() {
-            // The real one reads the database; this plain unit test answers what the worker last read.
+        dispatcher.setups = new FixSetups() {
             @Override
-            public String imageFor(String harness) {
-                return pinned != null ? pinned : "spire-agent-codex:1";
+            public Optional<FixSetup> find(UUID repository) {
+                setupReads++;
+                return Optional.of(new FixSetup(FixSetupFixtures.repository(repository), switchedOn, setup, internet, null, null));
             }
         };
+        dispatcher.funding = funding();
         dispatcher.plans = new FixDispatch() {
             @Override
             public Plan plan(String reviewId, String threadRef, RepoRef repo) {
@@ -137,13 +127,6 @@ abstract class FixRunDispatcherFixture {
                 return account;
             }
         };
-        dispatcher.internet = new AgentInternetSettings() {
-            @Override
-            public Settings get(java.util.UUID repositoryId) {
-                return new Settings(1, internet, "TEST-operator", null);
-            }
-        };
-        dispatcher.pool = pool();
         dispatcher.credentials = new RunCredentials() {
             @Override
             public String packScm(String runId, String username, String secret) {
@@ -152,33 +135,11 @@ abstract class FixRunDispatcherFixture {
 
             @Override
             public String packHarness(String runId, String apiKey) {
+                handedOver.add(apiKey);
                 return "TEST-packed-harness:" + runId;
             }
         };
         dispatcher.config = config();
-        dispatcher.pricer = new LlmModelPricer() {
-            @Override
-            public boolean isPriceable(String model) {
-                return priceable;
-            }
-            // Overridden as well, because the dispatcher now asks THIS one. Left to the real method it
-            // would open a database from a plain unit test — the seventh instance of that trap.
-            @Override
-            public java.util.List<dev.codespire.contract.review.TokenType> unpricedTypes(String model, String harness) {
-                return priceable ? java.util.List.of() : java.util.List.of(dev.codespire.contract.review.TokenType.OUTPUT);
-            }
-        };
-        // The dispatcher asks the catalogue whether the model is still offered. Left unset, the real
-        // registry would open a database from a plain unit test — the trap CLAUDE.md names.
-        dispatcher.models = new dev.codespire.orchestrator.llm.LlmModelRegistry() {
-            @Override public boolean isDisabled(String model) { return false; }
-        };
-        dispatcher.spendGate = new SpendGate() {
-            @Override
-            public Decision decide() {
-                return cap;
-            }
-        };
         dispatcher.launch = new RunLaunch() {
             @Override
             public Outcome launch(RunCommand.ExecuteRun command) {
@@ -188,18 +149,6 @@ abstract class FixRunDispatcherFixture {
             }
         };
         return dispatcher;
-    }
-
-    private HarnessCredentialPool pool() {
-        return new HarnessCredentialPool() {
-            // The only method this path reaches; left to the real one it would open a database.
-            @Override
-            public Selection select(Optional<String> keyKind) {
-                order.add("credential");
-                keyKindsAsked.add(keyKind);
-                return selection;
-            }
-        };
     }
 
     private FactoryConfig config() {
@@ -223,14 +172,15 @@ abstract class FixRunDispatcherFixture {
             @Override
             public Fix fix() {
                 return new Fix() {
+                    // Only the upgrade reads these two; a fix that asked them would run on the old configuration.
                     @Override
                     public Optional<String> harness() {
-                        return Optional.ofNullable(configuredHarness);
+                        throw new AssertionError("a fix runs on the build setup");
                     }
 
                     @Override
                     public Optional<String> model() {
-                        return Optional.ofNullable(configuredModel);
+                        throw new AssertionError("a fix runs on the build setup");
                     }
                 };
             }
@@ -252,26 +202,23 @@ abstract class FixRunDispatcherFixture {
     }
 
     void resetToTheHappyPath() {
+        resetFunding();
         plan = new FixDispatch.Planned("run::github:acme/web:" + THREAD + ":1", "feature/login",
                 "feature/login", "cafe1234", "develop", ScmType.GITHUB, "acme", "web");
         existingClaim = Optional.empty();
-        cap = SpendGate.Decision.of(CapRefusal.allow());
         rowAccepted = true;
         launchOutcome = new RunLaunch.Dispatched();
         account = Optional.of(machineAccount());
-        selection = new HarnessCredentialPool.Selection.Chosen(new HarnessCredentialPool.PoolMember(
-                CREDENTIAL_ID, "pool-1", "openai", "https://example.invalid",
-                "TEST-harness-key-do-not-print", SECRET_VERSION));
-        configuredHarness = "codex";
-        configuredModel = "TEST-model";
-        priceable = true;
+        switchedOn = true;
+        setup = FixSetupFixtures.build("codex", null, PayWith.API_KEY);
         spec = Optional.of(new FindingProjection.FixSpec(77L, "src/Foo.java", 44, 48, "HIGH",
                 "correctness", "the lock is taken in the opposite order here",
                 "take them in the declared order"));
+        setupReads = 0;
         launched.clear();
         rows.clear();
-        order.clear();
         claimsChecked.clear();
         plannedFor.clear();
+        handedOver.clear();
     }
 }

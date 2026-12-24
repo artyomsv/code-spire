@@ -196,6 +196,7 @@ Tags: **[M0]**–**[M6]** map to the build order in [ROADMAP.md](./ROADMAP.md).
 - **FR-F27 — Fix a finding [M2].** An existing review finding can be dispatched as a run without a
   tracker. The finding already carries repository, commit, file, line, message and suggestion, so it
   is a complete task specification. This is what makes M0–M2 a product rather than infrastructure.
+  Since 2026-12-24 it is on or off for each repository and runs on the repository's build setup (ADR-040, amended).
 
   **The target depends on where the finding lives, and this is not cosmetic.** Reconciliation is
   keyed per review, and a review id is derived from `workspace/slug#prId`. A fix delivered as a *new*

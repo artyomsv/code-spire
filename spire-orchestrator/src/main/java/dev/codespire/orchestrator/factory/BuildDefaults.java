@@ -108,12 +108,18 @@ public class BuildDefaults {
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setObject(1, repository);
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return Defaults.none();
-                return new Defaults(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                        rs.getString(5), rs.getString(6), List.of((String[]) rs.getArray(9).getArray()), rs.getLong(10),
-                        rs.getString(7), rs.getTimestamp(8).toInstant(), rs.getString(11));
+                return rs.next() ? read(rs) : Defaults.none();
             }
         }
+    }
+
+    /** The setup in the current row, by column name; none when an outer join found no row. */
+    static Defaults read(ResultSet rs) throws SQLException {
+        if (rs.getString("base_branch") == null) return Defaults.none();
+        return new Defaults(rs.getLong("revision"), rs.getString("base_branch"), rs.getString("harness"), rs.getString("model"),
+                rs.getString("effort"), rs.getString("pay_with"), List.of((String[]) rs.getArray("verify_commands").getArray()),
+                rs.getLong("verify_timeout_seconds"), rs.getString("updated_by"), rs.getTimestamp("updated_at").toInstant(),
+                rs.getString("preparation"));
     }
 
     /**

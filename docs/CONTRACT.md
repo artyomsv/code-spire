@@ -486,6 +486,22 @@ REVIEWER account may hold when the FACTORY account is unavailable and which neve
 `GET/PUT /api/repositories/{repository}/factory/land` (`expectedRevision` on PUT, as for build defaults)
 and the methods GitHub allows at `GET …/land/options`.
 
+## The `/fix` switch (artyomsv/code-spire#625)
+
+`GET/PUT /api/repositories/{repository}/factory/fix` (`spire-admin`; `{expectedRevision, enabled}` on PUT) answers
+`{revision, enabled, problem, checked, updatedBy, updatedAt}`. Revision 0 is no row, which is off. `problem` is a sentence on the first
+thing a person must repair before a `/fix` can run, or null: the repository is switched off, the build setup, the factory account, the
+reviewer account, the model and its price, a seat or a key, and last Observe mode. It is not a full check: a resting seat or key, a
+spent budget, a cap, the pull request and the person who types the command are asked at the dispatch only. It is given with the switch
+off too, and it never refuses the save. `checked` is false when it could not be read, and then a null `problem` says nothing. Refusals: 409 `fix_settings_changed`,
+404 `repository_unknown`, 400 `fix_setting_invalid` and `fix_settings_required`.
+
+A `/fix` is an `ExecuteRun` on an existing branch with the build setup's harness, model, `reasoningEffort` and payment. On a seat
+`harnessSignIn` is true, the row is `paid_by = SUBSCRIPTION`, no cap binds it and no API key is used in its place. The refusals, in order:
+the comment already started a run; the review has no registered repository; the switch is off; no build setup, a harness that only
+reviews, or no agent image; the pull request (`FixDispatch`); no usable factory account; and last `RunFunding`.
+The switch, the build setup and the internet setting are one read (`FixSetups`), so a save between them is seen whole or not at all.
+
 ## Review fix (artyomsv/code-spire#623)
 
 With Review `auto`, a completed review of the delivered head that the repository's `BlockingRule` holds starts one

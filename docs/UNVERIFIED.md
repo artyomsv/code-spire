@@ -104,6 +104,31 @@ posted finding on Bitbucket Cloud.
 
 ---
 
+## `/fix` as a repository setting (2026-12-24, artyomsv/code-spire#625)
+
+**The claim.** `/fix` is on or off for each repository and runs on its build setup, a subscription seat included. Where it is on and cannot
+run, the Factory tab and the bell say why.
+
+**What tests hold it.** The dispatch, its refusals and the payment against fakes, with the real `RunFunding` rules
+(`FixRunDispatcherTest`, `FixRunDispatcherSetupTest`, `FixRunDispatcherPaymentTest`). The one read behind them (`FixSetupsTest`), the setting, its API, the attention row and the upgrade against a real database
+(`FixSettingsTest`, `FixSwitchUpgradeTest`). The step on the Factory tab in the dashboard's tests.
+
+**What is open.**
+- **No `/fix` ran on a seat.** The command carries a sign-in file as a build's does, and the run worker treats both the same by reading
+  the code. No model has written a fix on a seat, and no charge of one was seen on a screen.
+- **No `/fix` ran at a thinking level** from the build setup.
+- **The upgrade was not run on a real deployment.** The test takes the mark away and calls the step; no older version was started first.
+- **Two orchestrators that start together** are held apart by a lock and a mark. No test starts two.
+- **The bell shows a cause only when a person must act on it.** The rule is a second reading of the key pool beside the pick itself, so the
+  two can drift; `FixReadinessTest` gives it the counts, and `HarnessKeyHealthTest` reads only the number of keys from the table.
+- **A save during a dispatch** was not run. A test holds that the setup is read once; that one statement sees one moment is Postgres's rule.
+- **An account that is usable by its row and not by its token** is not seen before a `/fix`: nothing here decrypts it.
+
+**What would settle it.** On a test repository whose build setup pays with a seat: `/fix` on a finding, the push, the re-review, and the run's
+price on the Runs page. And one upgrade from v0.5.0 with both variables set.
+
+---
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.
@@ -1051,7 +1076,8 @@ pod, made after the agent's pod has ended, gates it and pushes it. **Live-proven
 stand-in agent** (docs/factory/M5-K8S-FIX-ACCEPTANCE.md): a push, a refused path, a cancel, a stopped and a killed worker.
 
 **What is open.**
-- **No model has written a fix there.** `/fix` pays with an API key only, and the vendor refused the one at hand for Codex.
+- **No model has written a fix there.** `/fix` paid with an API key only at that time, and the vendor refused the one at hand for Codex.
+  Since artyomsv/code-spire#625 a seat can pay for it; that was not tried either.
 - **One token for both directions.** The clone's Secret can push, and was seen for 0.3 s after the agent had started. The
   agent has no way to read it.
 - **Storage classes.** A whole run on kind's `local-path` only. A Longhorn disk followed a pod to another node in 35 s, in a
