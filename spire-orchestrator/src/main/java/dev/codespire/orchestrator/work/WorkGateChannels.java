@@ -80,7 +80,7 @@ public class WorkGateChannels {
                     && permissions.authorize(repository,activity.actorId()).allowed()) {
                 receipt(id,"scm",delivery,"authorized_fix");continue;
             }
-            control.suspend(id,"scm",delivery,activity.actorId(),activity.head());
+            control.scmActivity(id,activity,delivery);
         }
     }
 
