@@ -296,7 +296,11 @@ final class NativeReviewPost {
         if (receipt.uncertainAnchor != null) {
             Optional<String> found = sink.findInline(command.repo(), command.prId(), command.commit(), group.anchor(), marker);
             if (found.isPresent()) return found.orElseThrow();
+            if (limits != null && Integer.valueOf(command.dispatchRevision()).equals(receipt.writeRevision)) {
+                throw new InterruptedWrite();
+            }
         }
+        receipt.writeRevision = command.dispatchRevision();
         receipt.uncertainAnchor = group.anchor().anchorKey();
         part.save();
         try {

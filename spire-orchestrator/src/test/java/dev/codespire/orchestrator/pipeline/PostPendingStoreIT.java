@@ -106,6 +106,44 @@ class PostPendingStoreIT {
     }
 
     @Test
+    void restartedSchedulerDispatchesHeldPostOnceAtLongRefusalDeadline() {
+        var post = start(fixtureId);
+        var run = PostRun.of(post);
+        assertTrue(store.hold(post));
+        store.dispatched(run);
+        var due = java.time.Instant.parse("2099-12-24T12:01:00Z");
+        assertTrue(store.schedule(run, 2, due, "content_creation"));
+        var emitted = new java.util.ArrayList<dev.codespire.contract.command.ActionCommand>();
+        for (var time : List.of(due.minusMillis(1), due, due.plusSeconds(120))) {
+            var scheduler = new ReviewRetryScheduler();
+            scheduler.clock = java.time.Clock.fixed(time, java.time.ZoneOffset.UTC);
+            scheduler.posts = store;
+            scheduler.projection = new ReviewProjection() {
+                @Override public List<RetryClaim> claimRuns(java.time.Instant now) {
+                    return PostPendingStoreIT.this.projection.claimRuns(now).stream()
+                            .filter(claim -> fixtureId.equals(claim.reviewId())).toList();
+                }
+            };
+            scheduler.workerCredentials = new dev.codespire.orchestrator.provider.WorkerCredentials() {
+                @Override public Optional<String> packForReview(String id) { return Optional.of("TEST-fresh"); }
+            };
+            scheduler.lifecycle = new dev.codespire.orchestrator.lifecycle.ReviewLifecycleService() {
+                @Override public dev.codespire.contract.lifecycle.ReviewState currentState(String id) {
+                    return new dev.codespire.contract.lifecycle.ReviewState(id, post.repo(), post.prId(),
+                            dev.codespire.contract.lifecycle.ReviewState.Status.REVIEWING, COMMIT, java.util.Set.of(),
+                            null, java.util.Map.of(), java.util.Set.of(), 1);
+                }
+            };
+            scheduler.commands = new CommandsEmitter() {
+                @Override public void emit(dev.codespire.contract.command.ActionCommand command) { emitted.add(command); }
+            };
+            scheduler.dispatchDueRetries();
+            assertEquals(time.isBefore(due) ? List.of()
+                    : List.of(post.withScmCredential("TEST-fresh").withDispatchRevision(1)), emitted);
+        }
+    }
+
+    @Test
     void refusalCannotShortenPacingAndExhaustionRetainsTheDeadline() throws Exception {
         var post = start(fixtureId);
         var run = PostRun.of(post);

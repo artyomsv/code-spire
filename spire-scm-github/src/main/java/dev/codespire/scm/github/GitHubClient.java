@@ -306,13 +306,15 @@ public class GitHubClient {
         String snippet = bodySnippet(response.body());
         boolean rateLimited = GitHubLimitHeaders.limited(status, response.headers(), snippet);
         // A failed GET may follow an accepted POST, even when it reports the same limit.
-        String message = snippet.toLowerCase(java.util.Locale.ROOT);
+        String message = response.body() == null ? "" : response.body().toLowerCase(java.util.Locale.ROOT);
         boolean content = rateLimited && "POST".equals(method)
                 && path.matches("/repos/[^/]+/[^/]+/pulls/[0-9]+/(reviews|comments)")
                 && response.headers().allValues("x-ratelimit-remaining").stream().noneMatch("0"::equals)
                 && message.contains("secondary rate limit")
-                && (message.contains("content creation") || message.contains("creating content")
-                    || message.contains("create content") || message.contains("content-creation"));
+                && (message.contains("content creation") || message.contains("content-creation")
+                    || message.contains("creating content") || message.contains("create content")
+                    || message.contains("creating more content") || message.contains("create more content")
+                    || message.contains("creating too much content"));
         return new GitHubApiException(status, method, path, content ? "Content creation limited" : snippet,
                 rateLimited, GitHubLimitHeaders.retryAfterSeconds(response.headers()), content);
     }

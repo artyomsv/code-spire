@@ -372,6 +372,48 @@ class ReviewWorkerTest {
     }
 
     @Test
+    void standaloneRefusalAfterAnchorRejectionUpdatesAcceptedBodyOnce() {
+        sink.nativeReviews = sink.bounded = true;
+        diffText = NEW_FILE_DIFF;
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = limited();
+        var command = nativeCommand(oneNewFinding(), ReviewVerdict.APPROVE, true).withRunToken("fallback");
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).contentCreationLimited());
+        restartPoster();
+        worker.postComments(command);
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(1, sink.inlineAttempts);
+        assertEquals(1, sink.reviewPosts.size());
+        assertEquals(1, sink.updatedReviewBodies.size());
+        assertTrue(sink.updatedReviewBodies.getFirst().contains("msg 3"));
+        assertEquals("rv-100", lastCommentsPosted().reviewRef());
+    }
+
+    @Test
+    void refusalSplitsBodyAtRealEntriesWithoutRepeatingSummary() {
+        sink.nativeReviews = sink.bounded = true;
+        sink.reviewFailures.add(limited());
+        at(START);
+        var command = nativeCommand(List.of(finding("missing", 1),
+                new Finding(null, null, Severity.INFO, "entry two\n- still two", null),
+                finding("missing", 3), finding("missing", 4)), ReviewVerdict.APPROVE, true).withRunToken("body");
+        worker.postComments(command);
+        worker.postComments(command.withDispatchRevision(1));
+        var wait = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        at(wait.resumeAt());
+        worker.postComments(command.withDispatchRevision(2));
+        assertTrue(lastCommentsPosted().inline().isEmpty());
+        assertEquals(2, sink.reviewPosts.size());
+        String primary = sink.reviewPosts.getFirst().bodyMd();
+        String continued = sink.reviewPosts.getLast().bodyMd();
+        assertTrue(primary.contains("msg 1") && primary.contains("still two") && !primary.contains("msg 3"));
+        assertTrue(continued.contains("msg 3") && continued.contains("msg 4"));
+        assertFalse(continued.contains("summary") || continued.contains("entry two"));
+    }
+
+    @Test
     void repeatedRefusalsReachBodyThenStopAtTheSummary() {
         diffText = NEW_FILE_DIFF;
         sink.nativeReviews = sink.bounded = true;

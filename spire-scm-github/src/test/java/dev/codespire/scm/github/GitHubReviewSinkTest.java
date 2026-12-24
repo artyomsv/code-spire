@@ -113,7 +113,7 @@ class GitHubReviewSinkTest {
                 .withHeader("Retry-After", "-1").withBody(CONTENT + " TEST-private")));
         var refusal = assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD, review));
         assertTrue(refusal.isContentCreationLimited());
-        assertEquals(null, refusal.retryAfterSeconds());
+        org.junit.jupiter.api.Assertions.assertNull(refusal.retryAfterSeconds());
         assertEquals(false, refusal.getMessage().contains("TEST-private"));
         server.verify(4, postRequestedFor(urlEqualTo(REVIEWS)));
         stubCreated(501);

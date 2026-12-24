@@ -35,6 +35,8 @@ class PostingFailureTest {
         assertEquals(tagged, tagged.withLlmKeyId("key"));
         ObjectNode json = (ObjectNode) mapper.readTree(mapper.writeValueAsString(tagged));
         assertEquals(tagged, mapper.treeToValue(json, IntegrationEvent.class));
+        json.remove("contentCreationLimited");
+        json.remove("retryAfterSeconds");
         json.remove("runToken");
         assertEquals(older, mapper.treeToValue(json, IntegrationEvent.class));
     }

@@ -195,6 +195,10 @@ final class ReviewPlan {
     }
 
     private void appendEntry(String entry) {
+        if (remaining == 0) {
+            finish();
+            next();
+        }
         starts.add(body.length());
         split(entry);
     }
