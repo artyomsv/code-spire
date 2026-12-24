@@ -109,9 +109,10 @@ final class DockerKeptWork {
         requireEnded(run, DockerRunRuntime.AGENT);
         InspectContainerResponse publisher = requireEnded(run, DockerRunRuntime.PUBLISHER);
         String name = DockerRunRuntime.volumeName(run.runId(), "store");
-        removeEndedLeftover(name);
+        Map<String, String> labels = labelsOf(run, publisher);
+        removeEndedLeftover(name, labels);
         String upload = client.createContainerCmd(publisher.getImageId()).withName(name).withCmd(COMMAND)
-                .withEnv(environmentOf(environment)).withLabels(labelsOf(run, publisher))
+                .withEnv(environmentOf(environment)).withLabels(labels)
                 .withHostConfig(hostOf(publisher)).exec().getId();
         try {
             client.startContainerCmd(upload).exec();
@@ -141,12 +142,17 @@ final class DockerKeptWork {
         return client.inspectContainerCmd(id).exec();
     }
 
-    private void removeEndedLeftover(String name) {
+    /** A name proves nothing: only a container with the labels of an upload of this very build may go. */
+    private void removeEndedLeftover(String name, Map<String, String> own) {
         InspectContainerResponse left;
         try {
             left = inspected(name);
         } catch (NotFoundException none) {
             return;
+        }
+        Map<String, String> labels = left.getConfig().getLabels();
+        if (labels == null || !labels.entrySet().containsAll(own.entrySet())) {
+            throw new IllegalStateException("a container that is no upload of this build has the name of its upload");
         }
         if (Boolean.TRUE.equals(left.getState().getRunning())) {
             throw new IllegalStateException("an upload of this build still runs");

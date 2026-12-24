@@ -13,9 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -26,6 +24,10 @@ import org.jboss.logging.Logger;
  *
  * <p>A limit here is when a wait gives up, and no wait succeeds after it. It does not interrupt a removal that has
  * started: on Kubernetes one removal may take a minute, so the caller can get its answer that much later.
+ *
+ * <p>The check may run in another worker, so everything here is read from its row and written to it. This class never ends
+ * a row, also when its owner is dead: only the thread of the check does, or a worker that took the check over
+ * ({@link WorkVerifyStore#takeOver}).
  */
 @ApplicationScoped
 public class HeldBuildUsers {
@@ -50,9 +52,6 @@ public class HeldBuildUsers {
 
     /** Between two looks at a check that is being ended. */
     Duration pause = Duration.ofSeconds(1);
-
-    /** The running checks that this worker began to remove: one that ends by a kill then says nothing of the code. */
-    private final Set<UUID> beingRemoved = ConcurrentHashMap.newKeySet();
 
     /** The result of a build that started nothing, because the build it starts from has another user. */
     static RunResult.RunFailed inUse(String runId) {
@@ -107,7 +106,7 @@ public class HeldBuildUsers {
      * Removes the check until a removal succeeds that began after its row said it was over. Its objects alone prove
      * nothing: the row is committed before the first one exists, so a check with nothing to remove may still be about to
      * make it. The row leaves {@code running} only when the check's own thread has finished with the runtime, or when
-     * recovery ended a check that no thread runs. A stop leaves that row {@code running}, so the loop looks for one
+     * recovery ended a check whose owner is dead. A stop leaves that row {@code running}, so the loop looks for one
      * itself, on both sides of a removal: an interrupted one records nothing.
      */
     private boolean end(PublicationRuntime publication, Check check, WaitLimit wait) {
@@ -117,11 +116,10 @@ public class HeldBuildUsers {
                 return false; // The look took the last of the time, and whoever waits may not use the build any more.
             }
             if (before == State.CLEANED) {
-                beingRemoved.remove(check.attempt());
                 return true;
             }
             if (before == State.RUNNING) {
-                beingRemoved.add(check.attempt()); // Before the removal: the check's own thread may see its end at once.
+                beginsToRemove(check.attempt()); // Before the removal: the check's own thread may see its end at once.
             }
             boolean isRemoved = removed(publication, check);
             if (registry.isStopping()) {
@@ -143,7 +141,30 @@ public class HeldBuildUsers {
      * or found nothing yet, so only an exit code of a kill may be blamed on it.
      */
     boolean hasBegunToRemove(UUID attempt) {
-        return beingRemoved.contains(attempt);
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_verify WHERE attempt_id=? AND removal_began_at IS NOT NULL")) {
+            ps.setQueryTimeout(STATEMENT_TIMEOUT_SECONDS);
+            ps.setObject(1, attempt);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException failure) {
+            throw unreadable(failure);
+        }
+    }
+
+    /** Nothing is removed when this cannot be written: the check would call its kill a failure of the code. */
+    private void beginsToRemove(UUID attempt) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_verify SET removal_began_at=now()
+                WHERE attempt_id=? AND state='running' AND removal_began_at IS NULL
+                """)) {
+            ps.setQueryTimeout(STATEMENT_TIMEOUT_SECONDS);
+            ps.setObject(1, attempt);
+            ps.executeUpdate();
+        } catch (SQLException failure) {
+            throw new IllegalStateException("The removal of a check could not be recorded", failure);
+        }
     }
 
     /** A removal can fail because the check's own thread removes the same objects, so a failure is tried again. */
@@ -165,7 +186,6 @@ public class HeldBuildUsers {
      * does a build that another runtime arm holds: this worker cannot see its objects, and finding none proves nothing.
      */
     void cleaned(UUID attempt) {
-        beingRemoved.remove(attempt);
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_verify v SET cleaned_at=now()
                 WHERE v.attempt_id=? AND v.state='finished' AND v.cleaned_at IS NULL

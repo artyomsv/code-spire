@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -43,7 +44,7 @@ public class PublicationPlaces {
                 FROM runworker.work_run WHERE run_id=? AND permit_id=?
                     AND (permit_issued_at IS NULL OR (permit_issued_at=? AND publish_from IS NOT NULL))
                 """)) {
-            bindPermit(ps, permit);
+            bindPermit(ps, 1, permit);
             try (ResultSet row = ps.executeQuery()) {
                 return row.next() ? Optional.of(new Chosen(Place.valueOf(row.getString(1)), row.getBoolean(2)))
                         : Optional.empty();
@@ -105,7 +106,28 @@ public class PublicationPlaces {
                 SET publisher_started_at=COALESCE(publisher_started_at,now()),publish_from=COALESCE(publish_from,'DISK')
                 WHERE run_id=? AND permit_id=? AND (permit_issued_at IS NULL OR permit_issued_at=?) AND state='publishing'
                 """)) {
-            bindPermit(ps, permit);
+            bindPermit(ps, 1, permit);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    /**
+     * Ends the publication of this permit when no publisher of it was started and no worker has it in hand. After it,
+     * {@link #starts} answers no. A row of a worker from before the mark is left: nobody knows whether that one started.
+     *
+     * @param result the terminal result, encrypted for the row
+     */
+    boolean endsUnstarted(RunCommand.PublishWorkRun permit, byte[] result, Instant staleBefore) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run SET state='finished',updated_at=now(),final_result=?
+                WHERE run_id=? AND permit_id=? AND permit_issued_at=? AND state='publishing' AND final_result IS NULL
+                    AND publisher_started_at IS NULL AND
+                """ + HeldBuildRows.NO_LIVE_OWNER)) {
+            ps.setBytes(1, result);
+            bindPermit(ps, 2, permit);
+            ps.setTimestamp(5, Timestamp.from(staleBefore));
             return ps.executeUpdate() == 1;
         } catch (SQLException failure) {
             throw failed(failure);
@@ -113,10 +135,10 @@ public class PublicationPlaces {
     }
 
     /** One delivery attempt gets several permits, so its id alone would let a late thread mark the next one. */
-    private static void bindPermit(PreparedStatement ps, RunCommand.PublishWorkRun permit) throws SQLException {
-        ps.setString(1, permit.runId());
-        ps.setObject(2, permit.permit().deliveryAttemptId());
-        ps.setTimestamp(3, Timestamp.from(permit.permit().issuedAt()));
+    private static void bindPermit(PreparedStatement ps, int first, RunCommand.PublishWorkRun permit) throws SQLException {
+        ps.setString(first, permit.runId());
+        ps.setObject(first + 1, permit.permit().deliveryAttemptId());
+        ps.setTimestamp(first + 2, Timestamp.from(permit.permit().issuedAt()));
     }
 
     private static IllegalStateException failed(SQLException failure) {

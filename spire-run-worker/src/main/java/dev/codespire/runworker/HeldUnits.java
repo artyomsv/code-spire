@@ -33,6 +33,19 @@ final class HeldUnits {
     }
 
     /**
+     * The same for a row that a recovery reads. When everything of a build was pruned from its disk, no list has it. The mark
+     * in the row then still says that its publisher was started, and somebody must report what became of it.
+     */
+    Optional<RunHandle> recoverable(WorkRunStore.Held held, PublicationPlaces places) {
+        String runId = held.execution().runId();
+        Optional<RunHandle> unit = usable(runId);
+        boolean isUnlisted = unit.isEmpty() && "publishing".equals(held.state())
+                && runtime instanceof PublicationRuntime publication && !publication.unitOutlivesItsWork();
+        return isUnlisted && places.of(held.permit()).filter(PublicationPlaces.Chosen::isStarted).isPresent()
+                ? Optional.of(named(runId)) : unit;
+    }
+
+    /**
      * The same for a permit. A unit that is here must also carry its hold. When it carries none it is looked for again: the
      * disk of a build in a store can go between the list and the question, and its permit must still be answered.
      */
@@ -51,6 +64,19 @@ final class HeldUnits {
     private Optional<RunHandle> withoutAUnit(String runId) {
         return runtime instanceof PublicationRuntime publication && !publication.unitOutlivesItsWork()
                 && stored.isKeptBy(runId, runtime.type()) ? Optional.of(named(runId)) : Optional.empty();
+    }
+
+    /**
+     * Stops an abandoned build. Its agent must be known to have been stopped before the build is called abandoned: a kill that
+     * did not work, or a look that failed, leaves both to the next pass.
+     *
+     * @throws RuntimeException when something of it may still work
+     */
+    static void stopForCertain(PublicationRuntime runtime, RunHandle unit) {
+        runtime.cancel(unit);
+        if (runtime.hasLiveProcess(unit)) {
+            throw new IllegalStateException("The abandoned build " + unit.runId() + " still has a live process");
+        }
     }
 
     /** Stops whatever works on a held build: its own unit, a check, an upload, a publisher. */

@@ -14,8 +14,8 @@ public interface PublicationRuntime extends RunRuntime {
 
     /**
      * Whether something of the unit still runs that {@link #cancel} would stop. A held build keeps its ended parts for
-     * days, and this tells them from an abandoned process. It is asked for the log only, never to decide on a stop. The
-     * default is the loud answer.
+     * days, and this tells them from an abandoned process. It never decides on a stop. The answer after a stop decides
+     * whether an abandoned build may be reported as over, so an arm that cannot say must throw. The default is the loud answer.
      */
     default boolean hasLiveProcess(RunHandle handle) {
         return true;
@@ -185,7 +185,8 @@ public interface PublicationRuntime extends RunRuntime {
      * nothing in it. Every verify resource carries the run id, the hold label, role {@code verify} and the
      * attempt id, so a hold, a cancel and a takeover reach it with the build.
      *
-     * @param mayContinue asked before each check; false stops the sequence (a revoked hold)
+     * @param mayContinue asked before the first object is made and before each check; false stops the sequence (a revoked
+     *                    hold, or a check that another worker took over)
      */
     VerifyRun verifyHeld(RunHandle handle,PublicationKey binding,VerifyUnitSpec spec,java.util.function.BooleanSupplier mayContinue);
 

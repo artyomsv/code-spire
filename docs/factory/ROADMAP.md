@@ -544,7 +544,9 @@ build's volume moved to another node (PARALLEL-BUILDS-ACCEPTANCE.md, artyomsv/co
 queue, merged and live-proven 2026-12-23 with a stand-in agent on local kind (QUEUE-ACCEPTANCE.md, artyomsv/code-spire#671,
 artyomsv/code-spire#672); (3) S3 as a second store for waiting builds, of which the setting
 (artyomsv/code-spire#673), the messages and tables (artyomsv/code-spire#674), the copy on Kubernetes (artyomsv/code-spire#682), the
-readers with the freed disk there (artyomsv/code-spire#683) and the same on Docker (artyomsv/code-spire#675) are built and not live-proven; (4) several run workers, not built.
+readers with the freed disk there (artyomsv/code-spire#683) and the same on Docker (artyomsv/code-spire#675) are built and not live-proven; (4) several
+run workers, of which the first task is built and not live-proven: a check names its worker, so two of them do not harm each other's checks and
+publications (artyomsv/code-spire#677). A second worker gets no work yet (artyomsv/code-spire#679).
 
 **Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull
 requests; Codex on a key and on a seat; Claude Code on a key. No harness name in the Kubernetes arm, the chart or a

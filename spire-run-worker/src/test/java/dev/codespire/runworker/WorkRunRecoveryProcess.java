@@ -76,6 +76,7 @@ public final class WorkRunRecoveryProcess {
         } else {
             OrphanWatchdog watchdog=new OrphanWatchdog();watchdog.runtime=runtime;watchdog.leases=leases;watchdog.claims=claims;
             watchdog.registry=worker.registry;watchdog.results=reporter;watchdog.enabled=true;watchdog.staleAfterSeconds=60;
+            watchdog.stops=new HeldStops();watchdog.stops.dataSource=stores.source();
             if(!mode.equals("hold"))watchdog.sweep(); // The hold probe stops inside explicit control, before any orphan stop.
             write(mapper,directory,"recovered-"+mode+".json",Map.of("held",runtime.publicationHeld(new RunHandle(id,id)),
                     "head",store.find(id).orElseThrow().ready().head(),"builds",builds.get(),"owner",leases.ownerId()));

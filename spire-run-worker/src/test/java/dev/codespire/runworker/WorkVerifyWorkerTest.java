@@ -1,121 +1,16 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunVerification;
-import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.runtime.*;
-import org.eclipse.microprofile.reactive.messaging.Message;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Worker decisions with fake storage and runtime; the containers have their own Docker proof. */
-class WorkVerifyWorkerTest {
-    final RunCommand.ExecuteWorkRun held = HeldRunLauncherTest.COMMAND;
-    final UUID attempt = UUID.randomUUID();
-    final RunCommand.VerifyWork command = new RunCommand.VerifyWork(held.runId(), held.work(), attempt, HeldRunLauncherTest.HEAD, List.of("TEST-check"), 60);
-    final Map<UUID, RunCommand.VerifyWork> running = new LinkedHashMap<>();
-    final List<RunVerification.RunWorkVerified> finished = new ArrayList<>(), unsent = new ArrayList<>(), reported = new ArrayList<>();
-    final Set<UUID> claimed = new HashSet<>();
-    final List<UUID> removed = new ArrayList<>();
-    /** The attempts whose removal is not owed any more. */
-    final List<UUID> cleaned = new ArrayList<>();
-    boolean removalFails;
-    BooleanSupplier mayGoOn;
-    /** What happens while the checks run. */
-    Runnable duringChecks = () -> { };
-    boolean heldPresent = true, unitPresent = true, revoked, cancelled, reportAccepted = true, verifyThrows;
-    dev.codespire.runtime.RuntimeCallFailedException runtimeRefusal;
-    int verifies;
-    /** Older checks of the same build, and whether they could be ended. The rule itself is proven by HeldBuildUsersTest. */
-    List<UUID> others = List.of();
-    boolean othersEnd = true;
-    VerifyRun observation = new VerifyRun(HeldRunLauncherTest.HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(0, 5, List.of("TEST-ok"))), false);
-
-    final WorkVerifyStore store = new WorkVerifyStore() {
-        // Every method the worker reaches is answered here; the parent would open a database.
-        @Override HeldClaim claim(RunCommand.VerifyWork verify) {
-            if (!claimed.add(verify.attemptId())) return HeldClaim.REDELIVERED;
-            running.put(verify.attemptId(), verify);
-            return HeldClaim.claimed(others);
-        }
-        @Override public void finish(RunVerification.RunWorkVerified result) {
-            if (running.remove(result.verification().attemptId()) == null) return;
-            finished.add(result); unsent.add(result);
-        }
-        @Override public List<RunVerification.RunWorkVerified> unsent() { return List.copyOf(unsent); }
-        @Override public void sent(UUID id) { unsent.removeIf(result -> result.verification().attemptId().equals(id)); }
-        @Override public List<RunCommand.VerifyWork> running() { return List.copyOf(running.values()); }
-    };
-    final WorkRunStore runs = new WorkRunStore() {
-        @Override public Optional<Held> find(String id) {
-            return heldPresent ? Optional.of(new Held(held, null, "TEST-unit", "ready", null, null, null, Instant.now())) : Optional.empty();
-        }
-        @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) { return revoked; }
-    };
-    class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
-        @Override public List<RunHandle> discoverUnits() { return unitPresent ? List.of(new RunHandle(held.runId(), "TEST-unit")) : List.of(); }
-        @Override public RunHandle createHeld(RunUnitSpec spec, PublicationKey key) { throw new AssertionError("verify creates no build"); }
-        @Override public boolean publicationHeld(RunHandle run) { return true; }
-        @Override public Finalization publishHeld(RunHandle run, PublicationKey key, UUID permit, RunUnitSpec spec,
-                                                  java.util.function.Consumer<String> lines, BooleanSupplier allowed) { throw new AssertionError("verify publishes nothing"); }
-        @Override public void destroyHeld(RunHandle run, PublicationKey key) { throw new AssertionError("verify keeps the held build"); }
-        @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
-            verifies++;
-            mayGoOn = mayContinue;
-            duringChecks.run();
-            assertEquals(held.work().publicationKey(), key.value());
-            if (runtimeRefusal != null) throw runtimeRefusal;
-            if (verifyThrows) throw new IllegalStateException("TEST daemon refused");
-            return observation;
-        }
-        @Override public void removeVerify(RunHandle run, UUID id) {
-            removed.add(id);
-            if (removalFails) throw new IllegalStateException("TEST daemon refused");
-        }
-    }
-    final WorkVerifyWorker worker = new WorkVerifyWorker();
-
-    @BeforeEach void wire() {
-        worker.buildLane = BuildLaneTest.lane("on");
-        worker.store = store;
-        worker.runs = runs;
-        worker.stored = new FakeStoredBuilds();
-        worker.runtime = new Runtime();
-        worker.users = new HeldBuildUsers() {
-            @Override boolean end(String heldRunId, List<UUID> attempts, java.time.Duration limit) {
-                assertEquals(held.runId(), heldRunId);
-                assertEquals(others, attempts);
-                return othersEnd;
-            }
-            @Override void cleaned(UUID id) {
-                assertFalse(running.containsKey(id), "a check is cleaned only once its row says that it is over");
-                cleaned.add(id);
-            }
-        };
-        worker.claims = new RunClaimStore() {
-            @Override public boolean taken(String runId, String slot) { return cancelled && slot.equals(RunDispatcher.CANCEL_SLOT); }
-        };
-        worker.registry = new RunRegistry();
-        worker.successors = new HeldUnitSuccessors() {
-            @Override public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun execution, RunCommand.VerifyWork verify) { return null; /* the fake runtime reads no topology */ }
-        };
-        worker.reporter = new RunVerificationReporter() {
-            @Override public boolean report(RunVerification result) { if (reportAccepted) reported.add((RunVerification.RunWorkVerified) result); return reportAccepted; }
-        };
-    }
-
-    void execute(RunCommand.VerifyWork verify) {
-        worker.execute(Message.of((RunCommand) verify, () -> CompletableFuture.completedFuture(null)), verify).toCompletableFuture().join();
-    }
-    WorkVerification only() { assertEquals(1, finished.size()); return finished.getFirst().verification(); }
-
+class WorkVerifyWorkerTest extends VerifyWorkerCase {
     @Test void aPassingVerifyIsStoredThenReported() {
         execute(command);
         assertTrue(only().passed());
@@ -252,7 +147,7 @@ class WorkVerifyWorkerTest {
         assertEquals(List.of(attempt), removed);
         assertEquals(1, reported.size());
     }
-    /** Every worker reads the same rows, and they name no owner: one that takes no verify must end none. */
+    /** The check of a dead worker is for those that take checks. */
     @Test void aWorkerOffTheBuildLaneLeavesAnotherWorkersVerifyAlone() {
         worker.buildLane = BuildLaneTest.lane("off");
         running.put(attempt, command);

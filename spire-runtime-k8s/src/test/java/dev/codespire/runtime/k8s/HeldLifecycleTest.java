@@ -121,6 +121,20 @@ class HeldLifecycleTest {
         assertFalse(runtime.publicationHeld(HANDLE));
     }
 
+    /** Two workers' retention passes can choose one build: the second finds nothing that carries its binding. */
+    @Test
+    void aSecondReleaseOfTheSameUnitDoesNoHarm() {
+        held.seedParked(RUN);
+        held.seedParked("TEST-run-other");
+        runtime.destroyHeld(HANDLE, HeldMocks.BINDING);
+
+        assertThrows(IllegalStateException.class, () -> units.runtime().destroyHeld(HANDLE, HeldMocks.BINDING));
+
+        assertFalse(runtime.publicationHeld(HANDLE), "a caller asks this next, and records the release");
+        assertEquals(List.of(), held.left(RUN));
+        assertEquals(HeldMocks.anchorAndClaim("TEST-run-other"), held.left("TEST-run-other"));
+    }
+
     // ---- the disk of a build that a build store has
 
     private void seedTheClaimOfACheck() {

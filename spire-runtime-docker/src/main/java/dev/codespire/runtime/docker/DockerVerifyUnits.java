@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -78,15 +79,19 @@ final class DockerVerifyUnits {
         }
     }
 
-    /** Opens what the checks' internet setting asks for; the network and the proxy carry the attempt's labels. */
-    private Reach reachOf(VerifyUnitSpec spec, Map<String, String> labels) {
+    /**
+     * Opens what the checks' internet setting asks for; the network and the proxy carry the attempt's labels.
+     *
+     * @return empty when the attempt may not go on; no check may run then
+     */
+    private Optional<Reach> reachOf(VerifyUnitSpec spec, Map<String, String> labels, BooleanSupplier mayContinue) {
         CheckInternet internet = spec.internet();
         if (!internet.throughAProxy()) {
-            return internet.kind() == CheckInternet.Kind.CLOSED ? Reach.CLOSED : Reach.AS_INSTALLED;
+            return Optional.of(internet.kind() == CheckInternet.Kind.CLOSED ? Reach.CLOSED : Reach.AS_INSTALLED);
         }
         runtime.ensureImage(networks.image());
-        return Reach.through(networks.openForChecks(new DockerRunNetworks.ForChecks(
-                attemptName(spec.runId(), spec.attemptId()), internet.proxy(), spec.enterprise()), labels));
+        return networks.openForChecks(new DockerRunNetworks.ForChecks(attemptName(spec.runId(), spec.attemptId()),
+                internet.proxy(), spec.enterprise(), mayContinue), labels).map(Reach::through);
     }
 
     private static String attemptName(String runId, UUID attemptId) {
@@ -102,9 +107,14 @@ final class DockerVerifyUnits {
         else runtime.requireHeldAndStopped(handle, binding, "Verify");
         long deadline = System.nanoTime() + spec.timeout().toNanos();
         Map<String, String> labels = labels(spec, binding);
+        runtime.ensureImage(spec.prepare().image()); // Before the question: a pull can take minutes.
+        if (!mayContinue.getAsBoolean()) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
         createVolume(spec, labels);
 
         String prepareId = prepareContainer(spec, labels);
+        // Whoever takes the check over removes what it finds. After this answer that is also this container, and then its
+        // start fails; what was made later never starts, and this worker removes it.
+        if (!mayContinue.getAsBoolean()) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
         Exit prepared = runToExit(prepareId, deadline);
         if (prepared.code() == null) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), prepared.timedOut());
         if (prepared.code() == PREPARE_CHECKPOINT_MISSING) return new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
@@ -116,7 +126,9 @@ final class DockerVerifyUnits {
     private VerifyRun runChecks(VerifyUnitSpec spec, Map<String, String> labels, String head, long deadline, BooleanSupplier mayContinue) {
         List<VerifyRun.Check> checks = new ArrayList<>();
         try {
-            reach = reachOf(spec, labels);
+            Optional<Reach> opened = reachOf(spec, labels, mayContinue);
+            if (opened.isEmpty()) return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, false);
+            reach = opened.orElseThrow();
         } catch (RuntimeException noNetwork) {
             LOG.log(System.Logger.Level.WARNING, "the network of the checks of " + spec.runId() + " could not be made", noNetwork);
             return new VerifyRun(head, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(null, 0, List.of())), false);
@@ -131,6 +143,7 @@ final class DockerVerifyUnits {
                 checks.add(new VerifyRun.Check(null, 0, List.of()));
                 break;
             }
+            if (!mayContinue.getAsBoolean()) break; // As before the start of the prepare container; its image may have been pulled.
             Exit exit = runToExit(id, deadline);
             checks.add(new VerifyRun.Check(exit.code(), Duration.ofNanos(System.nanoTime() - started).toMillis(), tailOf(id)));
             if (exit.timedOut()) return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, true);

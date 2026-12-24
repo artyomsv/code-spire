@@ -14,6 +14,42 @@ import java.util.UUID;
  * starts such a use takes {@link #lock} first, so of two claims the later one sees the earlier one's row.
  */
 final class HeldBuildRows {
+    /**
+     * A check whose owner gave no sign of life for the seconds of its one parameter. A row of an older worker names no
+     * owner and is judged by its age.
+     */
+    static final String OWNER_IS_SILENT = "COALESCE(owner_seen_at, created_at) < now() - make_interval(secs => ?)";
+
+    /**
+     * No worker has this row's run in hand: it has no lease, one that was preserved, or one that no worker kept alive since
+     * the time of its one parameter. For an update of {@code runworker.work_run}.
+     */
+    static final String NO_LIVE_OWNER = """
+            NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.preserved_at IS NULL
+                AND l.heartbeat_at >= ?)
+            """;
+
+    /**
+     * How many stale times a check may be silent and still count as in use. A worker with the build lane on ends a silent
+     * check within seconds after the first one, so a check that is silent for so long has nobody that ends it.
+     */
+    static final int NOBODY_ENDS_IT = 12;
+
+    /** The arm that holds the build of a row of {@code runworker.work_verify}; NULL when no arm does. */
+    static final String CHECKED_BUILD_HELD_BY =
+            "(SELECT r.held_by FROM runworker.work_run r WHERE r.run_id=work_verify.run_id)";
+
+    /**
+     * Whether a worker may call a build abandoned that is still being made. Only a worker of its arm can stop what is left of
+     * it, so one of another arm waits for {@link #NOBODY_ENDS_IT} stale times. After that nobody comes any more, and its item
+     * waits for an answer. Four parameters: the time before which a worker is silent, the asking worker's arm, and that time
+     * twice. For an update of {@code runworker.work_run}.
+     */
+    static final String MAY_BE_ABANDONED = NO_LIVE_OWNER + """
+            AND (held_by IS NULL OR held_by=? OR (updated_at < %1$s
+                AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.heartbeat_at >= %1$s)))
+            """.formatted("now() - (now() - CAST(? AS timestamptz)) * " + NOBODY_ENDS_IT);
+
     private HeldBuildRows() {
     }
 
@@ -83,6 +119,33 @@ final class HeldBuildRows {
     static boolean hasSuccessor(Connection c, String heldRunId) throws SQLException {
         return exists(c, "SELECT 1 FROM runworker.work_run WHERE start_from_run_id=? AND state IN ('building','ready')",
                 heldRunId);
+    }
+
+    /**
+     * Whether somebody checks or publishes the build now, in any worker. A publication counts whatever its lease says: its
+     * publisher may still push, and only the recovery, which waits for its end, takes it back. A check whose owner is silent
+     * counts too, because the recovery takes it over and answers for it, but not for ever ({@link #NOBODY_ENDS_IT}). The
+     * caller holds {@link #lock}.
+     */
+    static boolean isInUse(Connection c, String heldRunId, Duration staleAfter) throws SQLException {
+        double seconds = staleAfter.toMillis() / 1000.0;
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM runworker.work_verify WHERE run_id=? AND state='running' AND NOT (%s)
+                UNION ALL
+                SELECT 1 FROM runworker.run_lease WHERE run_id=? AND preserved_at IS NULL
+                    AND heartbeat_at >= now() - make_interval(secs => ?)
+                UNION ALL
+                SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing'
+                """.formatted(OWNER_IS_SILENT))) {
+            ps.setString(1, heldRunId);
+            ps.setDouble(2, seconds * NOBODY_ENDS_IT);
+            ps.setString(3, heldRunId);
+            ps.setDouble(4, seconds);
+            ps.setString(5, heldRunId);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
     }
 
     /** After a give-back, once the arm has nothing more of that permit. The caller holds {@link #lock}. */

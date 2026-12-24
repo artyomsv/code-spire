@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunVerification;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.runtime.RuntimeType;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -15,18 +17,26 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * The verify claim and its result outbox (M4). The claim shares {@code runworker.run_claim} with builds, under
  * the slot {@code verify:<attempt>} beside the build's own {@code execute} slot, so a redelivered command runs
  * no second verify. Payloads are encrypted: a result's tails can quote source.
+ *
+ * <p>A running check names the worker that runs it (artyomsv/code-spire#677). Its row is ended by that worker, or by one
+ * that took the row over because the owner is silent.
  */
 @ApplicationScoped
 public class WorkVerifyStore {
     @Inject DataSource dataSource;
     @Inject ObjectMapper mapper;
     @Inject EncryptionService encryption;
+    /** Its id names this worker, and its heartbeat keeps this worker's checks alive. */
+    @Inject WorkspaceLeases leases;
+    @ConfigProperty(name = "spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
 
     static String slot(UUID attempt) {
         return "verify:" + attempt;
@@ -62,11 +72,15 @@ public class WorkVerifyStore {
     }
 
     private void insertRunning(Connection c, RunCommand.VerifyWork command) throws SQLException {
-        try (PreparedStatement insert = c.prepareStatement(
-                "INSERT INTO runworker.work_verify(attempt_id,run_id,command,state) VALUES (?,?,?,'running')")) {
+        // Not now(): that is when this transaction began, and the wait for the lock after it has no limit.
+        try (PreparedStatement insert = c.prepareStatement("""
+                INSERT INTO runworker.work_verify(attempt_id,run_id,command,state,owner_id,owner_seen_at)
+                VALUES (?,?,?,'running',?,clock_timestamp())
+                """)) {
             insert.setObject(1, command.attemptId());
             insert.setString(2, command.runId());
             insert.setBytes(3, encode(command.attemptId(), "command", command.withStore(null)));
+            insert.setString(4, leases.ownerId());
             insert.executeUpdate();
         }
     }
@@ -86,10 +100,11 @@ public class WorkVerifyStore {
         }
     }
 
-    public void finish(RunVerification.RunWorkVerified result) {
+    /** @return false when the check is not this worker's any more: somebody else reports it, and this result is dropped */
+    public boolean finish(RunVerification.RunWorkVerified result) {
         UUID attempt = result.verification().attemptId();
-        update("UPDATE runworker.work_verify SET state='finished',result=?,updated_at=now() WHERE attempt_id=? AND state='running'",
-                encode(attempt, "result", result), attempt);
+        return update("UPDATE runworker.work_verify SET state='finished',result=?,updated_at=now() WHERE attempt_id=? AND state='running' AND owner_id=?",
+                encode(attempt, "result", result), attempt, leases.ownerId()) == 1;
     }
 
     public List<RunVerification.RunWorkVerified> unsent() {
@@ -103,19 +118,78 @@ public class WorkVerifyStore {
         update("UPDATE runworker.work_verify SET sent_at=now() WHERE attempt_id=? AND sent_at IS NULL", attempt);
     }
 
-    public List<RunCommand.VerifyWork> running() {
-        List<RunCommand.VerifyWork> commands = new ArrayList<>();
-        for (Row row : rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' ORDER BY created_at LIMIT 20"))
-            commands.add(decode(row.attempt(), "command", row.payload(), RunCommand.VerifyWork.class));
-        return List.copyOf(commands);
+    /**
+     * The running checks that this worker may end: its own, and those whose owner is silent. A silent check of a build that
+     * another arm holds is left to a worker of that arm, because nobody else can remove its containers. The own ones are
+     * listed whatever the arm: while this worker lives no other one may end them, and here they made nothing.
+     *
+     * @param arm the arm of this worker
+     * @param inHand the checks that this worker runs now. They are left out here, or they could be all that one list holds
+     */
+    public List<RunCommand.VerifyWork> endable(RuntimeType arm, Set<UUID> inHand) {
+        return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND (owner_id=? OR ("
+                + HeldBuildRows.OWNER_IS_SILENT + " AND COALESCE(" + HeldBuildRows.CHECKED_BUILD_HELD_BY + "=?,true)))"
+                + " AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
+                leases.ownerId(), (double) staleAfterSeconds, arm.name(), arrayOf(inHand)));
+    }
+
+    /**
+     * The running checks that nobody ended for {@link HeldBuildRows#NOBODY_ENDS_IT} stale times: what is left to a worker
+     * with the build lane off. The watchdog finds a build by its unit, and a build that only a store has can have none. A
+     * check that was given up counts at once ({@link #giveUp}).
+     *
+     * @param arm the arm of this worker. The check of a build that no arm holds is left to a worker with the lane on
+     */
+    List<RunCommand.VerifyWork> leftByAll(RuntimeType arm, Set<UUID> inHand) {
+        return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND "
+                + HeldBuildRows.OWNER_IS_SILENT + " AND " + HeldBuildRows.CHECKED_BUILD_HELD_BY + "=?"
+                + " AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
+                (double) staleAfterSeconds * HeldBuildRows.NOBODY_ENDS_IT, arm.name(), arrayOf(inHand)));
+    }
+
+    private List<RunCommand.VerifyWork> commands(List<Row> rows) {
+        return rows.stream().map(row -> decode(row.attempt(), "command", row.payload(), RunCommand.VerifyWork.class)).toList();
+    }
+
+    /**
+     * Makes this worker the owner of a check that {@link #endable} or {@link #leftByAll} listed.
+     *
+     * @return false when another worker took it first, or its owner lives after all
+     */
+    public boolean takeOver(UUID attempt) {
+        return update("UPDATE runworker.work_verify SET owner_id=?,owner_seen_at=now() WHERE attempt_id=? AND state='running' AND (owner_id=? OR "
+                + HeldBuildRows.OWNER_IS_SILENT + ")", leases.ownerId(), attempt, leases.ownerId(), (double) staleAfterSeconds) == 1;
+    }
+
+    /** Whether the check still runs for this worker. A failed read throws: it is no licence to go on. */
+    public boolean isMine(UUID attempt) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_verify WHERE attempt_id=? AND state='running' AND owner_id=?")) {
+            ps.setObject(1, attempt);
+            ps.setString(2, leases.ownerId());
+            try (ResultSet row = ps.executeQuery()) { return row.next(); }
+        } catch (SQLException failure) { throw database(failure); }
+    }
+
+    /** This worker stops and leaves the check as it is: the next pass of a worker that may end it does so at once. */
+    public void giveUp(UUID attempt) {
+        update("UPDATE runworker.work_verify SET owner_id=NULL,owner_seen_at='-infinity' WHERE attempt_id=? AND state='running' AND owner_id=?",
+                attempt, leases.ownerId());
+    }
+
+    private static String arrayOf(Set<UUID> ids) {
+        return ids.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}"));
     }
 
     private record Row(UUID attempt, byte[] payload) {}
 
-    private List<Row> rows(String sql) {
+    private List<Row> rows(String sql, Object... args) {
         List<Row> rows = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) rows.add(new Row(rs.getObject(1, UUID.class), rs.getBytes(2)));
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            for (int i = 0; i < args.length; i++) ps.setObject(i + 1, args[i]);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) rows.add(new Row(rs.getObject(1, UUID.class), rs.getBytes(2)));
+            }
         } catch (SQLException failure) { throw database(failure); }
         return rows;
     }
@@ -130,10 +204,10 @@ public class WorkVerifyStore {
         catch (IOException failure) { throw new IllegalStateException("Cannot decode verify " + attempt, failure); }
     }
 
-    private void update(String sql, Object... args) {
+    private int update(String sql, Object... args) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < args.length; i++) ps.setObject(i + 1, args[i]);
-            ps.executeUpdate();
+            return ps.executeUpdate();
         } catch (SQLException failure) { throw database(failure); }
     }
 

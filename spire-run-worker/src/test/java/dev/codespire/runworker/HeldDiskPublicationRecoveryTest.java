@@ -64,6 +64,57 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
         assertNobodyKnows();
     }
 
+    /** Everything of the build was pruned, so no list of the daemon has it. */
+    private void passOverABuildThatNoListHas() {
+        fixture.runtime.isListed = false;
+        fixture.runtime.isWhole = false;
+        fixture.runtime.isPublisherGone = true;
+        leases.preserve(held.runId());
+        fixture.builds.recover();
+    }
+
+    @Test
+    void aStartedPublisherOfABuildThatIsGoneIsReported() {
+        assertTrue(places.starts(permit));
+
+        passOverABuildThatNoListHas();
+
+        assertNobodyKnows();
+        assertTrue(fixture.reported.stream().anyMatch(
+                result -> result instanceof RunResult.RunFailed && result.runId().equals(held.runId())));
+    }
+
+    /** Nothing was started, and its permit still counts. What ends it is in UnstartedPublicationTest. */
+    @Test
+    void anUnstartedPublicationOfABuildThatIsGoneIsLeft() {
+        passOverABuildThatNoListHas();
+
+        assertEquals("publishing", rowOf(held).state());
+        assertEquals(List.of(), fixture.runtime.mayBeMade);
+    }
+
+    /** The place was chosen and the worker died before the mark: a row with a place says nothing about a start. */
+    @Test
+    void aChosenPlaceWithoutAMarkIsLeftToo() {
+        places.once(held.runId(), () -> Place.DISK);
+
+        passOverABuildThatNoListHas();
+
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(declined.isDeclined(permit));
+    }
+
+    /** Such an arm knows its publishers by the unit, and a unit that it does not list says nothing. */
+    @Test
+    void anArmThatKeepsItsUnitsLeavesOneThatItDoesNotList() {
+        assertTrue(places.starts(permit));
+        fixture.runtime.isUnitKept = true;
+
+        passOverABuildThatNoListHas();
+
+        assertEquals("publishing", rowOf(held).state());
+    }
+
     /** A worker can die between the mark and the start, so the publisher that is here may start. No other one is made. */
     @Test
     void aMarkedPublisherThatIsHereMayStartAndNoOtherOneIsMade() {

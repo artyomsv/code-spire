@@ -406,8 +406,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`VerifyWeb`, role `verify-web`), made after the prepare credential is gone and before the checks pod; on Docker a
   network and an egress proxy named for the attempt. The arm sets the proxy variables and `JAVA_TOOL_OPTIONS`
   (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
-  A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
-  one run namespace are not supported: a sibling's watchdog can cancel a live verify.
+  A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart).
+  **Two run workers** (artyomsv/code-spire#677, run worker V10; built, not live-proven): on one run namespace, or on one Docker daemon, they do not harm
+  each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live. A check's row
+  names its worker (`owner_id`, `owner_seen_at`). A new user of a held build must be visible in the database under `HeldBuildRows.lock`, never only
+  in `RunRegistry` (`HeldBuildRows.isInUse`, `HeldStops`). Only the owner or `WorkVerifyStore.takeOver` ends a check's row: never end one from
+  a build, and drop the result when `finish` says that the row is not yours. An arm removes only the objects of its own attempt, and it asks
+  `mayContinue` once more after it made the claim or the container and before anything with a credential starts.
   **Several factory runs at a time** (artyomsv/code-spire#668, 2026-12-22; live-proven the same day with three slots and a stand-in agent
   on Docker, local kind and the home cluster, in docs/factory/PARALLEL-BUILDS-ACCEPTANCE.md; a stop under a build not): `SPIRE_RUN_BUILD_CONCURRENCY`
   slots (default 1, chart `runWorker.buildConcurrency`) on the pool `build-runs`. The chart checks its quota against the

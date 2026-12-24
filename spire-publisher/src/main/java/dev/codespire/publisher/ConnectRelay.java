@@ -9,6 +9,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -27,9 +28,13 @@ final class ConnectRelay implements AutoCloseable {
     private static final int BACKLOG = 4;
     private static final int CONNECT_MILLIS = 10_000;
     private static final int MAX_HEAD_BYTES = 8 * 1024;
+    /** How long a close waits for the thread that accepts. */
+    private static final Duration ACCEPT_ENDS_WITHIN = Duration.ofSeconds(2);
     private static final Pattern ACCEPTED = Pattern.compile("HTTP/1\\.[01] 200( .*)?");
 
     private final ServerSocket door;
+
+    private final Thread accepting = Thread.ofVirtual().unstarted(this::accept);
 
     private final InetSocketAddress proxy;
 
@@ -50,7 +55,7 @@ final class ConnectRelay implements AutoCloseable {
             // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             ServerSocket door = new ServerSocket(0, BACKLOG, InetAddress.ofLiteral("127.0.0.1"));
             ConnectRelay relay = new ConnectRelay(door, proxy, target);
-            Thread.ofVirtual().start(relay::accept);
+            relay.accepting.start();
             return relay;
         } catch (IOException noDoor) {
             throw new StoreUnavailableException(StoreUnavailableException.UNREACHABLE);
@@ -134,7 +139,17 @@ final class ConnectRelay implements AutoCloseable {
     @Override
     public void close() {
         quietly(door);
+        awaitTheAcceptingThread();
         open.forEach(ConnectRelay::quietly);
+    }
+
+    /** While that thread is still in its accept, the port may take one more connection. The closed door is what ends it. */
+    private void awaitTheAcceptingThread() {
+        try {
+            accepting.join(ACCEPT_ENDS_WITHIN);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void quietly(AutoCloseable socket) {

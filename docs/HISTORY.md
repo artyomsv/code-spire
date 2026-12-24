@@ -4704,6 +4704,18 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: follow "Upgrading from v0.5.0".
 
+- **A check names its run worker (2026-12-24, artyomsv/code-spire#677).** First task of part 4 of artyomsv/code-spire#666, several run workers. Not live-proven.
+  Every 5 seconds a run worker ended each running check that was not in its own memory, and its watchdog stopped a held build that only another worker
+  checked. Now the row of a check names its worker and has its last sign of life (run worker V10), and the watchdog stops a held build under the lock that
+  a check and a delivery take too. Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds
+  no speed yet: the topic has one partition, and nobody ran two of them live.
+  - **The plan was attacked before the code.** A check could be born silent, because `now()` in PostgreSQL is the start of the transaction and the claim waits for a
+    lock after it. A worker that wakes up late could remove the check of another one, so it asks for its row before the removal and not only after it. And
+    a build was called abandoned before its agent was stopped, so a failed stop was never tried again: both are one transaction now.
+  - **It closes a gap that one worker had too.** The watchdog could end a check or a delivery that began while it stopped the same build.
+
+  Upgrading: follow "Upgrading from v0.5.0". The older run worker must be gone before the new one starts.
+
 - **A tracker scan that reads what changed (2026-12-24, artyomsv/code-spire#638).** A repository with 560 open issues cost
   4,457 requests in an hour, the account reached 0 of 5000, and an item failed at plan with "tracker_unavailable (tried 3 times)". Three
   causes: every ticket got an item, factory label or not; every page and every ticket built a client, which reads the repository;
@@ -4841,24 +4853,36 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V180 and run worker V9 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V180 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
    query of "Upgrading from v0.4.0" gives 0 in every row. It is right for v0.5.0 too: this change adds no state to an effect.
    - What must end is work in progress. The run worker is replaced, and an update under a running build was never tried.
    - Builds that wait for a decision may stay, also a land fix. They stay on their disk, and V8 and V9 only add empty columns to their rows.
+   - No check may run either. An older run worker does not say which worker runs a check, and within 5 seconds it ends each check that it does
+     not know. The query counts them (`checks`).
 2. **Make a backup of the database,** as in step 2 of "Upgrading from v0.4.0".
 3. **On Kubernetes, stop the old run worker:** `kubectl -n <namespace> scale deployment/spire-run-worker --replicas=0`. Wait until
    `kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker` shows no pod. A normal update runs the old and the new worker
    together for a moment, and the old one takes a build without a disk for a lost one. On Docker, stop the old run worker too before the new one starts.
+   The checks are a second reason for this step, and this is the last update that needs it **for that reason**: from now on a check names its worker. A later version can have
+   a reason of its own.
 4. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** With Helm all of
    this is one `helm upgrade`, which does not keep the order. Each side ignores a field that it does not know. An older orchestrator gives a permit of 30 seconds
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V180 and the run worker V9. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V180 and the run worker V10. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
+
+**A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker. With defaults, a check becomes eligible for
+recovery ten minutes after its last heartbeat (`SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`). The next available recovery pass removes its resources and reports the
+outcome. Before, that took 5 seconds. A new worker cannot know at once that the old one is dead.
+- The check keeps its place among the build slots for that time. With one slot the line waits.
+- A retry or a next step from that build fails with `RUNTIME_UNAVAILABLE` and the detail `held_build_in_use`, and it is not delivered.
+- After a normal stop, an update for example, it is reported within seconds.
+- **To go back to an older run worker,** do steps 1 and 3 first. It ignores the three new columns, so no migration is undone.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
 the repository's build setup: harness, model, thinking level, agent image and payment, a subscription seat included.

@@ -26,8 +26,8 @@ import java.util.function.Function;
  */
 final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
     /** The runs that it lists, and what happened: both belong to the fixture. */
-    private final List<String> ids;
-    private final List<String> events;
+    final List<String> ids;
+    final List<String> events;
     final Map<UUID, CountDownLatch> live = new ConcurrentHashMap<>();
     final Set<UUID> passes = ConcurrentHashMap.newKeySet();
     final List<UUID> removals = new CopyOnWriteArrayList<>();
@@ -45,6 +45,8 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     /** Whether this arm keeps a unit, and the mark of a publication on it, for a build that a store has. */
     volatile boolean isUnitKept = true;
     volatile boolean isListed = true;
+    /** The daemon does not answer when it is asked for its units. */
+    volatile boolean listFails;
     volatile boolean isWhole = true;
     volatile boolean isPublisherGone;
     /** Runs when the arm is asked whether a publisher is gone. */
@@ -57,6 +59,10 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     volatile Runnable beforeTheHold = () -> { };
     /** What a check that did not pass exits with: the code of a kill, as on Docker for a removed container. */
     volatile int exitCode = 137;
+    /** Runs while the arm stops a unit. */
+    volatile Runnable duringStop = () -> { };
+    /** Whether something of a unit still runs after a stop. */
+    volatile boolean isLive;
     /** Whether a listed unit carries its hold. */
     volatile boolean isHeld = true;
 
@@ -69,9 +75,16 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     @Override public RuntimeType type() { return RuntimeType.DOCKER; }
 
     @Override public List<RunHandle> discoverUnits() {
+        if (listFails) throw new IllegalStateException("TEST daemon away");
         return isListed ? ids.stream().map(id -> new RunHandle(id, "TEST-unit")).toList() : List.of();
     }
 
+    @Override public void cancel(RunHandle run) {
+        super.cancel(run);
+        duringStop.run();
+    }
+
+    @Override public boolean hasLiveProcess(RunHandle run) { return isLive; }
     @Override public boolean unitOutlivesItsWork() { return isUnitKept; }
     @Override public boolean isWholeOnDisk(RunHandle run) { return isWhole; }
 

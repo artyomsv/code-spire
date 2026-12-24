@@ -507,6 +507,14 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
 A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
 
+**Run worker V10** (artyomsv/code-spire#677) adds three columns to `work_verify`:
+
+- `owner_id`: the process that runs the check, the same id as in `run_lease`. Null when an older worker claimed the check, or when its owner
+  stopped and gave it up. Only the owner writes the end of the row.
+- `owner_seen_at`: the last sign of life of the owner. `-infinity` says that it gave the check up. A row without a value is judged by `created_at`.
+- `removal_began_at`: a next user of the held build began to remove the check while it ran, in this worker or in another one. An exit code of a kill
+  then says nothing of the code.
+
 **The object** is `<path>/<sha256 of the run id>/handoff.v1`: one git bundle, the one that the gate proved, encrypted with Tink streaming AEAD
 (`KeptWorkCipher`, `AES256_GCM_HKDF_1MB`) under the key of its row, with the run id as associated data. One bundle is enough:
 it holds everything from the base to the approved head, also after several plan steps (`OneBundleIsEnoughTest`).

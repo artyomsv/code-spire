@@ -82,12 +82,25 @@ final class VerifyUnits {
     }
 
     private Prepared prepared(VerifyUnit unit, VerifyWait.Bounds bounds) {
-        // An attempt never runs twice, so what is found is another attempt's leftover.
-        objects.remove(unit.runId(), null);
+        // Another worker may have ended this attempt and answers for it, its removal too.
+        if (!bounds.mayContinue().getAsBoolean()) {
+            return Prepared.failed(VerifyRun.Prepare.FAILED, false);
+        }
+        // Never what another attempt has: a newer one may be at work by now, and the worker ended every older one before it
+        // asked. This also takes the Secret that a version up to 0.3.6 shared between attempts.
+        objects.remove(unit.runId(), VerifyNames.attempt(unit.attemptId()));
+        if (!bounds.mayContinue().getAsBoolean()) { // The removal can take a minute.
+            return Prepared.failed(VerifyRun.Prepare.FAILED, false);
+        }
         try {
             client.persistentVolumeClaims().inNamespace(config.namespace()).resource(VerifyPods.claim(unit)).create();
         } catch (KubernetesClientException notMade) {
             throw ApiServerFault.failed("the verify disk of run " + unit.runId() + " could not be created", notMade);
+        }
+        // Whoever takes the attempt over deletes that claim, and a pod without its claim never starts. So after this answer
+        // the credential can still be made, but no container gets it.
+        if (!bounds.mayContinue().getAsBoolean()) {
+            return Prepared.failed(VerifyRun.Prepare.FAILED, false);
         }
         return prepare(unit, bounds);
     }
@@ -263,7 +276,7 @@ final class VerifyUnits {
 
     /**
      * How long the arm may hold the build lane beyond a time limit: a unit's own hold, and never less than what a verify
-     * adds to its limit. That is three removals (another attempt's leftovers, the prepare pod, the attempt itself) and
+     * adds to its limit. That is three removals (what is left before it starts, the prepare pod, the attempt itself) and
      * the tries to delete the prepare credential. The worker's ack budget is checked against this at startup.
      */
     static Duration holdWindow(KubernetesRuntimeConfig config) {

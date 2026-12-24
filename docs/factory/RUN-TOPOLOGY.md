@@ -858,6 +858,10 @@ remembers what its publisher did. A worker that finds a publication that has not
 
 A row that an older run worker claimed has no `permit_issued_at`. It counts as `DISK` with the mark set, because nobody knows whether its publisher started.
 With Disk selected the table is the same: the mark writes `DISK` into the row.
+When a build has neither a container nor a network left and no store has it, no list of the daemon names it. A row with the mark is then looked at by its
+run id, so its end is still reported (`HeldUnits.recoverable`). In a row without the mark nothing was started, and the orchestrator ends the delivery
+when the permit ends. When the permit ended longer ago than the stale time and no living worker has the lease, the run worker ends the row as
+`PUBLISHER_FAILED` (`UnstartedPublication`), and the retention can release what is left. A mark that comes at the same moment wins or finds the row ended.
 
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
@@ -887,9 +891,27 @@ pod has no log. The check that ran at the limit gets no exit code. Tails are the
 listed. Each attempt has its own Secrets, so a late removal of one attempt cannot take the credential of the next. The
 Role may not list Secrets, so a cancel, a park and a release find the attempts by their claims (`VerifySecrets`): an
 attempt's claim is made before its Secrets and deleted after them. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
-hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods; the worker that verifies has the run
-registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
-supported.
+hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods. A watchdog
+does not cancel a build that somebody checks.
+
+**Who owns a check** (artyomsv/code-spire#677). The row of a running check names its worker (`owner_id`) and the worker's last sign of life
+(`owner_seen_at`, renewed with the lease heartbeat, every 30 s). Every 5 s each worker ends the checks that it owns and does not run any more,
+and those whose owner was silent for longer than `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` (600), but not a silent check of a build that the other arm holds: it
+could not remove its containers. It first makes itself the owner with one
+conditional update, so of two workers one ends the check. An owner that lost its row makes nothing more and drops its result. A worker that
+stops gives its checks up, and the next pass of a worker of the build's arm ends them. The watchdog takes the lock of the held build, and stops the build only when no worker
+checks or publishes it (`HeldStops`). A claim that comes meanwhile waits. A silent check counts as in use until a worker took it over and answered for it. A
+worker with the build lane off waits longer: it ends a check only after 12 times the stale time (2 hours) of silence, and only when its own arm holds the
+build. After the same time the watchdog does not keep the build for the check any more. A build that was never finished follows the same thought: a worker of
+its arm stops it and calls it abandoned after one stale time, one of the other arm, which can stop nothing there, only after 12.
+
+An attempt removes only its own objects before it starts. It asks for its row before it makes anything, and again when its claim (Kubernetes) or its container
+(Docker) exists and nothing with a credential has started. On Docker it also asks before the
+start of the checks' egress proxy and of each check. Whoever takes the check over removes that claim or container, and without it no container with a credential
+starts.
+
+Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no speed
+yet: the topic has one partition, and nobody ran two of them live.
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim
