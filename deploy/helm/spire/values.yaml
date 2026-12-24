@@ -282,12 +282,12 @@ runWorker:
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
     # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more
     # pod (0.5 CPU / 256 MiB at its limits). Raise the quota with reviewConcurrency and buildConcurrency: the render
-    # fails when a key is too small for the slots and one sign-in. It reads only these forms: pods
+    # fails when a key is too small for these slots, the self-check and one sign-in. It reads only these forms: pods
     # and claims as 14, CPU as 2 or 500m, memory and storage as 5Gi or 512Mi. A key in another form (0.5, 1.5Gi, 18G) is
     # not checked. Nor are requests.cpu and requests.memory when that value of runs.requests is in another form, or
     # requests.storage when runs.disk.size is. A pod the quota has no room for fails its start with 403, named in the
     # run worker's log.
-    # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
+    # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=41'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:
       pods: "27"

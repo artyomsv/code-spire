@@ -345,15 +345,15 @@ times the limit must stay well below it. Too few threads show as
 `unable to create native thread`. On Kubernetes the cluster sets this limit.
 
 The limits are for every run of the run worker, not for one repository. On Kubernetes raise the quota in the same change, or the render
-refuses it and names the value it needs. For 8 GiB and 4 CPUs with the default slots:
+refuses it and names the value it needs. Every slot counts twice there ("Several builds at a time", below). For 8 GiB and 4 CPUs with the default slots:
 
 ```yaml
 runWorker:
   runs:
     limits: {cpu: "4", memory: 8Gi}
     quota:
-      limits.cpu: "23"
-      limits.memory: 30Gi
+      limits.cpu: "44"
+      limits.memory: 59Gi
 ```
 
 Add up what the build starts: the Gradle daemon (`org.gradle.jvmargs`), one Kotlin or compiler daemon, and one JVM for each test worker.
@@ -545,7 +545,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **The pod's own token must outlive the drain.** Kubernetes does not renew the token of a pod that is ending. So the chart asks for one
   that lives six times as long as the whole ending, 34200 seconds. If your API server gives tokens a shorter life
   (`--service-account-max-token-expiration`), a drain can lose its rights in the middle, and its builds with them.
-- A restart by a liveness or startup probe does not wait. It has 60 seconds, as before.
+- **A restart by a liveness or startup probe has 60 seconds in all.** When the worker's own liveness is down, or the worker does not answer the hook, it does
+  not drain and the stop gets that time (about 10 seconds less when it did not answer). When the probe failed only because answers were slow, the worker
+  drains inside those 60 seconds. A run that needs longer is cut about 2 seconds after them, and another check of the leases reports it about 10 minutes later.
 
 ### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 
@@ -656,15 +658,15 @@ What the chart renders when enabled:
   `pod-security.kubernetes.io/enforce: restricted` and a `default-deny` policy. Set `runWorker.runs.createNamespace:
   false` to use one that exists; then put the label on it yourself. Each unit adds two policies and removes them.
 - A **ResourceQuota** `spire-run-units` in the run namespace (`runWorker.runs.quota`; every key is required, an
-  empty one fails the render). The default is sized for `reviewConcurrency: 2` and `buildConcurrency: 1`: one unit at its limits is about
+  empty one fails the render). The default is sized for `reviewConcurrency: 2` and `buildConcurrency: 1`, each slot twice because of the drain: one unit at its limits is about
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, and a
   seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose
-  agent may open the web has one more pod (0.5 CPU / 256 MiB). So 3 units, the
-  self-check and a sign-in fit in 14 pods, 17 CPUs and 18 GiB of limits. Claims are counted too: 13 of them and 26 GiB
+  agent may open the web has one more pod (0.5 CPU / 256 MiB). So 6 units, the
+  self-check and a sign-in fit in 27 pods, 32 CPUs and 35 GiB of limits. Claims are counted too: 13 of them and 26 GiB
   (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with
   `reviewConcurrency` and `buildConcurrency`** ("Several builds at a time", above), in a values file or with
-  the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
+  the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=41'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
 - A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
   opens only after its cluster self-check returns, which may take the unit start timeout plus the seal deadline
@@ -832,7 +834,7 @@ counts when the database ran it. The timings, all before the 10-minute horizon:
 | Kubernetes: the probe fails 3 times, 15 s apart; no answer in 5 s is a failure | about 45 s later |
 | The stop (`SPIRE_RUN_SHUTDOWN_BUDGET`) | 45 s, inside the 60 s stop grace |
 
-On Kubernetes the liveness probe restarts the pod, with 60 s for the stop and no drain. Under Compose nothing probes, so the worker ends itself
+On Kubernetes the liveness probe restarts the pod. When the heartbeat is the cause, the worker does not drain and has 60 s for the stop. Under Compose nothing probes, so the worker ends itself
 (`SPIRE_RUN_HEARTBEAT_SELF_EXIT=exit`, the default): it logs one ERROR naming the age and the limit, stops through the
 normal shutdown (the open reviews are ended within the budget) with exit code 3, and the service's
 `restart: unless-stopped` starts it again. The chart sets `SPIRE_RUN_HEARTBEAT_SELF_EXIT=off`, because an exit of its own

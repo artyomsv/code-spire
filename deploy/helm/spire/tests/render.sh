@@ -1069,9 +1069,35 @@ check_run_slots() {
         --set-string runWorker.buildLane=off --set runWorker.buildConcurrency=0
 }
 
-# The guide's part on several builds. The self-test names a copy of the guide in GUIDE.
-guide_part() {
-    tr -d '\r' < "${GUIDE:-$REPO/deploy/README.md}" | awk '/^### /{ on = ($0 == "### Several builds at a time") } on'
+# One part of the guide, from its heading to the next. The self-test names a copy of the guide in GUIDE.
+part_of_guide() {   # part_of_guide <heading>
+    tr -d '\r' < "${GUIDE:-$REPO/deploy/README.md}" | awk -v heading="### $1" '/^### /{ on = ($0 == heading) } on'
+}
+
+guide_part() { part_of_guide "Several builds at a time"; }
+
+yaml_blocks() { awk '/^```yaml$/ { on = 1; next } /^```$/ { on = 0 } on'; }
+
+# The other quotas that an operator may copy: the values for Java builds, and each --set of one key.
+check_run_quota_examples() {
+    local example chart="${RENDER_CHART:-$CHART}" file cpu
+    example="$(mktemp)"
+    part_of_guide "Builds that compile Java" | yaml_blocks > "$example"
+    if matches -E '^    limits: ' "$example" && matches -E '^      limits\.cpu: ' "$example"; then
+        fits "the guide's example for Java builds" -f "$example"
+    else
+        fail "the guide's example for Java builds has no limits or no quota (this check would be vacuous)"
+    fi
+    rm -f "$example"
+    for file in "${GUIDE:-$REPO/deploy/README.md}" "$chart/values.yaml" "$chart/templates/run-namespace.yaml"; do
+        cpu="$(sed -n "s/.*--set 'runWorker\.runs\.quota\.limits\\\\*\.cpu=\([0-9][0-9]*\)'.*/\1/p" "$file")"
+        if [ -z "$cpu" ]; then
+            fail "no --set example of limits.cpu could be read from ${file##*/} (this check would be vacuous)"
+            continue
+        fi
+        quota limits.cpu="$cpu"
+        fits "the --set example of limits.cpu in ${file##*/}" "${QUOTA_ARGS[@]}"
+    done
 }
 
 # Whether a cell of the guide is a quantity of its key: a count, CPU as 2 or 500m, memory and storage as 512Mi or 5Gi. Every
@@ -1104,7 +1130,7 @@ check_run_quota_guide() {
     local example default two pair key need more now then unit cell part rows=0 row="" slots=()
     local -a enough=() short=()
     example="$(mktemp)"
-    guide_part | awk '/^```yaml$/ { on = 1; next } /^```$/ { on = 0 } on' > "$example"
+    guide_part | yaml_blocks > "$example"
     part="$(guide_part)"
     default="$(run_on)"
     two="$(run_on -f "$example")"
@@ -1379,6 +1405,7 @@ check_run_worker() {
     check_agent_limits
     check_toolchain_images
     check_run_quota_guide
+    check_run_quota_examples
     # A raised timeout with a startupSeconds raised to match passes: the check reads both from the render.
     check_run_worker_pod "$(run_on --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT \
         --set-string runWorker.extraEnv[0].value=10m --set runWorker.startupSeconds=780)"
@@ -1964,6 +1991,16 @@ self_test() {
         pass "self-test: check_run_quota_guide runs no command that a cell of the guide holds"
     fi
     misguides "an example that is not the table's" "guide's limits\.cpu \(9000m more" 's/limits\.cpu: "41"/limits.cpu: "42"/' || broken=1
+    misguides "an example for Java builds that is too small" "example for Java builds was refused.*limits\.memory is 56Gi" \
+        's/limits\.memory: 59Gi/limits.memory: 56Gi/' check_run_quota_examples || broken=1
+    misguides "an example for Java builds with no quota" "example for Java builds has no limits or no quota" \
+        '/limits\.cpu: "44"/d' check_run_quota_examples || broken=1
+    misguides "a --set example that lowers the quota" "limits\.cpu in .* was refused.*limits\.cpu is 24" \
+        's/cpu=41/cpu=24/' check_run_quota_examples || broken=1
+    breaks "a refusal that names a quota too small" check_run_quota_examples 'limits\.cpu in run-namespace\.yaml was refused' templates/run-namespace.yaml \
+        's/cpu=41/cpu=24/' || broken=1
+    breaks "a values comment that names a quota too small" check_run_quota_examples 'limits\.cpu in values\.yaml was refused' values.yaml \
+        's/cpu=41/cpu=24/' || broken=1
     misguides "a table with a row missing" "no row for requests\.storage" '/^| `requests\.storage`/d' || broken=1
     breaks "a drain set in extraEnv for a profile" check_run_slots '_PROD_SPIRE_RUN_DRAIN_SECONDS in extraEnv is not refused' "$rq" \
         's/"SPIRE_RUN_DRAIN_SECONDS"/"TEST_OTHER"/' || broken=1
@@ -2099,9 +2136,9 @@ refuses() {   # refuses <description> <message fragment> <helm args...>
     return 1
 }
 
-# A changed copy of the guide must trip check_run_quota_guide, with that check's own message.
-misguides() {   # misguides <what> <message fragment> <sed script>
-    local copy res
+# A changed copy of the guide must trip check_run_quota_guide, or the check that is named, with that check's own message.
+misguides() {   # misguides <what> <message fragment> <sed script> [check function]
+    local copy res check="${4:-check_run_quota_guide}"
     copy="$(mktemp)"
     sed -e "$3" "$REPO/deploy/README.md" > "$copy"
     if cmp -s "$REPO/deploy/README.md" "$copy"; then
@@ -2109,13 +2146,13 @@ misguides() {   # misguides <what> <message fragment> <sed script>
         rm -f "$copy"
         return 1
     fi
-    res="$(GUIDE="$copy" check_run_quota_guide)"
+    res="$(GUIDE="$copy" "$check")"
     rm -f "$copy"
     if printf '%s\n' "$res" | matches -E "FAIL.*($2)"; then
-        pass "self-test: check_run_quota_guide catches $1"
+        pass "self-test: $check catches $1"
         return 0
     fi
-    fail "self-test: check_run_quota_guide did NOT catch $1"
+    fail "self-test: $check did NOT catch $1"
     return 1
 }
 
