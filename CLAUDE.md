@@ -422,7 +422,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
   **A worker drains** (artyomsv/code-spire#678; built, not live-proven; on Docker by hand, the chart does not call it yet): `spire-drain <seconds>` asks `WorkerDrain` with
   files of its own in `/tmp/spire-drain`, which only the worker's user can enter (`DrainRequests`: change them there and in the script together, and never keep an answer for a later call). A drain is not a stop: never call `RunRegistry.stop()` in it. What is not in `WorkInHand` is cut by the stop that follows: a new consumer of new work
-  must `enter` before its claim and leave the command unacked when refused, and long work outside the two dispatchers needs its own `during`. A stored answer that the broker has not taken stays in hand (`UnsentAnswers`). `RunChannels` closes an
+  must `enter` before its claim and leave the command unacked when refused, and long work outside the two dispatchers needs its own `during`. An answer that the broker has not taken stays in hand: `UnsentAnswers` and `UnsentChecks` for a stored one, `OwedResults` (memory only) for the others. Anything new that a worker can owe needs a
+  row in the table of docs/factory/RUN-TOPOLOGY.md §6B and a test. `RunChannels` closes an
   internal class of the messaging library; `LeaveGroupTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
   once, with the claim, and never counted again. Cancel a manual run or a `/fix` through `RunCancels` (V181): a `CancelRun` that is only sent is lost when no worker is up, and the cancel of a review run still is. In a transaction use
   `RunCancels.record`, and send after the commit: never wait for the broker under a lock.

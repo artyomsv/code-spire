@@ -59,7 +59,8 @@ could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stan
   The end of the `/fix`, its cancel and the review fix are stored in one transaction, and the review fix is not sent before the broker has the cancel.
 - **A cancel that was asked for while no worker was up** is stored (`run_cancel`) and sent again: every 30 seconds for a day, and at once when the run is told as started. The first
   worker that joins may begin the run before it reads the cancel, so a sandbox can exist for a moment and its agent can make a first model call. A run that ends before the cancel
-  arrives keeps its result, and a `/fix` that is so short can push. For a withdrawn `/fix` that push then meets the one of the review fix, and the forge refuses the second. No test runs
+  arrives keeps its result, and a `/fix` that is so short can push. When a withdrawn `/fix` pushed, the review fix is not sent: the item is handed over
+  (`review_fix_manual_fix_pushed`) with nothing spent. One case is left: the `/fix` starts after the review fix was sent. The forge then refuses the later push. No test runs
   this with a real broker and two workers.
 - **Other cancels are not in that table.** The hold of a work item (Stop, Take over) has a repeat of its own. The cancel of a review run (a new push, a closed pull request) is sent once, as before:
   when no worker is up, the old review still runs and is charged, and its result is not posted.
@@ -67,8 +68,10 @@ could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stan
   then answer its gate. The next worker does not begin the old check: the end is stored once, by the clock of the database, and is sent with the check.
   The orchestrator and the worker each compare it with their own clock, so clocks that are far apart still move it. An older orchestrator sends no end, and the worker then
   counts from the time of the message. A run worker of an older version still runs the check.
-- **A drain while the broker is away** waits for the results of builds and publications that are stored and not sent, until the time of the caller is over. The stop then comes, and
-  the next worker sends them. The result of a run that has no stored row (a `/fix`, a review) is sent once, and its redelivery or the watchdog answers for it, as before.
+- **A drain while the broker is away** waits for each result that this worker still has to send, until the time of the caller is over. The stop then comes. The next worker sends the stored
+  results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again every 5 seconds, so the stop loses it, and the
+  worker's log names the run. A result that the broker refuses for good is tried until the worker stops, and keeps a drain open. No test runs this with a real broker that goes away.
+- **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
   that got its answer too late.
@@ -1332,7 +1335,7 @@ API, a missing image, a push during a review and three reviews at once.
 - **The broker during shutdown.** It took one result one second after the stop. If the messaging channel closes first,
   the report fails, the unit and its lease stay, and the watchdog reports the run later.
 - **A review still being created when the worker stops, with the broker away, is lost.** Its unit is removed and its report
-  is not taken, so nothing names the run. The same holds for any result the broker refuses.
+  is not taken, so nothing names the run. Without a stop, a refused result is kept and sent again every 5 seconds (artyomsv/code-spire#678).
 - **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) is proven against fakes only
   (ShutdownBudgetTest, RunWorkerStopGraceTest). The whole stop now ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (45 s): it
   sends every report before it waits for any, and each wait, the wait for a run's own report too, gets only the time

@@ -84,7 +84,7 @@ export default {
       'A watchdog finds units that no live worker owns. It saves what it can and removes them.',
       'A worker that has not written its lease heartbeat for 5 minutes reports itself down on `/q/health/live` (`lease-heartbeat`): Kubernetes restarts it, and under Compose it exits by itself with code 3. So it is gone before a sibling\'s watchdog takes its leases at 10 minutes.',
       'When it stops, it cancels its open read-only units (reviews, specifications and plans) and reports each run as `worker_stopped`. A run whose agent has ended still reports its own result. It leaves builds alone.',
-      'It can drain before a stop: `spire-drain <seconds>` in its container. It then takes no new work, leaves the consumer groups that bring some, finishes what it has, sends its stored results, and answers each call when nothing is left. The question is a file in `/tmp/spire-drain`, which only the worker\'s user can enter. Cancels and holds of runs, and permits, still work.',
+      'It can drain before a stop: `spire-drain <seconds>` in its container. It then takes no new work, leaves the consumer groups that bring some, finishes what it has, sends its results, and answers each call when nothing is left. The question is a file in `/tmp/spire-drain`, which only the worker\'s user can enter. Cancels and holds of runs, and permits, still work.',
     ] },
     { h: 'What it does not do', items: [
       'It runs no git and has no working copy. An architecture test (`RunWorkerRunsNoGitTest`) checks this.',

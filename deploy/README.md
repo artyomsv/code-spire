@@ -492,7 +492,8 @@ with 1: call it again before you update. If you raised a time limit of the runs,
   30 seconds, and Docker starts it again. The runs in hand are lost and the new worker takes new work, so ask for the drain again before the update.
   When the text says that nothing was drained, the worker still takes new work.
 - A result that the message broker has not taken counts as work, so the drain waits for it. The worker's log names such a run with "its answer is not sent". When the
-  broker stays away, the command ends with 1 at its time limit. The result is stored, and the next worker sends it.
+  broker stays away, the command ends with 1 at its time limit. The next worker sends the result of a build, a delivery or a check, because it is stored. The result of a
+  `/fix`, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it.
 - After exit code 0 you can ask again at any time, and each call gets an answer of its own. If a delivery began meanwhile, the new call waits for it.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
   meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.

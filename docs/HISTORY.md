@@ -4753,9 +4753,11 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     can take minutes. `WorkInHand` counts from before the claim.
   - **The plan was attacked before the code.** The build context left the script out, which would have broken all four service images. A drain that ended with work left
     answered like one that was done: now it says why. And a file from before a restart could have drained the new process.
-  - **The second review found what a crash or a silent broker leaves.** The questions are now in a directory that only the worker's user can enter. A stored result that the broker did not
+  - **The second review found what a crash or a silent broker leaves.** The questions are now in a directory that only the worker's user can enter. A result that the broker did not
     take keeps the drain open. A check carries the end that the orchestrator stored. A cancel is stored before it is sent, so a worker that joins later hears it. A review fix gives up
     all stale `/fix` runs in the transaction of its batch, and no broker is asked under the locks any more. And only a run whose worker says that it never began is left out of the caps.
+  - **"What can a worker still owe?" came up three times,** each time in another corner. The answer is now one table, in docs/factory/RUN-TOPOLOGY.md, "6B". And a withdrawn `/fix`
+    that pushed all the same ends its review fix before anything is spent.
   - **A run that a stop cut now says that nothing was pushed,** and so does a build that was abandoned before it was ready. Before, both said that it was not known.
 
   Upgrading: nothing to set. See "Upgrading from v0.5.0".

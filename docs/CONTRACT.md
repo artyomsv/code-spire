@@ -272,8 +272,8 @@ never lost and a later round on a head seen before is still admitted.
 
 **The cancel of one run** (artyomsv/code-spire#678). `POST /api/runs/{runId}/cancel`, and a review fix that takes the place of a `/fix`, store the cancel in `run_cancel` before
 anything is sent, and 202 says that it is stored. `RunCancels` sends `CancelRun` at once, again when `RunStarted` arrives, and every 30 s while the run waits or works, for a day at
-most. A run at `awaiting_delivery` gets only a cancel that the broker never took. The end of the run ends it. A `CancelRun` twice is the same as once, and a run id that was
-cancelled stays cancelled at the worker.
+most. A run at `awaiting_delivery` gets only a cancel that the broker never took. The end of the run ends it. A `CancelRun` twice is the same as once: the run's transcript says it one time, and only a sandbox that could
+not be stopped is named each time. A run id that was cancelled stays cancelled at the worker. A reason of more than 2,000 characters is a 400. A cancel that the broker refuses for good holds no other one back.
 
 **The vendor's request id.** The model proxy writes `spire-request <route> <status> id=<id>` for an answer that carries
 `x-request-id`, `openai-request-id` or `request-id` (the first of them; `[A-Za-z0-9_-]{1,128}`, never a value holding
