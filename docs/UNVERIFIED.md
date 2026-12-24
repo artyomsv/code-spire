@@ -143,8 +143,9 @@ was stopped, and with two orchestrators.
   work-item screen read again. The cost with many screens was not measured.
 - **A long line.** Each read of an item, of a page and of the line reads every waiting row and orders it; a pass orders it three times.
   The order alone was timed, with 40,000 rows of two repositories and with 100,000 rows of as many. The reads never were.
-- **A new ticket stands under "Needs you" for some seconds** while the factory prepares it by itself
-  (`awaiting_input / specification_required`). Seen live 2026-12-23; not repaired. Whether v0.4.0 does the same was not tested.
+- **A new ticket stood under "Needs you" for some seconds** while the factory prepared it by itself
+  (`awaiting_input / specification_required`). Seen live 2026-12-23; changed by artyomsv/code-spire#613, see "Items the
+  factory prepares by itself".
 - **One moment, but not for everything.** The place, the item and its builds are one database snapshot. The plan steps and the review
   fix rounds are requests of their own, so for a moment they can say something else than the item. The next notice puts it right.
 
@@ -3168,3 +3169,19 @@ action and publication warning appear beside **Recheck and resume** with **Full 
 Have a second person leave an inline comment, then reload and confirm the original cause remains.
 Record the item, accounts, actions and UTC times. After an operator checks the head and resumes
 with a note, redeliver both webhooks and verify the item stays resumed and the cause is gone.
+
+## Items the factory prepares by itself (artyomsv/code-spire#613)
+
+An item that waits for the factory's own next step is listed as `preparing` and not under "Needs you". Tests cover the
+filter, the counts, the row and the bell against a test database, and the banner in a component test. Not proven live:
+
+- **No flash on a real item.** Label a ticket in a repository that writes its specification, with Spec and Plan on `auto`,
+  and keep Work items open from the label to the first build. "Needs you" and the bell must stay as they were. Repeat it in
+  a repository that copies the ticket.
+- **The two seconds in the ticket were not reproduced.** The report names `waiting_approval`. In the code an `auto` phase
+  opens no gate that the factory then answers; the item stands at `awaiting_input / plan_to_write` until the next sweep, and
+  that is what was changed.
+- **A failed step shows again.** Switch the work source off before the specification starts and check that the item comes
+  under "Needs you" with its reason, and leaves when a later try works.
+- **A sweep that does not run at all** leaves its items at `preparing`. Only a try that failed brings them back.
+- **The banner in a browser**, with a long title, on a narrow window and in both themes.

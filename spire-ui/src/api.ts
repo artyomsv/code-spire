@@ -19,6 +19,8 @@ export interface WorkItemDetail extends WorkItemSummary {
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
   generated?: boolean;
   builds?: WorkBuild[];
+  /** The factory takes the next step by itself, so no person is asked for anything. The server decides; absent from an older one. */
+  preparing?: boolean;
   /** Null when the item does not wait for a build slot; absent from an older server. */
   queue?: import('./components/work-items/factoryQueueApi').QueuePlace | null;
   progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };

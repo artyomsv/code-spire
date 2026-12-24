@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import { deferred, item, mockListReads, showList } from '../../test/workItemsList';
@@ -81,6 +81,33 @@ it('counts the items that need a person and shows them on request', async () => 
   expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('4');
   fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
   await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith({ offset: 0, limit: 50, statuses: ['waiting_approval', 'awaiting_input', 'suspended'], repo: '' }));
+});
+
+// A ticket titled as a fault read as a fault the dashboard reported (artyomsv/code-spire#613).
+it('keeps the count, the ticket and the action of the band apart', async () => {
+  const waiting = { ...item(), workflowStatus: 'suspended' };
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [waiting], total: 1, offset: 0, limit: 50, counts: { suspended: 1 } });
+  vi.mocked(api.getWorkItemTracker).mockResolvedValue({ title: 'TEST-the scan fails', body: 'TEST-body', trackerStatus: 'open' });
+  showList();
+  const band = within(await screen.findByRole('region', { name: 'Needs you' }));
+  expect((await band.findByText('TEST-the scan fails')).tagName).toBe('Q');
+  expect(band.getByText('1 item needs you')).toBeInTheDocument();
+  expect(band.getByText('Ticket TEST-0')).toBeInTheDocument();
+  const action = band.getByRole('link', { name: 'Resume, ticket TEST-0' });
+  expect(action.textContent).toBe('Resume');
+  expect(action).toHaveAttribute('href', '/work-items/TEST-item-0');
+});
+
+it('counts an item that the factory prepares as running and shows no band for it', async () => {
+  const preparing = { ...item(), reason: 'specification_required', preparing: true };
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [preparing], total: 1, offset: 0, limit: 50, counts: { preparing: 1 } });
+  showList();
+  expect(await screen.findByText('Preparing')).toHaveClass('pill');
+  expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Prepare the task' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Needs you/ })).toHaveTextContent('0');
+  expect(screen.getByRole('button', { name: /^Running/ })).toHaveTextContent('1');
+  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('1');
 });
 
 it('shows no band when nobody is needed', async () => {

@@ -15,7 +15,7 @@ import WorkItemRuns from './WorkItemRuns';
 import WorkItemSteps from './WorkItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
-import { nextAction } from './workJourney';
+import { nextAction, shownStatus } from './workJourney';
 import { queuePlace } from './workQueue';
 import { workReason } from './workReasons';
 import { WorkflowStatus } from './WorkItems';
@@ -108,7 +108,8 @@ function TakeoverNotice({ item }: { item: Detail }) {
 }
 
 function Workflow({ item, tracker, notice, open, start, action, reread, invalidate }: DetailView) {
-  const next = nextAction(item);
+  // The list asks nobody while the factory prepares the task; here a person may still prepare it by hand first.
+  const next = nextAction({ ...item, preparing: false });
   return <>
     {/* Generated specifications have no ticket digest to compare. */}
     {!item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
@@ -119,7 +120,7 @@ function Workflow({ item, tracker, notice, open, start, action, reread, invalida
         text that was prepared; prepare it again to use the edit.
         {tracker.value.composedRefusal && <> As it stands now it could not be prepared at all: {workReason(tracker.value.composedRefusal)}</>}</p>}
     <div className="work-status">
-      <WorkflowStatus status={item.workflowStatus} queue={queuePlace(item)} /><JourneyStrip item={item} />
+      <WorkflowStatus status={shownStatus(item)} queue={queuePlace(item)} /><JourneyStrip item={item} />
       <span>Total cost <WorkItemCost item={item} /></span>
       <span className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</span>
     </div>
