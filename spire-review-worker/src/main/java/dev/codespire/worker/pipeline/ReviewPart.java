@@ -29,6 +29,7 @@ final class ReviewPart {
         public String uncertainAnchor;
         public boolean finished;
         public CommentsPosted result;
+        public dev.codespire.contract.event.IntegrationEvent.ReviewFailed failure;
         // The primary owns the queue and the accumulated thread references. Individual parts own their receipts.
         public List<ReviewPlan.Page> pages;
         public int current = 1;

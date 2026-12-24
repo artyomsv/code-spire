@@ -301,6 +301,21 @@ class ReviewWorkerTest {
     }
 
     @Test
+    void failedDispatchCannotWriteAgainUntilANewRevisionArrives() {
+        sink.nativeReviews = sink.bounded = true;
+        sink.reviewFailures.add(new BitbucketApiException(503, "POST", "/reviews"));
+        var command = nativeCommand(oneNewFinding(), ReviewVerdict.APPROVE, true).withRunToken("retry");
+        worker.postComments(command);
+        var failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        worker.postComments(command);
+        assertEquals(failure, emitted.getLast());
+        assertTrue(sink.reviewPosts.isEmpty());
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(1, lastCommentsPosted().dispatchRevision());
+        assertEquals(1, sink.reviewPosts.size());
+    }
+
+    @Test
     void boundedReviewKeepsSharedAnchorsAndSettlesOnlyAfterThePacedContinuation() {
         sink.nativeReviews = sink.bounded = true;
         at(START);

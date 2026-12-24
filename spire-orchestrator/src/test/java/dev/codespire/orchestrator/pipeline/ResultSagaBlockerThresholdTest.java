@@ -103,6 +103,7 @@ class ResultSagaBlockerThresholdTest {
         saga.postPending = new PostPendingStore() {
             @Override void underLock(String id, Runnable work) { work.run(); }
             @Override void done(PostRun run) { }
+            @Override boolean revision(PostRun run, int revision) { return revision == 0 && pending(run); }
 
             @Override
             boolean pending(PostRun run) {

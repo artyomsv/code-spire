@@ -418,7 +418,6 @@ public sealed interface ActionCommand {
                     suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined, revision);
         }
 
-
         public PostComments {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
             declined = declined == null ? List.of() : List.copyOf(declined);

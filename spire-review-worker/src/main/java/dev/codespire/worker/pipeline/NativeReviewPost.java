@@ -52,7 +52,7 @@ final class NativeReviewPost {
     record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering, ReviewPart part) {
     }
 
-    record Outcome(String reviewRef, ReviewVerdict postedVerdict, List<CommentsPosted.PostedInline> inline, String reviewUrl) {
+    record Outcome(List<CommentsPosted.PostedInline> inline, List<ReviewPlan.Page> overflow) {
     }
 
     private final ReviewPart primary;
@@ -99,7 +99,7 @@ final class NativeReviewPost {
             receipt.finished = true;
             part.save();
         }
-        return Optional.of(new Outcome(review.reviewRef(), review.verdict(), inline, review.reviewUrl()));
+        return Optional.of(new Outcome(inline, receipt.overflow));
     }
 
     private boolean legacy() {

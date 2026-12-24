@@ -57,7 +57,7 @@ final class ReviewPlan {
         int header = summary.indexOf('\n');
         start(1, NativeReviewPost.withRunMarker(summary.substring(0, header), command.runToken()) + "\n");
         if (command.assessment() != ReviewVerdict.COMMENT) {
-            remaining -= bytes(NativeReviewPost.withVerdictLine("", command.assessment()));
+            remaining -= bytes(NativeReviewPost.withVerdictLine("\n\n", command.assessment())) - 2;
         }
         String text = summary.substring(header + 1);
         if (bytes(text) <= remaining) append(text);
@@ -107,7 +107,12 @@ final class ReviewPlan {
             // A code span or fence may cross a page break. Escape markup independently of that context.
             line = line.replace("<", "&lt;");
             String title = "\n\n" + heading + ":\n";
-            if (bytes(line) + (first ? bytes(title) : 0) > remaining) {
+            int entryBytes = bytes(line);
+            int titleBytes = bytes(title);
+            // Move a whole entry if a fresh body can hold it. For larger text use the space here too.
+            if (entryBytes + (first ? titleBytes : 0) > remaining
+                    && (remaining < titleBytes + 4
+                        || entryBytes + titleBytes + bytes(continuation(number + 1)) <= limits.bodyBytes())) {
                 finish();
                 next();
                 first = true;
@@ -126,9 +131,12 @@ final class ReviewPlan {
     }
 
     private void next() {
-        int part = number + 1;
+        start(number + 1, continuation(number + 1));
+    }
+
+    private String continuation(int part) {
         String header = "### Code Spire review continued (" + part + ")";
-        start(part, NativeReviewPost.withRunMarker(header, command.runToken(), part) + "\n\n");
+        return NativeReviewPost.withRunMarker(header, command.runToken(), part) + "\n\n";
     }
 
     private void finish() {

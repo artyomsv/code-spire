@@ -279,21 +279,7 @@ public class ReviewWorker {
             } else {
                 ReviewPartStore store = idempotency.parts();
                 ReviewPartStore.Key key = ReviewPart.primary(command);
-                result = store.exclusive(key, () -> {
-                    ReviewPart part = new ReviewPart(mapper, store, key);
-                    var state = part.receipt;
-                    if (state.result != null) return state.result.withDispatchRevision(command.dispatchRevision());
-                    if (state.resumeMillis != 0 && (command.dispatchRevision() < state.revision
-                            || postClock.millis() < state.resumeMillis)) {
-                        return progress(command, state);
-                    }
-                    if (command.dispatchRevision() < state.revision) return null;
-                    if (command.dispatchRevision() > state.revision) {
-                        state.revision = command.dispatchRevision();
-                        part.save();
-                    }
-                    return deliver(command, part);
-                });
+                result = store.exclusive(key, () -> resume(command, store, key));
             }
         } catch (RuntimeException e) {
             LOG.warnf("PostComments failed for %s", command.reviewId());
@@ -302,6 +288,37 @@ public class ReviewWorker {
         }
         // A broker failure is not a forge refusal. Redelivery reconstructs the same settled event.
         if (result != null) results.emit(result);
+    }
+
+    private IntegrationEvent resume(PostComments command, ReviewPartStore store, ReviewPartStore.Key key) {
+        ReviewPart part = new ReviewPart(mapper, store, key);
+        var state = part.receipt;
+        int revision = command.dispatchRevision();
+        if (state.result != null) {
+            return revision > state.result.dispatchRevision() ? state.result.withDispatchRevision(revision) : state.result;
+        }
+        if (state.failure != null && revision == state.failure.dispatchRevision()) return state.failure;
+        if (state.resumeMillis != 0 && (revision < state.revision || postClock.millis() < state.resumeMillis)) {
+            return progress(command, state);
+        }
+        if (revision < state.revision) return null;
+        if (revision > state.revision) {
+            state.revision = revision;
+            state.failure = null;
+            part.save();
+        }
+        try {
+            return deliver(command, part);
+        } catch (RuntimeException e) {
+            if (state.pages == null) throw e;
+            // Reload the last committed cursor. A failed checkpoint may have mutated the in-memory queue.
+            ReviewPart saved = new ReviewPart(mapper, store, key);
+            if (saved.receipt.result != null) return saved.receipt.result;
+            if (saved.receipt.revision > revision) return progress(command, saved.receipt);
+            saved.receipt.failure = postFailure(command, WorkerFailures.unwrap(e));
+            saved.save();
+            return saved.receipt.failure;
+        }
     }
 
     private IntegrationEvent.PostProgress progress(PostComments command, ReviewPart.Receipt state) {
@@ -346,7 +363,7 @@ public class ReviewWorker {
                 var state = part.receipt;
                 state.inline.addAll(outcome.inline());
                 if (state.pages != null) {
-                    state.pages.addAll(part.current().receipt.overflow);
+                    state.pages.addAll(outcome.overflow());
                     if (state.current < state.pages.size()) {
                         state.current++;
                         state.revision = command.dispatchRevision() + 1;
@@ -387,10 +404,14 @@ public class ReviewWorker {
 
     /** A PostComments, or its summary, that failed on its one attempt. */
     private void emitPostCommentsFailed(PostComments command, Throwable cause) {
-        results.emit(new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
+        results.emit(postFailure(command, cause));
+    }
+
+    private ReviewFailed postFailure(PostComments command, Throwable cause) {
+        return new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
                 "Review posting failed.", WorkerFailures.isRetryable(cause), 1,
                 WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken())
-                .withDispatchRevision(command.dispatchRevision()));
+                .withDispatchRevision(command.dispatchRevision());
     }
 
     // --- reconciliation thread actions (ADR-019) ---

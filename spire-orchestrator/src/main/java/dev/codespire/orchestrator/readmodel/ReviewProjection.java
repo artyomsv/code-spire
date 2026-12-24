@@ -537,7 +537,7 @@ public class ReviewProjection {
         update("""
                 UPDATE review_status SET retry_at = ?, updated_at = now() WHERE review_id = ?
                   AND commit_sha = ? AND run_token IS NOT DISTINCT FROM ? AND post_state IS NOT DISTINCT FROM ?
-                  AND retry_at IS NOT DISTINCT FROM ? AND archived_at IS NULL AND lower(status) = 'reviewing'
+                  AND retry_at IS NOT DISTINCT FROM ? AND post_revision = ? AND archived_at IS NULL AND lower(status) = 'reviewing'
                 """, ps -> {
             ps.setTimestamp(1, Timestamp.from(dueAt));
             ps.setString(2, run.reviewId());
@@ -545,6 +545,7 @@ public class ReviewProjection {
             ps.setString(4, run.token());
             ps.setString(5, run.postState());
             ps.setTimestamp(6, run.lease());
+            ps.setInt(7, run.revision());
         });
     }
 
