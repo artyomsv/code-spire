@@ -452,11 +452,11 @@ public sealed interface RunCommand {
      * held build's own read credential, and the check containers receive none.
      */
     record VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
-                      List<String> commands, long timeoutSeconds, SealedBuildStore store) implements RunCommand {
-        /** A check of a build on the worker's disk. */
+                      List<String> commands, long timeoutSeconds, SealedBuildStore store, java.time.Instant expiresAt) implements RunCommand {
+        /** A check of a build on the worker's disk, with no end of its own. */
         public VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
                           List<String> commands, long timeoutSeconds) {
-            this(runId, work, attemptId, head, commands, timeoutSeconds, null);
+            this(runId, work, attemptId, head, commands, timeoutSeconds, null, null);
         }
         public VerifyWork {
             WorkCommandRules.requireVerify(runId, work, attemptId, head);
@@ -466,7 +466,15 @@ public sealed interface RunCommand {
 
         /** The build store that holds the build, null for the worker's disk. */
         public VerifyWork withStore(SealedBuildStore holder) {
-            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, holder);
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, holder, expiresAt);
+        }
+
+        /**
+         * When the orchestrator stops waiting for the check, as it stored it with its claim. Null from an older orchestrator:
+         * then the time of the message is all that a worker has.
+         */
+        public VerifyWork endingAt(java.time.Instant end) {
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, end);
         }
     }
 

@@ -47,8 +47,8 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals(1, slotsInUse());
         assertEquals(0, deadline.expire(Instant.now()));
 
-        // A row that was sent before the clock and the limit had their own columns.
-        executeWith("UPDATE work_verify_effect SET sent_at=NULL,sent_limit_seconds=NULL WHERE attempt_id=?", check);
+        // A row that was sent before the clock, the limit and the end had their own columns.
+        executeWith("UPDATE work_verify_effect SET sent_at=NULL,sent_limit_seconds=NULL,expires_at=NULL WHERE attempt_id=?", check);
         assertEquals(1, deadline.expire(Instant.now()));
         assertEquals(0, slotsInUse());
     }
@@ -68,6 +68,24 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals(0, deadline.expire(Instant.now().plus(VerifyWait.GRACE)));
         assertEquals(1, deadline.expire(Instant.now().plus(VerifyWait.GRACE).plusSeconds(30)));
         assertEquals(0, slotsInUse());
+    }
+
+    /** Else a worker could begin a check that this side has given up, or leave one that it still waits for. */
+    @Test
+    void theWorkerGetsTheEndThatThisSideKeeps() throws Exception {
+        buildsWait(1);
+        queue.pass();
+        checkpoint(heldCommands.getFirst());
+        UUID check = attempt(items.getFirst());
+        queue.pass();
+        Instant end = verifies.getFirst().expiresAt();
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND expires_at=?", check,
+                java.sql.Timestamp.from(end)));
+        // The other clocks say much later, and are not asked.
+        executeWith("UPDATE work_verify_effect SET sent_at=now()+interval '1 day' WHERE attempt_id=?", check);
+
+        assertEquals(0, deadline.expire(end.minusSeconds(1)));
+        assertEquals(1, deadline.expire(end));
     }
 
     /** The pass had no slot for these. One may be free by now, and it belongs to a row further ahead. */

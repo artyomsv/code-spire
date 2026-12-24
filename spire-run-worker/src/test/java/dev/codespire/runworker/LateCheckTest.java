@@ -28,6 +28,10 @@ class LateCheckTest extends VerifyWorkerCase {
 
     /** Of the time that the record says, which an older orchestrator sets as well. */
     private void deliver(Duration age) {
+        deliver(age, command);
+    }
+
+    private void deliver(Duration age, RunCommand.VerifyWork command) {
         long sent = Instant.now().minus(age).toEpochMilli();
         ConsumerRecord<String, RunCommand> record = new ConsumerRecord<>("TEST-topic", 0, 0, sent, TimestampType.CREATE_TIME,
                 0, 0, command.runId(), command, new RecordHeaders(), Optional.empty());
@@ -53,6 +57,19 @@ class LateCheckTest extends VerifyWorkerCase {
 
     @Test void aCheckThatIsStillWaitedForRuns() {
         deliver(waitedFor().minus(ROOM));
+
+        assertEquals(1, verifies);
+    }
+
+    /** The send can wait for a silent broker, so the record is younger than the claim that the orchestrator counts from. */
+    @Test void theEndInTheCommandCountsAndNotTheTimeOfTheRecord() {
+        deliver(Duration.ZERO, command.endingAt(Instant.now().minusSeconds(1)));
+
+        assertEquals(0, verifies, "the orchestrator has given it up");
+    }
+
+    @Test void aCheckBeforeItsEndRunsHoweverOldTheRecordIs() {
+        deliver(waitedFor().plus(ROOM), command.endingAt(Instant.now().plus(ROOM)));
 
         assertEquals(1, verifies);
     }

@@ -94,13 +94,11 @@ public class WorkVerifyWorker {
         return true;
     }
 
-    /**
-     * By the time that the broker keeps with the record: a command waits there while no worker takes it, and an older
-     * orchestrator sends the same. The orchestrator reports such a check by the same rule, so nothing is said here.
-     */
+    /** The orchestrator reports such a check at the same end, so nothing is said here. An older one sends no end: then the record's time counts. */
     private static boolean isGivenUp(Message<RunCommand> message, RunCommand.VerifyWork command) {
-        return message.getMetadata(IncomingKafkaRecordMetadata.class)
-                .map(record -> VerifyWait.isOver(record.getTimestamp(), command.timeoutSeconds(), Instant.now())).orElse(false);
+        return Optional.ofNullable(command.expiresAt()).or(() -> message.getMetadata(IncomingKafkaRecordMetadata.class)
+                .map(record -> record.getTimestamp().plus(VerifyWait.of(command.timeoutSeconds()))))
+                .map(end -> VerifyWait.isOver(end, Instant.now())).orElse(false);
     }
 
     /** @return false when the worker stops: the check is left as it is, and this process's recovery passes it by */

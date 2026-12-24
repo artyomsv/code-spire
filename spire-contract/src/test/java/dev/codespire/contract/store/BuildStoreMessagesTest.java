@@ -74,6 +74,18 @@ class BuildStoreMessagesTest {
         assertEquals("d".repeat(40), landFix.permit().expectedRemoteHead());
     }
 
+    /** An older orchestrator says no end, and the worker then counts from the message. */
+    @Test
+    void aCheckKeepsItsEndAndAnOlderOneHasNone() throws Exception {
+        RunCommand.VerifyWork check = new RunCommand.VerifyWork("TEST-run", WORK, UUID.randomUUID(), "b".repeat(40),
+                List.of("TEST-check"), 60).endingAt(Instant.EPOCH).withStore(STORE);
+
+        assertEquals(Instant.EPOCH, check.expiresAt(), "the store does not take the end with it");
+        assertEquals(STORE, check.endingAt(Instant.EPOCH).store());
+        assertEquals(check, JSON.readValue(JSON.writeValueAsString((RunCommand) check), RunCommand.class));
+        assertNull(older(check, "expiresAt").expiresAt());
+    }
+
     /** What an orchestrator from before this change sent, and a spec that a worker stored then. */
     @Test
     void anOlderMessageMeansTheDisk() throws Exception {
