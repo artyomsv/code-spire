@@ -231,6 +231,16 @@ runWorker:
   # when either of those two is raised through extraEnv; tests/render.sh reads both from the rendered
   # extraEnv (not from extraEnvFrom, which it cannot see) and checks the rendered probe against them.
   startupSeconds: 480
+  # How long the old pod of the run worker may finish its running builds, checks, fixes and reviews when a deploy replaces
+  # it, in seconds. It takes no new work meanwhile, and ends as soon as it has none left. The rule, which the run worker
+  # checks at its start (a worker that refuses is never ready, so the old one goes on):
+  #   drainSeconds >= SPIRE_RUN_MAX_WALL_CLOCK_SECONDS (1800) + 5 x SPIRE_RUN_K8S_UNIT_START_TIMEOUT (300)
+  #     + 4 x SPIRE_RUN_K8S_SEAL_DEADLINE (60) + 2 x SPIRE_RUN_K8S_INIT_TIMEOUT (300)
+  #     + 2 x SPIRE_RUN_K8S_PUBLISH_TIMEOUT (600) + 300 (the last log lines, and the checks of an earlier build)
+  # The pod gets 60 seconds more for its stop. The old and the new run worker are at work together, so the quota below
+  # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once. A
+  # missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
+  drainSeconds: 5640
   extraEnv: []
   extraEnvFrom: []
   runs:
@@ -266,7 +276,8 @@ runWorker:
     # quota below with it: every slot counts one agent.
     limits: {cpu: "2", memory: 4Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
-    # render. Sized for reviewConcurrency 2 and buildConcurrency 1: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # render. Sized for reviewConcurrency 2 and buildConcurrency 1, two times, because a deploy lets the old run worker finish
+    # beside the new one (drainSeconds): one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
     # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more
@@ -279,11 +290,11 @@ runWorker:
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:
-      pods: "14"
-      requests.cpu: "2"
-      requests.memory: 5Gi
-      limits.cpu: "17"
-      limits.memory: 18Gi
+      pods: "27"
+      requests.cpu: "4"
+      requests.memory: 10Gi
+      limits.cpu: "32"
+      limits.memory: 35Gi
       # One claim per run that pushes, for as long as it runs; its publisher pod starts after the agent's pod has ended
       # and is smaller, so the numbers above stay. One claim too per work item's build, for longer: while the build
       # waits for a decision, and for heldRetention after a build that failed or was stopped. A full quota refuses

@@ -1,17 +1,22 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.docker.DockerRunRuntime;
 import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
+import io.fabric8.kubernetes.client.utils.Serialization;
 import io.quarkus.runtime.configuration.DurationConverter;
 import io.smallrye.config.SmallRyeConfig;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import io.smallrye.config.source.yaml.YamlConfigSource;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +31,8 @@ class RunAckBudgetShippedTest {
     private static final String INCOMING = "mp.messaging.incoming.";
 
     private static final String MAX_AGE = ".throttled.unprocessed-record-max-age.ms";
+
+    private static final Path VALUES = TestImages.repoRoot().resolve("deploy/helm/spire/values.yaml");
 
     private SmallRyeConfig shipped;
 
@@ -52,6 +59,15 @@ class RunAckBudgetShippedTest {
         assertTrue(budget.runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty(), "a held build needs the longest age");
 
         assertDoesNotThrow(() -> budget.check(null));
+    }
+
+    /** Equal, and not only enough: every second more is one that a deploy may wait for nothing. */
+    @Test
+    void theChartsDrainTimeCoversTheLongestRun() throws IOException {
+        JsonNode chart = Serialization.unmarshal(Files.readString(VALUES), JsonNode.class);
+
+        assertEquals(budget(clusterArm()).longestRun().toSeconds(),
+                chart.path("runWorker").path("drainSeconds").asLong());
     }
 
     private RunAckBudget budget(RunRuntime arm) {

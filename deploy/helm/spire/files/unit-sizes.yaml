@@ -35,5 +35,11 @@ signInPod:
   leastRequests: {cpuMillis: 50, memoryMi: 64}
   limits: {cpuMillis: 1500, memoryMi: 1024}
 
+# All the pods that the run worker's self-check makes at each start: a listener and three probes, each as large as a seal.
+selfCheck:
+  pods: 4
+  requests: {cpuMillis: 200, memoryMi: 256}
+  limits: {cpuMillis: 2000, memoryMi: 1024}
+
 # The disk a build's checks run on, beside the build's own. It does not follow runWorker.runs.disk.size.
 checkDiskMi: 2048
