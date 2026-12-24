@@ -165,28 +165,34 @@ notice.
 **What tests hold it.** `WorkItemTitleTest`, `WorkItemTitleOrderTest` and `WorkItemTitleFailureTest`, on a real Postgres with a stand-in for GitHub: the stored bytes and their AAD, a
 rename that only the list knows, a rename that only the ticket read knows, no new bytes and no notice for an unchanged title, a title that cannot be
 decrypted, a row that another transaction holds, a page that is stored after a newer read, and a title that cannot be encrypted or written.
-`WorkSourceParityCases`: a scan of each tracker stores the title. `WorkItems.list.test.tsx`: the server's title and no tracker read.
+`WorkSourceParityCases`: a scan of each tracker stores the title, and hides it when the list leaves the ticket out and the ticket answers 404.
+`WorkTitleRecheckTest`: tickets that a scan pass did not return are read again, three for each pass, the one checked longest ago first, and none after a
+failed pass or behind a rate limit. `WorkItems.list.test.tsx`: the server's title and no tracker read.
 
 **What is open.**
 - **Nothing ran live.** V172 ran on no real database, and no real rename was followed.
 - **GitLab and Jira.** Their list pages give no title to the scan (`ListedIssue.title` is null), so the title comes from the full
   read that each of their tickets still gets at every scan. When a scan stops reading their unchanged tickets, their list must give the
   title, or a rename is not seen.
-- **Closed tickets.** On GitHub the scan lists open tickets only. So scans leave the item of a closed ticket as it is, with its number or
-  its last title, until a label delivery refreshes it or the ticket is opened again.
+- **Closed tickets.** On GitHub the scan lists open tickets only. So scans leave the item of a closed ticket that has no title with its
+  number, until a label delivery observes it or the ticket is opened again. A title that it has is read again in its turn, as below.
 - **Access that is taken away in the tracker.** A title is hidden when the source gets another account, or its account another bot or a new
   token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, 410, or a 403 that is no rate limit (`WorkTitleAccessTest`, with a
   stand-in for GitHub; `GitLabAccessLostTest` and `JiraAccessLostTest` hold only that those adapters report it). What is not seen is access that is
-  taken away while nothing reads the tracker:
+  taken away until something reads the tracker:
   - until the next scan of the source, about 5 minutes, the last titles stay;
-  - one GitHub ticket that alone becomes unreadable, for example a deleted one, keeps its title until something reads it. The scan reads neither
-    a finished ticket nor an idle one by itself; the item's own page does;
-  - a ticket that a list only leaves out gives no refusal, so its title stays. This is an accepted limit. The case: a GitLab issue is made
-    confidential and the bot's role may not read it. The project and its list still answer 200, and the list no longer names the issue.
-    The scan does not compare its list with the stored items. On GitHub a closed ticket is left out too, so there a missing one says nothing about
-    access. The lists of GitLab and Jira cover the whole project, so there it does say something, and the scan does not use it. To read every stored
-    ticket again would cost at least one tracker request for each item in each pass. The next read of that ticket that is refused hides its title,
-    for example when somebody opens the item's page.
+  - a ticket that a list only leaves out gives no refusal: a deleted one, or a GitLab issue made confidential while its project and list still
+    answer 200. After each scan pass that ended normally, `WorkTitleRecheck` reads 3 tickets of the source again that the pass did not return, the
+    one checked longest ago first. A refusal hides the title; any other answer sends the ticket to the end of the line.
+    **The worst delay** is about the number of shown titles that the list leaves out, divided by 3, times the time between two passes, which is about
+    5 minutes. On GitHub each closed ticket counts: 30 of them give 50 minutes, 1000 give 28 hours. GitLab and Jira list closed tickets too, so
+    there it is normally one or two passes. It is longer when a pass has many pages (one page, or ten tickets that need a read, every 30 seconds), when more
+    than ten sources share the scan (one source every 30 seconds), and by one pass after each restart. Opening the item's page checks the ticket at once.
+    **The cost** is 3 requests for each pass and 1 to open the source (2 for Jira): at most about 48 an hour for one source, 60 for Jira. A pass
+    with nothing to read again costs none. The normal counting of forge requests sees them;
+  - a round stops at the first answer that is neither the ticket nor a refusal of it, because the adapters do not say which of those is a rate limit.
+    So one ticket that always fails, for example one that was transferred to another repository, ends its round early each time its turn comes, and
+    its last title stays;
 - **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
   do not observe closed tickets, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is

@@ -26,6 +26,7 @@ public class WorkSourceScanner {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemStore store;
     @Inject WorkItemTitles titles;
+    @Inject WorkTitleRecheck titleRecheck;
     private record Candidate(UUID batch, int position, WorkIssueLocation issue) {}
     private static final int MAX_ITEMS_PER_SWEEP = 10;
 
@@ -52,8 +53,9 @@ public class WorkSourceScanner {
         WorkSourceRegistry.Source source = sources.get(id).orElseThrow();
         if (!source.enabled()) { sources.health(id, "source_unavailable"); return false; }
         long policyRevision = policies.get(source.repositoryId()).revision();
-        if (pending(source) == null) return scanPage(source, policyRevision);
-        return reconcilePending(source, policyRevision);
+        boolean scanned = pending(source) == null ? scanPage(source, policyRevision) : reconcilePending(source, policyRevision);
+        if (scanned) titleRecheck.afterScan(id);
+        return scanned;
     }
 
     private boolean scanPage(WorkSourceRegistry.Source source, long policyRevision) {

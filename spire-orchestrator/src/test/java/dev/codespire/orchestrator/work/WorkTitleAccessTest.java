@@ -74,7 +74,7 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         assertEquals(TITLE, title());
     }
 
-    /** A finished GitHub ticket is not in the list, and no scan reads it again. */
+    /** A finished GitHub ticket is not in the list, so the list that answers again is what shows its title. */
     @Test
     void aFinishedTicketShowsItsTitleAgainWhenTheListCanBeRead() throws Exception {
         discoverIdle();

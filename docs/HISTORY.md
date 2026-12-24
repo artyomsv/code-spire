@@ -4675,6 +4675,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     its access, or be switched off with its account (found in the review after that). A tracker that refuses a read now hides the titles which that
     read covers until it succeeds again; an outage or a rate limit hides nothing. The adapters had turned every failure into one fixed
     sentence, so nothing could tell the two apart: they now say whether access was refused.
+  - **A list does not refuse, it leaves out.** A GitLab issue made confidential is only missing from a list that still answers, so its title stayed (found in
+    the last review). After each scan pass three tickets that the pass did not return are read again, the one checked longest ago first. With many closed
+    GitHub tickets a full turn takes hours; `docs/UNVERIFIED.md` has the numbers.
 
   Upgrading (orchestrator V172 runs at start, nothing to set): existing items get their title at the next scan. The scan of a
   GitHub source lists open tickets only, so scans leave the item of a closed ticket with its number in the list until a label is added or

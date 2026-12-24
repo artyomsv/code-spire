@@ -30,8 +30,10 @@ does not replace the title. It is in the clear and sends no notice.
 title. A title is served only while the source reads its tracker with both; after a change of either it counts as none until the ticket is observed again.
 `work_item.title_refused` and `work_source.titles_refused` (V172) are true while the tracker refuses the present account the ticket, or the whole
 repository or project (401, 404, 410, or a 403 that is no rate limit). The title stays stored and is not served until a later read succeeds (`WorkTitleAccess`). It is
-not served either while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the row of a closed
-ticket as it is, NULL included, until a label delivery observes the ticket or it is opened again.
+not served either while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the NULL title of a closed
+ticket until a label delivery observes the ticket or it is opened again.
+`work_item.title_checked_at` (V172) is when a scan's list or a read of the ticket last answered for the title, or when its last check failed for another
+reason than access. After each scan pass `WorkTitleRecheck` reads the 3 shown titles with the oldest time that the pass did not return. It is in the clear and sends no notice.
 
 V65–V71 add staged source pages and recoverable tracker effects, clamp and gate projections,
 phase attempts and reservations, prepared artifact references, run dispatch/result inboxes and

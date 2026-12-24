@@ -132,6 +132,22 @@ abstract class WorkSourceParityCases extends WorkFixture {
             assertEquals(Map.of(itemId,expected),titles.read(c,List.of(itemId)));
         }
     }
+    /** For example a GitLab issue made confidential: the project and its list still answer, and the ticket is refused. */
+    @Test void aTicketThatTheListLeavesOutAndTheTrackerRefusesLosesItsTitle() throws Exception {
+        assertTrue(scanner.scan(source));WorkItemEvent before=store.load(itemId);
+        emptyList();forge.stubFor(get(urlPathEqualTo(path)).willReturn(aResponse().withStatus(404)));
+        assertTrue(scanner.scan(source));
+        try(java.sql.Connection c=dataSource.getConnection()) {assertEquals(Map.of(),titles.read(c,List.of(itemId)));}
+        assertEquals(before,store.load(itemId));assertEquals("healthy",sources.get(source).orElseThrow().health());
+    }
+    private void emptyList() {
+        String list=switch(type()) {
+            case GITHUB->"/repos/"+scope+"/issues";
+            case GITLAB->"/api/v4/projects/10001/issues";
+            case JIRA->"/rest/api/2/search/jql";
+        };
+        forge.stubFor(get(urlPathEqualTo(list)).willReturn(okJson(jira()?"{\"isLast\":true,\"issues\":[]}":"[]")));
+    }
     @Test void aGenuinelyMissingActorSelectsNoProfile() throws Exception {
         audit(null);assertTrue(scanner.scan(source));WorkItemEvent item=store.load(itemId);assertNull(item.policy().selected());
         assertEquals("actor_id_missing",item.policy().ignored().getFirst().reason());noEffects();

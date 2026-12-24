@@ -39,16 +39,19 @@ class WorkItemTitles {
      * switched off ({@link WorkSourceRegistry#client}), the tracker refused the present account ({@link WorkTitleAccess}),
      * or another account or token saw it, because the present one may not be allowed to read that ticket.
      */
-    private static final String SHOWN = "s.enabled AND r.enabled AND a.enabled AND NOT s.titles_refused AND NOT w.title_refused"
+    static final String SHOWN = "s.enabled AND r.enabled AND a.enabled AND NOT s.titles_refused AND NOT w.title_refused"
             + " AND w.title_account = " + ACCOUNT;
+    /** The tables that {@link #SHOWN} names. */
+    static final String FROM = " FROM work_item w JOIN work_source s ON s.id = w.source_id JOIN repository r ON r.id = s.repository_id"
+            + " JOIN scm_provider a ON a.id = s.account_id";
     private static final String READ = "SELECT w.id, CASE WHEN " + SHOWN + " THEN w.title END,"
-            + " CASE WHEN " + SHOWN + " THEN w.title_changed_at END FROM work_item w"
-            + " JOIN work_source s ON s.id = w.source_id JOIN repository r ON r.id = s.repository_id"
-            + " JOIN scm_provider a ON a.id = s.account_id WHERE w.id = ANY(?)";
+            + " CASE WHEN " + SHOWN + " THEN w.title_changed_at END" + FROM + " WHERE w.id = ANY(?)";
     private static final String HOLD = READ + " FOR NO KEY UPDATE OF w SKIP LOCKED";
-    /** Both callers hold the source and its account, unchanged since the ticket was read, so the present account saw it. */
+    /** Every caller holds the source and its account, unchanged since the ticket was read, so the present account saw it. */
     private static final String WRITE = "UPDATE work_item SET title = ?, title_changed_at = ?, title_refused = false, title_account = (SELECT " + ACCOUNT
             + " FROM work_source s JOIN scm_provider a ON a.id = s.account_id WHERE s.id = work_item.source_id) WHERE id = ?";
+    private static final String CHECKED = "UPDATE work_item SET title_checked_at = now() WHERE id IN"
+            + " (SELECT id FROM work_item WHERE id = ANY(?) FOR NO KEY UPDATE SKIP LOCKED)";
     private static final String SAVEPOINT = "SAVEPOINT work_item_titles";
     private static final String RELEASE = "RELEASE " + SAVEPOINT;
     private static final String UNDO = "ROLLBACK TO " + SAVEPOINT;
@@ -107,10 +110,19 @@ class WorkItemTitles {
         if (inTransaction) execute(c, SAVEPOINT);
         try {
             replace(c, observed);
+            checked(c, observed.keySet());
             if (inTransaction) execute(c, RELEASE);
         } catch (SQLException | RuntimeException failure) {
             LOG.warnf(failure, "Ticket titles were not stored, for example of work item %s", observed.keySet().iterator().next());
             if (inTransaction) execute(c, UNDO);
+        }
+    }
+
+    /** Puts the tickets at the end of the line of {@link WorkTitleRecheck}. As in {@link #replace}, a held row is left out. */
+    void checked(Connection c, Collection<String> ids) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(CHECKED)) {
+            ps.setArray(1, c.createArrayOf("text", ids.toArray()));
+            ps.executeUpdate();
         }
     }
 
@@ -121,7 +133,7 @@ class WorkItemTitles {
     }
 
     /**
-     * Compares first without a lock, so an unchanged page locks and writes nothing, then again on the locked rows, so a
+     * Compares first without a lock, so an unchanged page writes no title, then again on the locked rows, so a
      * title that another transaction stored in between is not lost. A row that another transaction holds is left for the
      * next observation: the scan calls this under the source's lock, and that transaction may wait for the same lock.
      */

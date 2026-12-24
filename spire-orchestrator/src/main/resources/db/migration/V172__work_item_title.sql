@@ -12,16 +12,20 @@ ALTER TABLE work_item ADD COLUMN title BYTEA;
 ALTER TABLE work_item ADD COLUMN title_changed_at TIMESTAMPTZ;
 ALTER TABLE work_item ADD COLUMN title_account TEXT;
 
+-- When a scan's list or a read of the ticket last answered for this title, or its last check failed for another reason than
+-- access. After each scan pass WorkTitleRecheck reads the tickets with the oldest time that the pass did not return.
+ALTER TABLE work_item ADD COLUMN title_checked_at TIMESTAMPTZ;
+
 -- The tracker refused the present account the ticket, or the whole repository or project: 401, 404, 410, or a 403 that is
 -- no rate limit. The titles stay stored and are not shown until a later read succeeds (WorkTitleAccess).
 ALTER TABLE work_item ADD COLUMN title_refused BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE work_source ADD COLUMN titles_refused BOOLEAN NOT NULL DEFAULT FALSE;
 
--- The update trigger of V104 with one more bookkeeping column. A changed title is shown, so it sends the item's id; a
--- comment on the ticket moves title_changed_at alone, and no screen shows that. Encrypting the same title twice gives
+-- The update trigger of V104 with two more bookkeeping columns. A changed title is shown, so it sends the item's id; a
+-- comment on the ticket moves title_changed_at alone, and no screen shows that; title_checked_at moves at every scan. Encrypting the same title twice gives
 -- other bytes, so the writer keeps the stored bytes of an unchanged title, or every scan would send a notice.
 DROP TRIGGER work_item_changed_work_item_update ON work_item;
 CREATE TRIGGER work_item_changed_work_item_update AFTER UPDATE ON work_item FOR EACH ROW
-    WHEN (to_jsonb(OLD) - '{activity_polled_at,slot_reserved,title_changed_at}'::text[]
-          IS DISTINCT FROM to_jsonb(NEW) - '{activity_polled_at,slot_reserved,title_changed_at}'::text[])
+    WHEN (to_jsonb(OLD) - '{activity_polled_at,slot_reserved,title_changed_at,title_checked_at}'::text[]
+          IS DISTINCT FROM to_jsonb(NEW) - '{activity_polled_at,slot_reserved,title_changed_at,title_checked_at}'::text[])
     EXECUTE FUNCTION notify_work_item_changed('id');

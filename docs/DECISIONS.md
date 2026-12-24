@@ -1521,7 +1521,12 @@ forge for the title of every row on every visit, and a read that was slow or fai
   its repository, project or ticket list, one for a ticket. `WorkTitleAccess` sees this around the one client that every tracker read uses, and a later successful
   read of the same thing shows them again. A rate limit, a timeout and a server fault hide nothing, because they say nothing about access. The
   label audit alone hides nothing: the ticket is always read again right after it, and that answer decides.
-- **It has no lifetime.** A scan of a GitHub source does not read finished tickets again, so titles that expire would leave exactly the items that
+- **A ticket that the list leaves out is read again in its turn.** A list says nothing about a ticket that it omits, for example a GitLab issue made
+  confidential. So after each scan pass that ended normally `WorkTitleRecheck` reads 3 tickets that the pass did not return, the one checked longest ago
+  first, with the source's own client. A refusal hides the title and a good answer stores the present one; nothing else changes. The number is
+  fixed, so the cost does not grow with the items (about 48 requests an hour for one source) and the delay does (`docs/UNVERIFIED.md`). To read every
+  stored ticket in each pass was refused: artyomsv/code-spire#638 removes such reads, because they used up the bot's request limit.
+- **It has no lifetime.** Checking a finished GitHub ticket again can take hours, so titles that expire would leave exactly the items that
   this change is about with a bare number. An enabled source is read about every five minutes, and that read finds a lost repository. The dashboard already
   shows the stored findings of a review to every viewer without a new permission check at the forge (`GET /api/reviews/{workspace}/{slug}/{pr}`).
 - **It never stops anything.** Titles are written under a savepoint, so a title that cannot be encrypted or stored undoes the titles alone

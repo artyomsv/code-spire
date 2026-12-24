@@ -586,6 +586,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   Nor is it served while the source, its repository or its account is off, or while the tracker refuses the account (`title_refused`,
   `work_source.titles_refused`): `WorkTitleAccess` marks that around every client of `WorkSourceRegistry.client`, so take no tracker client
   another way, and give a new method of `WorkSource` a place there. A new adapter must pass `AccessLost` on in its fixed reasons.
+  A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets after each finished scan pass, by
+  `title_checked_at`; it may write titles only, and stops at the first answer that is neither the ticket nor a refusal.
   Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
 
 - **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over
