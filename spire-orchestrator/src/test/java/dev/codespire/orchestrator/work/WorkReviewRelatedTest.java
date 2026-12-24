@@ -24,7 +24,7 @@ import static dev.codespire.orchestrator.work.WorkReviewChecksTest.*;
 class WorkReviewRelatedTest {
     private static final FailedCheck SUMMARY = annotated("build", "summary", "summary-run");
 
-    private static class Required extends Fake {
+    static class Required extends Fake {
         final ConcurrentLinkedQueue<String> calls = new ConcurrentLinkedQueue<>();
 
         List<String> paths = List.of("src/test/WorkGateChannelsIT.java", "Example.java");

@@ -3080,7 +3080,9 @@ request, head, run and outcome without raw logs or encrypted reports.
 
 For related job discovery, verify with the bound reviewer on a live Actions run that the check-run link,
 run ID, head and attempt agree across the job detail and latest jobs endpoints. Repeat after a partial rerun
-and confirm that the superseded job contributes no evidence. Record only the pull request, head, run and outcome.
+and confirm that the superseded job contributes no evidence. Check that a tracked failure still reaches
+the summary when four untracked diagnostics follow it in the log or precede it in the annotations.
+Record only the pull request, head, run and outcome.
 
 ### Blocked check repairs (unverified live)
 

@@ -605,8 +605,9 @@ When the gate actually counted required checks only, each failed check first use
 annotations. Only a check without a concrete fact can request related jobs. If the provider verifies
 dependencies, only those jobs contribute. Otherwise the prompt identifies same-run failures as possible
 clues. Each contributor's name is checked separately against the reviewed head. Related facts require a
-tracked path or a JVM class matching a source filename in the reviewed commit's tree. Unverified
-identifiers are withheld. An unavailable or truncated tree leaves verification incomplete. Safe facts stay inside
+tracked path or a JVM class matching a source filename in the reviewed commit's tree. The reader verifies and
+deduplicates log facts and annotations before applying the four-fact limit per contributing job.
+An unavailable or truncated tree leaves verification incomplete. Safe facts stay inside
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
 scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
 A complete, untruncated read with no fact can prompt a metadata lookup. The repair omits a proven summary

@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /** Only repository-backed identifiers may cross from a related job into a counted check's evidence. */
 final class RelatedCheckFacts {
@@ -25,12 +24,11 @@ final class RelatedCheckFacts {
         }
     }
 
-    String verified(String message) {
-        String kept = message.lines().map(this::verify).filter(line -> !line.isEmpty()).distinct().collect(Collectors.joining("\n"));
-        return kept.isEmpty() ? CheckDiagnostics.UNAVAILABLE : kept;
+    List<String> verified(List<String> facts) {
+        return facts.stream().map(this::verify).filter(line -> !line.isEmpty()).distinct().toList();
     }
 
-    private String verify(String line) {
+    String verify(String line) {
         if (line.endsWith(" FAILED")) {
             String test = line.substring(0, line.length() - " FAILED".length()).split("::", 2)[0];
             if (paths.contains(test)) return test + " FAILED";

@@ -4,7 +4,6 @@ import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.scm.CheckRun;
-import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.work.WorkReviewChecks.Evidence;
 import dev.codespire.orchestrator.work.WorkReviewChecks.Outcome;
@@ -17,13 +16,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,12 +42,12 @@ final class WorkReviewCheckRead {
     private final Ask ask;
     private final long deadline;
     private final ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor();
-    /** Known as soon as a log is fetched, so a search that runs out of time does not lose it. */
-    private final Queue<CheckLogNotice.Size> sizes = new ConcurrentLinkedQueue<>();
+    private final CheckLogReads tails;
 
     private WorkReviewCheckRead(DiffSource source, Ask ask) {
         this.source = source;
         this.ask = ask;
+        this.tails = new CheckLogReads(source, ask);
         this.deadline = System.nanoTime() + ask.budget().toNanos();
     }
 
@@ -85,11 +82,12 @@ final class WorkReviewCheckRead {
     private record Job(String name, Identity id, boolean dependency) {}
     private record Diagnostics(Future<List<String>> log, Future<List<String>> annotations) {}
 
-    private final Map<String, Future<List<String>>> logs = new HashMap<>();
+    private final Map<String, Future<String>> logs = new HashMap<>();
     private final Map<String, Future<List<String>>> annotations = new HashMap<>();
-    private final Map<Identity, Diagnostics> jobs = new HashMap<>();
+    private final Set<Identity> jobs = new HashSet<>();
+    private final View direct = new View();
+    private final View related = new View();
     private final Map<Identity, Future<List<Job>>> expansions = new HashMap<>();
-    private final Set<String> truncated = ConcurrentHashMap.newKeySet();
     private int anonymous;
     private boolean overflow;
     private boolean complete = true;
@@ -104,19 +102,19 @@ final class WorkReviewCheckRead {
 
     private Evidence targets(List<FailedCheck> failed) throws InterruptedException {
         // Reserve direct capacity before any discovery can schedule work. Handleless statuses share no identity.
-        Set<Identity> direct = new HashSet<>();
+        Set<Identity> reserved = new HashSet<>();
         for (FailedCheck check : failed) {
             Identity id = identity(check);
             if (id.absent()) anonymous++;
-            else direct.add(id);
+            else reserved.add(id);
         }
-        if (direct.size() + anonymous > MAX_JOBS) return new Evidence(Outcome.INSUFFICIENT);
+        if (reserved.size() + anonymous > MAX_JOBS) return new Evidence(Outcome.INSUFFICIENT);
         Future<List<String>> files = submit(() -> source.fetchCiDefinitions(ask.repo(), ask.head()));
         for (FailedCheck check : failed) {
             Identity id = identity(check);
-            if (!id.absent()) schedule(id, check.name(), check.conclusion());
+            if (!id.absent()) schedule(direct, id, new CheckRun(check.name(), check.conclusion(), id.log()));
         }
-        if (ask.scope() == CheckScope.REQUIRED || ask.scope() == CheckScope.ALL && direct.size() > 1) startDiscovery(failed);
+        if (ask.scope() == CheckScope.REQUIRED || ask.scope() == CheckScope.ALL && reserved.size() > 1) startDiscovery(failed);
         List<String> definitions = await(files, deadline - ask.budget().toNanos() / 2);
         return render(failed, definitions);
     }
@@ -125,7 +123,7 @@ final class WorkReviewCheckRead {
         List<WorkReviewFixPrompt.Target> targets = new ArrayList<>();
         for (FailedCheck check : failed) {
             Identity id = identity(check);
-            String message = id.absent() ? CheckDiagnostics.UNAVAILABLE : message(diagnostics(id));
+            String message = id.absent() ? CheckDiagnostics.UNAVAILABLE : message(direct.entries.get(id));
             if (CheckDiagnostics.UNAVAILABLE.equals(message) && expansions.containsKey(id)) {
                 List<Job> found = await(expansions.get(id), deadline);
                 if (found == null) discoveryFailed();
@@ -144,7 +142,7 @@ final class WorkReviewCheckRead {
             Identity id = identity(check);
             if (ask.scope() == CheckScope.ALL && (id.log() == null || id.annotation() == null
                     || !"failure".equals(check.conclusion()))) continue;
-            if (!id.absent()) expansions.computeIfAbsent(id, key -> submit(() -> expand(check, diagnostics(key))));
+            if (!id.absent()) expansions.computeIfAbsent(id, key -> submit(() -> expand(check, direct.entries.get(key))));
         }
     }
 
@@ -160,20 +158,38 @@ final class WorkReviewCheckRead {
         });
     }
 
-    // Only registration is serialized. Provider calls and waits never hold the monitor.
-    private synchronized Diagnostics diagnostics(Identity id) { return jobs.get(id); }
+    /** A shared handle is fetched once. Direct and related uses can select different facts from the same tail. */
+    private static final class View {
+        private final Map<String, Future<List<String>>> scans = new HashMap<>();
+        private final Map<Identity, Diagnostics> entries = new ConcurrentHashMap<>();
+    }
 
-    private synchronized void schedule(Identity id, String name, String conclusion) {
-        if (jobs.containsKey(id)) return;
-        if (jobs.size() + anonymous >= MAX_JOBS) {
+    private synchronized void schedule(View view, Identity id, CheckRun job) {
+        if (view.entries.containsKey(id)) return;
+        if (!jobs.contains(id) && jobs.size() + anonymous >= MAX_JOBS) {
             overflow = true;
             return;
         }
-        Future<List<String>> log = id.log() == null ? EMPTY : logs.computeIfAbsent(id.log(),
-                ref -> submit(() -> logFacts(new CheckRun(name, conclusion, ref))));
+        jobs.add(id);
+        if (view == related && checkout == null)
+            checkout = submit(() -> RelatedCheckFacts.from(source.fetchDiagnosticPaths(ask.repo(), ask.head())));
+        Future<List<String>> log = id.log() == null ? EMPTY : view.scans.computeIfAbsent(id.log(), ref -> scan(job, view));
         Future<List<String>> places = id.annotation() == null ? EMPTY : annotations.computeIfAbsent(id.annotation(),
                 ref -> submit(() -> CheckDiagnostics.places(ask.scrub(), source.fetchCheckAnnotations(ask.repo(), ref))));
-        jobs.put(id, new Diagnostics(log, places));
+        view.entries.put(id, new Diagnostics(log, places));
+    }
+
+    private Future<List<String>> scan(CheckRun job, View view) {
+        Future<String> text = logs.computeIfAbsent(job.logRef(), ref -> submit(() -> tails.lines(job)));
+        return submit(() -> {
+            String lines = await(text, deadline);
+            if (lines == null) return null;
+            if (view == direct) return CheckDiagnostics.logFacts(ask.scrub(), lines);
+            RelatedCheckFacts files = await(checkout, deadline);
+            if (files != null) return new CheckLogScan(ask.scrub(), lines, files::verify).facts();
+            // No tree is needed to establish that a generic exit code names no place.
+            return CheckDiagnostics.logFacts(ask.scrub(), lines).isEmpty() ? List.of() : null;
+        });
     }
 
     private static final Future<List<String>> EMPTY = CompletableFuture.completedFuture(List.of());
@@ -181,7 +197,7 @@ final class WorkReviewCheckRead {
     /** Each direct job can start discovery as soon as both its handles answer, independently of slow peers. */
     private List<Job> expand(FailedCheck check, Diagnostics own) throws InterruptedException {
         if (!CheckDiagnostics.UNAVAILABLE.equals(message(own))) return List.of();
-        if (ask.scope() == CheckScope.ALL && (truncated.contains(check.logRef())
+        if (ask.scope() == CheckScope.ALL && (tails.truncated(check.logRef())
                 || await(own.log(), deadline) == null || await(own.annotations(), deadline) == null)) return List.of();
         if (deadline - System.nanoTime() <= 0) return null;
         DiffSource.RelatedFailures found = source.fetchRelatedFailures(ask.repo(), ask.head(), check);
@@ -199,14 +215,9 @@ final class WorkReviewCheckRead {
             }
             if (id.equals(identity(check))) continue;
             unique.putIfAbsent(id, new Job(job.name(), id, job.aggregated()));
-            schedule(id, job.name(), "failure");
+            schedule(related, id, new CheckRun(job.name(), "failure", id.log()));
         }
-        if (!unique.isEmpty()) verifyPaths();
         return List.copyOf(unique.values());
-    }
-
-    private synchronized void verifyPaths() {
-        if (checkout == null) checkout = submit(() -> RelatedCheckFacts.from(source.fetchDiagnosticPaths(ask.repo(), ask.head())));
     }
 
     /** All-checks grouping can only reuse direct jobs. No sibling reads or recursive coverage. */
@@ -222,7 +233,7 @@ final class WorkReviewCheckRead {
             Identity id = cause.id();
             if (id.log() == null || id.annotation() == null
                     || ask.failed().stream().noneMatch(check -> "failure".equals(check.conclusion()) && identity(check).equals(id))
-                    || CheckDiagnostics.UNAVAILABLE.equals(message(diagnostics(id)))) return false;
+                    || CheckDiagnostics.UNAVAILABLE.equals(message(direct.entries.get(id)))) return false;
         }
         return true;
     }
@@ -235,24 +246,26 @@ final class WorkReviewCheckRead {
     private synchronized void incomplete() { complete = false; }
 
     private String message(Diagnostics read) throws InterruptedException {
-        if (read == null) return CheckDiagnostics.UNAVAILABLE; // capacity exceeded
+        return message(read, direct);
+    }
+
+    private String message(Diagnostics read, View view) throws InterruptedException {
         List<String> facts = await(read.log(), deadline);
         List<String> places = await(read.annotations(), deadline);
+        if (view == related && places != null && !places.isEmpty()) {
+            RelatedCheckFacts files = await(checkout, deadline);
+            places = files == null ? null : files.verified(places);
+        }
         if (facts == null || places == null) incomplete();
         return CheckDiagnostics.message(facts == null ? List.of() : facts, places == null ? List.of() : places);
     }
 
-    private String related(List<Job> related, List<String> definitions) throws InterruptedException {
+    private String related(List<Job> found, List<String> definitions) throws InterruptedException {
         List<String> facts = new ArrayList<>();
-        for (Job job : related) {
-            String message = message(diagnostics(job.id()));
-            if (CheckDiagnostics.UNAVAILABLE.equals(message)) continue;
-            RelatedCheckFacts files = await(checkout, deadline);
-            if (files == null) {
-                incomplete();
-                continue;
-            }
-            message = files.verified(message);
+        for (Job job : found) {
+            Diagnostics read = related.entries.get(job.id());
+            if (read == null) continue;
+            String message = message(read, related);
             if (!CheckDiagnostics.UNAVAILABLE.equals(message)) {
                 String label = job.dependency() ? "Failed dependency: " : "Failed job in the same run: ";
                 facts.add(label + name(job.name(), definitions) + "\n" + message);
@@ -266,26 +279,12 @@ final class WorkReviewCheckRead {
     }
 
     private synchronized Evidence result(List<WorkReviewFixPrompt.Target> targets) {
-        CheckLogNotice notice = CheckLogNotice.of(ask.head(), ask.logKib(), List.copyOf(sizes));
-        if (notice != null && notice.oversized() == 0 && (!logsKnown || overflow || notice.logs() != logs.size())) notice = null;
+        CheckLogNotice notice = tails.notice(logsKnown && !overflow ? logs.size() : -1);
         if (overflow || !fits(targets))
             return new Evidence(Outcome.INSUFFICIENT, List.of(), notice);
         if (targets.stream().allMatch(target -> CheckDiagnostics.UNAVAILABLE.equals(target.message())))
             return new Evidence(complete ? Outcome.UNLOCATED : Outcome.INSUFFICIENT, List.of(), notice);
         return new Evidence(Outcome.READY, List.copyOf(targets), notice);
-    }
-
-    /** Empty when the check has no log or its log names no place; null when the log was not read to its end. */
-    private List<String> logFacts(CheckRun job) {
-        int limit = ask.logKib() * 1024;
-        LogTail tail = source.fetchCheckLogTail(ask.repo(), job, limit);
-        if (tail == null) return null;
-        CheckLogNotice.Size size = CheckLogNotice.Size.of(tail, limit);
-        sizes.add(size);
-        if (size.oversized()) truncated.add(job.logRef());
-        if (!CheckDiagnostics.readable(tail)) return null;
-        String lines = size.oversized() ? CheckLogScan.fromFirstWholeLine(tail.text()) : tail.text();
-        return CheckDiagnostics.logFacts(ask.scrub(), lines);
     }
 
     /** The answer, or null when the read failed or its time ran out. */
