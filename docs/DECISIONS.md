@@ -1494,10 +1494,24 @@ The injected projection-failure test proves rollback after append, and its separ
 mutant proves that a surfaced exception alone is insufficient.
 
 `work_item` retains coordinates, profile/version, phase, workflow status, reason and revisions.
-It has no title, body or tracker-status mirror. Detail retrieves tracker content separately, so
+It has no body or tracker-status mirror; its title is the one exception, amended below. Detail retrieves tracker content separately, so
 an inaccessible tracker cannot hide durable workflow history or masquerade as deletion. Gates
 and later effects retain item/generation references; ticket-derived sensitive payloads stay under
 the existing Tink encryption boundary with stream/effect associated data.
+
+**Amended 2026-12-24, for titles only (artyomsv/code-spire#643, operator decision 2026-12-21).** The list asked the
+forge for the title of every row on every visit, and a read that was slow or failed left a bare number. So
+`work_item.title` (V170) now keeps the title, encrypted with Tink under `work-item:<id>:title`.
+
+- **It is a copy for the screens and no evidence.** No decision, identity, digest or prompt reads it. It is in no event, outbox row,
+  Kafka message or log line. A specification is still composed from the ticket as it is read at that moment.
+- **An observation writes it, never a screen.** The scan takes it from the list page, so a ticket that needs no read of its own is
+  covered, and each full read of a ticket (scan or label delivery) keeps the title it saw. Only a changed title is written. The same title
+  encrypts to other bytes each time, so a blind write would send a change notice on every scan.
+- **It never stops anything.** A title that cannot be decrypted counts as none: the row shows the ticket's number, and the next
+  observation writes it again. A row that another transaction holds is left for the next observation, because the scan holds
+  the source's lock and that transaction may wait for it.
+- **The body and the comments of a ticket stay unstored,** and so does its status.
 
 ---
 

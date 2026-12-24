@@ -576,6 +576,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   no rollback without a backup. The page is Settings → AI providers (`components/ai-providers/`)
   (docs/superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md; docs/UNVERIFIED.md, "AI providers").
 
+- **Ticket titles** (artyomsv/code-spire#643, V170, ADR-043 amended for titles only; built, not live-proven). `work_item.title` is
+  Tink-encrypted under `work-item:<id>:title` and goes through `WorkItemTitles` only. An observation writes it: the scan from the list
+  page (`ListedIssue.title`), a full ticket read through `WorkEvidence.title`. Compare before you write, or every scan sends a change notice.
+  Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
+
 - **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over
   HTTP, not a cloud store and not TLS). Settings → General selects where
   finished builds are to be kept: disk (default) or an S3-compatible bucket. Package `buildstore`, client
@@ -818,7 +823,7 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   done (PR #362): the register dialog's repositories, the people policy editor (Save and
   Remove send its revision, so both wait for this visit's read) and the serving-account lookups (one entry per
   repository) read through `useQuery` too. Still one-shot on purpose: `useMe` (the session read the app acts on
-  first), `useTicketTitles` (forge reads, three at a time, never stored), the dialog's URL resolution (an answer to
+  first), the dialog's URL resolution (an answer to
   typing), the subscription sign-in poll and `FindingConversation`.
 - **Money in millicents.** Host-exposed dev ports in the **34xxx** range.
 - **Every pull request that changes shipped code adds a changelog fragment** (`changelog.d/README.md`);

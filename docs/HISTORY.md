@@ -4656,6 +4656,17 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: follow "Upgrading from v0.5.0". The older run worker must be gone before the new one starts.
 
+- **Ticket titles on work items (2026-12-24, artyomsv/code-spire#643).** Built, not live-proven. Each row of the Work items list asked
+  the forge for its title, up to fifty reads on every visit, and a failed read left a bare number. The title is now on the work item (V170),
+  encrypted, and the scan or a label delivery writes it (ADR-043, amended for titles only). `useTicketTitles` is gone.
+  - **The scan reads most tickets from the list page alone,** so a title taken from the full ticket read would never have followed a
+    rename of an idle ticket. The list gives the title too, and that is what refreshes it.
+  - **Encryption hides an unchanged value.** The same title gives other bytes each time, so the writer compares the titles, or
+    each scan would have told every open screen to read again.
+
+  Upgrading (orchestrator V170 runs at start, nothing to set): existing items get their title at the next scan. The scan of a
+  GitHub source lists open tickets only, so an item whose ticket was closed before the upgrade keeps its number in the list; its own page shows the title, read from the tracker.
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with

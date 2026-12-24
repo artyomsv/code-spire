@@ -154,6 +154,28 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
   except a failed download.
 - **A rolling update of two orchestrators** in which the older one reads a task prepared with an agent image was not tried.
 
+## Ticket titles on work items (2026-12-24, artyomsv/code-spire#643)
+
+**The claim.** The Work items list shows each ticket's title without a forge read, a renamed ticket shows its new title after
+the next scan, and an unchanged title costs no write.
+
+**What tests hold it.** `WorkItemTitleTest`, on a real Postgres with a stand-in for GitHub: the stored bytes and their AAD, a
+rename that only the list knows, a rename that only the ticket read knows, no write and no notice for an unchanged title, a title that cannot be
+decrypted, and a row that another transaction holds. `WorkItems.list.test.tsx`: the server's title and no tracker read.
+
+**What is open.**
+- **Nothing ran live.** V170 ran on no real database, and no real rename was followed.
+- **GitLab and Jira.** Their list pages give no title to the scan (`ListedIssue.title` is null), so the title comes from the full
+  read that each of their tickets still gets at every scan. When a scan stops reading their unchanged tickets, their list must give the
+  title, or a rename is not seen. No test stores a title from GitLab or Jira.
+- **Closed tickets.** On GitHub the scan lists open tickets only. An item whose ticket was closed before the upgrade never gets a title and keeps
+  its number in the list. A rename after the close is not seen either.
+- **A long scan.** A title from the list can be up to one page read older than one from a label delivery, and then overwrites it until the
+  next scan. Reasoned, not tested.
+
+**What would settle it.** Upgrade a deployment with open and closed items, watch the list after one scan, rename an idle ticket and a
+labelled one, and check that the forge request count of a list visit is zero.
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.

@@ -9,7 +9,7 @@ label mappings. It also introduces `work_item`, delivery dedupe, encrypted work 
 reserved work gate table, plus nullable work coordinates on `factory_run`.
 
 `work_item` contains coordinates, generation, admission profile/version, workflow phase/status,
-policy revision and reason. It contains no title, body or tracker status. Those are fetched for
+policy revision and reason. It contains no body or tracker status. Those are fetched for
 each detail request and are not copied into events or outbox payloads. `WorkItemEvent` retains
 the combined mode vector at admission, effective modes, applied/ignored label provenance and
 authority revisions. Its event-store and outbox encryption use distinct AADs.
@@ -19,6 +19,12 @@ and tracker identity components. Mutable issue keys, account credentials and dis
 not change identity. Redelivery records, event append, projection and outbox share one JTA
 transaction; a failed projection rolls all of them back. A scan page advances its cursor only
 with the reconciled page. Source failure records health and preserves existing workflow.
+
+V170 adds `work_item.title` (BYTEA, artyomsv/code-spire#643, ADR-043 amended): the ticket's title when it was last observed,
+**Tink-encrypted**, AAD `work-item:<id>:title`. NULL until a scan or a label delivery observes the ticket after the
+upgrade; there is no backfill. `WorkItemTitles` is its only reader and writer: it compares the titles before it writes, because
+the same title encrypts to other bytes and any other value of the column sends a `work_item_changed` notice (V104). On
+GitHub the scan lists open tickets only, so an item whose ticket was closed before the upgrade keeps NULL.
 
 V65–V71 add staged source pages and recoverable tracker effects, clamp and gate projections,
 phase attempts and reservations, prepared artifact references, run dispatch/result inboxes and
@@ -762,7 +768,8 @@ includes the account platform separately from the source type.
 
 ## 8. Encryption at the data layer (recap, see SECURITY.md)
 - **Encrypted:** `event_log.payload`, `snapshot.state` (Tink AES-GCM envelope, `key_id`, rotation);
-  **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
+  **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source);
+  `work_item.title` (AAD `work-item:<id>:title`, V170).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
   `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);
