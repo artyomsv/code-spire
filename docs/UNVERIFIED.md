@@ -172,9 +172,9 @@ decrypted, a row that another transaction holds, a page that is stored after a n
   title, or a rename is not seen.
 - **Closed tickets.** On GitHub the scan lists open tickets only. So scans leave the item of a closed ticket as it is, with its number or
   its last title, until a label delivery refreshes it or the ticket is opened again.
-- **Access that gets narrower for the same bot.** A title is hidden when the source gets another account, or its account another bot
-  (`WorkItemTitleAccountTest`). A new token of the same bot, or a right taken away in the tracker, is not seen: the last title stays.
-- **After a change of the account** every item of the source shows its number until the new account observes the ticket. On GitHub the scans
+- **Access that is taken away in the tracker.** A title is hidden when the source gets another account, or its account another bot or a new
+  token (`WorkItemTitleAccountTest`). A right that the tracker takes from the same token is not seen: the last title stays.
+- **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
   do not observe closed tickets, as above.
 - **A source that is switched off.** It is not scanned, so its items keep their number, or their last title, until it is switched on and
   scanned.

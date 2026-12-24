@@ -29,9 +29,12 @@ import org.jboss.logging.Logger;
 @ApplicationScoped
 class WorkItemTitles {
     private static final Logger LOG = Logger.getLogger(WorkItemTitles.class);
-    /** Who reads the item's tracker now: the source's account, and the bot whose token that account holds. */
-    private static final String ACCOUNT = "concat_ws(':', a.id, a.bot_account_id)";
-    /** A title that another account saw counts as none: the present account may not be allowed to read that ticket. */
+    /**
+     * Who reads the item's tracker now: the source's account, its bot and its token. The token is named by a digest of its
+     * ciphertext, which is new each time a token is saved, also for the same bot, and stays through any other edit.
+     */
+    private static final String ACCOUNT = "concat_ws(':', a.id, a.bot_account_id, encode(sha256(convert_to(a.auth_secret, 'UTF8')), 'hex'))";
+    /** A title that another account or token saw counts as none: the present one may not be allowed to read that ticket. */
     private static final String READ = "SELECT w.id, CASE WHEN w.title_account = " + ACCOUNT + " THEN w.title END,"
             + " CASE WHEN w.title_account = " + ACCOUNT + " THEN w.title_changed_at END FROM work_item w"
             + " JOIN work_source s ON s.id = w.source_id JOIN scm_provider a ON a.id = s.account_id WHERE w.id = ANY(?)";
@@ -46,7 +49,7 @@ class WorkItemTitles {
     @Inject
     EncryptionService encryption;
 
-    /** What a row has. No ciphertext: no title, or one that another account saw. No text beside one: it cannot be decrypted. */
+    /** What a row has. No ciphertext: no title, or one that another account or token saw. No text beside one: it cannot be decrypted. */
     private record Stored(byte[] ciphertext, String text, Instant changedAt) {
         /** A blank title says nothing, and a read of the ticket as it was before the stored one is late. */
         boolean yieldsTo(TicketTitle observed) {
@@ -69,7 +72,7 @@ class WorkItemTitles {
         return "work-item:" + id + ":title";
     }
 
-    /** The titles by item id. One that cannot be decrypted, or that another account saw, is left out. */
+    /** The titles by item id. One that cannot be decrypted, or that another account or token saw, is left out. */
     Map<String, String> read(Connection c, Collection<String> ids) throws SQLException {
         Map<String, String> titles = new HashMap<>();
         for (Map.Entry<String, Stored> entry : stored(c, ids, READ).entrySet()) {

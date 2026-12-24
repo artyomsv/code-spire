@@ -120,7 +120,7 @@ public class WorkItemResource {
                        boolean preparing,
                        /** The newest pull request of this attempt, also while a later build runs; null before the first. */
                        dev.codespire.contract.scm.PullRequestRef pullRequest,
-                       /** The ticket's title when it was last observed; null until then, and the screens show the key. */
+                       /** The ticket's title when it was last observed; null when there is none to show (docs/CONTRACT.md). */
                        String title) {}
 
     /**

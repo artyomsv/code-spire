@@ -18,7 +18,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/** A title is shown only while the account that saw it still reads the tracker (artyomsv/code-spire#643, ADR-043). */
+/** A title is shown only while the account and the token that saw it still read the tracker (artyomsv/code-spire#643, ADR-043). */
 @QuarkusTest
 @TestSecurity(user = "TEST-title-viewer", roles = "spire-viewer")
 class WorkItemTitleAccountTest extends WorkItemTitleFixture {
@@ -56,33 +56,46 @@ class WorkItemTitleAccountTest extends WorkItemTitleFixture {
         assertEquals(RENAMED, title());
     }
 
-    /** The account's row stays, but its new token belongs to someone else. */
+    /** The account's row and its token stay, but the bot is another one. */
     @Test
     void anotherBotOnTheSameAccountHidesTheTitle() throws Exception {
         discoverIdle();
 
-        providers.update(account, input("TEST-other-bot"));
+        providers.update(account, input("TEST-other-bot", null));
 
         assertNull(title());
     }
 
+    /** It may be a narrower token, so the title comes back only when the new token has read the ticket. */
     @Test
-    void aNewTokenOfTheSameBotKeepsTheTitle() throws Exception {
+    void aNewTokenOfTheSameBotHidesTheTitleUntilItReadsTheTicket() throws Exception {
+        ObjectNode idle = discoverIdle();
+
+        providers.update(account, input("TEST-bot", "TEST-new-token"));
+
+        assertNull(title());
+        scan(idle);
+        assertEquals(TITLE, title());
+    }
+
+    @Test
+    void anEditThatKeepsTheTokenKeepsTheTitle() throws Exception {
         discoverIdle();
 
-        providers.update(account, input("TEST-bot"));
+        providers.update(account, input("TEST-bot", null));
 
         assertEquals(TITLE, title());
     }
 
     private void replaceAccount() {
-        replacement = UUID.fromString(providers.create(input("TEST-bot")).id());
+        replacement = UUID.fromString(providers.create(input("TEST-bot", "TEST-new-token")).id());
         administration.edit(source, new WorkSourceAdministration.Edit("TEST-source-" + UUID.randomUUID(), replacement, true,
                 sources.get(source).orElseThrow().version().source()));
     }
 
-    private ProviderInput input(String bot) {
+    /** @param token null keeps the stored one */
+    private ProviderInput input(String bot, String token) {
         return new ProviderInput("TEST-work-account-" + UUID.randomUUID(), "github", forge.baseUrl(), "bearer", null,
-                "TEST-new-token", bot, true, List.of(), bot, null, "FACTORY");
+                token, bot, true, List.of(), bot, null, "FACTORY");
     }
 }
