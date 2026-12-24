@@ -301,6 +301,8 @@ runWorker:
       # /fix and new builds. One more claim for the minutes that a build is checked (verify): the checks run on a
       # disk of their own. A check's disk is always 2Gi, and every other one
       # is disk.size. So requests.storage is the number of claims times the larger of the two.
+      # A deploy with a drain has two workers, and each of their build slots needs two claims. So with one build slot 13
+      # claims leave room for 9 builds that wait, and for 11 when drainSeconds is 0.
       persistentvolumeclaims: "13"
       requests.storage: 26Gi
     # The disk a run that pushes (/fix, a manual run) keeps its work on between the agent's pod and the publisher's.

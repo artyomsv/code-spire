@@ -329,7 +329,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   The first live try (2026-12-01, `spired.dev`) killed the worker: the sign-in channel had no ack budget and the liveness probe
   restarted the pod. **PR #468 (built and proven in CI, live on the local kind cluster)** acks on receipt, sends step progress and a 20 s heartbeat
   (V123), ends a silent sign-in `worker_lost` after 90 s and a stopped worker's `worker_stopped`, names an owned start failure, and
-  shows the steps on screen. Upgrade: roll the orchestrator before the run worker; a run worker deploy ends an open sign-in.
+  shows the steps on screen. Upgrade: roll the orchestrator before the run worker; a run worker deploy waits for an open sign-in (the drain), and ends it
+  only with `runWorker.drainSeconds: 0`, when the time of the drain is over, or at a restart.
 
 - **M5 slice 3: lifecycle under load** (PR artyomsv/code-spire#546, ADR-052 amended 2026-12-14; live-proven the same day on a
   local kind cluster with the worker from the chart, in docs/factory/M5-SLICE3-ACCEPTANCE.md). An image

@@ -47,8 +47,8 @@ run workers. A values file's number arrives as a float, which can print as 1e+06
 {{- $seconds = printf "%.0f" $value -}}
 {{- end -}}
 {{- end -}}
-{{- if not (regexMatch "^(0|[1-9][0-9]{0,5})$" $seconds) -}}
-{{- fail (printf "runWorker.drainSeconds is %q; it must be a whole number of seconds from 0 to 999999. 0 is a deploy that does not wait for running work." $seconds) -}}
+{{- if not (regexMatch "^(0|[1-9][0-9]{0,4})$" $seconds) -}}
+{{- fail (printf "runWorker.drainSeconds is %q; it must be a whole number of seconds from 0 to 99999. 0 is a deploy that does not wait for running work." $seconds) -}}
 {{- end -}}
 {{- $seconds -}}
 {{- end -}}
@@ -241,13 +241,14 @@ spec:
       volumes:
         # What automountServiceAccountToken would mount, with a longer life. The kubelet renews no token in a pod that is
         # ending, and a drain is that long. It renews one when a fifth of its life is left, so six times the
-        # whole ending leaves enough at any moment.
+        # whole ending leaves enough at any moment. Kubernetes refuses a life below 600 s. Without that least value a drain
+        # that is too short would fail there, and the run worker could not say which number it needs.
         - name: api-token
           projected:
             sources:
               - serviceAccountToken:
                   path: token
-                  expirationSeconds: {{ mul 6 $grace }}
+                  expirationSeconds: {{ max 600 (mul 6 $grace) }}
               - configMap:
                   name: kube-root-ca.crt
                   items:

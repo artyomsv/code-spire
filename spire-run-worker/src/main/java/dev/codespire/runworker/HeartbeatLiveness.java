@@ -32,7 +32,10 @@ public class HeartbeatLiveness {
     /** Three liveness probes of 15 s (the chart's period and Kubernetes' default failure threshold), plus margin. */
     static final Duration PROBE_ALLOWANCE = Duration.ofSeconds(60);
 
-    /** The stop grace the process gets: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period. */
+    /**
+     * What the process gets for the stop itself: the chart's terminationGracePeriodSeconds less
+     * {@code runWorker.drainSeconds}, the terminationGracePeriodSeconds of its probes, and Compose's stop_grace_period.
+     */
     static final Duration STOP_GRACE = Duration.ofSeconds(60);
 
     @ConfigProperty(name = "spire.run.heartbeat-liveness-limit")
