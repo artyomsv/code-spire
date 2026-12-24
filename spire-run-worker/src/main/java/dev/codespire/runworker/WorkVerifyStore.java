@@ -163,8 +163,17 @@ public class WorkVerifyStore {
 
     /** Whether the check still runs for this worker. A failed read throws: it is no licence to go on. */
     public boolean isMine(UUID attempt) {
+        return isRow("attempt_id=? AND state='running' AND owner_id=?", attempt);
+    }
+
+    /** Whether this worker still has something to say about the check: its result is not sent, or it has none yet. */
+    boolean isOpen(UUID attempt) {
+        return isRow("attempt_id=? AND (state='finished' AND sent_at IS NULL OR state='running' AND owner_id=?)", attempt);
+    }
+
+    private boolean isRow(String condition, UUID attempt) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM runworker.work_verify WHERE attempt_id=? AND state='running' AND owner_id=?")) {
+                "SELECT 1 FROM runworker.work_verify WHERE " + condition)) {
             ps.setObject(1, attempt);
             ps.setString(2, leases.ownerId());
             try (ResultSet row = ps.executeQuery()) { return row.next(); }

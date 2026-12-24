@@ -122,7 +122,10 @@ public class WorkRunWorker {
         try {
             stored.learn(request.runId(),request.store());
             isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,publication,unit.orElseThrow());
-        } finally {active.leave(request.runId());}
+        } finally {
+            active.leave(request.runId());
+            answers.keep(request.runId()); // Here too: after a failure nobody knows what its publisher did.
+        }
         answers.sendOf(request.runId()); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         if(isClaimed)new HeldPublication(this,publication).cleanUp(request.runId());
     }

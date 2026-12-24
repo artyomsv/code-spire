@@ -180,7 +180,7 @@ class WorkerDrainTest extends WorkerDrainCase {
 
     @Test
     void theOldFilesGoBeforeAnythingCanLook() throws NoSuchMethodException {
-        Priority priority = WorkerDrain.class.getDeclaredMethod("clean", StartupEvent.class).getParameters()[0]
+        Priority priority = WorkerDrain.class.getDeclaredMethod("open", StartupEvent.class).getParameters()[0]
                 .getAnnotation(Priority.class);
 
         assertTrue(priority.value() < Interceptor.Priority.LIBRARY_BEFORE);

@@ -184,7 +184,7 @@ class ReadOnlyRunShutdownTest {
     /** What the launcher of a begun review asks, as the lane builds it. */
     private RunObserver observerOfTheReview() {
         registry.begin(REVIEW_RUN);
-        RunLane lane = new RunLane(claims, runtime, leases, registry, RunLauncherTest.failuresWith(null), results, null, 1);
+        RunLane lane = new RunLane(claims, runtime, leases, registry, RunLauncherTest.failuresWith(null), results, null, 1, null);
         return new RunLeaseKeeper(lane, new LaneResults(results, 1), ReviewRunDispatcherTest.REVIEW.execution());
     }
 
@@ -214,6 +214,7 @@ class ReadOnlyRunShutdownTest {
     private RunDispatcherTest.Delivery deliverReviewTo(RunLauncher launcher) {
         ReviewRunDispatcher lane = new ReviewRunDispatcher();
         lane.hand = new WorkInHand();
+        lane.owed = DispatcherFixture.owedTo(lane.hand, results);
         lane.claims = claims;
         lane.runtime = runtime;
         lane.launcher = launcher;

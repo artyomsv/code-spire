@@ -105,10 +105,28 @@ final class HeldBuildRows {
                 && !hasSuccessor(c, heldRunId);
     }
 
-    /** Whether something is stored that the broker has not taken: a result of the run, or that a permit for it went back. */
-    static boolean isUnsent(Connection c, String runId) throws SQLException {
-        return exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND " + UNSENT, runId)
+    /**
+     * Whether this worker still has something to say about a run: a stored result that the broker has not taken, a permit
+     * that went back, or the end of a publication that it claimed. A publisher may have pushed before anybody recorded it.
+     * Its recovery reads that end within seconds, unless another worker took the publication over.
+     */
+    static boolean isUnsent(Connection c, String runId, String ownerId) throws SQLException {
+        return isPublishedBy(c, runId, ownerId)
+                || exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND " + UNSENT, runId)
                 || exists(c, "SELECT 1 FROM runworker.work_publication_declined WHERE run_id=? AND reported_at IS NULL", runId);
+    }
+
+    private static boolean isPublishedBy(Connection c, String runId, String ownerId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing'
+                    AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id<>?)
+                """)) {
+            ps.setString(1, runId);
+            ps.setString(2, ownerId);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
     }
 
     /** Whether the build waits. A run that this database does not know does not. */

@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -85,6 +86,65 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         isBrokerThere = true;
         answers.sendOf(held.runId());
         assertTrue(fixture.builds.hand.isEmpty());
+    }
+
+    /** Its publisher may have pushed, and only the recovery of this worker finds out before the time of its lease is over. */
+    @Test
+    void aDrainWaitsForAPublicationOfWhichNobodyKnowsTheEnd() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        runs.acknowledged(HeldBuildFixture.ready(held));
+        fixture.runtime.duringPublication = () -> { throw new IllegalStateException("TEST daemon away"); };
+        fixture.builds.publish(permitOf(held));
+        assertEquals("publishing", rowOf(held).state());
+        assertEquals(unsent(held), fixture.builds.hand.names());
+
+        fixture.builds.recover();
+        assertEquals(unsent(held), fixture.builds.hand.names(), "the daemon is still away");
+
+        fixture.runtime.duringPublication = () -> { };
+        fixture.builds.recover();
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+        assertTrue(fixture.builds.hand.isEmpty(), "a drain would never end");
+    }
+
+    @Test
+    void aDrainWaitsForAPublicationThatFailedAfterItsClaim() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        runs.acknowledged(HeldBuildFixture.ready(held));
+        fixture.builds.publications = new WorkPublicationClaims() {
+            @Override
+            public boolean claim(RunCommand.PublishWorkRun request) {
+                assertTrue(publications.claim(request));
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+
+        assertThrows(IllegalStateException.class, () -> fixture.builds.publish(permitOf(held)));
+
+        assertEquals(unsent(held), fixture.builds.hand.names());
+    }
+
+    @Test
+    void aPublicationThatAnotherWorkerTookOverHoldsNoDrainOpen() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        runs.acknowledged(HeldBuildFixture.ready(held));
+        fixture.runtime.duringPublication = () -> { throw new IllegalStateException("TEST daemon away"); };
+        fixture.builds.publish(permitOf(held));
+        execute("UPDATE runworker.run_lease SET owner_id='TEST-other-worker' WHERE run_id=?", held.runId());
+
+        fixture.builds.flushResults();
+
+        assertTrue(fixture.builds.hand.isEmpty(), "that worker reports it");
+    }
+
+    @Test
+    void whatAnotherOwesIsNotPaidHere() {
+        fixture.builds.hand.owe("TEST-other-run");
+
+        fixture.builds.flushResults();
+        fixture.checks.flush();
+
+        assertEquals(List.of("TEST-other-run (its answer is not sent)"), fixture.builds.hand.names());
     }
 
     /** A database that gives no answer says nothing about the broker. */

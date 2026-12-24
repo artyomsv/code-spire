@@ -26,9 +26,18 @@ final class DispatcherFixture {
 
     final RunDispatcher dispatcher = dispatcher();
 
+    static OwedResults owedTo(WorkInHand hand, RunDispatcherTest.FakeEmitter broker) {
+        OwedResults owed = new OwedResults();
+        owed.hand = hand;
+        owed.results = broker;
+        owed.resultAckSeconds = 1;
+        return owed;
+    }
+
     private RunDispatcher dispatcher() {
         RunDispatcher d = new RunDispatcher();
         d.hand = new WorkInHand();
+        d.owed = owedTo(d.hand, results);
         d.claims = claims;
         d.runtime = runtime;
         d.launcher = launcher;

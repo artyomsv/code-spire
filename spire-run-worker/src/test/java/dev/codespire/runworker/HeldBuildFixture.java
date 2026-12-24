@@ -67,6 +67,7 @@ final class HeldBuildFixture {
         checks.failures = new FakeRunFailures();
         checks.stored = new FakeStoredBuilds();
         builds.hand = new WorkInHand();
+        checks.hand = builds.hand;
         builds.stored = checks.stored;
         builds.declined = new FakeDeclinedPermits();
         checks.successors = successors();

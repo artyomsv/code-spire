@@ -251,7 +251,7 @@ public class WorkRunStore {
     }
 
     boolean isUnsent(String runId) {
-        try (Connection c = dataSource.getConnection()) { return HeldBuildRows.isUnsent(c, runId); } catch (SQLException e) { throw database(e); }
+        try (Connection c = dataSource.getConnection()) { return HeldBuildRows.isUnsent(c, runId, leases.ownerId()); } catch (SQLException e) { throw database(e); }
     }
 
     public void acknowledged(RunResult result) {

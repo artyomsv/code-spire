@@ -56,7 +56,9 @@ public class WorkVerifyWorker {
     @Inject RunRegistry registry;
     @Inject StoredBuilds stored;
     @Inject RunFailures failures;
+    @Inject WorkInHand hand;
     private final ActiveWork<UUID> active = new ActiveWork<>();
+    private final UnsentChecks answers = new UnsentChecks(this);
 
     public CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.VerifyWork command) {
         if (registry.isStopping()) {
@@ -72,7 +74,10 @@ public class WorkVerifyWorker {
         try {
             isLeft = !delivered(message, command);
         } finally {
-            if (!isLeft) active.leave(command.attemptId());
+            if (!isLeft) {
+                active.leave(command.attemptId());
+                answers.keep(command);
+            }
         }
         if (!isLeft) flush();
         return CompletableFuture.completedFuture(null);
@@ -271,10 +276,7 @@ public class WorkVerifyWorker {
     }
 
     public void flush() {
-        for (RunVerification.RunWorkVerified result : store.unsent()) {
-            if (!reporter.report(result)) return;
-            store.sent(result.verification().attemptId());
-        }
+        answers.send();
     }
 
     /** @return false when a removal is still owed: it failed, or this worker cannot see the held build */

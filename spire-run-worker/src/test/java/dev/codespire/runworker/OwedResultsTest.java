@@ -1,0 +1,126 @@
+package dev.codespire.runworker;
+
+import static dev.codespire.runworker.RunDispatcherTest.EXECUTE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** A drain waits for the last result of a run that has no row to keep it (artyomsv/code-spire#678). */
+class OwedResultsTest {
+
+    private final DispatcherFixture fixture = new DispatcherFixture();
+
+    private final WorkInHand hand = fixture.dispatcher.hand;
+
+    private final OwedResults owed = fixture.dispatcher.owed;
+
+    @BeforeEach
+    void theBrokerIsAway() {
+        fixture.results.refuseAll = true;
+    }
+
+    private void deliver(RunCommand command) {
+        fixture.dispatcher.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(command)).toCompletableFuture().join();
+    }
+
+    private void assertInHandUntilTheBrokerIsBack(String runId) {
+        assertEquals(List.of(runId + " (its answer is not sent)"), hand.names());
+
+        owed.send();
+        assertEquals(1, hand.names().size(), "the broker is still away");
+
+        fixture.results.refuseAll = false;
+        owed.send();
+        owed.send();
+        assertEquals(1, fixture.results.sent.size(), "it is sent once: " + fixture.results.sent);
+        assertEquals(runId, fixture.results.sent.getFirst().runId());
+        assertTrue(hand.isEmpty(), "a drain would never end");
+    }
+
+    @Test
+    void aRunThatPushed() {
+        deliver(EXECUTE);
+
+        assertInHandUntilTheBrokerIsBack(EXECUTE.runId());
+        assertInstanceOf(RunResult.RunFinished.class, fixture.results.sent.getFirst());
+    }
+
+    @Test
+    void aDraft() {
+        deliver(DraftDispatchTest.DRAFT);
+
+        assertInHandUntilTheBrokerIsBack(DraftDispatchTest.DRAFT.runId());
+    }
+
+    @Test
+    void aReview() {
+        ReviewRunDispatcher reviews = new ReviewRunDispatcher();
+        reviews.hand = hand;
+        reviews.owed = owed;
+        reviews.claims = fixture.claims;
+        reviews.runtime = fixture.runtime;
+        reviews.launcher = fixture.launcher;
+        reviews.results = fixture.results;
+        reviews.leases = fixture.leases;
+        reviews.registry = fixture.registry;
+        reviews.failures = fixture.dispatcher.failures;
+        reviews.resultAckSeconds = 1;
+        RunCommand review = ReviewRunDispatcherTest.REVIEW;
+
+        reviews.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(review)).toCompletableFuture().join();
+
+        assertInHandUntilTheBrokerIsBack(review.runId());
+    }
+
+    @Test
+    void aRunThatWasRefusedBeforeItsStart() {
+        fixture.claims.taken.add(EXECUTE.runId() + "/" + RunDispatcher.CANCEL_SLOT);
+
+        deliver(EXECUTE);
+
+        assertInHandUntilTheBrokerIsBack(EXECUTE.runId());
+    }
+
+    /** Else the watchdog reports what is left of its unit as a second end of the run. */
+    @Test
+    void aStartThatFailedIsMarkedAsReportedOnceItsResultIsOut() {
+        String reported = EXECUTE.runId() + "/" + OrphanWatchdog.REAP_SLOT;
+        fixture.launcher.unitId = null;
+        fixture.launcher.releasesTheUnit = false;
+        deliver(EXECUTE);
+        assertFalse(fixture.claims.taken.contains(reported), "nobody has heard of it");
+
+        fixture.results.refuseAll = false;
+        owed.send();
+
+        assertTrue(fixture.claims.taken.contains(reported));
+    }
+
+    /** The next worker finds this run by its unit and its lease, and says how it ended. */
+    @Test
+    void nothingIsKeptByAWorkerThatStops() {
+        fixture.launcher.onLaunch = fixture.registry::stop;
+
+        deliver(EXECUTE);
+
+        assertTrue(hand.isEmpty());
+    }
+
+    /** Each owner of an answer pays its own. */
+    @Test
+    void whatAnotherOwesStays() {
+        hand.owe("TEST-other-run");
+        fixture.results.refuseAll = false;
+
+        owed.send();
+
+        assertEquals(List.of("TEST-other-run (its answer is not sent)"), hand.names());
+    }
+}

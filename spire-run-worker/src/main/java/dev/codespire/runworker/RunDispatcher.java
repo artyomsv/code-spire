@@ -108,6 +108,9 @@ public class RunDispatcher {
     @Inject
     WorkInHand hand;
 
+    @Inject
+    OwedResults owed;
+
     /**
      * One ack budget for both publish paths.
      *
@@ -211,6 +214,6 @@ public class RunDispatcher {
     }
 
     private RunLane lane() {
-        return new RunLane(claims, runtime, leases, registry, failures, results, transcript, resultAckSeconds);
+        return new RunLane(claims, runtime, leases, registry, failures, results, transcript, resultAckSeconds, owed);
     }
 }

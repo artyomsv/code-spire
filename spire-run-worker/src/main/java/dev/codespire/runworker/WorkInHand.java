@@ -25,7 +25,10 @@ public class WorkInHand {
     /** One lock for this and the flag: no work can pass the flag and not be counted. */
     private final ActiveWork<String> inHand = new ActiveWork<>();
 
-    /** Runs that ended here and whose answer the broker has not taken ({@link UnsentAnswers}). */
+    /**
+     * Work that ended here and whose answer is not out. Whoever owes one pays it: {@link UnsentAnswers} for a build,
+     * {@link UnsentChecks} for a check, {@link OwedResults} for every other run.
+     */
     private final Set<String> unsent = new TreeSet<>();
 
     private boolean isDraining;
@@ -56,16 +59,12 @@ public class WorkInHand {
     }
 
     /** Its answer is not sent. A stop now would leave the orchestrator without it until a next worker sends it. */
-    synchronized void owe(String runId) {
-        unsent.add(runId);
+    synchronized void owe(String name) {
+        unsent.add(name);
     }
 
-    synchronized void paid(String runId) {
-        unsent.remove(runId);
-    }
-
-    synchronized Set<String> owed() {
-        return Set.copyOf(unsent);
+    synchronized void paid(String name) {
+        unsent.remove(name);
     }
 
     /** From here on nothing new is entered. It cannot be taken back. */
@@ -97,7 +96,7 @@ public class WorkInHand {
 
     synchronized List<String> names() {
         List<String> names = new ArrayList<>(inHand.names());
-        unsent.forEach(runId -> names.add(runId + " (its answer is not sent)"));
+        unsent.forEach(name -> names.add(name + " (its answer is not sent)"));
         return List.copyOf(names);
     }
 

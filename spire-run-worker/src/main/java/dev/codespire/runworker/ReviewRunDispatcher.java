@@ -53,6 +53,9 @@ public class ReviewRunDispatcher {
     WorkInHand hand;
 
     @Inject
+    OwedResults owed;
+
+    @Inject
     RunFailures failures;
 
     @Inject
@@ -117,6 +120,6 @@ public class ReviewRunDispatcher {
     }
 
     private RunLane lane() {
-        return new RunLane(claims, runtime, leases, registry, failures, results, transcript, resultAckSeconds);
+        return new RunLane(claims, runtime, leases, registry, failures, results, transcript, resultAckSeconds, owed);
     }
 }
