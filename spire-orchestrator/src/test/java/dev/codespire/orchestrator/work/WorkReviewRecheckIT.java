@@ -1,0 +1,165 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkProgress;
+import dev.codespire.orchestrator.settings.CheckLogLimit;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+@TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
+class WorkReviewRecheckIT extends WorkReviewChecksFixture {
+    @Inject CheckLogLimit limit;
+    @Inject WorkItemRunBridge bridge;
+
+    @AfterEach void clearLimit() {
+        limit.set(null);
+    }
+
+    private RunResult.RunWorkReady mixed(String id) throws Exception {
+        limit.set(16);
+        failedChecks(id);
+        requires("TEST-types", "TEST-unit");
+        String log = "WorkGateChannelsIT > example FAILED\n" + "TEST noise line\n".repeat(1280);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/12/logs")).willReturn(ok(log)));
+        observer.advance(id);
+        RunCommand.ExecuteWorkRun first = dispatchedFix();
+        assertTrue(first.execution().prompt().contains("src/Main.ts:7"));
+        assertTrue(first.execution().prompt().contains("T2 [blocking check]"));
+        assertFalse(first.execution().prompt().contains("WorkGateChannelsIT"));
+        RunResult.RunWorkReady ready = new RunResult.RunWorkReady(first.runId(), first.work(), FIXED,
+                List.of("TEST-file"), Map.of("INPUT", 7L), 9)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST no location")));
+        saga.on(ready);
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        assertEquals(1, publications.size());
+        assertEquals(1, verifies.size());
+        limit.set(32);
+        return ready;
+    }
+
+    @Test void oneExplicitCommandReadsTheLargerTailAndKeepsBothCharges() throws Exception {
+        String id = delivered(61);
+        RunResult.RunWorkReady first = mixed(id);
+        WorkProgress charged = store.load(id).progress();
+        WorkReviewFixResource.Round original = fixResource.get(id).rounds().getFirst();
+        assertEquals(2, original.left().getFirst().number());
+        assertEquals("review_fix_checks_left", original.reason());
+        int revision = store.history(id).size();
+        observer.advance(id);
+        assertEquals(409, transitions.resume(id, revision - 1, false).status());
+        assertEquals(409, transitions.advance(id, revision, transitions.observe(store.load(id)), false, null).status());
+        race(id, revision);
+        assertEquals(0, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
+        observer.advance(id);
+        freshObserver().advance(id);
+        RunCommand.ExecuteWorkRun retry = dispatchedFix();
+        assertNotEquals(first.runId(), retry.runId());
+        assertEquals(first.work().generation(), retry.work().generation());
+        assertEquals(id, retry.work().workItemId());
+        assertEquals(HEAD, batchColumn(id, 2, "reviewed_head"));
+        assertTrue(retry.execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertNull(fixResource.get(id).logNotice());
+        assertEquals(original, fixResource.get(id).rounds().getFirst());
+        assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
+        replay(id, first, retry, charged);
+    }
+
+    private void race(String id, int revision) throws Exception {
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Integer> one = pool.submit(() -> transitions.resume(id, revision, false).status());
+            Future<Integer> two = pool.submit(() -> transitions.resume(id, revision, false).status());
+            assertEquals(List.of(200, 409), List.of(one.get(30, TimeUnit.SECONDS), two.get(30, TimeUnit.SECONDS))
+                    .stream().sorted().toList());
+        }
+        assertEquals(409, transitions.resume(id, revision, false).status());
+    }
+
+    private void replay(String id, RunResult.RunWorkReady first, RunCommand.ExecuteWorkRun retry, WorkProgress charged)
+            throws Exception {
+        execute("UPDATE work_run_effect SET ready_processed=false WHERE run_id=?", first.runId());
+        bridge.apply(first.runId());
+        assertEquals(charged.calls(), store.load(id).progress().calls());
+        assertEquals(charged.wallSeconds(), store.load(id).progress().wallSeconds());
+        assertEquals(charged.costMillicents(), store.load(id).progress().costMillicents());
+        RunResult.RunWorkReady second = new RunResult.RunWorkReady(retry.runId(), retry.work(), SECOND,
+                List.of("TEST-file"), Map.of("INPUT", 7L), 8)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T1")));
+        saga.on(second);
+        saga.on(second);
+        saga.on(first);
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        assertEquals(3, store.load(id).progress().runs());
+        assertEquals(3, store.load(id).progress().calls());
+        assertEquals(charged.wallSeconds() + 8, store.load(id).progress().wallSeconds());
+        assertEquals(2, fixResource.get(id).rounds().size());
+        assertEquals(1, publications.size());
+        assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=?", first.runId()));
+    }
+
+    @Test void acknowledgedHoldAlsoProvesTheCheckpoint() throws Exception {
+        String id = delivered(61);
+        RunResult.RunWorkReady ready = mixed(id);
+        saga.on(new RunResult.RunFailed(ready.runId(), "CANCELLED", "TEST held", false, Map.of(), List.of()));
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        observer.advance(id);
+        assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));
+    }
+
+    @Test void exhaustedAllowancePreservesTheHandedRound() throws Exception {
+        String id = delivered(61, "autonomous-two-runs");
+        mixed(id);
+        int revision = store.history(id).size();
+        assertEquals("maxRunsPerItem", transitions.resume(id, revision, false).detail());
+        assertEquals(revision, store.history(id).size());
+        assertHeld(id);
+    }
+
+    enum Unsafe { MISSING_HOLD, WRONG_BINDING, WRONG_HEAD, LEFT_MISSING, PENDING, UNCERTAIN, PUSHED, FIXED, MANUAL }
+
+    @ParameterizedTest @EnumSource(Unsafe.class)
+    void ambiguousOrPublishedBuildIsNeverReleased(Unsafe state) throws Exception {
+        String id = delivered(61);
+        String run = mixed(id).runId();
+        switch (state) {
+            case MISSING_HOLD -> execute("DELETE FROM work_run_hold_outbox WHERE run_id=?", run);
+            case WRONG_BINDING -> execute("UPDATE work_run_effect SET preparation_binding=repeat('a',64) WHERE run_id=?", run);
+            case WRONG_HEAD -> executeWith("UPDATE factory_run SET checkpoint_head=? WHERE run_id=?", SECOND, run);
+            case LEFT_MISSING -> execute("UPDATE work_review_fix SET left_targets=NULL WHERE work_item_id=?", id);
+            case PENDING -> execute("""
+                    INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state)
+                    SELECT attempt_id,work_item_id,generation,run_id,'pending' FROM work_run_effect WHERE run_id=?
+                    """, run);
+            case UNCERTAIN -> execute("UPDATE factory_run SET status='dispatch_uncertain' WHERE run_id=?", run);
+            case PUSHED -> execute("UPDATE factory_run SET status='succeeded',ended_at=now(),pushed_ref='refs/heads/TEST' WHERE run_id=?", run);
+            case FIXED -> executeWith("UPDATE work_review_fix SET fixed_head=? WHERE work_item_id=?", FIXED, id);
+            case MANUAL -> queueManualFix();
+        }
+        assertEquals(409, transitions.resume(id, store.history(id).size(), false).status());
+        assertHeld(id);
+    }
+
+    private void assertHeld(String id) throws Exception {
+        observer.advance(id);
+        dispatcher.drain();
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        assertEquals(0, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
+        assertEquals(2, heldCommands.size());
+        assertEquals(1, publications.size());
+    }
+}
