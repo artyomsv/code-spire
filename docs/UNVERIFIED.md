@@ -33,6 +33,30 @@ evidence would settle it**.
 
 ---
 
+## Work goes to a run worker with a free slot (2026-12-24, artyomsv/code-spire#679)
+
+**The claim.** The run worker gives the topics of the runs enough partitions. Each worker says which partitions it reads and what it holds. The orchestrator counts
+the slots of each worker apart and sends a build, a check, a specification or a plan to a worker that is free.
+
+**What tests show.** `SlotCountTest` has one case for each rule of the count. `FactoryPlacementIT` sends real rows with two workers that a test plays.
+`RunTopicsBrokerTest`, `RaisedPartitionsTest` and `WorkPartitionsInTheGroupTest` run on the broker version that the compose files and the chart ship.
+
+**What is open.**
+- **Nothing ran live.** No two workers shared work, no deploy moved partitions under a build, and no model was in a run. The chart still runs one worker.
+- **Other brokers.** A broker of another vendor, one with access rules and one over TLS were not tried. The refusal of a broker is a fake in the tests.
+- **A broker that is away for more than 10 seconds when the first run worker starts.** The topics can then be made by the first client with one partition,
+  and stay so until a run worker starts again.
+- **A list can be some seconds old during a rebalance.** A command may then wait for a slot of another worker. It runs once.
+- **In the first 45 seconds after a worker was killed,** work can still be sent to it. It waits for the next owner of the partition. A check that waits so behind a full worker
+  past its end opens the gate with `verify_could_not_run`, and a person must answer it.
+- **A command that goes by its key can wait behind a full worker:** beside a worker of an older version, or when no worker had a partition for 60 seconds.
+- **A topic that was made again with fewer partitions.** A send can block that channel for up to 60 seconds, and its end is then not known.
+- **The way back to v0.5.0 or older** (docs/HISTORY.md, "Upgrading from v0.5.0") was not tried.
+- **More than two workers,** an uneven spread of partitions, and a worker that is frozen and not dead.
+- **A review can wait at one worker while another one is free:** reviews go by their key.
+
+---
+
 ## A run worker that drains (2026-12-24, artyomsv/code-spire#678)
 
 **The claim.** A run worker that is asked to drain takes no new work, finishes what it has and says when it is done. A command that it did not take goes
@@ -784,8 +808,8 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 
 ## Two run workers and one held build (2026-12-24, artyomsv/code-spire#677)
 
-**The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no
-speed yet: the topic has one partition, and nobody ran two of them live.
+**The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work
+of its own when the topic has a partition for it (artyomsv/code-spire#679). Nobody ran two of them live.
 
 **What tests show.** Two workers that are made by hand, on one real database with a stand-in runtime: `TwoWorkersCheckTest`,
 `TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
@@ -2525,8 +2549,7 @@ its review round or a closed pull request cancels it, a dispatch in flight inclu
 - **The lane's isolation is proven by configuration, not load.** Tests assert the review lane's topic, group and
   pool differ from the build lane's; no test runs a build and a review at once and measures the review's wait.
 - **The concurrency cap is per run-worker instance.** Across replicas it multiplies, and it needs
-  `cs.review-runs` partitions at least the replica count. Nothing creates the topic with a partition count:
-  Kafka auto-creates it with the broker default on first use.
+  `cs.review-runs` partitions at least the replica count. The run worker raises them (artyomsv/code-spire#679); see that entry.
 - **The reviewer token reaches init.** The clone credential is the REVIEWER account's token, which can post. It
   enters the unit's init container (never the agent's), crossing ADR-038's two-authority split. A read-scoped
   clone token is the fix and is not built.

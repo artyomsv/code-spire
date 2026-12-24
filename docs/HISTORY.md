@@ -4888,7 +4888,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V181 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626, artyomsv/code-spire#678). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V183 and run worker V10 (artyomsv/code-spire#679, artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626, artyomsv/code-spire#678). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4908,7 +4908,7 @@ reading the code of both versions.
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V181 and the run worker V10. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V183 and the run worker V10. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker. With defaults, a check becomes eligible for
@@ -4938,6 +4938,20 @@ restart it". On Kubernetes each deploy does it: deploy/README.md, "A deploy wait
 - **`helm upgrade --reuse-values` gives no drain,** because the older values do not have the key. Set `runWorker.drainSeconds` and the quota to have it.
 - **A rule for later releases:** each migration and each change of a topic of the run worker must work with the worker of the release before, because the
   old one may still finish its work. A release that cannot do this must say so here. No test holds the rule.
+
+**Work goes to a run worker with a free slot** (artyomsv/code-spire#679). On Kubernetes the run worker gives `cs.run-commands` and `cs.review-runs` 12 partitions at its first
+start. On Docker it changes nothing, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
+- **This is a second reason for step 3.** The worker of v0.5.0 starts a new partition at its end, so beside a new worker it can skip the first command on it.
+- **Your own broker must allow it.** The run worker's user needs the right to describe, create and alter these two topics. Without it the worker logs one warning for
+  each topic, with the commands that you can run yourself, and starts. With one partition only one run worker gets builds.
+- **Partitions can never be lowered.** To go back does not take them away.
+- **A new partition is read from its start.** A run worker group that is new reads all that the topics still hold. The claims, the cancels and the end of each check refuse what ran or is too old.
+- **V183 only adds:** a table and four columns. An older orchestrator works beside it and counts one total, as before. Roll the orchestrator first: beside an older one the new worker's lists are ignored.
+- **To go back to v0.5.0 or older on Kubernetes,** the older worker needs a saved place on each partition, or it can skip the first `/fix` on one after any restart. **This was not tried.**
+  1. Let the queue and the `/fix` runs end. Stop the orchestrator, then every run worker.
+  2. In the broker's pod: `rpk group seek spire-run-worker --to start --topics cs.run-commands`. Then `rpk group describe spire-run-worker` must show a place for all 12 partitions.
+     From the start and not from the end: the claims refuse what ran, and nothing is lost.
+  3. Start the older versions, with one run worker.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
 the repository's build setup: harness, model, thinking level, agent image and payment, a subscription seat included.

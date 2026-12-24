@@ -435,8 +435,26 @@ so a command sent before the group's first assignment, or onto a new partition, 
 replay safe. Its ack budget follows
 the build lane's rule (wall clock + drain + 300 s, one record per poll). The concurrency is **per instance**: with
 replicas the total multiplies, and `cs.review-runs` needs at least as many partitions as replicas for the extra
-instances to receive any. Nothing creates the topic with a partition count today; Kafka auto-creates it with the
-broker default.
+instances to receive any. The run worker raises `cs.run-commands` and `cs.review-runs` to `SPIRE_RUN_TOPIC_PARTITIONS` before its
+channels start (`RunTopics`; 1 by default, which asks the broker nothing; 12 from the chart). It never lowers a number. A broker
+that refuses gets one warning in the log with the commands for a person, and the worker starts.
+
+**Which worker gets a build** (artyomsv/code-spire#679). A worker says which partitions of `cs.run-commands` it reads and which runs hold its build slots
+(`RunWorkerStatus`). `SlotCount` has the rule for whose slot a command takes:
+
+| A command that is open in the database | Counts against |
+|---|---|
+| listed by a worker at work (seen in the last 90 s, not stopped) | that worker only, with no limit of time |
+| listed last by a worker that stopped or went silent | the total, until its row closes or the hold limit passes |
+| never listed, sent to a worker that can still take it | that worker |
+| never listed, and sent by key or to a worker that is gone, drains or lost its partitions | the total |
+| gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
+| gone from the list for longer | nothing |
+
+The claim chooses the worker with the most room, writes it to `dispatched_to` in its own transaction, and the record goes to a partition of that
+worker. A partition belongs to the worker that was seen last of those that name it, because the broker gives the partitions of a dead worker
+away after about 45 s and its last status counts for 90 s. When no worker names a partition, the record goes by its key. A `/fix` and a manual run never wait: they
+take the free worker, or the least loaded one (`RunPlacement`). A review still goes by its key.
 
 The unit is the read-only topology of §4.4: init clones the pull request with the REVIEWER account's token, the
 agent never holds it, and the publisher runs `spire-publish-none` with no write credential. Init clones shallow
@@ -938,8 +956,8 @@ An attempt removes only its own objects before it starts. It asks for its row be
 start of the checks' egress proxy and of each check. Whoever takes the check over removes that claim or container, and without it no container with a credential
 starts.
 
-Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no speed
-yet: the topic has one partition, and nobody ran two of them live.
+Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work of its own when
+the topic has a partition for it (§6B). Nobody ran two of them live.
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim

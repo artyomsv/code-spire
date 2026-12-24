@@ -429,6 +429,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `RunCancels.record`, and send after the commit: never wait for the broker under a lock.
   The chart's `runWorker.drainSeconds` (5640, missing = 0) must cover `RunAckBudget.longestRun`: a new wait inside a run goes into that sum, then into
   `values.yaml`, the README and the token's life. With a drain the quota counts every slot twice, because two workers are at work.
+  **Work goes to a free worker** (artyomsv/code-spire#679, V183; built, not live-proven): `SlotCount` is the one rule for whose slot a command takes, pure and with one test for each
+  case: never count slots another way. A listing is stronger than the row. The runs of a stopped or silent worker count against the total until their rows close, because their
+  pods still fill the quota. The claim chooses the worker and writes `dispatched_to` in its own transaction (null exactly when the command goes by its key). Read the workers and their lists in one statement. In the run
+  worker, `BuildLaneWork` is what holds a slot: enter before the claim, leave after the result. `WorkPartitions` runs on the thread that polls: it must not throw or wait. A null list
+  is an older worker and an empty one is none: never mix them. `RunTopics` raises the partitions and never stops the start.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
   with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
