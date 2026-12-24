@@ -150,6 +150,7 @@ class WorkItemChangeCoverageTest {
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
         exempt.put("run_worker", QUEUE);
+        exempt.put("run_worker_hold", QUEUE);
         exempt.put("review_status", REVIEW);
         exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
                 + " screens show the list stored on work_item_gate and work_land_effect");

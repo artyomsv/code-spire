@@ -1,8 +1,10 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.RunWorkerStatus;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -13,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
 
-/** The last status of each run worker. {@link FactorySlots} reads the slots of the ones seen lately. */
+/** The last status of each run worker, and what each one said that it holds. {@link SlotRows} reads them. */
 @ApplicationScoped
 public class RunWorkers {
 
@@ -34,31 +36,69 @@ public class RunWorkers {
      * <p>A status that is not newer than the stored one is dropped whole: a record read twice says nothing about the
      * worker now, and an old one must not put back the slots of a worker that said 0. The worker counts its own statuses,
      * so this holds for a topic that was made again too, and no two clocks are compared.
+     *
+     * <p>The worker and its list are written together, so nobody reads the one of a new status with the other of an old one.
      */
     void keep(RunWorkerStatus status) {
-        try (Connection c = dataSource.getConnection()) {
-            try (PreparedStatement ps = c.prepareStatement("""
-                    INSERT INTO run_worker (worker_id, arm, build_slots, sequence, seen_at) VALUES (?, ?, ?, ?, now())
-                    ON CONFLICT (worker_id) DO UPDATE
-                       SET arm = EXCLUDED.arm, build_slots = EXCLUDED.build_slots, sequence = EXCLUDED.sequence,
-                           seen_at = EXCLUDED.seen_at
-                     WHERE run_worker.sequence < EXCLUDED.sequence
-                    """)) {
-                ps.setString(1, status.workerId());
-                ps.setString(2, status.arm());
-                ps.setInt(3, status.buildSlots());
-                ps.setLong(4, status.sequence());
-                if (ps.executeUpdate() == 0) {
-                    return;
+        QuarkusTransaction.requiringNew().run(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                if (isNewer(c, status)) {
+                    if (status.holds() != null) {
+                        keepHolds(c, status);
+                    }
+                    forget(c);
                 }
+            } catch (SQLException failure) {
+                throw WorkSourceRegistry.database(failure);
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "DELETE FROM run_worker WHERE seen_at < now() - make_interval(secs => ?)")) {
+        });
+    }
+
+    private static boolean isNewer(Connection c, RunWorkerStatus status) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                INSERT INTO run_worker (worker_id, arm, build_slots, sequence, seen_at, partitions, is_stopped)
+                VALUES (?, ?, ?, ?, now(), ?, ?)
+                ON CONFLICT (worker_id) DO UPDATE
+                   SET arm = EXCLUDED.arm, build_slots = EXCLUDED.build_slots, sequence = EXCLUDED.sequence,
+                       seen_at = EXCLUDED.seen_at, partitions = EXCLUDED.partitions, is_stopped = EXCLUDED.is_stopped
+                 WHERE run_worker.sequence < EXCLUDED.sequence
+                """)) {
+            ps.setString(1, status.workerId());
+            ps.setString(2, status.arm());
+            ps.setInt(3, status.buildSlots());
+            ps.setLong(4, status.sequence());
+            ps.setArray(5, status.partitions() == null ? null : c.createArrayOf("integer", status.partitions().toArray()));
+            ps.setBoolean(6, Boolean.TRUE.equals(status.stopped()));
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /** An id that is not in the list any more keeps its row: {@link SlotCount} must know that a worker had it. */
+    private static void keepHolds(Connection c, RunWorkerStatus status) throws SQLException {
+        Array listed = c.createArrayOf("text", status.holds().toArray());
+        try (PreparedStatement ps = c.prepareStatement("UPDATE run_worker_hold SET is_held = false, seen_at = now()"
+                + " WHERE worker_id = ? AND is_held AND hold_id <> ALL (?)")) {
+            ps.setString(1, status.workerId());
+            ps.setArray(2, listed);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO run_worker_hold (worker_id, hold_id, is_held, seen_at)"
+                + " SELECT DISTINCT ?, id, true, now() FROM unnest(?) AS id"
+                + " ON CONFLICT (worker_id, hold_id) DO UPDATE SET is_held = true, seen_at = EXCLUDED.seen_at")) {
+            ps.setString(1, status.workerId());
+            ps.setArray(2, listed);
+            ps.executeUpdate();
+        }
+    }
+
+    /** With a worker goes its list. A row that is still held stays with its worker: it may show a lost run. */
+    private static void forget(Connection c) throws SQLException {
+        for (String old : List.of("DELETE FROM run_worker WHERE seen_at < now() - make_interval(secs => ?)",
+                "DELETE FROM run_worker_hold WHERE NOT is_held AND seen_at < now() - make_interval(secs => ?)")) {
+            try (PreparedStatement ps = c.prepareStatement(old)) {
                 ps.setLong(1, FORGET_AFTER.toSeconds());
                 ps.executeUpdate();
             }
-        } catch (SQLException failure) {
-            throw WorkSourceRegistry.database(failure);
         }
     }
 

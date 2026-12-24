@@ -28,10 +28,13 @@ public class FactoryQueueAttentionRows {
 
     /**
      * One bind: the hold limit. An unconfirmed dispatch has its own row already (RUN_DISPATCH_UNCERTAIN), and one cause
-     * is one row.
+     * is one row. A run that a worker at work lists still counts, however long it takes ({@link SlotCount}).
      */
     private static final String IS_OVERDUE = FactorySlots.OPEN_RUN + " AND r.status <> 'dispatch_uncertain' AND now() >= "
-            + FactorySlots.SLOT_ENDS_AT;
+            + FactorySlots.SLOT_ENDS_AT
+            + " AND NOT EXISTS (SELECT 1 FROM run_worker_hold h JOIN run_worker w ON w.worker_id = h.worker_id"
+            + " WHERE h.hold_id = r.run_id AND h.is_held AND NOT w.is_stopped"
+            + " AND w.seen_at > now() - make_interval(secs => " + FactorySlots.WORKER_SILENCE.toSeconds() + "))";
 
     /** A person can dismiss a row, because a run left queued by a crash never ends by itself. */
     private static final String PAST_THE_LIMIT = "SELECT r.run_id, " + FactorySlots.SLOT_ENDS_AT + " AS since FROM factory_run r"
