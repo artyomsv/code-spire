@@ -230,7 +230,7 @@ public class WorkVerifyWorker {
 
     /** A worker that takes no check leaves them to those that do, and ends only what none of them ended for long. */
     private List<RunCommand.VerifyWork> endable() {
-        return buildLane.isOn() ? store.endable(active.ids()) : store.leftByAll(runtime.type(), active.ids());
+        return buildLane.isOn() ? store.endable(runtime.type(), active.ids()) : store.leftByAll(runtime.type(), active.ids());
     }
 
     /** This worker lives, so its heartbeat would keep a row that it cannot end away from every other worker. */

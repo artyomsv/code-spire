@@ -432,7 +432,7 @@ is evicted: two for each of its two phases (the proof, whose files go first, and
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
-  renews it. A worker ends its own checks, and those of an owner that was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
+  renews it. A worker ends its own checks, and those of its arm's builds whose owner was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
   conditional update that makes it the owner. A worker that stops gives its checks up, so the next one ends them at once.
 - **The watchdog asks the database and not its own memory.** It takes the lock of the held build, looks for a user in any worker, and stops the
   build while it has the lock. A check or a publication that is claimed meanwhile waits for the end of that stop. A silent check counts as used until

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeType;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -153,7 +154,7 @@ class StoppingWorkerTest extends HeldBuildCase {
 
         assertNull(fixture.checked.get(check.attemptId()), "the next worker reports this check");
         assertFalse(verifies.isMine(check.attemptId()), "the stopped worker gave it up");
-        assertTrue(verifies.endable(Set.of()).stream().anyMatch(row -> row.attemptId().equals(check.attemptId())));
+        assertTrue(verifies.endable(RuntimeType.DOCKER, Set.of()).stream().anyMatch(row -> row.attemptId().equals(check.attemptId())));
     }
 
     /** The last look at the build's row and its cancel is a wait too, and the arm prepares with a credential next. */

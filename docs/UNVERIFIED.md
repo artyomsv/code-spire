@@ -734,8 +734,12 @@ answer of the database is a stand-in.
   started. On Kubernetes a web proxy, which needs no claim and holds no forge credential, can even start. The worker removes all of it when it goes on. When it dies
   first, it stays until the release of the build. On Kubernetes the next delivery already removes the pod and the policy, but not the Secret.
   There is no fence in the API of Kubernetes or Docker for this.
-- **A check that no worker with the build lane on ends** is ended by a worker of the build's arm with the lane off, after 2 hours of silence. When every
-  worker is of another arm, it stays as it is. Tested on the database only.
+- **A silent check is ended by a worker of the arm that holds the build:** with the build lane on after 10 minutes, with the lane off after 2 hours. Tested on
+  the database only. When no worker of that arm is left, somebody moved from Docker to Kubernetes for example, the row stays as it is. The work item does not
+  wait for it: the orchestrator reports the check as `verify_could_not_run` 15 minutes after its own time limit (`WorkVerifyDeadline`), and a person can
+  stop the item. Retry build does not work there: it waits 3 minutes for the check and fails `held_build_in_use`. That comes from reading the code.
+- **A build that a dead worker of the other arm left unfinished** is called abandoned after 2 hours, and nobody stopped its agent. The watchdog of its own arm
+  stops it when a worker of that arm runs again. Tested on the database only.
 - **A worker that gives its check up while it stops** does so on an interrupted thread. That was tested with the test application only. When it
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still

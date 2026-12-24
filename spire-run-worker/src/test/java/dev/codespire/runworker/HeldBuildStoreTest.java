@@ -9,6 +9,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.runtime.RuntimeType;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
@@ -54,7 +55,7 @@ class HeldBuildStoreTest extends HeldBuildCase {
     void theRowOfACheckKeepsNoConnection() throws SQLException {
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
         assertTrue(verifies.claim(check.withStore(STORE)).isClaimed());
-        assertEquals(List.of(check), verifies.endable(Set.of()).stream().filter(row -> row.runId().equals(check.runId())).toList());
+        assertEquals(List.of(check), verifies.endable(RuntimeType.DOCKER, Set.of()).stream().filter(row -> row.runId().equals(check.runId())).toList());
 
         RunCommand.ExecuteWorkRun taken = fixture.waiting();
         runs.claim(fixture.retryOf(taken));

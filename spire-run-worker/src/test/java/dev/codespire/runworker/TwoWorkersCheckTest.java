@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.runtime.RuntimeType;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -134,7 +135,7 @@ class TwoWorkersCheckTest extends TwoWorkersCase {
         RunCommand.VerifyWork left = HeldBuildFixture.checkOf(held);
         verifies.claim(left);
 
-        List<UUID> listed = verifies.endable(inHand).stream().map(RunCommand.VerifyWork::attemptId).toList();
+        List<UUID> listed = verifies.endable(RuntimeType.DOCKER, inHand).stream().map(RunCommand.VerifyWork::attemptId).toList();
 
         assertTrue(listed.contains(left.attemptId()));
         assertTrue(listed.stream().noneMatch(inHand::contains));

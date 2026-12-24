@@ -35,6 +35,21 @@ final class HeldBuildRows {
      */
     static final int NOBODY_ENDS_IT = 12;
 
+    /** The arm that holds the build of a row of {@code runworker.work_verify}; NULL when no arm does. */
+    static final String CHECKED_BUILD_HELD_BY =
+            "(SELECT r.held_by FROM runworker.work_run r WHERE r.run_id=work_verify.run_id)";
+
+    /**
+     * Whether a worker may call a build abandoned that is still being made. Only a worker of its arm can stop what is left of
+     * it, so one of another arm waits for {@link #NOBODY_ENDS_IT} stale times. After that nobody comes any more, and its item
+     * waits for an answer. Four parameters: the time before which a worker is silent, the asking worker's arm, and that time
+     * twice. For an update of {@code runworker.work_run}.
+     */
+    static final String MAY_BE_ABANDONED = NO_LIVE_OWNER + """
+            AND (held_by IS NULL OR held_by=? OR (updated_at < %1$s
+                AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.heartbeat_at >= %1$s)))
+            """.formatted("now() - (now() - CAST(? AS timestamptz)) * " + NOBODY_ENDS_IT);
+
     private HeldBuildRows() {
     }
 

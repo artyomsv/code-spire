@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.runtime.RuntimeType;
 import io.quarkus.test.junit.QuarkusTest;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -118,8 +119,8 @@ class TwoWorkersGuardsTest extends TwoWorkersCase {
 
     private WorkVerifyStore overtaken(Sibling late) {
         WorkVerifyStore store = new WorkVerifyStore() {
-            @Override public List<RunCommand.VerifyWork> endable(Set<UUID> inHand) {
-                List<RunCommand.VerifyWork> listed = super.endable(inHand);
+            @Override public List<RunCommand.VerifyWork> endable(RuntimeType arm, Set<UUID> inHand) {
+                List<RunCommand.VerifyWork> listed = super.endable(arm, inHand);
                 listed.forEach(check -> other.verifies.takeOver(check.attemptId()));
                 return listed;
             }

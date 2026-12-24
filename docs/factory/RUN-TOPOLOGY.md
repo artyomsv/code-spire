@@ -896,12 +896,14 @@ does not cancel a build that somebody checks.
 
 **Who owns a check** (artyomsv/code-spire#677). The row of a running check names its worker (`owner_id`) and the worker's last sign of life
 (`owner_seen_at`, renewed with the lease heartbeat, every 30 s). Every 5 s each worker ends the checks that it owns and does not run any more,
-and those whose owner was silent for longer than `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` (600). It first makes itself the owner with one
+and those whose owner was silent for longer than `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` (600), but not a silent check of a build that the other arm holds: it
+could not remove its containers. It first makes itself the owner with one
 conditional update, so of two workers one ends the check. An owner that lost its row makes nothing more and drops its result. A worker that
-stops gives its checks up, and the next pass of any worker ends them. The watchdog takes the lock of the held build, and stops the build only when no worker
+stops gives its checks up, and the next pass of a worker of the build's arm ends them. The watchdog takes the lock of the held build, and stops the build only when no worker
 checks or publishes it (`HeldStops`). A claim that comes meanwhile waits. A silent check counts as in use until a worker took it over and answered for it. A
 worker with the build lane off waits longer: it ends a check only after 12 times the stale time (2 hours) of silence, and only when its own arm holds the
-build. After the same time the watchdog does not keep the build for the check any more.
+build. After the same time the watchdog does not keep the build for the check any more. A build that was never finished follows the same thought: a worker of
+its arm stops it and calls it abandoned after one stale time, one of the other arm, which can stop nothing there, only after 12.
 
 An attempt removes only its own objects before it starts. It asks for its row before it makes anything, and again when its claim (Kubernetes) or its container
 (Docker) exists and nothing with a credential has started. On Docker it also asks before the

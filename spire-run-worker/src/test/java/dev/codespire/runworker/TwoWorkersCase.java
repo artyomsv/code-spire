@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunVerification;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.runtime.RuntimeType;
 import jakarta.inject.Inject;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -116,7 +117,7 @@ abstract class TwoWorkersCase extends HeldBuildCase {
     }
 
     static boolean lists(WorkVerifyStore store, RunCommand.VerifyWork check) {
-        return store.endable(Set.of()).stream().anyMatch(row -> row.attemptId().equals(check.attemptId()));
+        return store.endable(RuntimeType.DOCKER, Set.of()).stream().anyMatch(row -> row.attemptId().equals(check.attemptId()));
     }
 
     /** What was reported of the check: each worker sends every stored result, so either one may have sent it. */

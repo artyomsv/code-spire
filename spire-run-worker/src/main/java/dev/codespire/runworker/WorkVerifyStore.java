@@ -119,14 +119,18 @@ public class WorkVerifyStore {
     }
 
     /**
-     * The running checks that this worker may end: its own, and those whose owner is silent.
+     * The running checks that this worker may end: its own, and those whose owner is silent. A silent check of a build that
+     * another arm holds is left to a worker of that arm, because nobody else can remove its containers. The own ones are
+     * listed whatever the arm: while this worker lives no other one may end them, and here they made nothing.
      *
+     * @param arm the arm of this worker
      * @param inHand the checks that this worker runs now. They are left out here, or they could be all that one list holds
      */
-    public List<RunCommand.VerifyWork> endable(Set<UUID> inHand) {
-        return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND (owner_id=? OR "
-                + HeldBuildRows.OWNER_IS_SILENT + ") AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
-                leases.ownerId(), (double) staleAfterSeconds, arrayOf(inHand)));
+    public List<RunCommand.VerifyWork> endable(RuntimeType arm, Set<UUID> inHand) {
+        return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND (owner_id=? OR ("
+                + HeldBuildRows.OWNER_IS_SILENT + " AND COALESCE(" + HeldBuildRows.CHECKED_BUILD_HELD_BY + "=?,true)))"
+                + " AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
+                leases.ownerId(), (double) staleAfterSeconds, arm.name(), arrayOf(inHand)));
     }
 
     /**
@@ -134,13 +138,13 @@ public class WorkVerifyStore {
      * with the build lane off. The watchdog finds a build by its unit, and a build that only a store has can have none. A
      * check that was given up counts at once ({@link #giveUp}).
      *
-     * @param arm the arm of this worker. No other one can remove what the check left, so those checks are not listed
+     * @param arm the arm of this worker. The check of a build that no arm holds is left to a worker with the lane on
      */
     List<RunCommand.VerifyWork> leftByAll(RuntimeType arm, Set<UUID> inHand) {
         return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND "
-                + HeldBuildRows.OWNER_IS_SILENT + " AND NOT (attempt_id = ANY(?::uuid[])) AND EXISTS (SELECT 1 FROM"
-                + " runworker.work_run r WHERE r.run_id=work_verify.run_id AND r.held_by=?) ORDER BY created_at LIMIT 20",
-                (double) staleAfterSeconds * HeldBuildRows.NOBODY_ENDS_IT, arrayOf(inHand), arm.name()));
+                + HeldBuildRows.OWNER_IS_SILENT + " AND " + HeldBuildRows.CHECKED_BUILD_HELD_BY + "=?"
+                + " AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
+                (double) staleAfterSeconds * HeldBuildRows.NOBODY_ENDS_IT, arm.name(), arrayOf(inHand)));
     }
 
     private List<RunCommand.VerifyWork> commands(List<Row> rows) {
@@ -167,7 +171,7 @@ public class WorkVerifyStore {
         } catch (SQLException failure) { throw database(failure); }
     }
 
-    /** This worker stops and leaves the check as it is: the next pass of any worker may end it at once. */
+    /** This worker stops and leaves the check as it is: the next pass of a worker that may end it does so at once. */
     public void giveUp(UUID attempt) {
         update("UPDATE runworker.work_verify SET owner_id=NULL,owner_seen_at='-infinity' WHERE attempt_id=? AND state='running' AND owner_id=?",
                 attempt, leases.ownerId());
