@@ -3154,7 +3154,6 @@ and after the run finishes. In a test deployment,
 reassign a run before a price edit commits and verify the new owner refreshes after publication.
 Confirm a failed publication leaves spend intact and a retry delivers the queued change.
 
-<<<<<<< HEAD
 ### All-checks summary grouping (unverified live)
 
 On an authorized GitHub pull request with all checks counted, record the reviewed head, workflow
@@ -3172,7 +3171,7 @@ publishing. Raise the limit, select Recheck and resume, and confirm exactly one 
 previously hidden test on the same head. Verify the earlier round retains its reason, unresolved numbers
 and usage, and the held build never pushes. Record the pull request, head, workflow run and outcome
 without copying raw logs or encrypted reports. Restore any temporary settings.
-=======
+
 ## Factory takeover during a live scanning review
 
 During active review, have an external bot push a different commit. Confirm the open pull request
@@ -3199,4 +3198,3 @@ action and publication warning appear beside **Recheck and resume** with **Full 
 Have a second person leave an inline comment, then reload and confirm the original cause remains.
 Record the item, accounts, actions and UTC times. After an operator checks the head and resumes
 with a note, redeliver both webhooks and verify the item stays resumed and the cause is gone.
->>>>>>> spire-base-676e33affc514e5c303e7380003b6f3bcb5ab7af

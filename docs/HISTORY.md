@@ -4820,7 +4820,6 @@ Run history on the detail page links each run ID and shows its kind and individu
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
 
-<<<<<<< HEAD
 ### 2026-12-24 — Java failures in long CI logs
 
 The default check repair scan grew from 256 to 4096 KiB per failed job. The smaller tail missed Java failures
@@ -4855,7 +4854,7 @@ supports a new batch. The review start records the consumed revision, round and 
 run token. The decision checks the encrypted readiness report against the saved LEFT numbers and locks
 the worker run and hold again after the provider reads. The original checkpoint never gets a delivery
 permit. Both rounds remain in history and share the item's allowance. No migration is required.
-=======
+
 ## 2026-12-23 — Factory activity sender attribution
 
 The review on artyomsv/code-spire#652 exposed a gap in factory activity delivery. A submitted review,
@@ -4876,4 +4875,3 @@ The takeover decision now saves the sender login and action alongside the stable
 observed head. Later SCM deliveries during the suspension get receipts without replacing the cause.
 The dashboard shows that cause and the publication warning beside **Recheck and resume**, including
 after reload. Older decisions keep their recorded ID and note.
->>>>>>> spire-base-676e33affc514e5c303e7380003b6f3bcb5ab7af
