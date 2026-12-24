@@ -13,7 +13,7 @@ export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
 export type { WorkItemSummary } from './components/work-items/workItemTypes';
 
-export type { LandChecks, LandFailedCheck, LandView, WorkItemDetail, WorkItemMilestone, WorkOperator } from './components/work-items/workItemDetailTypes';
+export type { LandBlock, LandBlockRule, LandBlocks, LandChecks, LandFailedCheck, LandThread, LandView, WorkItemDetail, WorkItemMilestone, WorkOperator } from './components/work-items/workItemDetailTypes';
 
 /** What a recheck reached. `detail` names the rule when a moved or invalid ticket stopped it. */
 export interface WorkItemOutcome { reason: string; detail?: string }

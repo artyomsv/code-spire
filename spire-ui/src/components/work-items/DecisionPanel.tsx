@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { WorkItemDetail } from '../../api';
+import LandThreads from './LandThreads';
 import VerifyResult, { AcceptUnverifiedNote, isAcceptableUnverified, isVerifyResultGate, noChecksOutcome, retryCannotChangeResult } from './VerifyResult';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
@@ -50,6 +51,7 @@ function LandPreview({ item }: { item: WorkItemDetail }) {
     <h4>What land will do</h4>
     <p>Merges {target} with {METHOD_WORDS[land.method] ?? land.method}, then deletes its branch.</p>
     <TicketRuleSentence rule={land.ticketRule} />
+    <LandThreads threads={land.threads} />
     {land.checks && <p>Checks when last read: {land.checks.done} of {land.checks.total} checks done
       {land.checks.failed.length > 0 && <> · not passed: {land.checks.failed.map(check => check.name).join(', ')}</>}</p>}
   </section>;

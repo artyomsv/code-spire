@@ -151,7 +151,8 @@ class WorkItemChangeCoverageTest {
                 + " llm_catalog_changed; no work-item screen shows the row");
         exempt.put("run_worker", QUEUE);
         exempt.put("review_status", REVIEW);
-        exempt.put("review_thread", REVIEW);
+        exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
+                + " screens show the list stored on work_item_gate and work_land_effect");
         exempt.put("review_deferred_finding", REVIEW);
         exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
         exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"

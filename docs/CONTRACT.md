@@ -458,7 +458,9 @@ Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_cod
 `land_item_limit_reached`, `land_fix_review_blocked`, `land_fix_run_failed`, `land_fix_stopped`,
 `land_account_unavailable`, `land_read_failed`, `land_policy_changed` (the labels, the policy revision or the
 source changed after approval, or land is no longer `approve`; re-observed under the item lock before the merge is
-claimed, as delivery re-observes before its permit). While a land fix is in progress (derived from history
+claimed, as delivery re-observes before its permit). `land_blocked` carries the rules that hold the merge and those that could
+not be read (`LandView.blocks`). Before the merge, the reviewer's bot answers and resolves the threads the gate listed, when it was
+approved in the dashboard (`LandView.threads`, artyomsv/code-spire#655). While a land fix is in progress (derived from history
 under the lock, never by the decider), the build and deliver `approve` gates are skipped; verify and land
 keep theirs. Command refusals: `readmission_landed`, `readmission_land_pending`, `retry_land_required`
 (Recheck on a handed item), `retry_land_unavailable`, and `land_head_moved` (Retry land when the pull
@@ -982,12 +984,19 @@ interface PullRequestSink {                             // scm adapter — the f
   PullRequestRef open(RepoRef repo, NewPullRequest request);              // throws NothingToPropose
   Optional<PullRequestRef> findByHead(RepoRef repo, String head, String base);  // find-first, so a redelivery opens nothing
 }   // NothingToPropose normalises "the agent changed nothing", which all four forges report as a 4xx that reads like failure
+interface ReviewThreads {                               // scm adapter, bound to one pull request and to the REVIEWER account (GitHub only)
+  Snapshot read();                                      // every open thread, and who resolved each other one; whole or a failure
+  Optional<OpenReviewThread> again(OpenReviewThread thread);   // as it is now; empty = resolved or gone
+  void reply(OpenReviewThread thread, String bodyMd);   // on the thread or a failure, never beside it
+  void resolve(OpenReviewThread thread);                // returns only when the forge confirmed it
+}
 interface PullRequestLander {                           // scm adapter — the factory lands PRs (M4, GitHub only)
   boolean available();                                  // false by default: land is capability_unavailable there
   LandState read(RepoRef repo, long pr);                // state, merged_by, head/base, mergeable(_state), reduced checks
   AllowedMethods allowedMethods(RepoRef repo);          // allow_*_merge; checked=false when not reported
   MergeOutcome merge(RepoRef repo, MergeRequest request);  // (pr, expectedHead, method): Merged | HeadConflict | Refused (<500) | Uncertain (5xx, I/O)
   BranchDeletion deleteBranch(RepoRef repo, String branch, String expectedSha);   // reads first; check-then-act, not a CAS
+  MergeBlocks blocks(RepoRef repo, long pr, LandState state);   // why a merge is blocked: rules found, and rules unread (never taken for met)
 }
 interface ContextProvider {                             // jira, confluence, issues, rules (shipped) / code (P3) / memory
   String source();

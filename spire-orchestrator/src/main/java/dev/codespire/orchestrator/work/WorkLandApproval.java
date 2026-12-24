@@ -33,17 +33,49 @@ public class WorkLandApproval {
      *     other reason leaves the row for the next pass
      */
     String claim(Effect effect, String method, WorkItemTransitions.Observation observed) {
+        return claimed(effect, observed, c -> WorkLandEffects.claimMerge(c, effect, method));
+    }
+
+    /**
+     * Claims the review threads the approval covers for one pass (artyomsv/code-spire#655), under the same lock and the
+     * same checks as {@link #claim}.
+     *
+     * @return null when claimed, else a reason as {@link #claim} gives it; a claim another pass holds is no refusal of the
+     *     approval, so the row waits
+     */
+    String claimThreads(Effect effect, WorkLandEffects.ThreadClaim claim, WorkItemTransitions.Observation observed) {
+        return claimed(effect, observed, c -> WorkLandEffects.claimThreads(c, effect, claim));
+    }
+
+    /**
+     * Asked before each write on a thread, with the checks of {@link #claimThreads}: false once the land was stopped, the
+     * source or the policy changed since {@code observed}, or another pass took the threads. The next pass observes again,
+     * and takes the threads once the claim has ended. The ticket's labels are read once for each pass, not here.
+     */
+    boolean holdsThreads(Effect effect, WorkLandEffects.ThreadClaim claim, WorkItemTransitions.Observation observed) {
+        return claimed(effect, observed, c -> WorkLandEffects.renewThreads(c, effect, claim)) == null;
+    }
+
+    /** A write on the land row that must see the approval stand, on the connection that holds the locks. */
+    private interface Claim { boolean on(Connection c) throws SQLException; }
+
+    private String claimed(Effect effect, WorkItemTransitions.Observation observed, Claim claim) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
-                if (!transitions.current(c, observed)) return AUTHORITY_CHANGED;
-                WorkItemTransitions.lockItem(c, effect.item());
-                List<EventEnvelope> history = store.history(effect.item());
-                WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-                if (!WorkLandSweep.atAttempt(item, effect)) return WorkLandSweep.WORK_ITEM_CHANGED;
-                if (!stands(history, effect, observed)) return WorkLandSweep.LAND_POLICY_CHANGED;
-                return WorkLandEffects.claimMerge(c, effect, method) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
+                String refused = refusal(c, effect, observed);
+                if (refused != null) return refused;
+                return claim.on(c) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
+    }
+
+    private String refusal(Connection c, Effect effect, WorkItemTransitions.Observation observed) throws SQLException {
+        if (!transitions.current(c, observed)) return AUTHORITY_CHANGED;
+        WorkItemTransitions.lockItem(c, effect.item());
+        List<EventEnvelope> history = store.history(effect.item());
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (!WorkLandSweep.atAttempt(item, effect)) return WorkLandSweep.WORK_ITEM_CHANGED;
+        return stands(history, effect, observed) ? null : WorkLandSweep.LAND_POLICY_CHANGED;
     }
 
     /** The selection, the policy revision and the source the land attempt started under, with land still {@code approve}. */

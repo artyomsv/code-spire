@@ -75,6 +75,13 @@ V94 adds `work_land_observation`, keyed by item, generation and pull request: a 
 request read failed or did not show the merge yet. It is written with the delivery receipt, read again by
 every land sweep, and deleted once settled or once the item is retired, completed or in a newer generation.
 
+V174 adds `work_item_gate.land_threads` and `work_land_effect.land_threads` (encrypted JSON: the thread's reference, its place, the severity, and whether
+the finding does not block because it is in a document; never its text). The gate's list is written once, when a land gate opens, and the
+approval copies it as it is when it was given in the dashboard. Null means that none was recorded, and nothing is resolved then, as with a list that cannot be read. `threads_settled_at` says when the
+threads were answered. `threads_resolved` holds the references of those the attempt resolved, and the item's next land gate leaves them out.
+`threads_claim` and `threads_claimed_until` name the pass that may write on the threads, for two minutes at a time, so two instances never do.
+`threads_failing_since` is the start of the 10 minutes that a fault on the threads may hold the merge. The encrypted `detail` also holds the rules that blocked the merge (`MergeBlocks`).
+
 V95 lets `work_land_effect.method` be `unknown`. The method is written when the merge is claimed, so a
 recovered merge records what was sent; a merge the factory did not make records `unknown`.
 

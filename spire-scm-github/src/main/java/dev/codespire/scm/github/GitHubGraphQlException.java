@@ -54,6 +54,12 @@ final class GitHubGraphQlException extends GitHubApiException {
         return refusal;
     }
 
+    /** The status is 200 for a refusal too, so the errors decide. */
+    @Override
+    public boolean isLastingRefusal() {
+        return refusal;
+    }
+
     private static boolean anyRateLimited(JsonNode errors) {
         boolean limited = false;
         for (JsonNode error : errors) {

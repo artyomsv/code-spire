@@ -4804,7 +4804,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V172 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#643). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V174 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#643, artyomsv/code-spire#655). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4819,7 +4819,7 @@ reading the code of both versions.
    this is one `helm upgrade`, which does not keep the order. Each side ignores a field that it does not know. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V172 and the run worker V8. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V174 and the run worker V8. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
@@ -4845,7 +4845,7 @@ the repository's build setup: harness, model, thinking level, agent image and pa
   for that task. To go back to an older orchestrator, first let the tickets prepared with an agent image end.
 - An agent behind the run's egress or web proxy now has `JAVA_TOOL_OPTIONS`. A repository whose own scripts read that variable sees a new value.
 - The chart refuses `SPIRE_RUN_AGENT_CPU_MILLIS` and `SPIRE_RUN_AGENT_MEMORY_MIB` in `runWorker.extraEnv`; set `runWorker.runs.limits`.
-- Migration V171 only adds an empty column. The numbers V165 to V168 and V170 may be missing: they were kept for other changes.
+- Migration V171 only adds an empty column. The numbers V165 to V168, V170 and V173 may be missing: they were kept for other changes.
 
 **The active time of a build on Kubernetes is shorter now,** also with Disk selected: the start and the work of its gate pod no longer count. So
 the "Active compute" of a run and the time that a ticket has used are a little lower for new builds than for old ones. Docker did not
@@ -4861,6 +4861,11 @@ times and of `SPIRE_RUN_K8S_SEAL_DEADLINE` four times. On Docker nothing changes
 `runWorker.runs.egress.extraCidrs`, `agentCidrs` or `deniedCidrs` is not a plain `address/prefix`: with a leading zero, a sign, a dot at the end
 or a space, also after a comma in the variable. An older one accepted `010.20.30.40/32`, for example. The chart does not check these lists, so `helm upgrade`
 succeeds and the new pod does not start. Its message names the variable and the block.
+
+**A land decision that was open before the update resolves no review thread** (V174, artyomsv/code-spire#655). It recorded no list, and its panel
+says so. Approve it as before. If GitHub then blocks the merge on open threads, the item names them: resolve them on GitHub and press Retry
+land, or press Retry land alone, which opens a decision with a list.
+Only an approval in the dashboard resolves the listed threads; one from the ticket or from a pull request review resolves none.
 
 **With Disk selected there is nothing to set.** With S3 selected on Kubernetes, the first build after the update is the first one
 in the bucket, and its disk is deleted: at once with an `https://` store, and 45 minutes or more later with an `http://` one, so leave room in the quota for
