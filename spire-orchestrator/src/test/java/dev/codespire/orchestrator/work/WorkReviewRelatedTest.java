@@ -131,6 +131,15 @@ class WorkReviewRelatedTest {
         }
     }
 
+    @Test void unknownScopeNeverAuthorizesGroupingOrExpansion() {
+        Required source = new Required();
+        source.scope = null;
+        source.held = List.of(SUMMARY, annotated("other", "2", "22"));
+        source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", true)), true);
+        assertEquals(2, source.read().targets().size());
+        assertTrue(source.discoveries.isEmpty());
+    }
+
     @Test void allChecksRetainSummariesWithTheirOwnFactsOrAnIncompleteRead() {
         for (LogTail own : List.of(new LogTail("ExampleTest FAILED", true), new LogTail("exit", false),
                 new LogTail("exit", true, 811_008L))) {

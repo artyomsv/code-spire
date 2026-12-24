@@ -125,7 +125,7 @@ final class WorkReviewCheckRead {
             Identity id = identity(check);
             if (!id.absent()) schedule(id, check.name(), check.conclusion());
         }
-        if (ask.scope() == CheckScope.REQUIRED || direct.size() > 1) startDiscovery(failed);
+        if (ask.scope() == CheckScope.REQUIRED || ask.scope() == CheckScope.ALL && direct.size() > 1) startDiscovery(failed);
         List<String> definitions = await(files, deadline - ask.budget().toNanos() / 2);
         return render(failed, definitions);
     }
