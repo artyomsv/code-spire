@@ -118,9 +118,9 @@ public class WorkReviewFixes {
         if (repair.cause() == CheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, evidence.logs());
-        boolean made = eligible ? WorkReviewFixHeads.made(c, item, head) : repair.checksLocated();
-        if (!eligible || made || repair.base() == null && !repair.checksLocated()) {
-            String reason = made ? repair.base() == null ? "review_fix_already_made" : "review_fix_conflict_already_tried"
+        boolean made = !eligible || WorkReviewFixHeads.made(c, item, head);
+        if (made || repair.base() == null && !repair.checksLocated()) {
+            String reason = made && (eligible || repair.checksLocated()) ? repair.base() == null ? "review_fix_already_made" : "review_fix_conflict_already_tried"
                     : evidence.outcome() == WorkReviewChecks.Outcome.UNLOCATED ? "review_fix_checks_unlocated" : "review_fix_checks_insufficient";
             WorkItemEvent next = WorkReviewFixLifecycle.handed(item, reason, item.progress().execution());
             store.appendDecision(c, history, next, "review-fix-evidence:" + item.progress().attemptId());

@@ -155,6 +155,8 @@ class WorkItemChangeCoverageTest {
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
                 "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
                 "work_phase_attempt",
+                // Explicit Recheck checks the skipped review under lock before starting another review attempt.
+                "review_checks_wait",
                 // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
                 "work_run_hold_outbox",
                 // Deleting a key asks whether a review round recorded it.

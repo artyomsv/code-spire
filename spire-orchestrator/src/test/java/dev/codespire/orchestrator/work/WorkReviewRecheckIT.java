@@ -112,6 +112,21 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=?", first.runId()));
     }
 
+    @Test void theOldReportAloneCannotStartAnotherRepair() throws Exception {
+        String id = delivered(61);
+        mixed(id);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        String jobs = "/repos/" + scope + "/actions/jobs/";
+        for (int job : List.of(11, 12))
+            forge.stubFor(get(urlEqualTo(jobs + job + "/logs")).willReturn(ok("exit code 1")));
+        observer.advance(id);
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+        assertEquals(1, fixResource.get(id).rounds().size());
+        assertEquals(0, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
+        assertEquals("awaiting_input", store.load(id).workflowStatus());
+    }
+
     @Test void acknowledgedHoldAlsoProvesTheCheckpoint() throws Exception {
         String id = delivered(61);
         RunResult.RunWorkReady ready = mixed(id);

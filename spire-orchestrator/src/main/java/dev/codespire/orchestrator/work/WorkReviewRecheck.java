@@ -9,6 +9,7 @@ import dev.codespire.contract.work.WorkControl;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.contract.work.WorkStepLifecycle;
@@ -40,12 +41,13 @@ class WorkReviewRecheck {
      * over, where only Retry land goes on, with a note and the verified head (A3). Null when it may.
      */
     static Outcome refusal(WorkItemEvent item) {
-        if(left(item)) return new Outcome(409, "work_item_changed", item);
-        if(Set.of("active","waiting_approval","not_eligible","stopped","failed","retired","suspended","completed").contains(item.workflowStatus()))
-            return new Outcome(409,"explicit_readmission_required",item);
-        if(WorkItemLifecycle.landHandedOver(item))return new Outcome(409,"retry_land_required",item);
+        if (left(item)) return new Outcome(409, "work_item_changed", item);
+        if (Set.of("active", "waiting_approval", "not_eligible", "stopped", "failed", "retired", "suspended", "completed")
+                .contains(item.workflowStatus()))
+            return new Outcome(409, "explicit_readmission_required", item);
+        if (WorkItemLifecycle.landHandedOver(item)) return new Outcome(409, "retry_land_required", item);
         // A plan whose every step was empty has nothing left to build: a recheck would start a step past its end.
-        if(WorkStepLifecycle.NO_CHANGE.equals(item.reason()))return new Outcome(409,"explicit_readmission_required",item);
+        if (WorkStepLifecycle.NO_CHANGE.equals(item.reason())) return new Outcome(409, "explicit_readmission_required", item);
         return null;
     }
 
@@ -97,26 +99,35 @@ class WorkReviewRecheck {
     }
 
     private static String correlation(int revision, WorkReviewStatusReader.Observation status) {
-        return "checks-recheck:" + revision + ":" + status.round();
+        return "checks-recheck:" + revision + ":" + status.round() + ":" + WorkPreparation.digest(status.runToken());
+    }
+
+    /** Index of the explicit review start. A later attempt never inherits its authorization. */
+    static int start(List<EventEnvelope> history) {
+        for (int i = history.size() - 1; i >= 0; i--) {
+            EventEnvelope event = history.get(i);
+            if ("PHASE_STARTED".equals(((WorkItemEvent) event.payload()).milestone()))
+                return event.correlationId() != null && event.correlationId().startsWith("checks-recheck:") ? i : -1;
+        }
+        return -1;
     }
 
     /** Called under the item, review round and manual-fix locks, after the ordinary fresh gate decision. */
     boolean replace(Connection c, List<EventEnvelope> history, WorkReviewFixes.CheckRepair repair) throws SQLException {
+        int start = start(history);
+        if (start < 0) return true;
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent current = facts.getLast();
-        int start = facts.size() - 1;
-        while (start > 0 && !"PHASE_STARTED".equals(facts.get(start).milestone())) start--;
         EventEnvelope event = history.get(start);
-        if (event.correlationId() == null || !event.correlationId().startsWith("checks-recheck:")) return true;
         int revision = start;
         while (revision > 0 && "POLICY_CLAMPED".equals(facts.get(revision - 1).milestone())) revision--;
         if (revision == 0) return false;
         WorkItemEvent handed = facts.get(revision - 1);
         WorkReviewStatusReader.Observation status = statuses.locked(c, current);
-        if (!left(handed) || !WorkReview.sameAttempt(facts.get(start), current)
+        if (!left(handed) || !WorkReview.sameAttempt(facts.get(start), current) || !activeReview(c, current)
                 || !handed.progress().execution().equals(current.progress().execution())
                 || !handed.authority().sameDecisionAuthority(current.authority())
-                || !event.correlationId().equals(correlation(revision, status))
+                || status.runToken() == null || !event.correlationId().equals(correlation(revision, status))
                 || !repair.reviewId().equals(status.review()) || !"review_skipped".equals(status.reason()) || !status.open()
                 || repair.base() != null || !repair.checksLocated()
                 || current.progress().limitReachedKeepingExecution(current.policy().limits()) != null) return false;
@@ -131,11 +142,25 @@ class WorkReviewRecheck {
         }
     }
 
+    private static boolean activeReview(Connection c, WorkItemEvent item) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM work_phase_attempt WHERE id=? AND work_item_id=? AND generation=?
+                  AND phase='review' AND state='started' FOR UPDATE
+                """)) {
+            ps.setObject(1, item.progress().attemptId());
+            ps.setString(2, item.workItemId());
+            ps.setLong(3, item.generation());
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        }
+    }
+
     private UUID proof(Connection c, List<WorkItemEvent> facts, String review) throws SQLException {
         WorkItemEvent item = facts.getLast();
         WorkItemEvent request = WorkReviewFixLifecycle.request(facts);
         WorkProgress progress = item.progress();
-        if (request == null || progress.attemptId() == null || !"build".equals(progress.attemptPhase()) || !"completed".equals(progress.attemptState())
+        if (request == null || progress.attemptId() == null || !"review".equals(request.progress().attemptPhase())
+                || !"completed".equals(request.progress().attemptState())
+                || !"build".equals(progress.attemptPhase()) || !"completed".equals(progress.attemptState())
                 || !WorkReview.reviewAuto(item) || !progress.execution().equals(request.progress().execution())
                 || !request.authority().sameDecisionAuthority(item.authority()) || request.control() == null
                 || item.preparation() == null || !item.preparation().equals(request.preparation())) return null;
@@ -146,6 +171,7 @@ class WorkReviewRecheck {
         WorkItemEvent claim = claims.getFirst();
         WorkControl dispatch = claim.control();
         if (dispatch == null || dispatch.branch() == null || dispatch.build() == null || !dispatch.equals(item.control())
+                || !progress.execution().equals(claim.progress().execution()) || !item.preparation().equals(claim.preparation())
                 || !progress.attemptId().equals(claim.progress().attemptId())
                 || !progress.attemptId().equals(dispatch.build().buildAttemptId())
                 || !item.workItemId().equals(dispatch.build().workItemId()) || item.generation() != dispatch.build().generation()
@@ -162,6 +188,8 @@ class WorkReviewRecheck {
                   FROM work_review_fix f
                   JOIN work_run_effect e USING (work_item_id,generation)
                   JOIN work_phase_attempt a ON a.id=e.attempt_id AND a.work_item_id=e.work_item_id AND a.generation=e.generation
+                  JOIN work_phase_attempt original ON original.id=f.fix_id AND original.work_item_id=f.work_item_id
+                       AND original.generation=f.generation AND original.phase='review' AND original.state='completed'
                   JOIN factory_run r ON r.run_id=e.run_id AND r.work_phase_attempt_id=a.id AND r.work_item_id=e.work_item_id
                   JOIN work_run_hold_outbox h ON h.run_id=e.run_id AND h.build_attempt_id=a.id
                        AND h.work_item_id=e.work_item_id AND h.generation=e.generation AND h.preparation_binding=e.preparation_binding
@@ -174,6 +202,8 @@ class WorkReviewRecheck {
                    AND a.id=? AND a.phase='build' AND a.state='completed'
                    AND e.run_id=? AND e.preparation_binding=? AND e.state='sent' AND e.ready_processed AND e.ready_payload IS NOT NULL
                    AND r.branch=? AND r.repository_id=? AND r.base_commit=f.reviewed_head AND r.pushed_ref IS NULL
+                   AND EXISTS (SELECT FROM review_status s WHERE s.review_id=f.review_id AND s.source_branch=r.branch
+                       AND s.pr_id=f.pr_number AND s.repository_id=r.repository_id AND s.commit_sha=f.reviewed_head)
                    AND r.work_ready_at IS NOT NULL AND r.checkpoint_head IS NOT NULL
                    AND ((r.status='awaiting_delivery' AND e.result_payload IS NULL AND r.failure_cause IS NULL)
                      OR (r.status='cancelled' AND r.failure_cause='CANCELLED' AND e.result_processed AND e.result_payload IS NOT NULL))
@@ -182,7 +212,7 @@ class WorkReviewRecheck {
                    AND NOT EXISTS (SELECT FROM work_review_fix other WHERE other.review_id=f.review_id AND other.state='fixing')
                    AND NOT EXISTS (SELECT FROM work_run_effect other WHERE other.work_item_id=e.work_item_id
                        AND other.generation=e.generation AND other.attempt_id<>a.id AND other.created_at>=f.created_at)
-                 FOR UPDATE OF f,e,a,r,h
+                 FOR UPDATE OF f,e,a,original,r,h
                 """;
 
     private boolean held(Connection c, Batch batch) throws SQLException {
