@@ -383,16 +383,4 @@ public class WorkPreparationSweep {
 
     /** What the screens show beside an item that the system has not managed to prepare. */
     public record Health(String reason, int attempts, Instant lastAt, Instant retryAfter) {}
-
-    public java.util.Optional<Health> health(String id, long generation) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT reason,attempts,last_at,retry_after FROM work_item_preparation_attempt WHERE work_item_id=? AND generation=?")) {
-            ps.setString(1, id); ps.setLong(2, generation);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return java.util.Optional.empty();
-                return java.util.Optional.of(new Health(rs.getString(1), rs.getInt(2),
-                        rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()));
-            }
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-    }
 }

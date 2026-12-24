@@ -10,11 +10,11 @@ export async function getWorkItemRepositories(): Promise<ReviewRepository[]> {
 
 export interface WorkItemPage {
   /** The list endpoint returns each row's detail view, so a row can draw its journey and next action. */
-  items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'queue'>>)[];
+  items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'queue' | 'preparing'>>)[];
   total: number;
   offset: number;
   limit: number;
-  /** Items per workflow status across every page. Absent from an older server. */
+  /** Items per status across every page: the workflow status, or `preparing` for an item the factory takes on by itself. Absent from an older server. */
   counts?: Record<string, number>;
 }
 

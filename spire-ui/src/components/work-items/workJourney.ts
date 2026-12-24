@@ -14,7 +14,7 @@ export const JOURNEY = ['intake', 'spec', 'plan', 'build', 'verify', 'deliver', 
 export type JourneyPhase = typeof JOURNEY[number];
 
 /** What a list row carries: the summary, plus the parts of the detail view the list endpoint also returns. */
-export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds' | 'queue'>>;
+export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds' | 'queue' | 'preparing'>>;
 
 /** How the current phase stands by its status. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
 export type StatusStanding = 'waiting' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
@@ -31,11 +31,14 @@ export interface Filter {
   statuses: string[];
 }
 
-/** The groups a reader triages by. "Needs you" is every status that waits on a person. */
+/**
+ * The groups a reader triages by. "Needs you" is every status that waits on a person. The server files an item that waits
+ * for the factory's own next step under `preparing`, so it is never among them.
+ */
 export const FILTERS: Filter[] = [
   { id: 'all', label: 'All', statuses: [] },
   { id: 'needs-you', label: 'Needs you', statuses: ['waiting_approval', 'awaiting_input', 'suspended'] },
-  { id: 'running', label: 'Running', statuses: ['active'] },
+  { id: 'running', label: 'Running', statuses: ['active', 'preparing'] },
   { id: 'stopped', label: 'Stopped', statuses: ['stopped', 'failed', 'capability_unavailable'] },
   { id: 'ignored', label: 'Not eligible', statuses: ['not_eligible'] },
   { id: 'finished', label: 'Finished', statuses: ['completed', 'retired'] },
@@ -61,9 +64,21 @@ export function standing(status: string): StatusStanding {
   }
 }
 
+/** The status a person reads: `preparing` where the workflow says "awaiting input" and the factory itself gives that input. */
+export function shownStatus(item: Pick<WorkItemRow, 'workflowStatus' | 'preparing'>): string {
+  return item.preparing ? 'preparing' : item.workflowStatus;
+}
+
 /** How an item stands: its status, unless it waits for a build slot. Such an item is active and nothing of it runs. */
-export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue'>): Standing {
+export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'preparing'>): Standing {
+  if (item.preparing) return 'running';
   return queuePlace(item) ? 'queued' : standing(item.workflowStatus);
+}
+
+/** The workflow reason as a sentence. While the factory prepares the task from its ticket, that sentence asks a person for nothing. */
+export function itemReason(item: Pick<WorkItemRow, 'reason' | 'preparing'>): string {
+  if (item.preparing && item.reason === 'specification_required') return 'The factory is preparing this task from its ticket.';
+  return workReason(item.reason);
 }
 
 /**
@@ -71,10 +86,10 @@ export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue'>
  * workflow reason it sits under: "a specification is required" is true of an empty ticket and of a repository with no
  * build setup alike.
  */
-export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth'>): string {
+export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth' | 'preparing'>): string {
   const place = queuePlace(item);
   if (place) return queueHint(place);
-  return workReason(item.preparationHealth?.reason ?? item.reason);
+  return itemReason({ ...item, reason: item.preparationHealth?.reason ?? item.reason });
 }
 
 /** The position of a phase in the journey; `complete` is past the last phase. */
@@ -91,7 +106,7 @@ function later(mode: string | undefined): Cell {
 }
 
 /** One cell per phase: done before the current one, the current one with its standing, then who decides the rest. */
-export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue'>): Cell[] {
+export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>): Cell[] {
   const current = phaseIndex(item.phase);
   const state = itemStanding(item);
   return JOURNEY.map((phase, index): Cell => {
@@ -107,7 +122,9 @@ export interface NextAction {
   to: string;
 }
 
-// specification_to_write and plan_to_write are not here: the factory writes those drafts itself (M4 slice 3).
+/** The factory writes these drafts itself (M4 slice 3), so they ask a person for nothing until a try has failed. */
+const FACTORY_WRITES = new Set(['specification_to_write', 'plan_to_write']);
+
 const PREPARATION_REASONS = new Set(['specification_required', 'artifacts_changed', 'artifacts_unavailable', 'single_step_plan_required',
   'artifacts_changed_requires_new_decision']);
 
@@ -116,6 +133,7 @@ const PREPARATION_REASONS = new Set(['specification_required', 'artifacts_change
  * in the side panel of the list itself, so approving never needs a second page.
  */
 export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
+  if (item.preparing) return null;
   if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN') {
     const params = new URLSearchParams({ filter: 'needs-you', decide: item.id });
     if (repo) params.set('repo', repo);
@@ -135,6 +153,9 @@ export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
   if (item.workflowStatus === 'suspended') return { label: 'Resume', to: `/work-items/${encodeURIComponent(item.id)}` };
   // Every plan step finished empty (M4 slice 3, §6.7): the item offers Stop and Readmit.
   if (item.reason === 'plan_produced_no_change') return { label: 'Stop or readmit', to: `/work-items/${encodeURIComponent(item.id)}` };
+  // Every other wait for input is counted under "Needs you" too, so the row and the banner lead to its cause.
+  if (item.workflowStatus === 'awaiting_input' && (item.preparationHealth || !FACTORY_WRITES.has(item.reason)))
+    return { label: 'View item', to: `/work-items/${encodeURIComponent(item.id)}` };
   return null;
 }
 
