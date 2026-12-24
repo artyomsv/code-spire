@@ -4819,3 +4819,9 @@ workflow warning for unknown usage remains visible even when a subscription pric
 Run history on the detail page links each run ID and shows its kind and individual price using the
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
+
+- **Review posting recovery (V165, 2026-12-24).** The saga saves the credential-free command before
+  dispatch, and tracks posting independently of the ciphertext. A terminal posting failure retains
+  the encrypted result. The scheduler claims the original run, checks the decrypted destination and
+  stops with an explanation if recovery is impossible. A same-head replacement retires its predecessor.
+  Historical failures stay stopped. Live verification remains pending.

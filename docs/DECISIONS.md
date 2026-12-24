@@ -3738,7 +3738,7 @@ sat in `REVIEWING` with nothing to advance it. Recovery meant a manual re-push. 
 fix as "SmallRye Fault Tolerance retry budgets" (per a `DiffWorker` TODO).
 
 **Decision.** Implement the budget in the **orchestrator's `ResultSaga`, event-driven and persisted**,
-rather than as per-call `@Retry` inside the workers. On a retryable `ReviewFailed` with budget left, the
+rather than as per-call `@Retry` inside the workers. Before posting, on a retryable `ReviewFailed` with budget left, the
 saga bumps a persisted `attempt` counter on the read-model row and **re-emits `FetchDiff`** — restarting
 the whole pipeline with a freshly-brokered credential (ADR-015), exactly what a manual re-push does, but
 automatic and capped by `spire.review.max-attempts` (default 3). When the budget is spent, the provider
@@ -3748,11 +3748,11 @@ yields `ReviewFailedTerminally` and leaves `REVIEWING`.
 **Why saga-level over per-call `@Retry`:**
 - **Removes the stall at the actual cause.** The stall is a missing state transition in the orchestrator,
   not a missing wrap around one HTTP call — fixing it where the aggregate lives is the direct fix.
-- **Restart-from-`FetchDiff` needs no payload threading.** The failed phase's inputs (`contextRef` for
-  generate, the `ReviewResult` for post-comments) are NOT carried on `ReviewFailed`; retrying the exact
-  phase would require bloating the failure event or a contract change. Restarting from the diff is
-  reconstructable from `reviewId + commit` alone, and the LLM/comment idempotency stores (finding H4)
-  make the re-run free of double-charges or duplicate comments.
+- **Posting has its own retry path (V142, V165).** Once a run reaches posting, its encrypted command
+  supplies the inputs. A posting failure carries the run token and uses the same bounded budget. A
+  missing or unreadable command ends the attempt with an explanation. Only a new run can generate
+  another review. Upgrade workers first so posting failures carry tokens. An untagged posting failure
+  cannot safely be attributed to a run and is ignored.
 - **Persisted & crash-safe.** The counter lives in the read model, so the budget survives a worker
   restart; an in-memory `@Retry` loop would reset on every redeploy and couldn't span the pipeline.
 - **One retry layer, not two.** Per-call FT nested under a pipeline restart would multiply attempts and

@@ -276,12 +276,20 @@ round. A row is replaced only by a later round's, and a person's Re-run deletes 
 `review.automatic-restart`, a JSON object of five values: no row is the defaults, and a damaged row or a failed read
 starts nothing.
 
-V142 adds `review_post_pending`, one row per review: the last `PostComments` the saga sent and the forge has not yet
-confirmed. `post` is the command's JSON with no forge credential, Tink-encrypted with AAD = `review_id` (its findings
-quote the source); `commit_sha` and `run_token` tie it to the run that sent it. `CommentsPosted` of that run, a
-terminal failure or a refusal (a cap or the harness) deletes it; a later post replaces it. A due retry finds it by the review's current commit and run token
-and sends the post again instead of a `FetchDiff`, only while the aggregate still reviews that commit (a closed, merged or
-stopped review's held post is deleted, not sent); no row, or one that cannot be read, starts from the diff as before.
+V142 stores one pending `PostComments` per review in `review_post_pending`. The command contains the
+publishable findings without the forge credential or diff. Tink encrypts it with `review_id` as associated
+data. The decrypted review ID, destination, commit and run token must match the claimed run.
+
+V165 adds `review_status.post_state`. A null value means posting has not started. The first hold atomically
+sets `pending` and saves the encrypted command before dispatch. A two-minute lease in `retry_at` covers
+a lost dispatch until the broker acknowledges it. Each posting retry claims a fresh lease, checks the
+aggregate and run under the round lock, and packs the current credential. A storage outage defers the
+claim. If the saved command is missing or unreadable, the run fails with a safe explanation.
+
+A terminal posting failure sets `failed`, clears the due time and retains the encrypted command.
+Matching completion sets `posted` and removes the command. A change of head or run token retires the
+previous run's hold and resets the phase and due time. The migration recognizes matching V142 holds
+and scheduled post failures. It schedules no historical failures and cannot restore discarded commands.
 
 ## Separate review agents (orchestrator V130, review agents increment 2b)
 
