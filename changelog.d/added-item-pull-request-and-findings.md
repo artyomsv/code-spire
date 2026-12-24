@@ -7,5 +7,5 @@ refs: artyomsv/code-spire#624
 - The Review step shows the verdict and the round of the newest review, and each finding in one line: what blocks approval first, then
   the other open findings. Fixed, declined and not posted findings are in lists of their own. A re-review changes the list
   without a reload.
-- Each finding opens its comment on GitHub and on Bitbucket Cloud. On GitLab the findings have no link of their own yet; the
+- On GitHub and Bitbucket Cloud, a finding that has an inline comment links to it. On GitLab the findings have no link of their own yet; the
   pull request link and the review page still work.

@@ -504,9 +504,10 @@ current generation's batches with their run and verify outcome.
 recorded; it stays while a later build runs. `GET /api/work-items/{id}/review` (viewer, admin) returns `{review}`, null before
 the item has a pull request or the reviewer has seen it, else the newest review of it: `status`, `degraded`, `verdict`, `round`
 (null while none is posted), `url` (the posted review), `blockApprovalAt`, `blocking` and `findings`. A finding has `state` (`new`,
-`still_open`, `fixed`, `declined`, `acknowledged`, `superseded`, `not_posted`), `sev`, `loc`, `message` (its first line, at most 240
-characters), `blocking`, `url` and, when it was not posted, `round`. Open findings and `blocking` come from the counts and the
-`BlockingRule` of the review page. One `ReadSnapshot`, no forge call, and nothing is copied into the item's events, because a finding may quote
+`still_open`, `fixed`, `declined`, `acknowledged`, `superseded`, `not_posted`), `sev`, `loc`, `message` (its first line with
+text, cut to 240 code points plus an ellipsis when longer), `blocking`, `url` and, when it was not posted, `round`. Open findings and `blocking` come from the counts and the
+`BlockingRule` of the review page. When the stored findings are damaged, or missing on a completed review, `unreadable` is true,
+`blocking` is null and `findings` is empty: `ReviewEvidence` is the test behind `review_evidence_unreadable` too. One `ReadSnapshot`, no forge call, and nothing is copied into the item's events, because a finding may quote
 source. `url` is made from the pull request address the forge reported and a numeric comment id (`ProviderTypes.commentUrl`),
 or null: a GitLab thread is a discussion id, which is no page address. The page re-reads it on the work-item feed and on the
 reviews feed, which a posted commit and a posted verdict now notify too.
