@@ -154,6 +154,65 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
   except a failed download.
 - **A rolling update of two orchestrators** in which the older one reads a task prepared with an agent image was not tried.
 
+---
+
+## Ticket titles on work items (2026-12-24, artyomsv/code-spire#643)
+
+**The claim.** The Work items list shows each ticket's title without a forge read, a renamed ticket normally shows its new title after
+the next successful scan, a late read never replaces a newer title, a title that cannot be stored stops nothing, and an unchanged title sends no
+notice.
+
+**What tests hold it.** `WorkItemTitleTest`, `WorkItemTitleOrderTest` and `WorkItemTitleFailureTest`, on a real Postgres with a stand-in for GitHub: the stored bytes and their AAD, a
+rename that only the list knows, a rename that only the ticket read knows, no new bytes and no notice for an unchanged title, a title that cannot be
+decrypted, a row that another transaction holds, a page that is stored after a newer read, and a title that cannot be encrypted or written.
+`WorkSourceParityCases`: a scan of each tracker stores the title, and hides it when the list leaves the ticket out and the ticket answers 404.
+`WorkTitleRecheckTest`: tickets that a scan pass did not return are read again, three for each pass, the one checked longest ago first, and none after a
+failed pass or behind a rate limit. `WorkItems.list.test.tsx`: the server's title and no tracker read.
+
+**What is open.**
+- **Nothing ran live.** V172 ran on no real database, and no real rename was followed.
+- **GitLab and Jira.** Their list pages give no title to the scan (`ListedIssue.title` is null), so the title comes from the full
+  read that each of their tickets still gets at every scan. When a scan stops reading their unchanged tickets, their list must give the
+  title, or a rename is not seen.
+- **Closed tickets.** On GitHub the scan lists open tickets only. So scans leave the item of a closed ticket that has no title with its
+  number, until a label delivery observes it or the ticket is opened again. A title that it has is read again in its turn, as below.
+- **Access that is taken away in the tracker.** A title is hidden when the source gets another account, or its account another bot or a new
+  token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, a 403 that is no rate limit, or a 410 of a ticket or of the list (`WorkTitleAccessTest`, with a
+  stand-in for GitHub; `GitLabAccessLostTest` and `JiraAccessLostTest` hold only that those adapters report it). What is not seen is access that is
+  taken away until something reads the tracker:
+  - until the next scan of the source, about 5 minutes, the last titles stay;
+  - a ticket that a list only leaves out gives no refusal: a deleted one, or a GitLab issue made confidential while its project and list still
+    answer 200. After each scan pass that ended normally, `WorkTitleRecheck` reads 3 tickets of the source again that the pass did not return, the
+    one checked longest ago first. A refusal hides the title; any other answer sends the ticket to the end of the line.
+    **The worst delay** is about the number of shown titles that the list leaves out, divided by 3, times the time between two passes, which is about
+    5 minutes. On GitHub each closed ticket counts: 30 of them give 50 minutes, 1000 give 28 hours. GitLab and Jira list closed tickets too, so
+    there it is normally one or two passes. It is longer when a pass has many pages (one page, or ten tickets that need a read, every 30 seconds), when more
+    than ten sources share the scan (one source every 30 seconds), and by one pass after each restart. Opening the item's page checks the ticket at once.
+    **The cost** is 3 requests for each pass and 1 to open the source (2 for Jira): at most about 48 an hour for one source, 60 for Jira. A pass
+    in which a ticket is refused asks the list once more. A pass with nothing to read again costs none. The normal counting of forge requests sees them;
+  - a round stops at the first answer that is neither the ticket nor a refusal of it, because the adapters do not say which of those is a rate limit.
+    So one ticket that always fails, for example one that was transferred to another repository, ends its round early each time its turn comes, and
+    its last title stays;
+  - **a ticket that the tracker refuses for ever while it is pending in a scan** (deleted after the list named it, before it was read) stays pending, and the
+    source's scan does not go on. That was so before this change. While it lasts, no pass ends, so the tickets that a list leaves out are not
+    checked either and a rename is not seen. Each try, about every 30 seconds, now also asks the list, so a source-wide refusal is still found;
+- **A refused ticket stays hidden until a read of it, or a list that names it, succeeds.** A closed GitHub ticket that was read while Issues were
+  switched off is in no list and has no turn in `WorkTitleRecheck`, so its title comes back when its page is opened or its label changes.
+- **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
+  do not observe closed tickets, as above.
+- **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
+  switched on, and items that never had one get it at the next scan.
+- **Migration order.** V165 to V168 are held by other open changes. A database that ran V172 first refuses to start when one of them
+  arrives (docs/HISTORY.md, "Merge order"). Nothing in CI catches that, because CI always starts from an empty database.
+- **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
+  not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.
+- **A busy item.** A row that another transaction holds is skipped, and the scan still goes on. The title comes at a later scan.
+
+**What would settle it.** Upgrade a deployment with open and closed items, watch the list after one scan, rename an idle ticket and a
+labelled one, and check that the forge request count of a list visit is zero. Then take the bot's access to the repository away and give it back.
+
+---
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.

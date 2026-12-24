@@ -86,6 +86,7 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
         snapshot.items = pages;
         snapshot.store = store;
         snapshot.costs = costs;
+        snapshot.titles = titles;
 
         var moment = snapshot.page(new WorkItemSnapshot.Query(PageParams.parse(null, null), null, repository.toString()));
 

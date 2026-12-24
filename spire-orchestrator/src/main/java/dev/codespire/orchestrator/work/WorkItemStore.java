@@ -27,6 +27,7 @@ public class WorkItemStore {
     @Inject EncryptionService encryption;
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
+    @Inject WorkItemTitles titles;
 
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
@@ -75,33 +76,53 @@ public class WorkItemStore {
                 throw new IllegalArgumentException("Work evidence is outside the registered source");
             WorkPolicyRegistry.Policy policy = policies.get(c, current.repositoryId(), true);
             if (policy.revision() != policyRevision) { sources.health(current.id(), "policy_changed_during_read"); return null; }
-            try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")) {
-                ps.setString(1, id); ps.execute();
-            }
-            try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_item_delivery(work_item_id,delivery_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
-                ps.setString(1, id); ps.setString(2, deliveryId);
-                if (ps.executeUpdate() == 0) return id;
-            }
+            if (!firstDelivery(c, id, deliveryId)) return id;
             List<EventEnvelope> history = history(id);
             WorkItemEvent previous = WorkItemLifecycle.fold(history.stream().map(event -> (WorkItemEvent) event.payload()).toList());
-            WorkPolicy.Selection selection = transitions.select(current, policy, evidence, previous);
-            WorkItemEvent.Authority authority = WorkItemTransitions.authority(current);
-            WorkItemEvent next = WorkItemLifecycle.reconcile(id, current.id(), current.repositoryId(), evidence.issue(), policy.revision(), authority, selection, previous);
-            if(previous==null)try(var ps=c.prepareStatement("SELECT bot_account_id FROM scm_provider WHERE id=?")) {
-                ps.setObject(1,current.accountId());try(var rs=ps.executeQuery()) {
-                    if(rs.next())next=next.controlled(new WorkControl(null,null,null,null,null,null,null,null,rs.getString(1)));
-                }
-            }
-            // Before admission, so a drafted item is never turned into a spec permission gate (M4 slice 3, A16).
-            if (dev.codespire.orchestrator.factory.BuildDefaults.GENERATED.equals(buildDefaults.get(c, current.repositoryId(), false).preparation()))
-                next = WorkDraftLifecycle.admitGenerated(previous, next);
-            next = transitions.admission(next, history.size());
-            if (next.equals(previous)) { sources.health(current.id(), "healthy"); return id; }
-            appendDecision(c, history, next, deliveryId);
+            WorkItemEvent next = transitions.admission(decide(c, new Observation(id, current, policy, evidence), previous), history.size());
+            if (!next.equals(previous)) appendDecision(c, history, next, deliveryId);
+            // The title is no part of the decision: it is kept beside it, also when nothing was decided.
+            titles.refresh(c, id, evidence.title());
             sources.health(current.id(), "healthy");
             return id;
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot encode work event", failure); }
+    }
+
+    /** One observed ticket, under the source and the policy that are current. */
+    private record Observation(String id, WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence) {}
+
+    /** What the observation makes of the item, before admission. */
+    private WorkItemEvent decide(Connection c, Observation seen, WorkItemEvent previous) throws SQLException {
+        WorkSourceRegistry.Source source = seen.source();
+        WorkPolicy.Selection selection = transitions.select(source, seen.policy(), seen.evidence(), previous);
+        WorkItemEvent.Authority authority = WorkItemTransitions.authority(source);
+        WorkItemEvent next = WorkItemLifecycle.reconcile(seen.id(), source.id(), source.repositoryId(), seen.evidence().issue(), seen.policy().revision(), authority, selection, previous);
+        if (previous == null) next = pinnedToBot(c, source, next);
+        // Before admission, so a drafted item is never turned into a spec permission gate (M4 slice 3, A16).
+        if (dev.codespire.orchestrator.factory.BuildDefaults.GENERATED.equals(buildDefaults.get(c, source.repositoryId(), false).preparation()))
+            next = WorkDraftLifecycle.admitGenerated(previous, next);
+        return next;
+    }
+
+    private static WorkItemEvent pinnedToBot(Connection c, WorkSourceRegistry.Source source, WorkItemEvent next) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT bot_account_id FROM scm_provider WHERE id=?")) {
+            ps.setObject(1, source.accountId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? next.controlled(new WorkControl(null, null, null, null, null, null, null, null, rs.getString(1))) : next;
+            }
+        }
+    }
+
+    /** Takes the item's lock, then false when this delivery was already handled. */
+    private static boolean firstDelivery(Connection c, String id, String deliveryId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")) {
+            ps.setString(1, id); ps.execute();
+        }
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_item_delivery(work_item_id,delivery_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
+            ps.setString(1, id); ps.setString(2, deliveryId);
+            return ps.executeUpdate() == 1;
+        }
     }
 
     void appendDecision(Connection c, List<EventEnvelope> history, WorkItemEvent next, String cause) throws SQLException, java.io.IOException {

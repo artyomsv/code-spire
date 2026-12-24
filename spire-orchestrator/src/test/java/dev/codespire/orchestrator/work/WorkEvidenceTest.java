@@ -24,6 +24,12 @@ class WorkEvidenceTest {
         public void transition(WorkIssueLocation ignored,String transition,String effect){throw new UnsupportedOperationException();}
     }
     @Test void completeEvidenceCanAttribute(){Source source=new Source();WorkEvidence evidence=WorkEvidence.read(source,issue,null);assertNull(evidence.failure());assertEquals(LabelEvent.Origin.AUDIT_TRAIL,evidence.labels().getFirst().origin());assertEquals(2,source.reads);}
+    /** The ticket was renamed while its label history was read. */
+    @Test void theTitleIsTheOneOfTheSecondRead() {
+        Source source=new Source();
+        source.fetch=n->new WorkSource.Fetch.Found(new WorkTicket(issue,"TEST-title "+n,"TEST-body","open",Set.of("TEST-label"),Instant.ofEpochSecond(n)));
+        assertEquals(new TicketTitle("TEST-title 2",Instant.ofEpochSecond(2)),WorkEvidence.read(source,issue,null).title());
+    }
     @Test void missingFirstReadIsUnavailable(){Source source=new Source();source.fetch=n->new WorkSource.Fetch.Unavailable("TEST-outage");assertEquals("tracker_unavailable",WorkEvidence.read(source,issue,null).failure());}
     @Test void firstReadMustNameTheRequestedIdentity(){Source source=new Source();source.fetch=n->new WorkSource.Fetch.Found(ticket(otherIssue(),Set.of("TEST-label")));assertEquals("issue_identity_changed",WorkEvidence.read(source,issue,null).failure());}
     @Test void missingSecondReadIsUnavailable(){Source source=new Source();source.fetch=n->n==1?new WorkSource.Fetch.Found(ticket(issue,Set.of("TEST-label"))):new WorkSource.Fetch.Unavailable("TEST-outage");assertEquals("tracker_unavailable",WorkEvidence.read(source,issue,null).failure());}

@@ -31,18 +31,20 @@ class WorkItemSnapshot {
     }
 
     /**
-     * One item as it stands: its history, builds and run costs. The history is empty when there is no such item.
+     * One item as it stands: its history, builds, run costs and ticket title. The history is empty when there is no such
+     * item.
      *
      * @param preparing the item waits for the factory's own next step, as {@link WorkItemListQuery} decides it
      * @param preparationHealth why the last automatic try failed, or null; never set while {@code preparing} is
+     * @param title the ticket's title, or null when none is stored or it cannot be decrypted
      */
     record Facts(String id, List<EventEnvelope> events, List<WorkItemResource.Build> builds, Costs costs, boolean preparing,
-                 WorkPreparationSweep.Health preparationHealth) {
+                 WorkPreparationSweep.Health preparationHealth, String title) {
     }
 
     /** What is read once for every item of an answer. */
     private record Shared(Map<String, Costs> prices, Set<String> preparing,
-                          Map<String, WorkPreparationSweep.Health> preparationHealth) {
+                          Map<String, WorkPreparationSweep.Health> preparationHealth, Map<String, String> titles) {
     }
 
     /** What was read, and the places of that moment by item id. */
@@ -67,7 +69,10 @@ class WorkItemSnapshot {
     @Inject
     WorkItemCostReader costs;
 
-    /** The queue and run costs are each read once for the whole page. */
+    @Inject
+    WorkItemTitles titles;
+
+    /** The queue, the run costs and the titles are each read once for the whole page. */
     Moment<ListPage<Facts>> page(Query query) {
         return moment(c -> {
             ListPage<String> ids = items.list(c, query);
@@ -95,12 +100,13 @@ class WorkItemSnapshot {
     }
 
     private Shared shared(Connection c, List<String> ids) throws SQLException {
-        return new Shared(costs.read(c, ids), items.preparing(c, ids), items.preparationHealth(c, ids));
+        return new Shared(costs.read(c, ids), items.preparing(c, ids), items.preparationHealth(c, ids),
+                titles.read(c, ids));
     }
 
     private Facts facts(Connection c, String id, Shared shared) throws SQLException {
         return new Facts(id, store.history(c, id), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY),
-                shared.preparing().contains(id), shared.preparationHealth().get(id));
+                shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id));
     }
 
     private static List<WorkItemResource.Build> builds(Connection c, String id) throws SQLException {

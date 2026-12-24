@@ -1494,10 +1494,51 @@ The injected projection-failure test proves rollback after append, and its separ
 mutant proves that a surfaced exception alone is insufficient.
 
 `work_item` retains coordinates, profile/version, phase, workflow status, reason and revisions.
-It has no title, body or tracker-status mirror. Detail retrieves tracker content separately, so
+It has no body or tracker-status mirror; its title is the one exception, amended below. Detail retrieves tracker content separately, so
 an inaccessible tracker cannot hide durable workflow history or masquerade as deletion. Gates
 and later effects retain item/generation references; ticket-derived sensitive payloads stay under
 the existing Tink encryption boundary with stream/effect associated data.
+
+**Amended 2026-12-24, for titles only (artyomsv/code-spire#643, operator decision 2026-12-21).** The list asked the
+forge for the title of every row on every visit, and a read that was slow or failed left a bare number. So
+`work_item.title` (V172) now keeps the title, encrypted with Tink under `work-item:<id>:title`.
+
+- **It is a copy for the screens and no evidence.** No decision, identity, digest or prompt reads it. It is in no event, outbox row,
+  Kafka message or log line. A specification is still composed from the ticket as it is read at that moment.
+- **An observation writes it, never a screen.** The scan takes it from the list page, so a ticket that needs no read of its own is
+  covered, and each full read of a ticket (scan or label delivery) keeps the title it saw. The same title
+  encrypts to other bytes each time, so an unchanged title keeps its stored bytes: a blind write would send a change notice on every scan.
+- **The tracker's time decides which read is newer, not the order in which reads finish.** A list page can be read before a rename and stored
+  after the delivery that saw it. So the ticket's own time of its last change (`updated_at`, in Jira `updated`) is stored with the title, and an
+  older read is dropped. GitHub gives whole seconds: of two reads with the same time, the one that finishes last wins.
+- **It is shown only while the account that saw it still reads the tracker.** A new account may not be allowed to read a confidential ticket,
+  and neither may a new token of the same bot. So `title_account` names the account, its bot and its token (a digest of the stored ciphertext, which is
+  new at each save of a token). When one of them changes, the title counts as none, also in the comparison of times, until the ticket is observed
+  again. The check is made at each read, so changing an account locks no item. An edit that keeps the token keeps the titles, and a source that
+  returns to an account whose token did not change shows what that same token saw.
+- **It is not shown where the live read would be refused.** While the source, its repository or its account is switched off, the title counts as
+  none. When the tracker itself answers 401, 404, or a 403 that is no rate limit, or 410 for a ticket or the ticket list (GitHub, when Issues are switched off), the titles that this read covers are hidden: all of the source for
+  its repository, project or ticket list, one for a ticket. `WorkTitleAccess` sees this around the one client that every tracker read uses, and a later successful
+  read of the same thing shows them again. A rate limit, a timeout and a server fault hide nothing, because they say nothing about access. The
+  label audit alone hides nothing: the ticket is always read again right after it, and that answer decides.
+- **A refused ticket makes the same client ask the list, once.** A scan with a pending batch reads the next ticket and not the list. With GitHub Issues
+  switched off that ticket answers 410 at each scan, while the repository still answers, so nothing would tell that all tickets are refused. The list decides:
+  when it is refused too, all titles of the source are hidden; when it answers, for example because only that ticket was deleted, only that one is.
+- **A ticket that the list leaves out is read again in its turn.** A list says nothing about a ticket that it omits, for example a GitLab issue made
+  confidential. So after each scan pass that ended normally `WorkTitleRecheck` reads 3 tickets that the pass did not return, the one checked longest ago
+  first, with the source's own client. A refusal hides the title and a good answer stores the present one; nothing else changes. The number is
+  fixed, so the cost does not grow with the items (about 48 requests an hour for one source) and the delay does (`docs/UNVERIFIED.md`). To read every
+  stored ticket in each pass was refused: artyomsv/code-spire#638 removes such reads, because they used up the bot's request limit.
+- **It has no lifetime.** Checking a finished GitHub ticket again can take hours, so titles that expire would leave exactly the items that
+  this change is about with a bare number. An enabled source is read about every five minutes, and that read finds a lost repository. The dashboard already
+  shows the stored findings of a review to every viewer without a new permission check at the forge (`GET /api/reviews/{workspace}/{slug}/{pr}`).
+- **It never stops anything.** Titles are written under a savepoint, so a title that cannot be encrypted or stored undoes the titles alone
+  (SQL `SAVEPOINT` statements, because the pool refuses `Connection.rollback(Savepoint)` inside a JTA transaction); the decision or the scan page beside it commits, and the next observation tries again. A title that cannot be decrypted counts as none: the
+  row shows the ticket's number, and the next observation writes it again. A row that another transaction holds is left for the next observation, because the scan holds
+  the source's lock and that transaction may wait for it.
+- **The item's page shows both titles when they differ.** Its heading is the stored title, and its Ticket section names the title that the
+  tracker has now, so a rename that no scan has seen yet explains why the specification counts as changed.
+- **The body and the comments of a ticket stay unstored,** and so does its status.
 
 ---
 

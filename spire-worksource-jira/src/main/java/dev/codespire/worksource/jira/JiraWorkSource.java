@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.jira.*;
 import dev.codespire.contract.scm.ForgeOrigin;
+import dev.codespire.http.AccessLost;
 import dev.codespire.http.PinnedJsonWriter;
 import dev.codespire.worksource.*;
 import java.net.URI;
@@ -14,6 +15,7 @@ import java.util.*;
 
 /** Jira project mapping is independent of the target SCM. Only actual label deltas have authors. */
 public final class JiraWorkSource implements WorkSource {
+    private static final String UNAVAILABLE = "Tracker evidence is unavailable; check the selected account and scope.";
     private final JiraClient read;
     private final PinnedJsonWriter write;
     private final ObjectMapper mapper;
@@ -55,14 +57,14 @@ public final class JiraWorkSource implements WorkSource {
         String next;
         if (cloud) {
             if (cursor != null && (cursor.isBlank() || cursor.length() > 4096)) throw failure("Invalid search cursor.");
-            response = evidence(read, "/rest/api/2/search/jql?" + query + (cursor == null ? "" : "&nextPageToken=" + encode(cursor))).body();
+            response = ticketEvidence(read, "/rest/api/2/search/jql?" + query + (cursor == null ? "" : "&nextPageToken=" + encode(cursor))).body();
             requireArray(response.path("issues"));
             if (!response.path("isLast").isBoolean()) throw failure("Search completion is unknown.");
             next = response.path("isLast").booleanValue() ? null : response.path("nextPageToken").asText("");
             if (next != null && (next.isBlank() || next.equals(cursor) || response.path("issues").isEmpty())) throw failure("Search cursor does not progress.");
         } else {
             int offset = offset(cursor);
-            response = evidence(read, "/rest/api/2/search?" + query + "&startAt=" + offset).body();
+            response = ticketEvidence(read, "/rest/api/2/search?" + query + "&startAt=" + offset).body();
             next = nextOffset(response, "issues", offset);
         }
         List<WorkIssueLocation> result = new ArrayList<>();
@@ -87,7 +89,7 @@ public final class JiraWorkSource implements WorkSource {
     @Override public WorkIssueLocation resolve(String issueKey) {
         if (issueKey == null || !issueKey.matches(java.util.regex.Pattern.quote(scope.name()) + "-[1-9][0-9]*"))
             throw failure("Enter an issue key in this source's project.");
-        WorkIssueLocation found = location(evidence(read, "/rest/api/2/issue/" + issueKey + "?fields=project").body());
+        WorkIssueLocation found = location(ticketEvidence(read, "/rest/api/2/issue/" + issueKey + "?fields=project").body());
         if (!issueKey.equals(found.issueKey())) throw failure("The resolved issue key changed.");
         return found;
     }
@@ -95,7 +97,7 @@ public final class JiraWorkSource implements WorkSource {
     @Override public Fetch fetch(WorkIssueLocation issue) {
         try {
             requireIssue(issue);
-            JsonNode response = evidence(read, issuePath(issue) + "?fields=project,summary,description,status,labels").body();
+            JsonNode response = ticketEvidence(read, issuePath(issue) + "?fields=project,summary,description,status,labels,updated").body();
             WorkIssueLocation found = location(response);
             if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity changed.");
             JsonNode fields = response.path("fields");
@@ -108,8 +110,11 @@ public final class JiraWorkSource implements WorkSource {
             JsonNode description = fields.path("description");
             if (!description.isMissingNode() && !description.isNull() && !description.isTextual()) throw failure("Unsupported Jira description format.");
             return new Fetch.Found(new WorkTicket(found, fields.path("summary").asText(""), description.asText(""),
-                    fields.path("status").path("name").asText(""), labels));
-        } catch (RuntimeException unavailable) { return new Fetch.Unavailable("Jira ticket unavailable; check the selected account and project scope."); }
+                    fields.path("status").path("name").asText(""), labels, TrackerTime.parse(fields.path("updated").asText(""))));
+        } catch (RuntimeException unavailable) {
+            return new Fetch.Unavailable("Jira ticket unavailable; check the selected account and project scope.",
+                    unavailable instanceof WorkSourceException safe && safe.accessLost());
+        }
     }
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {
         requireIssue(issue);
@@ -207,7 +212,10 @@ public final class JiraWorkSource implements WorkSource {
         throw failure("Transition recovery audit is incomplete.");
     }
     private JsonNode changelog(WorkIssueLocation issue, int offset) { return evidence(read, issuePath(issue) + "/changelog?startAt=" + offset + "&maxResults=100").body(); }
-    private void requireFetched(WorkIssueLocation issue) { if (!(fetch(issue) instanceof Fetch.Found)) throw failure("Issue identity could not be refreshed; no write was sent."); }
+    private void requireFetched(WorkIssueLocation issue) {
+        Fetch current = fetch(issue);
+        if (!(current instanceof Fetch.Found)) throw new WorkSourceException("Issue identity could not be refreshed; no write was sent.", current.accessLost());
+    }
     private WorkIssueLocation location(JsonNode issue) {
         if (!scope.projectId().equals(id(issue.path("fields").path("project").path("id")))) throw failure("Issue is outside this Jira project.");
         String key = issue.path("key").asText();
@@ -254,7 +262,12 @@ public final class JiraWorkSource implements WorkSource {
     private static void requireArray(JsonNode value) { if (!value.isArray()) throw failure("Expected a complete array response."); }
     private static dev.codespire.http.PinnedJsonResponse evidence(JiraClient client, String path) {
         try { return client.getEvidence(path); }
-        catch (RuntimeException unavailable) { throw failure("Tracker evidence is unavailable; check the selected account and scope."); }
+        catch (RuntimeException unavailable) { throw new WorkSourceException(UNAVAILABLE, AccessLost.causedBy(unavailable)); }
+    }
+    /** A read of one ticket or of the ticket list, where a 410 is a refusal too. */
+    private static dev.codespire.http.PinnedJsonResponse ticketEvidence(JiraClient client, String path) {
+        try { return client.getEvidence(path); }
+        catch (RuntimeException unavailable) { throw new WorkSourceException(UNAVAILABLE, AccessLost.ofTickets(unavailable)); }
     }
     private static WorkSourceException failure(String reason) { return new WorkSourceException(reason); }
 }

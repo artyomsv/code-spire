@@ -25,6 +25,8 @@ public class WorkSourceScanner {
     @Inject WorkSourceRegistry sources;
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemStore store;
+    @Inject WorkItemTitles titles;
+    @Inject WorkTitleRecheck titleRecheck;
     private record Candidate(UUID batch, int position, WorkIssueLocation issue) {}
     private static final int MAX_ITEMS_PER_SWEEP = 10;
 
@@ -51,8 +53,9 @@ public class WorkSourceScanner {
         WorkSourceRegistry.Source source = sources.get(id).orElseThrow();
         if (!source.enabled()) { sources.health(id, "source_unavailable"); return false; }
         long policyRevision = policies.get(source.repositoryId()).revision();
-        if (pending(source) == null) return scanPage(source, policyRevision);
-        return reconcilePending(source, policyRevision);
+        boolean scanned = pending(source) == null ? scanPage(source, policyRevision) : reconcilePending(source, policyRevision);
+        if (scanned) titleRecheck.afterScan(id);
+        return scanned;
     }
 
     private boolean scanPage(WorkSourceRegistry.Source source, long policyRevision) {
@@ -149,7 +152,9 @@ public class WorkSourceScanner {
                         rs.next(); if (rs.getObject(1) != null) return Stage.STALE;
                     }
                 }
-                var pending = toVerify(c, new Scope(source, policy), page);
+                Scope scope = new Scope(source, policy);
+                List<WorkIssueLocation> pending = toVerify(c, scope, page);
+                titles.refresh(c, listedTitles(scope, page));
                 if (pending.isEmpty()) {
                     advance(c, source.id(), page.nextCursor());
                     return Stage.ADVANCED;
@@ -171,6 +176,14 @@ public class WorkSourceScanner {
             if (!unchangedIdle(c, scope, candidate)) pending.add(issue);
         }
         return pending;
+    }
+
+    /** What the list says, so a ticket that needs no read of its own still gets its new title. */
+    private static Map<String, TicketTitle> listedTitles(Scope scope, WorkPage<ListedIssue> page) {
+        Map<String, TicketTitle> listed = new HashMap<>();
+        for (ListedIssue candidate : page.items())
+            if (candidate.title() != null) listed.put(scope.id(candidate.issue()), candidate.title());
+        return listed;
     }
 
     private record Batch(UUID sourceId, String nextCursor) {}

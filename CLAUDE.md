@@ -576,6 +576,21 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   no rollback without a backup. The page is Settings → AI providers (`components/ai-providers/`)
   (docs/superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md; docs/UNVERIFIED.md, "AI providers").
 
+- **Ticket titles** (artyomsv/code-spire#643, V172, ADR-043 amended for titles only; built, not live-proven). `work_item.title` is
+  Tink-encrypted under `work-item:<id>:title` and goes through `WorkItemTitles` only. An observation writes it: the scan from the list
+  page (`ListedIssue.title`), a full ticket read through `WorkEvidence.title`. An unchanged title keeps its bytes, or every scan sends a
+  change notice. `title_changed_at`, the tracker's time, decides which read is newer: a new source must give it (`TrackerTime`). A title
+  that cannot be stored undoes itself alone (savepoint as SQL: Agroal refuses `rollback(Savepoint)` in a JTA transaction) and never the
+  decision beside it.
+  `title_account` is the account and token that saw it: a title of another one is not served, so read the column through `WorkItemTitles` only.
+  Nor is it served while the source, its repository or its account is off, or while the tracker refuses the account (`title_refused`,
+  `work_source.titles_refused`): `WorkTitleAccess` marks that around every client of `WorkSourceRegistry.client`, so take no tracker client
+  another way, and give a new method of `WorkSource` a place there. A new adapter must pass `AccessLost` on in its fixed reasons,
+  `ofTickets` (a 410 counts) for a ticket and the list only. A refused `fetch` asks the list once: a pending batch never reads it.
+  A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets after each finished scan pass, by
+  `title_checked_at`; it may write titles only, and stops at the first answer that is neither the ticket nor a refusal.
+  Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
+
 - **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over
   HTTP, not a cloud store and not TLS). Settings → General selects where
   finished builds are to be kept: disk (default) or an S3-compatible bucket. Package `buildstore`, client
@@ -818,7 +833,7 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   done (PR #362): the register dialog's repositories, the people policy editor (Save and
   Remove send its revision, so both wait for this visit's read) and the serving-account lookups (one entry per
   repository) read through `useQuery` too. Still one-shot on purpose: `useMe` (the session read the app acts on
-  first), `useTicketTitles` (forge reads, three at a time, never stored), the dialog's URL resolution (an answer to
+  first), the dialog's URL resolution (an answer to
   typing), the subscription sign-in poll and `FindingConversation`.
 - **Money in millicents.** Host-exposed dev ports in the **34xxx** range.
 - **Every pull request that changes shipped code adds a changelog fragment** (`changelog.d/README.md`);

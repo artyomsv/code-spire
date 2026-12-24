@@ -76,14 +76,18 @@ function useDetail() {
 
 type DetailView = ReturnType<typeof useDetail> & { item: Detail };
 
+/** The title the server keeps; an item that no scan observed since V172 has none, so the ticket read below fills in. */
+function titleOf(item: Detail, tracker: DetailView['tracker']): string | null {
+  return item.title ?? tracker.value?.title ?? null;
+}
+
 function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) {
   const pullRequest = safeHttpUrl(deliveredPullRequest(item)?.url);
   return <>
-    {/* The ticket title names the work; the key alone is a bare number on GitHub. The title comes
-        from the separate tracker read, which may fail on its own, so the key heads until it lands. */}
+    {/* The ticket title names the work; the key alone is a bare number on GitHub. */}
     <div className="work-head">
       <div className="grow">
-        <h2>{tracker.value ? tracker.value.title : item.issueKey}</h2>
+        <h2>{titleOf(item, tracker) ?? item.issueKey}</h2>
         <p className="prov-sub">{item.issueKey} · {item.repository}</p>
       </div>
       <div className="prov-actions">
@@ -150,6 +154,7 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
       {tracker.error ? <p className="prov-error" role="alert">Tracker unavailable: {tracker.error}. The workflow above remains available.</p> :
         !tracker.value ? <p className="prov-note" role="status" aria-busy="true">Loading current tracker content…</p> : <>
           <p className="factory-note">Tracker status: {tracker.value.trackerStatus}</p>
+          {tracker.value.title !== titleOf(item, tracker) && <p className="factory-note">Title in the tracker now: {tracker.value.title}</p>}
           <p className="work-body">{tracker.value.body}</p>
         </>}
     </details>
@@ -178,7 +183,7 @@ export default function WorkItemDetail() {
       <ItemHeading {...view} item={item} />
       <Workflow {...view} item={item} />
       <ItemHistory item={item} tracker={tracker} />
-      {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={tracker.value?.title ?? null} onClose={close}
+      {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={titleOf(item, tracker)} onClose={close}
         onDecided={message => { close(); reread(message); }} />}
       {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>

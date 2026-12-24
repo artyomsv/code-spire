@@ -4656,6 +4656,40 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: follow "Upgrading from v0.5.0". The older run worker must be gone before the new one starts.
 
+- **Ticket titles on work items (2026-12-24, artyomsv/code-spire#643).** Built, not live-proven. Each row of the Work items list asked
+  the forge for its title, up to fifty reads on every visit, and a failed read left a bare number. The title is now on the work item (V172),
+  encrypted, and the scan or a label delivery writes it (ADR-043, amended for titles only). `useTicketTitles` is gone.
+  - **The scan reads most tickets from the list page alone,** so a title taken from the full ticket read would never have followed a
+    rename of an idle ticket. The list gives the title too, and that is what refreshes it.
+  - **Encryption hides an unchanged value.** The same title gives other bytes each time, so the writer compares the titles, or
+    each scan would have told every open screen to read again.
+  - **Reads finish out of order.** The first version compared only the stored bytes, so a slow list page could put an old title over the
+    one a delivery had just stored, and nothing would correct a ticket that was then closed (found in review). The tracker's own time of the
+    change now goes with the title.
+  - **A copy for the screens must not stop the work.** A failed encryption undid the admission beside it (found in review). The titles now have a
+    savepoint of their own. It is set with SQL statements: Agroal refuses `Connection.rollback(Savepoint)` on a connection that is part of a
+    JTA transaction, and a test on a connection outside the pool does not show that.
+  - **A stored copy outlives the right to read it.** After a source got an account with less access, the list still showed the titles that the
+    earlier one had seen (found in review). The account now goes with the title, and a title of another account is not shown.
+    A new token of the same bot can be the narrower one too (found in the next review), so the token counts as well. And the same token can lose
+    its access, or be switched off with its account (found in the review after that). A tracker that refuses a read now hides the titles which that
+    read covers until it succeeds again; an outage or a rate limit hides nothing. The adapters had turned every failure into one fixed
+    sentence, so nothing could tell the two apart: they now say whether access was refused.
+  - **A pending batch does not read the list.** With GitHub Issues switched off, the pending ticket answered 410 at each scan and only that title was hidden
+    (found in review). A refused ticket now makes the same client ask the list once. A 410 counts for a ticket and for the list only.
+  - **A list does not refuse, it leaves out.** A GitLab issue made confidential is only missing from a list that still answers, so its title stayed (found in
+    the last review). After each scan pass three tickets that the pass did not return are read again, the one checked longest ago first. With many closed
+    GitHub tickets a full turn takes hours; `docs/UNVERIFIED.md` has the numbers.
+
+  Upgrading (orchestrator V172 runs at start, nothing to set): existing items get their title at the next scan. The scan of a
+  GitHub source lists open tickets only, so scans leave the item of a closed ticket with its number in the list until a label is added or
+  removed on the ticket or it is opened again; its own page shows the title, read from the tracker.
+  The items of a source that is switched off show their number until it is switched on and scanned.
+
+  **Merge order.** V165 to V168 belong to other open changes, and Flyway runs without out-of-order. A database that ran V172 before those
+  numbers were on master refuses to start once they arrive. So the lower numbers go to master first, or the change that merges last is
+  renumbered above V172.
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -4770,7 +4804,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V171 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V172 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#643). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4785,7 +4819,7 @@ reading the code of both versions.
    this is one `helm upgrade`, which does not keep the order. Each side ignores a field that it does not know. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V171 and the run worker V8. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V172 and the run worker V8. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
