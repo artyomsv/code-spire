@@ -1036,6 +1036,25 @@ operator's decisions and section 10 the review amendments.
 - **Closing the ticket by default.** A merged pull request is not finished work; testing follows it.
 - **Merge queues.** A repository that requires one is handed over (`land_blocked`), not driven.
 
+**Amended 2026-12-24 (artyomsv/code-spire#655): the approval covers the open threads it lists.** A finding that does not block left its thread
+open, and a branch that requires every thread resolved then held an approved land without a named cause.
+
+- When a land gate opens, the reviewer's own open threads whose findings `BlockingRule` does not count are written on the gate and shown in the
+  decision. The approval copies the list, so a later review can never add a thread to it. A review that cannot be read as a whole gives no
+  list, and nothing is resolved.
+- After the approval, while it still stands, the REVIEWER account replies on each thread with the reason and resolves it. Then the merge goes
+  on. A thread stays open when a person opened it, when a person spoke after the bot, when its finding blocks by now, or when any of this cannot
+  be read.
+- **It must be the REVIEWER account.** The next review reads a thread that somebody else with push access resolved as a decline of the finding, and the
+  factory account has that access. The bot's own resolve never is a decline. No review row changes, so the finding stays open or deferred.
+- A fault while answering holds the merge back for 10 minutes at most. GitHub's own rule decides after that.
+- A blocked merge is handed over with each rule found (threads with links, requested changes, a missing approval, a code owner, a required
+  check) and each rule that could not be read. `required` is false when GitHub did not say that the branch demands it. An unread rule is
+  never taken for a met one, and with no known cause the screen says so.
+
+**Rejected.** Resolving the threads when the review is posted, because nobody has agreed to it then. Resolving every open thread, because a person's
+question would disappear.
+
 ---
 
 ## ADR-047 — The reviewer posts a forge-native review where the forge has one

@@ -458,7 +458,9 @@ Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_cod
 `land_item_limit_reached`, `land_fix_review_blocked`, `land_fix_run_failed`, `land_fix_stopped`,
 `land_account_unavailable`, `land_read_failed`, `land_policy_changed` (the labels, the policy revision or the
 source changed after approval, or land is no longer `approve`; re-observed under the item lock before the merge is
-claimed, as delivery re-observes before its permit). While a land fix is in progress (derived from history
+claimed, as delivery re-observes before its permit). `land_blocked` carries the rules that hold the merge and those that could
+not be read (`LandView.blocks`). Before the merge, the reviewer's bot answers and resolves the threads the approved gate listed
+(`LandView.threads`, artyomsv/code-spire#655). While a land fix is in progress (derived from history
 under the lock, never by the decider), the build and deliver `approve` gates are skipped; verify and land
 keep theirs. Command refusals: `readmission_landed`, `readmission_land_pending`, `retry_land_required`
 (Recheck on a handed item), `retry_land_unavailable`, and `land_head_moved` (Retry land when the pull
@@ -972,6 +974,7 @@ interface ThreadSource {                                // scm adapter
   ScmType type();
   ThreadTranscript fetchThread(RepoRef repo, long prId, ThreadRef thread);   // the whole conversation, in order
   Map<String, ThreadResolvedBy> resolvedThreads(RepoRef repo, long prId);    // resolved threads → who resolved (GitHub; others empty) — slice 3
+  Optional<List<OpenReviewThread>> openThreads(RepoRef repo, long prId);     // every open thread, whole or a failure; empty = not supported (GitHub only)
 }
 interface IdentitySource {                              // scm adapter
   ScmType type();
@@ -988,6 +991,7 @@ interface PullRequestLander {                           // scm adapter — the f
   AllowedMethods allowedMethods(RepoRef repo);          // allow_*_merge; checked=false when not reported
   MergeOutcome merge(RepoRef repo, MergeRequest request);  // (pr, expectedHead, method): Merged | HeadConflict | Refused (<500) | Uncertain (5xx, I/O)
   BranchDeletion deleteBranch(RepoRef repo, String branch, String expectedSha);   // reads first; check-then-act, not a CAS
+  MergeBlocks blocks(RepoRef repo, long pr, LandState state);   // why a merge is blocked: rules found, and rules unread (never taken for met)
 }
 interface ContextProvider {                             // jira, confluence, issues, rules (shipped) / code (P3) / memory
   String source();

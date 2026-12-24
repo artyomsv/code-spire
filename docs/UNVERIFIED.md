@@ -242,6 +242,30 @@ a real database.
 
 ---
 
+## A land that names what blocks it (2026-12-24, artyomsv/code-spire#655)
+
+**The claim.** The land decision lists the reviewer's open threads whose findings do not block. An approval makes the bot reply on them and
+resolve them before the merge, and a merge GitHub still blocks is handed over with the rule that blocks it.
+
+**What tests hold it.** `WorkLandThreadsIT` (production gate, approval, sweep and GitHub adapter against a WireMock GitHub),
+`WorkLandThreadsTest`, `GitHubOpenThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
+
+**What is open.**
+- **Nothing ran live.** No real thread was resolved by a land, and no real ruleset was read for the cause.
+- **The bot's id in GraphQL.** A thread counts as the bot's own when the `databaseId` of its author equals the account id stored for the
+  reviewer. The same comparison is live for `resolvedBy` on a user account. For a GitHub App, whose GraphQL author is a `Bot`, it was not
+  tried. If the ids differ, no thread is resolved and the hand-over names it.
+- **How fast GitHub works out the merge state after a resolve.** `blocked` is read again for 60 seconds before it counts. That time is a guess.
+- **What a token may read.** Classic branch protection needs more rights than a pull request does. Without them the threads are shown as a
+  possible cause and the rules of the branch as unread.
+- **A person who replies between the last read and the resolve.** The bot looks again after its replies, and the gap that is left is one request
+  long. GitHub offers no condition on a resolve.
+- **Rules that are only listed.** Signed commits, a merge queue, deployments and others show as possible causes. Whether the pull request meets
+  them is not read.
+- **An approval from the ticket or from a pull request review** also resolves the listed threads, but only the dashboard shows the list.
+
+---
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.
@@ -2555,7 +2579,7 @@ WireMock GitHub and a local origin only, unless a bullet says otherwise.
 - **Merge-queue repositories are handed over, never proven live.** A repository that requires GitHub's
   merge queue is expected to report `blocked`, which hands the item over with `land_blocked`. A ruleset
   requiring one approval was handed over that way live (#66), with no fix run. No test met a real merge
-  queue, and nothing reads the ruleset to say which rule was the cause.
+  queue. Since 2026-12-24 the hand-over reads the rules and names the cause (artyomsv/code-spire#655, its own entry above).
 - **Fork pull requests.** The factory opens its pull request from the item branch in the same repository,
   and the land read, the fix clone and the branch delete all assume that. No test lands, fixes or deletes a
   pull request whose head lives in a fork.

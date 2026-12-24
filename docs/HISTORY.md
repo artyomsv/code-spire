@@ -4862,6 +4862,10 @@ times and of `SPIRE_RUN_K8S_SEAL_DEADLINE` four times. On Docker nothing changes
 or a space, also after a comma in the variable. An older one accepted `010.20.30.40/32`, for example. The chart does not check these lists, so `helm upgrade`
 succeeds and the new pod does not start. Its message names the variable and the block.
 
+**A land decision that was open before the update resolves no review thread** (V173, artyomsv/code-spire#655). It recorded no list, and its panel
+says so. Approve it as before. If GitHub then blocks the merge on open threads, the item names them: resolve them on GitHub and press Retry
+land, or press Retry land alone, which opens a decision with a list.
+
 **With Disk selected there is nothing to set.** With S3 selected on Kubernetes, the first build after the update is the first one
 in the bucket, and its disk is deleted: at once with an `https://` store, and 45 minutes or more later with an `http://` one, so leave room in the quota for
 those disks. Builds that already wait stay on their disks.
