@@ -3,7 +3,7 @@ import type { ReviewChecksState, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
-import type { Preparation, WorkBuild, WorkExecution } from './components/work-items/workPreparationApi';
+import type { Preparation, WorkBuild, WorkControl, WorkExecution } from './components/work-items/workPreparationApi';
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
 import type { RunPublication } from './runPublication';
@@ -14,7 +14,7 @@ export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability
 export type { WorkItemSummary } from './components/work-items/workItemTypes';
 
 export interface WorkItemDetail extends WorkItemSummary {
-  control?: { operator: string | null; note: string | null; observedHead: string | null } | null;
+  control?: WorkControl | null;
   preparation?: Preparation | null;
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
   generated?: boolean;

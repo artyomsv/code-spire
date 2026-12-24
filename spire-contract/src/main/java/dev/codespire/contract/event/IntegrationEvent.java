@@ -75,43 +75,38 @@ public sealed interface IntegrationEvent {
 
     enum CloseReason { MERGED, DECLINED }
 
-    /**
-     * Signed acting identity, never a commit author. Comment text is reduced to an explicit command.
-     *
-     * @param mergedBy for kind {@code merged} only: the stable provider id the forge names as the merger, which
-     *     need not be the sender (M4 land, A2); null otherwise
-     */
-    record RepositoryActivity(RepoRef repo,String kind,String actorId,String branch,String head,long prId,
-                              String reviewId,String commentId,boolean fixCommand,String mergedBy) implements IntegrationEvent {
-        public RepositoryActivity(RepoRef repo,String kind,String actorId,String branch,String head,long prId,
-                                  String reviewId,String commentId,boolean fixCommand) {
-            this(repo,kind,actorId,branch,head,prId,reviewId,commentId,fixCommand,null);
+    /** Signed actor id for authorization. Only a merge carries the forge's separate merger id. */
+    record RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                              String reviewId, String commentId, boolean fixCommand, String mergedBy,
+                              ActivityAttribution attribution) implements IntegrationEvent {
+        public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                                  String reviewId, String commentId, boolean fixCommand) {
+            this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, null);
         }
+
+        public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                                  String reviewId, String commentId, boolean fixCommand, String mergedBy) {
+            this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, mergedBy, null);
+        }
+
         public RepositoryActivity withMergedBy(String value) {
-            return new RepositoryActivity(repo,kind,actorId,branch,head,prId,reviewId,commentId,fixCommand,value);
+            return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
+                    value, attribution);
+        }
+
+        public RepositoryActivity withAttribution(ActivityAttribution value) {
+            return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
+                    mergedBy, value);
         }
     }
 
     // --- ingress (produced by spire-gateway / ScmIngress) ---
 
     /**
-     * {@code providerType} is the {@code scm_provider.type} that produced this event
-     * (from the webhook adapter or the manual-register URL), so the saga resolves the
-     * exact provider by (type, workspace) — a GitHub org and a Bitbucket workspace can
-     * share a name. Nullable for backward compatibility with events serialized before
-     * this field existed; the saga then falls back to workspace-only resolution.
-     *
-     * @param fromFork whether the source branch lives in a DIFFERENT repository than the base.
-     *     <p>Carried because a fix run pushes to {@code sourceBranch} in the BASE repository, and for
-     *     a fork those two do not belong together — the name would resolve against the wrong
-     *     repository, creating a stray branch or landing a machine-authored commit on an unrelated
-     *     branch of the same name. ADR-040 puts forks out of scope for its {@code existing} branch
-     *     mode, and this is what lets the orchestrator tell.
-     *     <p>Each provider spells it differently (two repository names on GitHub and Bitbucket, two
-     *     numeric project ids on GitLab), which is the shape that has diverged here before — so the
-     *     gateway asserts all three agree rather than trusting each adapter's own test.
-     *     <p>Null is unknown provenance (a manual registration, or a record that predates the component): downstream
-     *     treats it as untrusted, and it never overwrites a value a webhook recorded.
+     * providerType disambiguates workspaces across forges. Older records use workspace-only resolution.
+     * fromFork compares head and base repositories. Only an explicit false permits existing-branch fixes
+     * in the base repository (ADR-040). Unknown provenance from manual or legacy events never overwrites
+     * webhook evidence. The gateway tests all three providers' mappings.
      */
     record PullRequestEventReceived(RepoRef repo, long prId, PrAction action,
                                     String title, String description,

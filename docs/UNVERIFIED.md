@@ -3159,3 +3159,30 @@ Check that a missing charge marks only its payer incomplete both while a build a
 and after the run finishes. In a test deployment,
 reassign a run before a price edit commits and verify the new owner refreshes after publication.
 Confirm a failed publication leaves spend intact and a retry delivers the queued change.
+
+## Factory takeover during a live scanning review
+
+During active review, have an external bot push a different commit. Confirm the open pull request
+shows that commit and the item enters `review / awaiting_input / review_fix_head_moved` on the
+original commit. Replay the push and check for one `ignored_bot` receipt and one handoff.
+
+On a suspended test item, push a new head during resume, first as a person and then
+during a separate attempt as an external bot. Check for one `ignored_bot` receipt after bot delivery
+and replay. Confirm a stale resume
+is refused and the original takeover account and action remain visible.
+
+Pending human verification on a deployed build. Record the build version, factory pull request,
+work item, scanning account and UTC times. Capture the item's phase, status and reason before
+a real code-scanning bot submits a commented review and again after the review and its inline comments.
+
+For each delivery, record the delivery ID and processing time. Check the verified sender ID, login,
+bot flag and action, and confirm one `ignored_bot` SCM receipt per delivery for the unrelated app.
+Confirm the item stayed active throughout, with no takeover event or manual resume, and that normal
+review processing continued without duplicate fix targets. Record the observations and result here.
+Omit comment bodies and credentials.
+
+On a separate test item, have a person comment on the linked pull request. Confirm the login,
+action and publication warning appear beside **Recheck and resume** with **Full history** closed.
+Have a second person leave an inline comment, then reload and confirm the original cause remains.
+Record the item, accounts, actions and UTC times. After an operator checks the head and resumes
+with a note, redeliver both webhooks and verify the item stays resumed and the cause is gone.

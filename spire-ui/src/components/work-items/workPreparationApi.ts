@@ -1,6 +1,13 @@
 import { apiFetch } from '../../auth';
 import { workRefusal } from './workReasons';
 
+export interface WorkControl {
+  operator: string | null;
+  note: string | null;
+  observedHead: string | null;
+  takeover?: { login: string | null; action: string } | null;
+}
+
 export interface Artifact {
   /** Where the text came from. A composed artifact keeps the ticket it was composed from. */
   location: { ref: { type: string; origin: string; projectId: string; issueId: string }; issueKey: string; link: string };
