@@ -5,6 +5,7 @@ import { preparationKeys } from '../../work-items/workQueries';
 import { writeLive } from '../../../liveCache';
 import SettingField from '../../SettingField';
 import BuildModelFields, { modelChoices } from './BuildModelFields';
+import AgentImageField, { offersAgentImage } from './AgentImageField';
 import FactoryStep from './FactoryStep';
 import { harnessLabel } from '../../harnessLabels';
 import { PAY_WITH_LABEL, STORED_SEAT_LABEL, buildDefaultsKey, buildOptions, buildOptionsKey, harnessOffersModel, mayPayWithSubscription, repositoryBranchHead, subscriptionRefused, saveBuildDefaults, type BuildDefaults, type HarnessModels, type PayWith, type Preparation } from './buildDefaultsApi';
@@ -31,8 +32,9 @@ interface Props {
 interface Choices {
   harnesses: string[]; subscriptionHarnesses: string[]; models: LlmModelView[]; reportedTypes: Record<string, string[]>;
   harnessModels: Record<string, HarnessModels>; verifyMaxSeconds?: number; preparations: Preparation[];
+  toolchains: Record<string, string[]>;
 }
-const NO_CHOICES: Choices = { harnesses: [], subscriptionHarnesses: [], models: [], reportedTypes: {}, harnessModels: {}, preparations: [] };
+const NO_CHOICES: Choices = { harnesses: [], subscriptionHarnesses: [], models: [], reportedTypes: {}, harnessModels: {}, preparations: [], toolchains: {} };
 
 /** How the specification and plan are made (M4 slice 3, §6.1). */
 const PREPARATION_LABEL: Record<Preparation, string> = { composed: 'Copy the ticket as one step', generated: 'Write them with the build model' };
@@ -46,6 +48,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
   const [form, setForm] = useState({
     baseBranch: defaults.baseBranch ?? '', harness: defaults.harness ?? '', model: defaults.model ?? '',
     effort: defaults.effort ?? '', payWith: (defaults.payWith ?? 'API_KEY') as PayWith, preparation: (defaults.preparation ?? 'composed') as Preparation,
+    toolchain: defaults.toolchain ?? '',
     // One command per line on screen; a list on the wire (M4).
     verifyCommands: (defaults.verifyCommands ?? []).join('\n'), verifyTimeoutSeconds: String(defaults.verifyTimeoutSeconds ?? DEFAULT_VERIFY_SECONDS),
   });
@@ -61,10 +64,12 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
   // A wire answer of the wrong shape offers nothing rather than blanking the step.
   const choices: Choices = options && models
     ? { harnesses: options.buildHarnesses ?? [], subscriptionHarnesses: options.subscriptionHarnesses ?? [], models: (models ?? []).filter(model => model.enabled), reportedTypes: options.reportedTypes ?? {},
-      harnessModels: options.models ?? {}, verifyMaxSeconds: options.verifyMaxSeconds, preparations: options.preparations ?? [] }
+      harnessModels: options.models ?? {}, verifyMaxSeconds: options.verifyMaxSeconds, preparations: options.preparations ?? [], toolchains: options.toolchains ?? {} }
     : NO_CHOICES;
   // The server offers generated only while it can honour it (M4 slice 3); otherwise the choice is not shown.
   const offersGenerated = choices.preparations.includes('generated');
+  const agentImages = choices.toolchains[form.harness] ?? [];
+  const showsAgentImage = offersAgentImage(agentImages, form.toolchain);
 
   async function readHead() {
     setBusy('head'); setError(''); setHead(null);
@@ -82,10 +87,10 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
       // Blank lines are dropped here as the server drops them: a blank command would run, exit 0 and pass.
       // The preparation is sent only when the choice is on screen: none keeps what is stored, so a server that
       // stopped offering generated is never switched back by a form that could not show it.
-      const { preparation, ...coordinates } = form;
+      const { preparation, toolchain, ...coordinates } = form;
       const saved = await saveBuildDefaults(repositoryId, { expectedRevision: defaults.revision, ...coordinates, effort: form.effort || null,
         verifyCommands: verifyLines(form.verifyCommands), verifyTimeoutSeconds: Number(form.verifyTimeoutSeconds),
-        ...(offersGenerated ? { preparation } : {}) });
+        ...(offersGenerated ? { preparation } : {}), ...(showsAgentImage ? { toolchain: toolchain || null } : {}) });
       // The saved row goes into its key first, so the list and the preparation form are right even if the re-read fails.
       // Written whether or not this form is still open, and after cancelling an older read that would overwrite it.
       writeLive(client, buildDefaultsKey(repositoryId), saved);
@@ -100,7 +105,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
   const offered = modelChoices(form.harness, known, choices.models, choices.reportedTypes, form.payWith);
   const subscriptionOffered = mayPayWithSubscription(choices.subscriptionHarnesses, form.harness);
   // The model and level belong to the harness's model list, and a payment one harness allows another may not.
-  const changeHarness = (harness: string) => setForm(previous => ({ ...previous, harness, effort: '',
+  const changeHarness = (harness: string) => setForm(previous => ({ ...previous, harness, effort: '', toolchain: '',
     model: harnessOffersModel(options?.models, harness, previous.model) ? previous.model : '',
     payWith: subscriptionRefused(options?.subscriptionHarnesses, harness) ? 'API_KEY' : previous.payWith }));
   // A stored subscription on a harness the list leaves out is not shown, so it must not be sent either.
@@ -122,7 +127,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
     actions={!editing && <button className={defaults.revision > 0 ? 'btn-ghost sm' : 'btn sm'} type="button" disabled={open !== null}
       onClick={() => setOpen('build')}>{defaults.revision > 0 ? 'Change' : 'Set up the build'}</button>}>
     {defaults.revision > 0
-      ? <div className="factory-row"><b>{harnessLabel(defaults.harness ?? '')} · {defaults.model}{defaults.effort ? ` · ${defaults.effort}` : ''}</b><span className="prov-sub">starts from {defaults.baseBranch} · paid with {PAY_WITH_LABEL[(defaults.payWith ?? 'API_KEY') as PayWith]}
+      ? <div className="factory-row"><b>{harnessLabel(defaults.harness ?? '')} · {defaults.model}{defaults.effort ? ` · ${defaults.effort}` : ''}</b><span className="prov-sub">{defaults.toolchain ? `agent image ${defaults.toolchain} · ` : ''}starts from {defaults.baseBranch} · paid with {PAY_WITH_LABEL[(defaults.payWith ?? 'API_KEY') as PayWith]}
         {defaults.verifyCommands?.length ? ` · checks: ${defaults.verifyCommands.join(', ')}` : ' · no checks'}</span></div>
       : <p className="factory-note">Not set, so every ticket has to be given a branch, a harness and a model by hand.</p>}
     <p className="factory-note">A prepared task copies these. Changing them here never changes a decision that is already open.</p>
@@ -142,6 +147,8 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
           {choices.harnesses.map(harness => <option key={harness} value={harness}>{harnessLabel(harness)}</option>)}
           {form.harness && !choices.harnesses.includes(form.harness) && <option value={form.harness}>{harnessLabel(form.harness)} (not configured here)</option>}
         </select></SettingField>
+      {showsAgentImage && <AgentImageField names={agentImages} value={form.toolchain}
+        onChange={toolchain => setForm(previous => ({ ...previous, toolchain }))} />}
       <SettingField label="Pay with" scope="build setup" hint="An API key is billed per token and needs a price for the model. A subscription uses a signed-in subscription seat at no per-token cost; the subscription's own limits apply.">
         <select aria-label="Pay with" value={form.payWith}
           onChange={event => setForm(previous => ({ ...previous, payWith: event.target.value as PayWith }))}>
@@ -170,7 +177,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
         <p className="factory-note">Before the first approval this spends two short runs, and up to one automatic retry each, when the
           specification and plan phases are set to run without approval.</p>
       </fieldset>}
-      <SettingField label="Check commands" scope="build setup" hint="One command per line, run in order on a clean copy of the build. The first failure stops the rest; only a build whose checks all pass is pushed. A command that downloads needs “What it may open”.">
+      <SettingField label="Check commands" scope="build setup" hint="One command per line, run in order on a clean copy of the build. The first failure stops the rest; only a build whose checks all pass is pushed. They run in the build's agent image, so it must hold the tools they need. A command that downloads needs “What it may open”.">
         <textarea aria-label="Check commands" rows={4} value={form.verifyCommands} placeholder="./gradlew check"
           onChange={event => setForm(previous => ({ ...previous, verifyCommands: event.target.value }))} /></SettingField>
       {verifyLines(form.verifyCommands).length === 0 && <p className="factory-note" role="status">No checks: builds are not verified. With verify on auto they go on, and the pull request says so; on approve each one waits for a person; with verify off the item ends as not eligible.</p>}

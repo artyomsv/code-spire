@@ -24,6 +24,8 @@ export interface WorkDraftView {
   agentInternet?: import('./agentInternet').AgentInternet | null;
   /** Whether the build setup has a check command now; false means no build is verified. Absent from an older server. */
   checksDeclared?: boolean;
+  /** The agent image the builds run in if this plan is approved now; null is the harness's own. Absent from an older server. */
+  toolchain?: string | null;
 }
 
 export async function workDraft(id: string): Promise<WorkDraftView> {

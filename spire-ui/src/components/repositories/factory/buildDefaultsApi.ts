@@ -20,6 +20,8 @@ export interface BuildDefaults {
   verifyTimeoutSeconds?: number;
   /** How the specification and plan are made (M4 slice 3). Absent from an older server, which only copies. */
   preparation?: Preparation;
+  /** The agent image builds and their checks run in, by its listed name; null is the harness's own. Absent from an older server. */
+  toolchain?: string | null;
   updatedBy: string | null;
   updatedAt: string | null;
 }
@@ -75,6 +77,8 @@ export interface BuildOptions {
   verifyMaxSeconds?: number;
   /** The preparations a save accepts here; `generated` only while the server offers it. Absent from an older server. */
   preparations?: Preparation[];
+  /** Per build harness, the names of the agent images with a toolchain that a setup may choose. Absent from an older server. */
+  toolchains?: Record<string, string[]>;
 }
 /** `account` is the role whose account answered: a REVIEWER-read head is not proof the factory can push. */
 export interface BranchHead { branch: string; commit: string; account: string }
@@ -97,7 +101,7 @@ export const buildDefaults = (repository: string) => read<BuildDefaults>(`${base
 export const buildOptionsKey = (repositoryId: string) => ['build-options', repositoryId] as const;
 export const buildOptions = (repository: string) => read<BuildOptions>(`${base(repository)}/build/options`);
 export const saveBuildDefaults = (repository: string, input: { expectedRevision: number; baseBranch: string; harness: string; model: string; effort: string | null; payWith: PayWith;
-  verifyCommands: string[]; verifyTimeoutSeconds: number; preparation?: Preparation }) =>
+  verifyCommands: string[]; verifyTimeoutSeconds: number; preparation?: Preparation; toolchain?: string | null }) =>
   read<BuildDefaults>(`${base(repository)}/build`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
 export const repositoryBranchHead = (repository: string, branch: string) =>
   read<BranchHead>(`${base(repository)}/branch-head?branch=${encodeURIComponent(branch)}`);
