@@ -57,7 +57,7 @@ final class GitHubReviewApi {
         String path = reviewsPath(repo, prId);
         JsonNode created;
         try {
-            created = client.postJson(path, body);
+            created = client.postReviewJson(path, body);
         } catch (GitHubApiException e) {
             throw classify(e, review);
         }
@@ -65,8 +65,23 @@ final class GitHubReviewApi {
         if (id.isBlank()) {
             throw new GitHubApiException(200, "POST", path, "2xx response carried no review id");
         }
-        return new PostedReview(id, review.verdict(), readBack(repo, prId, id, review.comments()),
+        return new PostedReview(id, review.verdict(), readBackOfCreated(repo, prId, id, review.comments()),
                 created.path("html_url").asText(null));
+    }
+
+    /**
+     * {@link #readBack} right after the POST was accepted. A failure here is not a failed post: it says 2xx, so the
+     * caller looks for the review, and keeps the read's own failure as its cause, which decides a retry.
+     */
+    private Map<String, String> readBackOfCreated(RepoRef repo, long prId, String id, List<InlineComment> comments) {
+        try {
+            return readBack(repo, prId, id, comments);
+        } catch (RuntimeException unread) {
+            GitHubApiException created = new GitHubApiException(200, "POST", reviewsPath(repo, prId),
+                    "review " + id + " was created, but its comments could not be read back");
+            created.initCause(unread);
+            throw created;
+        }
     }
 
     /** The per-comment mapping {@code GitHubCommentSink.postInline} uses, without {@code commit_id} (top-level). */

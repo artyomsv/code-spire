@@ -75,7 +75,28 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
 
     @Override
     public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
-        return reviews.find(repo, prId, headCommit, review, botLogin());
+        return reviews.find(repo, prId, headCommit, review, loginToFindBy());
+    }
+
+    /**
+     * {@link #botLogin()} for the look-up of a posted review, where "unknown" would read as "no review" and post a
+     * second one (artyomsv/code-spire#727). So a look-up of the login that may work later fails the whole read; only a
+     * token that GitHub will never tell its login leaves it unknown.
+     */
+    private String loginToFindBy() {
+        if (brokeredBotLogin != null && !brokeredBotLogin.isBlank()) {
+            return brokeredBotLogin;
+        }
+        try {
+            return client.getJson("/user").path("login").asText("");
+        } catch (GitHubApiException refused) {
+            if (!refused.isLastingRefusal()) {
+                throw refused;
+            }
+            LOG.log(System.Logger.Level.WARNING, "the token may not read its own login, so an earlier post of this"
+                    + " review cannot be found", refused);
+            return "";
+        }
     }
 
     @Override

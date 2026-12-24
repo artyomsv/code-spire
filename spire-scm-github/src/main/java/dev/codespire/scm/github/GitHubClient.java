@@ -3,6 +3,7 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.http.usage.ForgeApiMeter;
 import dev.codespire.http.usage.ForgeApiRequest;
@@ -43,6 +44,12 @@ public class GitHubClient {
     private final URI baseUri;
     private final String authorization;
     private final ForgeApiMeter meter;
+    private final Limits limits;
+
+    /** How long a request may take: the post of a review, and every other one. */
+    record Limits(Duration request, Duration reviewPost) {
+        static final Limits DEFAULT = new Limits(TIMEOUT, CommentSink.REVIEW_POST_TIMEOUT);
+    }
 
     public GitHubClient(GitHubConfig config, ObjectMapper mapper) {
         this(config, mapper, ForgeApiMeter.NONE);
@@ -50,6 +57,12 @@ public class GitHubClient {
 
     /** A client whose every API request is reported to {@code meter}, under the account the token belongs to. */
     public GitHubClient(GitHubConfig config, ObjectMapper mapper, ForgeApiMeter meter) {
+        this(config, mapper, meter, Limits.DEFAULT);
+    }
+
+    /** With other time limits, for tests. */
+    GitHubClient(GitHubConfig config, ObjectMapper mapper, ForgeApiMeter meter, Limits limits) {
+        this.limits = limits;
         this.meter = meter == null ? ForgeApiMeter.NONE : meter;
         this.http = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER) // manual, host-pinned
@@ -135,6 +148,25 @@ public class GitHubClient {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * The post of a pull request review, under its own longer limit ({@link CommentSink#REVIEW_POST_TIMEOUT}). As every POST, it
+     * never follows a redirect: a replay could post the review twice.
+     */
+    JsonNode postReviewJson(String path, Object body) {
+        String json;
+        try {
+            json = mapper.writeValueAsString(body);
+        } catch (JsonProcessingException e) {
+            throw new GitHubApiException(0, "POST", path, "request serialization failed: " + e.getMessage());
+        }
+        HttpResponse<String> response = execute("POST", path, URI.create(baseUri + path), JSON_MEDIA, json,
+                HttpResponse.BodyHandlers.ofString(), limits.reviewPost());
+        if (response.statusCode() / 100 != 2) {
+            throw failure(response.statusCode(), "POST", path, response);
+        }
+        return parse(response.body());
     }
 
     public JsonNode patchJson(String path, Object body) {
@@ -315,8 +347,13 @@ public class GitHubClient {
 
     private <T> HttpResponse<T> execute(String method, String path, URI target, String accept, String jsonBody,
                                         HttpResponse.BodyHandler<T> handler) {
+        return execute(method, path, target, accept, jsonBody, handler, limits.request());
+    }
+
+    private <T> HttpResponse<T> execute(String method, String path, URI target, String accept, String jsonBody,
+                                        HttpResponse.BodyHandler<T> handler, Duration limit) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(target)
-                .timeout(TIMEOUT)
+                .timeout(limit)
                 .header("Accept", accept)
                 .header("X-GitHub-Api-Version", API_VERSION);
         if (sameOrigin(target)) {

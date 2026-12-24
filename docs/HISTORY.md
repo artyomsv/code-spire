@@ -4912,6 +4912,27 @@ and a harness review ask, so there is no second list of refusals for money.
 - A save of the switch is answered also when the check of what is missing fails (`checked` is false). Before, a committed save gave a 500.
 - Not live-proven (docs/UNVERIFIED.md, "`/fix` as a repository setting").
 
+## 2026-12-24 — A Re-run gets every try, and a lost answer no longer loses a posted review
+
+See artyomsv/code-spire#727, seen on artyomsv/code-spire#720. A review used its 10 tries, and a person's Re-run took that count
+over. The post of the Re-run's review lasted longer than the 10 seconds that every GitHub request had. GitHub had
+saved the review with its 56 inline comments, but the answer was lost, no try was left, and the round failed.
+
+- A Re-run sets `review_status.attempt` to 1. Charges are keyed by the commit and the run number, never by the
+  attempt, so the first run's charges and the Re-run's stay apart.
+- After a post that the forge did not confirm, the worker looks for the review by its run marker in the same command
+  (`UncertainPost`). A review it finds completes the round, and no second one is posted. A look that fails is never
+  read as "no review". For that reason a failed look-up of the bot's login now fails the look too.
+- The post of a review may take 60 seconds. The ack budget of the review worker counts the longer of its two kinds of
+  command: the one with model calls, or the post of a review (540 seconds at most).
+
+This is recovery for a review that is posted in one request. The parts of a large review, a smaller post after a
+refusal and "Retry posting" are artyomsv/code-spire#721.
+
+**Upgrading.** No migration, and any order is safe. With the default settings there is nothing to set. The review worker
+now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 540000 or less. Before, a `SPIRE_LLM_TIMEOUT_SECONDS` below 120
+allowed such a value.
+
 ## Work-item subscription prices
 
 Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,

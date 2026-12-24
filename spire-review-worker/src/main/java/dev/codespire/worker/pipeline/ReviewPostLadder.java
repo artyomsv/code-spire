@@ -6,6 +6,7 @@ import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
+import dev.codespire.worker.adapters.LlmTimeoutBudget;
 import org.jboss.logging.Logger;
 
 import java.util.List;
@@ -24,7 +25,7 @@ final class ReviewPostLadder {
     }
 
     private static final Logger LOG = Logger.getLogger(ReviewPostLadder.class);
-    private static final int MAX_POST_ATTEMPTS = 3;
+    private static final int MAX_POST_ATTEMPTS = LlmTimeoutBudget.REVIEW_POSTS_PER_COMMAND;
 
     private final CommentSink sink;
     private final PostComments command;
@@ -56,6 +57,16 @@ final class ReviewPostLadder {
             }
         }
         throw new IllegalStateException("review post attempts exhausted for " + command.reviewId());
+    }
+
+    /** {@code found}, a review the last submission left on the forge although its post was not confirmed. */
+    NativeReviewPost.Posted recovered(PostedReview found) {
+        return new NativeReviewPost.Posted(found, bodyOnly);
+    }
+
+    /** Whether {@code found} has a thread for each comment of the last submission. */
+    boolean hasEveryThread(PostedReview found) {
+        return comments.stream().allMatch(comment -> found.inlineThreads().containsKey(comment.anchor().anchorKey()));
     }
 
     private void stepDownToComment(CommentSink.ReviewVerdictRefused refusal) {

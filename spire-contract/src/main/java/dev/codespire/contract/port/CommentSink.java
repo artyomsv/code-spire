@@ -9,6 +9,7 @@ import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.contract.scm.VerdictLabel;
 
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -20,6 +21,13 @@ import java.util.Optional;
  * — and anything further an API needs — stays inside the adapter. See SCM-MAPPING.md.
  */
 public interface CommentSink {
+
+    /**
+     * How long an adapter may wait for the answer to {@link #postReview}, longer than for a read: a forge can save every
+     * inline comment before it answers, and a review with 56 of them outlasted a read's 10 seconds
+     * (artyomsv/code-spire#727). The review worker's ack budget counts it once for each post a command may make.
+     */
+    Duration REVIEW_POST_TIMEOUT = Duration.ofSeconds(60);
 
     ScmType type();
 

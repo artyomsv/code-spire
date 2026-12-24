@@ -11,10 +11,13 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
 import dev.codespire.contract.scm.Side;
+import dev.codespire.http.usage.ForgeApiMeter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +35,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -251,13 +255,52 @@ class GitHubReviewSinkTest {
         assertTrue(sink.findReview(REPO, 42, HEAD, new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())).isEmpty());
     }
 
-    @Test
-    void findReviewIsEmptyWhenTheBotLoginIsUnknown() {
-        GitHubCommentSink anonymous = new GitHubCommentSink(new GitHubClient(
+    private GitHubCommentSink sinkWithoutALogin() {
+        return new GitHubCommentSink(new GitHubClient(
                 new GitHubConfig(server.baseUrl(), "TEST-token-do-not-print", "unused"), new ObjectMapper()));
-        server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(503)));
-        assertTrue(anonymous.findReview(REPO, 42, HEAD, new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())).isEmpty(),
+    }
+
+    @Test
+    void findReviewIsEmptyWhenTheTokenMayNotReadItsLogin() {
+        server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(403)));
+        assertTrue(sinkWithoutALogin().findReview(REPO, 42, HEAD, new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())).isEmpty(),
                 "an unknown login cannot identify the bot's review; the caller posts");
+    }
+
+    /** A failed look-up of the login is a failed read: read as "no review", it would post a second one. */
+    @Test
+    void aFailedLoginLookUpIsNotReadAsNoReview() {
+        server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(503)));
+        assertThrows(GitHubApiException.class, () -> sinkWithoutALogin().findReview(REPO, 42, HEAD,
+                new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())));
+    }
+
+    /** The post has its own limit (artyomsv/code-spire#727): GitHub saves every inline comment before it answers. */
+    @Test
+    void thePostOfAReviewMayTakeLongerThanARead() {
+        assertEquals(CommentSink.REVIEW_POST_TIMEOUT, GitHubClient.Limits.DEFAULT.reviewPost());
+        assertTrue(CommentSink.REVIEW_POST_TIMEOUT.compareTo(GitHubClient.Limits.DEFAULT.request()) > 0);
+        GitHubCommentSink hurried = new GitHubCommentSink(new GitHubClient(
+                new GitHubConfig(server.baseUrl(), "TEST-token-do-not-print", "unused"), new ObjectMapper(),
+                ForgeApiMeter.NONE, new GitHubClient.Limits(Duration.ofSeconds(1), Duration.ofSeconds(30))), "TEST-bot");
+        ReviewSubmission bodyOnly = new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of());
+        server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(okJson("{\"id\":507}").withFixedDelay(2_500)));
+        server.stubFor(get(urlEqualTo(REVIEWS + "?per_page=100&page=1")).willReturn(okJson("[]").withFixedDelay(2_500)));
+
+        assertEquals("507", hurried.postReview(REPO, 42, HEAD, bodyOnly).orElseThrow().reviewRef());
+        assertThrows(UncheckedIOException.class, () -> hurried.findReview(REPO, 42, HEAD, bodyOnly),
+                "a read keeps the short limit");
+    }
+
+    /** The review is on GitHub: its failure must say so (2xx), and stay as retryable as the read that failed. */
+    @Test
+    void aFailedReadBackOfACreatedReviewSaysTheReviewWasCreated() {
+        stubCreated(508);
+        server.stubFor(get(urlEqualTo(PR_COMMENTS + "?per_page=100&page=1")).willReturn(aResponse().withStatus(502)));
+        GitHubApiException failure = assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD,
+                new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of(single("src/A.java", 12)))));
+        assertEquals(200, failure.status());
+        assertEquals(502, assertInstanceOf(GitHubApiException.class, failure.getCause()).status());
     }
 
     @Test
