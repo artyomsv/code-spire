@@ -91,7 +91,7 @@ public class ReviewRetryScheduler {
         ReviewState state = lifecycle.currentState(id);
         if (!state.isReviewing() || !due.commit().equals(state.currentCommit())) {
             if (due.postState() != null && state.status() != ReviewState.Status.FAILED) {
-                posts.done(run);
+                posts.discard(run);
             }
             return;
         }

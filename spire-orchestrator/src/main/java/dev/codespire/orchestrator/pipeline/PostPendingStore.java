@@ -58,6 +58,20 @@ public class PostPendingStore {
                 """, ps -> {});
     }
 
+    /** A stale scheduler claim can retire its own payload, never project a successful delivery. */
+    void discard(PostRun run) {
+        update(run, """
+                WITH ended AS (
+                    UPDATE review_status SET post_state = NULL, retry_at = NULL,
+                           post_wait_reason = NULL, post_resume_at = NULL
+                     WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
+                    RETURNING review_id, commit_sha, run_token
+                )
+                DELETE FROM review_post_pending p USING ended e
+                 WHERE (p.review_id, p.commit_sha, p.run_token) = (e.review_id, e.commit_sha, e.run_token)
+                """, ps -> {});
+    }
+
     /** A completed run keeps its marker until superseded, even after the sensitive payload is retired. */
     void done(PostRun run) {
         update(run, """

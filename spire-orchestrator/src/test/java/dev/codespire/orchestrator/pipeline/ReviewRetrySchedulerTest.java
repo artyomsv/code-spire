@@ -217,7 +217,7 @@ class ReviewRetrySchedulerTest {
             @Override void underLock(String id, Runnable work) { work.run(); }
             @Override boolean current(RetryClaim due) { return token.equals(due.token()); }
             @Override void dispatched(PostRun run) { assertEquals(RUN_TOKEN, run.token()); }
-            @Override void done(PostRun run) { released.add(run.reviewId()); }
+            @Override void discard(PostRun run) { released.add(run.reviewId()); }
 
             @Override
             Optional<ActionCommand.PostComments> heldFor(PostRun run) {

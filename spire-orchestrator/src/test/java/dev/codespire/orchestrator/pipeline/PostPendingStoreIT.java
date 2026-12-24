@@ -202,6 +202,20 @@ class PostPendingStoreIT {
         }
     }
 
+    @Test
+    void retiringAStoppedRunCannotProjectCompletionOrDeleteAnotherRun() throws Exception {
+        var post = start(fixtureId);
+        assertTrue(store.hold(post));
+        var run = PostRun.of(post);
+        store.discard(new PostRun(fixtureId, COMMIT, "TEST-older"));
+        assertTrue(store.heldFor(run).isPresent());
+        projection.updateStatus(fixtureId, "cancelled");
+        store.discard(run);
+        assertEquals("cancelled", status());
+        assertTrue(store.heldFor(run).isEmpty());
+        assertEquals(0, completions());
+    }
+
     private String status() throws Exception {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("SELECT status FROM review_status WHERE review_id = ?")) {
