@@ -16,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -41,7 +42,8 @@ import org.jboss.logging.Logger;
  *
  * <p>The reads are part of the scan's request budget (artyomsv/code-spire#638), and the scan leaves room for one round of them.
  * One long label history can still use that room, and a long pass may not end for many windows. So a round that had no room, or
- * whose pass did not end normally, goes before the scan in the next window. There are no reads while the source waits or its
+ * whose pass did not end normally, goes before a scan when a new window begins, or when the last round is a window's length
+ * ago: a window can also begin in the middle of a scan, and then no scan sees its start. There are no reads while the source waits or its
  * account runs low, and a rate limit makes the next pass wait for its reset.
  */
 @ApplicationScoped
@@ -70,6 +72,8 @@ class WorkTitleRecheck {
      * because nothing tells then which tickets that pass returned.
      */
     private final Map<UUID, Timestamp> lastRound = new ConcurrentHashMap<>();
+    /** From when each source waits for a round: the end of the last one, or the first scan after a start. By the database's clock. */
+    final Map<UUID, Timestamp> waitsSince = new ConcurrentHashMap<>();
     /** The sources whose last round had no room. */
     private final Set<UUID> skipped = ConcurrentHashMap.newKeySet();
 
@@ -90,18 +94,26 @@ class WorkTitleRecheck {
     }
 
     /**
-     * Called before each scan that may send requests, when nothing of a new window is spent yet. Never fails the scan.
+     * Called before each scan that may send requests. Never fails the scan.
      *
      * @return whether a round was due, so the caller asks again whether the source waits
      */
     boolean beforeScan(UUID sourceId) {
         try {
-            if (!waits.startsWindow(sourceId) || !skipped.contains(sourceId) && passEnded(sourceId)) return false;
+            boolean overdue = isOverdue(sourceId);
+            if (!skipped.contains(sourceId) && passEnded(sourceId)) return false;
+            if (!overdue && !waits.startsWindow(sourceId)) return false;
             round(sourceId);
         } catch (SQLException | RuntimeException failure) {
             LOG.warnf(failure, "Ticket titles of work source %s were not checked", sourceId);
         }
         return true;
+    }
+
+    private boolean isOverdue(UUID sourceId) throws SQLException {
+        Timestamp now = databaseTime();
+        Timestamp since = waitsSince.putIfAbsent(sourceId, now);
+        return since != null && !now.toInstant().isBefore(since.toInstant().plus(WorkScanWaits.BUDGET_WINDOW_MINUTES, ChronoUnit.MINUTES));
     }
 
     private void round(UUID sourceId) throws SQLException {
@@ -115,7 +127,9 @@ class WorkTitleRecheck {
         }
         if (!line.isEmpty()) readAgain(source, line);
         if (Thread.currentThread().isInterrupted()) return;
-        lastRound.put(sourceId, databaseTime());
+        Timestamp ended = databaseTime();
+        lastRound.put(sourceId, ended);
+        waitsSince.put(sourceId, ended);
         skipped.remove(sourceId);
     }
 

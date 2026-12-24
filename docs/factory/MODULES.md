@@ -327,7 +327,7 @@ not change and no list names it, a full list included when the ticket is closed 
 moves the item on through the same transition as a recheck (`WorkScanRecovery`). Such a ticket gets one try per pass and holds
 neither the time nor the health: it may be gone for good. A pass that ended normally then checks the titles of 3 tickets that it did not
 return (`WorkTitleRecheck`), inside the same request budget. A round
-that had no room, or whose pass is still open or failed, goes before the scan in the next window. Outside the scan, a label audit that did not answer is a tracker that did
+that had no room, or whose pass is still open or failed, goes before a scan when a new window begins or the last round is five minutes ago. Outside the scan, a label audit that did not answer is a tracker that did
 not answer: nothing is decided from it. An audit longer than one read takes is `label_audit_too_long` and is not read again.
 
 **A scan waits** (`WorkScanWaits`) when its source has sent 95 requests in five minutes (94 for Jira; the budget is 100, and the rest is for the title checks), when the account's

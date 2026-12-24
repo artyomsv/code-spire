@@ -33,7 +33,7 @@ repository or project (401, 404, a 403 that is no rate limit, or a 410 of a tick
 not served either while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the NULL title of a closed
 ticket until a label delivery observes the ticket or it is opened again.
 `work_item.title_checked_at` (V172) is when a scan's list or a read of the ticket last answered for the title, or when its last check failed for another
-reason than access. After each scan pass `WorkTitleRecheck` reads the 3 shown titles with the oldest time that the pass did not return, or it does so at the start of the next window of the scan's request budget. It is in the clear and sends no notice.
+reason than access. After each scan pass `WorkTitleRecheck` reads the 3 shown titles with the oldest time that the pass did not return, or it does so before a scan when a new window of the scan's request budget begins or the last check is 5 minutes ago. It is in the clear and sends no notice.
 
 V65–V71 add staged source pages and recoverable tracker effects, clamp and gate projections,
 phase attempts and reservations, prepared artifact references, run dispatch/result inboxes and

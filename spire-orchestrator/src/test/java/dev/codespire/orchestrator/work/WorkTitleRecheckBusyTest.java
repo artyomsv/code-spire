@@ -2,11 +2,16 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.worksource.WorkSourceType;
+import io.quarkus.arc.ClientProxy;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,6 +22,9 @@ class WorkTitleRecheckBusyTest extends WorkScanFixture {
     /** Three requests each, so a pass over them needs more than two windows. */
     private static final int BUSY_TICKETS = 70;
     private static final int MOST_SCANS = 20;
+    private static final Duration OVER_A_WINDOW = Duration.ofMinutes(6);
+
+    @Inject WorkTitleRecheck recheck;
 
     @Test
     void aScanThatSpendsItsFullShareInEveryWindowStillChecksTheOtherTicketsInTurn() throws Exception {
@@ -35,6 +43,46 @@ class WorkTitleRecheckBusyTest extends WorkScanFixture {
         checked.addAll(checkedInOneWindow(quiet));
 
         assertEquals(Set.copyOf(quiet), checked);
+    }
+
+    /** The scan before began in the old window and the scan after begins in the new one, so neither sees a window start. */
+    @Test
+    void aWindowThatBeginsInsideAScanDoesNotCostTheRound() throws Exception {
+        List<Integer> quiet = IntStream.rangeClosed(11, 13).boxed().toList();
+        lists(tickets(quiet));
+        assertTrue(scanner.scan(source));
+        ObjectNode[] busy = tickets(IntStream.range(0, BUSY_TICKETS).map(number -> 101 + number).boxed().toList());
+        lists(busy);
+        listsChanged(busy);
+        expectFullPass();
+        AtomicBoolean windowEnded = new AtomicBoolean();
+        forge.addMockServiceRequestListener((request, response) -> {
+            if (request.getUrl().equals(path(101)) && windowEnded.compareAndSet(false, true)) aWindowPasses();
+        });
+        forge.resetRequests();
+
+        assertTrue(scanner.scan(source));
+        assertTrue(windowEnded.get());
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_batch IS NOT NULL"
+                + " AND scan_resume_at IS NULL AND scan_spent_since>now()-interval '1 minute'", source), "a new window, and the pass is open");
+        assertEquals(List.of(0, 0, 0), quiet.stream().map(number -> reads(path(number))).toList());
+
+        assertTrue(scanner.scan(source));
+        assertEquals(List.of(1, 1, 1), quiet.stream().map(number -> reads(path(number))).toList());
+        assertTrue(scanner.scan(source));
+        assertEquals(List.of(1, 1, 1), quiet.stream().map(number -> reads(path(number))).toList(), "one round is enough for this window");
+        assertTrue(count("SELECT scan_spent FROM work_source WHERE id=?", source) <= WorkScanWaits.REQUEST_BUDGET);
+    }
+
+    /** The time that a slow tracker takes: the window ends, and the last round is as long ago. */
+    private void aWindowPasses() {
+        try {
+            execute("UPDATE work_source SET scan_spent_since=now()-interval '6 minutes' WHERE id=?", source);
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+        ClientProxy.unwrap(recheck).waitsSince.computeIfPresent(source,
+                (id, since) -> Timestamp.from(since.toInstant().minus(OVER_A_WINDOW)));
     }
 
     @Test
