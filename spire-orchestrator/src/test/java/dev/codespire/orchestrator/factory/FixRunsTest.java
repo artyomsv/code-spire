@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -546,7 +547,7 @@ class FixRunsTest {
     @Test
     void aRunThatWasCancelledBeforeItsStartIsCountedByNeitherCap() {
         insertFailedFixRun("run::TEST-1", REVIEW, FINDING, FactoryRunProjection.DISPATCH_FAILED);
-        projection.apply(cancelled("run::TEST-1"));
+        projection.apply(cancelled("run::TEST-1").withFacts(RunFailureFacts.BEFORE_START));
 
         assertEquals("cancelled", projection.find("run::TEST-1").orElseThrow().status(), "or this proves nothing");
         assertEquals(0, fixRuns.forFinding(REVIEW, FINDING));
@@ -567,7 +568,28 @@ class FixRunsTest {
         assertEquals(2, fixRuns.forReview(REVIEW));
     }
 
-    private static RunResult cancelled(String runId) {
+    /** Its start may be a message that was lost, or its worker is one that does not say it. */
+    @Test
+    void aCancelledRunOfWhichNobodySaysThatItNeverStartedCounts() {
+        insertFixRun("run::TEST-1", REVIEW, FINDING);
+        projection.apply(cancelled("run::TEST-1"));
+
+        assertEquals("cancelled", projection.find("run::TEST-1").orElseThrow().status(), "or this proves nothing");
+        assertEquals(1, fixRuns.forFinding(REVIEW, FINDING));
+        assertEquals(1, fixRuns.forReview(REVIEW));
+    }
+
+    /** Another end before the start is no cancel, and is counted as it was. */
+    @Test
+    void aRunThatFailedBeforeItsStartCounts() {
+        insertFixRun("run::TEST-1", REVIEW, FINDING);
+        projection.apply(new RunResult.RunFailed("run::TEST-1", "WORKER_FAILED", "TEST lease", false, null, List.of())
+                .withFacts(RunFailureFacts.BEFORE_START));
+
+        assertEquals(1, fixRuns.forFinding(REVIEW, FINDING));
+    }
+
+    private static RunResult.RunFailed cancelled(String runId) {
         return new RunResult.RunFailed(runId, "CANCELLED", "TEST cancelled", false, null, List.of());
     }
 

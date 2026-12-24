@@ -13,8 +13,11 @@ package dev.codespire.contract.event;
  * @param sessionId the harness's own name for the session
  * @param requestId the vendor's id of the run's last model call
  * @param pushed    whether a commit of this run reached the forge; null when it is not known
+ * @param beforeStart true when the worker refused the run before it made anything for it, so nothing can have been spent;
+ *                  null when nobody said so, as an older worker, which is not the same as a run that began
  */
-public record RunFailureFacts(String code, String message, String sessionId, String requestId, Boolean pushed) {
+public record RunFailureFacts(String code, String message, String sessionId, String requestId, Boolean pushed,
+                              Boolean beforeStart) {
 
     public static final int MAX_CODE_CHARS = 120;
 
@@ -25,7 +28,15 @@ public record RunFailureFacts(String code, String message, String sessionId, Str
 
     public static final RunFailureFacts NONE = new RunFailureFacts(null, null, null, null, null);
 
+    /** Of a run that was refused before anything was made for it. */
+    public static final RunFailureFacts BEFORE_START = new RunFailureFacts(null, null, null, null, null, true);
+
     private static final String CUT = "\u2026";
+
+    /** New facts that do not say whether the run began. */
+    public RunFailureFacts(String code, String message, String sessionId, String requestId, Boolean pushed) {
+        this(code, message, sessionId, requestId, pushed, null);
+    }
 
     public RunFailureFacts {
         code = text(code, MAX_CODE_CHARS);
@@ -41,7 +52,12 @@ public record RunFailureFacts(String code, String message, String sessionId, Str
 
     /** Rebuild carrying whether a commit reached the forge, enumerating the components once. */
     public RunFailureFacts withPushed(Boolean reached) {
-        return new RunFailureFacts(code, message, sessionId, requestId, reached);
+        return new RunFailureFacts(code, message, sessionId, requestId, reached, beforeStart);
+    }
+
+    /** Not a getter by its name, or the wire would carry it. */
+    public boolean saysBeforeStart() {
+        return Boolean.TRUE.equals(beforeStart);
     }
 
     private static String text(String value, int max) {

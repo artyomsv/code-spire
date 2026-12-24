@@ -667,6 +667,7 @@ class RunDispatcherTest {
         RunResult.RunFailed reported = (RunResult.RunFailed) results.sent.getLast();
         assertEquals(RunFailureCause.CANCELLED, RunFailureCause.of(reported.cause()));
         assertFalse(reported.retryable(), "a run somebody stopped must not be retried on its own");
+        assertFalse(dev.codespire.contract.event.RunFailureFacts.orNone(reported.facts()).saysBeforeStart(), "it may have spent");
     }
 
     @Test
@@ -724,6 +725,7 @@ class RunDispatcherTest {
         RunResult.RunFailed reported = (RunResult.RunFailed) results.sent.getLast();
         assertEquals(RunFailureCause.CANCELLED.name(), reported.cause(),
                 "an operator who stopped a run must not be told it broke");
+        assertEquals(dev.codespire.contract.event.RunFailureFacts.BEFORE_START, reported.facts(), "or it counts for the caps of /fix");
     }
 
     /**

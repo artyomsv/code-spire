@@ -65,12 +65,13 @@ public class FixRuns {
      *
      * <p>A run that was cancelled before a worker started it did not happen either. A {@code /fix}
      * that a review fix withdrew ends so: the worker refuses its command, and that result replaces
-     * the failed dispatch on the row. A run that did start has its unit on the row, also when its
-     * start is told after its end.
+     * the failed dispatch on the row. Only the worker's own word is taken for it, never a missing
+     * start: the start is a message of its own, and it can be lost for a run that did spend. So a
+     * run that an older worker cancelled counts.
      */
     private static final String THAT_HAPPENED = """
                    AND NOT (status = 'failed' AND failure_cause = 'DISPATCH_FAILED')
-                   AND NOT (status = 'cancelled' AND agent_started_at IS NULL AND unit_id IS NULL)
+                   AND NOT cancelled_before_start
                 """;
 
     private static final String COUNT_FOR_FINDING = """

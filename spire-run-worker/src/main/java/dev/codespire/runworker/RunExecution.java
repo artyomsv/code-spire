@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
@@ -101,8 +102,9 @@ final class RunExecution {
         return false;
     }
 
+    /** Nothing was made for the run, and only the result can say so: its start is a message that can be lost. */
     private boolean refuse(RunCommand.ExecuteRun execute, RunFailureCause cause, String detail) {
-        results.emit(lane.failures().of(execute, cause.name(), detail));
+        results.emit(lane.failures().of(execute, cause.name(), detail).withFacts(RunFailureFacts.BEFORE_START));
         return true;
     }
 
