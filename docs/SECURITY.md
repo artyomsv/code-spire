@@ -96,6 +96,9 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
 - A viewer therefore sees the reviews list and any review's detail, timeline, threads and assembled
   context, plus the attention panel — and no configuration screen at all. The dashboard hides what it
   cannot use, but the refusal is the API's: hiding is a courtesy, `@RolesAllowed` is the control.
+- A viewer also sees the work items with their stored ticket titles (V172, ADR-043). A title is hidden while the tracker refuses the
+  bot's account, but a ticket that the tracker only leaves out of its list, for example a GitLab issue made confidential, keeps its
+  title until a read of that ticket is refused (`docs/UNVERIFIED.md`, "Ticket titles on work items").
 - **The dashboard grants nothing by default.** Every privileged control is gated on a role the session
   is known to hold, so the shell opens with nothing administrative offered and adds it once `/api/me`
   answers — never the reverse. `hasRole(null, …)` is `false`, and guarded routes have a third state

@@ -11,6 +11,6 @@ refs: artyomsv/code-spire#643
   still shows the title. The items of a source that is switched off show the number until it is switched on
   and scanned.
 - When a source gets another account, or its account a new token, its items show their number until the ticket has been read again.
-- When the tracker refuses the account a ticket or its whole repository, those titles are hidden until it can be read again. They are also
-  hidden while the source, its repository or its account is switched off.
+- When the tracker refuses the account a ticket or its whole repository, or GitHub Issues are switched off there, those titles are
+  hidden until it can be read again. They are also hidden while the source, its repository or its account is switched off.
 - The text and the comments of a ticket are still not stored.

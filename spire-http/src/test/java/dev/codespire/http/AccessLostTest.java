@@ -37,13 +37,13 @@ class AccessLostTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {401, 403, 404})
+    @ValueSource(ints = {401, 403, 404, 410})
     void aRefusalIsMarked(int status) {
         assertTrue(AccessLost.causedBy(failureOf(aResponse().withStatus(status))));
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {400, 410, 429, 500, 502, 503})
+    @ValueSource(ints = {400, 429, 500, 502, 503})
     void anotherFailureIsNot(int status) {
         assertFalse(AccessLost.causedBy(failureOf(aResponse().withStatus(status))));
     }

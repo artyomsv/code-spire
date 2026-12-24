@@ -32,7 +32,7 @@ class GitLabAccessLostTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"401,true", "403,true", "404,true", "429,false", "503,false"})
+    @CsvSource({"401,true", "403,true", "404,true", "410,true", "429,false", "503,false"})
     void everyReadSaysWhetherAccessIsLost(int status, boolean lost) {
         api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(status)));
         api.stubFor(get(urlEqualTo(PROJECT)).willReturn(okJson("{\"id\":10001,\"path_with_namespace\":\"TEST-group/TEST-repo\",\"web_url\":\""

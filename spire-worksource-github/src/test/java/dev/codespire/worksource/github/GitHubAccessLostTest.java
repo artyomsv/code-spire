@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** The adapter's fixed reasons keep whether the forge refused access or only failed. */
 class GitHubAccessLostTest extends GitHubWorkSourceFixture {
     @ParameterizedTest
-    @CsvSource({"401,true", "403,true", "404,true", "410,false", "429,false", "503,false"})
+    @CsvSource({"401,true", "403,true", "404,true", "410,true", "429,false", "503,false"})
     void everyReadSaysWhetherAccessIsLost(int status, boolean lost) {
         api.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(status)));
         api.stubFor(get(urlEqualTo(listing(1))).willReturn(aResponse().withStatus(status)));

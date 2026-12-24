@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
+import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.provider.ProviderInput;
 import dev.codespire.worksource.WorkSource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -53,6 +54,26 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         assertArrayEquals(stored, ciphertext(), "it was hidden, not deleted");
     }
 
+    /** GitHub still answers for the repository, and 410 for its issues. */
+    @Test
+    void issuesThatAreSwitchedOffHideTheTitlesAndKeepTheItem() throws Exception {
+        ObjectNode idle = discoverIdle();
+        WorkItemEvent before = store.load(itemId);
+        StubMapping refusal = answer(listing(), aResponse().withStatus(410));
+
+        assertFalse(scanner.scan(source));
+
+        assertNull(title());
+        assertEquals(before, store.load(itemId));
+        given().get("/api/work-items?repo=" + repository).then().statusCode(200)
+                .body("items.id", equalTo(List.of(itemId))).body("items[0].title", nullValue());
+
+        forge.removeStub(refusal);
+        scan(idle);
+
+        assertEquals(TITLE, title());
+    }
+
     /** A finished GitHub ticket is not in the list, and no scan reads it again. */
     @Test
     void aFinishedTicketShowsItsTitleAgainWhenTheListCanBeRead() throws Exception {
@@ -69,14 +90,15 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
     }
 
     /** The item's own page reads the ticket. It hides that ticket alone. */
-    @Test
-    void aRefusedTicketHidesItsOwnTitleUntilItIsReadAgain() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {404, 410})
+    void aRefusedTicketHidesItsOwnTitleUntilItIsReadAgain(int status) throws Exception {
         discoverIdle();
         String other = copyItem(itemId);
         try (Connection c = dataSource.getConnection()) {
             titles.refresh(c, Map.of(other, seen("TEST-other-title", 0)));
         }
-        StubMapping refusal = answer(path, aResponse().withStatus(404));
+        StubMapping refusal = answer(path, aResponse().withStatus(status));
 
         given().get("/api/work-items/" + itemId + "/tracker").then().statusCode(503);
 

@@ -175,13 +175,18 @@ decrypted, a row that another transaction holds, a page that is stored after a n
 - **Closed tickets.** On GitHub the scan lists open tickets only. So scans leave the item of a closed ticket as it is, with its number or
   its last title, until a label delivery refreshes it or the ticket is opened again.
 - **Access that is taken away in the tracker.** A title is hidden when the source gets another account, or its account another bot or a new
-  token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, or a 403 that is no rate limit (`WorkTitleAccessTest`, with a
+  token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, 410, or a 403 that is no rate limit (`WorkTitleAccessTest`, with a
   stand-in for GitHub; `GitLabAccessLostTest` and `JiraAccessLostTest` hold only that those adapters report it). What is not seen is access that is
   taken away while nothing reads the tracker:
   - until the next scan of the source, about 5 minutes, the last titles stay;
   - one GitHub ticket that alone becomes unreadable, for example a deleted one, keeps its title until something reads it. The scan reads neither
     a finished ticket nor an idle one by itself; the item's own page does;
-  - a ticket that a list only leaves out, for example a GitLab issue made confidential, gives no refusal, so its title stays.
+  - a ticket that a list only leaves out gives no refusal, so its title stays. This is an accepted limit. The case: a GitLab issue is made
+    confidential and the bot's role may not read it. The project and its list still answer 200, and the list no longer names the issue.
+    The scan does not compare its list with the stored items. On GitHub a closed ticket is left out too, so there a missing one says nothing about
+    access. The lists of GitLab and Jira cover the whole project, so there it does say something, and the scan does not use it. To read every stored
+    ticket again would cost at least one tracker request for each item in each pass. The next read of that ticket that is refused hides its title,
+    for example when somebody opens the item's page.
 - **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
   do not observe closed tickets, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is

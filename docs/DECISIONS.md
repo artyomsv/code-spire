@@ -1517,7 +1517,7 @@ forge for the title of every row on every visit, and a read that was slow or fai
   again. The check is made at each read, so changing an account locks no item. An edit that keeps the token keeps the titles, and a source that
   returns to an account whose token did not change shows what that same token saw.
 - **It is not shown where the live read would be refused.** While the source, its repository or its account is switched off, the title counts as
-  none. When the tracker itself answers 401, 404, or a 403 that is no rate limit, the titles that this read covers are hidden: all of the source for
+  none. When the tracker itself answers 401, 404, 410 (GitHub, when Issues are switched off), or a 403 that is no rate limit, the titles that this read covers are hidden: all of the source for
   its repository, project or ticket list, one for a ticket. `WorkTitleAccess` sees this around the one client that every tracker read uses, and a later successful
   read of the same thing shows them again. A rate limit, a timeout and a server fault hide nothing, because they say nothing about access. The
   label audit alone hides nothing: the ticket is always read again right after it, and that answer decides.
