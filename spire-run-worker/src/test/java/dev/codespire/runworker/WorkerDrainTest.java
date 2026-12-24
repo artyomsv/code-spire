@@ -50,6 +50,20 @@ class WorkerDrainTest extends WorkerDrainCase {
         assertEquals(2, done.size(), "each later look only waits: " + done);
     }
 
+    /** It ends with the broker's answer, or with the time of whoever asked: {@link DrainScriptTest} has that one. */
+    @Test
+    void itDoesNotEndBeforeEachAnswerIsSent() throws IOException {
+        hand.owe("TEST-run");
+        DrainRequestFiles asked = ask();
+
+        drain.look();
+        assertFalse(asked.isAnswered(), "the broker has not taken the end of TEST-run");
+
+        hand.paid("TEST-run");
+        drain.look();
+        assertEquals(WorkerDrain.DRAINED, asked.answer());
+    }
+
     @Test
     void anIdleWorkerIsDrainedAtTheFirstLook() throws IOException {
         DrainRequestFiles asked = ask();

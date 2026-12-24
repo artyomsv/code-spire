@@ -237,10 +237,8 @@ public class WorkRunStore {
         List<RunResult> results = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
-                WHERE (ready_result IS NOT NULL AND ready_sent_at IS NULL)
-                   OR (final_result IS NOT NULL AND final_sent_at IS NULL)
-                ORDER BY updated_at LIMIT 20
-                """); ResultSet rows = ps.executeQuery()) {
+                WHERE %s ORDER BY updated_at LIMIT 20
+                """.formatted(HeldBuildRows.UNSENT)); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");
                 if (rows.getTimestamp("ready_sent_at") == null && rows.getBytes("ready_result") != null)
@@ -250,6 +248,10 @@ public class WorkRunStore {
             }
         } catch (SQLException e) { throw database(e); }
         return List.copyOf(results);
+    }
+
+    boolean isUnsent(String runId) {
+        try (Connection c = dataSource.getConnection()) { return HeldBuildRows.isUnsent(c, runId); } catch (SQLException e) { throw database(e); }
     }
 
     public void acknowledged(RunResult result) {

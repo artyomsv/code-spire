@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -10,9 +11,96 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 
-/** A publication that a dead worker left comes with no command, so its recovery itself must hold a drain open. */
+/** What holds a drain open besides a command: a recovery, and an answer that the broker has not taken. */
 @QuarkusTest
 class DrainDuringRecoveryTest extends HeldBuildCase {
+
+    /** Whether the broker takes the answers of {@link #published}. */
+    private boolean isBrokerThere;
+
+    /** A build of which this worker pushes the commits, while the broker takes no answer. */
+    private RunCommand.ExecuteWorkRun published() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        runs.acknowledged(HeldBuildFixture.ready(held)); // Long ago, or nobody would have given a permit for it.
+        fixture.builds.results = new RunResultReporter() {
+            @Override
+            public boolean report(RunResult result) {
+                return isBrokerThere || !result.runId().equals(held.runId());
+            }
+        };
+        fixture.builds.publish(permitOf(held));
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+        return held;
+    }
+
+    private static List<String> unsent(RunCommand.ExecuteWorkRun build) {
+        return List.of(build.runId() + " (its answer is not sent)");
+    }
+
+    /** Else the stop follows, and the orchestrator waits for the next worker to hear of a push that is done. */
+    @Test
+    void aDrainWaitsForAPublicationWhoseAnswerTheBrokerDidNotTake() {
+        RunCommand.ExecuteWorkRun held = published();
+        assertEquals(unsent(held), fixture.builds.hand.names());
+
+        fixture.builds.recover();
+        assertEquals(unsent(held), fixture.builds.hand.names(), "the broker is still away");
+
+        isBrokerThere = true;
+        fixture.builds.recover();
+        assertTrue(fixture.builds.hand.isEmpty(), "a drain would never end");
+    }
+
+    /** The end when the broker stays away for the whole time of the drain: the row keeps the answer, and any worker sends it. */
+    @Test
+    void anAnswerThatAnotherWorkerSentHoldsNoDrainOpen() {
+        RunCommand.ExecuteWorkRun held = published();
+        HeldBuildFixture next = new HeldBuildFixture(runs, verifies, fixture.runtime);
+
+        next.builds.flushResults();
+        assertTrue(next.reported.stream().anyMatch(result -> result instanceof RunResult.RunFinished
+                && result.runId().equals(held.runId())));
+        fixture.builds.flushResults();
+
+        assertTrue(fixture.builds.hand.isEmpty(), "this worker asks a broker that is away for what is sent already");
+    }
+
+    @Test
+    void aPermitThatWentBackHoldsADrainOpenUntilThatIsSent() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        runs.acknowledged(HeldBuildFixture.ready(held));
+        RunCommand.PublishWorkRun permit = permitOf(held);
+        assertTrue(declined.decline(permit));
+        fixture.builds.results = new RunResultReporter() {
+            @Override
+            public boolean report(RunResult result) {
+                return isBrokerThere || !result.runId().equals(held.runId());
+            }
+        };
+        UnsentAnswers answers = new UnsentAnswers(fixture.builds, new ActiveWork<>());
+
+        answers.sendOf(held.runId());
+        assertEquals(unsent(held), fixture.builds.hand.names());
+
+        isBrokerThere = true;
+        answers.sendOf(held.runId());
+        assertTrue(fixture.builds.hand.isEmpty());
+    }
+
+    /** A database that gives no answer says nothing about the broker. */
+    @Test
+    void anAnswerWhoseRowCannotBeReadCountsAsUnsent() {
+        fixture.builds.store = new WorkRunStore() {
+            @Override
+            boolean isUnsent(String runId) {
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+
+        new UnsentAnswers(fixture.builds, new ActiveWork<>()).keep("TEST-run");
+
+        assertEquals(List.of("TEST-run (its answer is not sent)"), fixture.builds.hand.names());
+    }
 
     @Test
     void aDrainWaitsForARecoveryUntilItsAnswerIsSent() {

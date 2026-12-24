@@ -4,7 +4,10 @@ import io.quarkus.runtime.ShutdownEvent;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import org.jboss.logging.Logger;
 
 /**
@@ -21,6 +24,9 @@ public class WorkInHand {
 
     /** One lock for this and the flag: no work can pass the flag and not be counted. */
     private final ActiveWork<String> inHand = new ActiveWork<>();
+
+    /** Runs that ended here and whose answer the broker has not taken ({@link UnsentAnswers}). */
+    private final Set<String> unsent = new TreeSet<>();
 
     private boolean isDraining;
 
@@ -49,6 +55,19 @@ public class WorkInHand {
         inHand.leave(name);
     }
 
+    /** Its answer is not sent. A stop now would leave the orchestrator without it until a next worker sends it. */
+    synchronized void owe(String runId) {
+        unsent.add(runId);
+    }
+
+    synchronized void paid(String runId) {
+        unsent.remove(runId);
+    }
+
+    synchronized Set<String> owed() {
+        return Set.copyOf(unsent);
+    }
+
     /** From here on nothing new is entered. It cannot be taken back. */
     synchronized void drain() {
         isDraining = true;
@@ -59,7 +78,7 @@ public class WorkInHand {
     }
 
     synchronized boolean isEmpty() {
-        return inHand.isEmpty();
+        return inHand.isEmpty() && unsent.isEmpty();
     }
 
     /**
@@ -69,7 +88,7 @@ public class WorkInHand {
      * @return whether nothing was in hand
      */
     synchronized boolean whenEmpty(Runnable answer) {
-        if (!inHand.isEmpty()) {
+        if (!isEmpty()) {
             return false;
         }
         answer.run();
@@ -77,7 +96,9 @@ public class WorkInHand {
     }
 
     synchronized List<String> names() {
-        return inHand.names();
+        List<String> names = new ArrayList<>(inHand.names());
+        unsent.forEach(runId -> names.add(runId + " (its answer is not sent)"));
+        return List.copyOf(names);
     }
 
     /** With or without a drain. Before the runs end, because an ended one is no longer in hand. */

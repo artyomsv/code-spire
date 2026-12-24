@@ -35,6 +35,10 @@ final class HeldBuildRows {
      */
     static final int NOBODY_ENDS_IT = 12;
 
+    /** A result of a row of {@code runworker.work_run} that the broker has not taken. */
+    static final String UNSENT =
+            "(ready_result IS NOT NULL AND ready_sent_at IS NULL OR final_result IS NOT NULL AND final_sent_at IS NULL)";
+
     /** The arm that holds the build of a row of {@code runworker.work_verify}; NULL when no arm does. */
     static final String CHECKED_BUILD_HELD_BY =
             "(SELECT r.held_by FROM runworker.work_run r WHERE r.run_id=work_verify.run_id)";
@@ -99,6 +103,12 @@ final class HeldBuildRows {
     static boolean mayBeChecked(Connection c, String heldRunId) throws SQLException {
         return !exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state<>'ready'", heldRunId)
                 && !hasSuccessor(c, heldRunId);
+    }
+
+    /** Whether something is stored that the broker has not taken: a result of the run, or that a permit for it went back. */
+    static boolean isUnsent(Connection c, String runId) throws SQLException {
+        return exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND " + UNSENT, runId)
+                || exists(c, "SELECT 1 FROM runworker.work_publication_declined WHERE run_id=? AND reported_at IS NULL", runId);
     }
 
     /** Whether the build waits. A run that this database does not know does not. */

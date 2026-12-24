@@ -15,7 +15,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
-import java.util.function.Predicate;
 
 /** Held execution and publisher-only resumption, backed by durable claims and two independent result slots. */
 @ApplicationScoped
@@ -41,6 +40,7 @@ public class WorkRunWorker {
     @Inject WorkInHand hand;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
     private final ActiveWork<String> active=new ActiveWork<>();
+    private final UnsentAnswers answers=new UnsentAnswers(this,active);
     /** Keys a publication's own credential apart from the build's, under the same run id. */
     static final String PUBLICATION_SECRETS=":publication";
 
@@ -58,7 +58,7 @@ public class WorkRunWorker {
         if(!claim.isClaimed())LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
         Optional<RunResult.RunWorkReady> built=claim.isClaimed()?build(command,claim):Optional.empty();
         if(registry.isStopping())return RunExecution.DONE; // A stored result waits for the next worker, and so does its disk.
-        flushResults();
+        try {flushResults();} finally {answers.keep(id);}
         built.ifPresent(new StoredWork(this)::dropNow); // Only now: a removal may take minutes, and the ready must not wait for it.
         return RunExecution.DONE;
     }
@@ -123,7 +123,7 @@ public class WorkRunWorker {
             stored.learn(request.runId(),request.store());
             isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,publication,unit.orElseThrow());
         } finally {active.leave(request.runId());}
-        flush(request.runId()::equals); // Before any removal: the orchestrator waits for the answer only while the permit lives.
+        answers.sendOf(request.runId()); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         if(isClaimed)new HeldPublication(this,publication).cleanUp(request.runId());
     }
 
@@ -149,7 +149,7 @@ public class WorkRunWorker {
             if(registry.isExecuting(id) || !active.enterAlone(id))continue;
             if(!"publishing".equals(held.state())) {settle(held,publication,horizon.orElseThrow());continue;}
             // In hand from the claim to the sent answer, for a drain. Only its own answer: a silent broker holds up each send.
-            hand.during(id,()->{settle(held,publication,horizon.orElseThrow());flush(id::equals);});
+            hand.during(id,()->{settle(held,publication,horizon.orElseThrow());answers.sendOf(id);});
             new HeldPublication(this,publication).cleanUp(id);
         }
         for(var held:store.awaitingRelease()) {
@@ -235,15 +235,7 @@ public class WorkRunWorker {
      * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
-    public void flushResults() {flush(id->true);}
-    private void flush(Predicate<String> chosen) {
-        for(RunResult result:store.pendingResults()) {
-            if(chosen.test(result.runId()) && !active.contains(result.runId()) && results.report(result))store.acknowledged(result);
-        }
-        for(var unanswered:declined.unreported()) {
-            if(chosen.test(unanswered.runId()) && !active.contains(unanswered.runId()) && results.report(unanswered))declined.reported(unanswered);
-        }
-    }
+    public void flushResults() {answers.send(id->true);}
 
     /**
      * Removes a retired build's workspace, then records it removed: a failure leaves the removal owed. The daemon

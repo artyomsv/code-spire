@@ -41,6 +41,7 @@ class WorkRunWorkerBuildLaneTest {
             @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) { return false; }
             @Override public void buildResult(RunResult result) { stored.add(result); }
             @Override public List<RunResult> pendingResults() { return List.of(); }
+            @Override boolean isUnsent(String id) { return false; }
         };
         worker.claims = new RunClaimStore() {
             @Override public boolean taken(String id, String slot) { return false; }
