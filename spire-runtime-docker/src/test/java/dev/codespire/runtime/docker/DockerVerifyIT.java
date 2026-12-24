@@ -83,6 +83,15 @@ class DockerVerifyIT {
         assertEquals(0, run.checks().getFirst().exitCode());
     }
 
+    /** A check builds the repository, as the agent does. Prepare runs this project's own code and keeps the small limit. */
+    @Test void onlyACheckMayHaveTheThreadsOfABuild() {
+        RunHandle held = held("threads", "true");
+        runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> true);
+
+        assertEquals(DockerRunRuntime.AGENT_PIDS_LIMIT, threadLimitOf(held.runId(), "-check-0"));
+        assertEquals(DockerRunRuntime.PIDS_LIMIT, threadLimitOf(held.runId(), "-prepare"));
+    }
+
     @Test void aMissingCheckpointIsReportedFromThePrepareExitCode() {
         RunHandle held = held("missing", "true");
         VerifyRun run = runtime.verifyHeld(held, KEY, verifyWithPrepare(held, "exit 3", "true"), () -> true);
@@ -237,6 +246,11 @@ class DockerVerifyIT {
             Thread.sleep(250);
         }
         fail("no verify check started for " + id);
+    }
+
+    private long threadLimitOf(String id, String nameEnd) {
+        var container = verifyResources(id).stream().filter(found -> found.getNames()[0].endsWith(nameEnd)).findFirst().orElseThrow();
+        return runtime.client().inspectContainerCmd(container.getId()).exec().getHostConfig().getPidsLimit();
     }
 
     private String role(String containerId) {

@@ -122,6 +122,12 @@ public final class DockerRunRuntime implements PublicationRuntime {
     /** A fork bomb in an unconfined container exhausts the HOST pid_max, not just its own. */
     static final long PIDS_LIMIT = 512;
 
+    /**
+     * The same bound for the agent and for the check commands, which build the repository. The kernel counts threads, and
+     * Gradle with its test JVMs met 512 on this repository: "unable to create native thread" (artyomsv/code-spire#634).
+     */
+    static final long AGENT_PIDS_LIMIT = 4096;
+
     /** The one writable path every image has whatever it mounts. */
     static final String TMPFS_MOUNT = "/tmp";
 
@@ -531,7 +537,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .withNanoCPUs(spec.nanoCpus())
                 // Memory and CPU alone do not bound an unconfined agent. A fork bomb exhausts the
                 // host pid_max; a privilege escalation or a raw socket is available by default.
-                .withPidsLimit(PIDS_LIMIT)
+                .withPidsLimit(container == spec.agent() ? AGENT_PIDS_LIMIT : PIDS_LIMIT)
                 .withSecurityOpts(List.of("no-new-privileges"))
                 .withCapDrop(Capability.ALL)
                 // salvage() must be able to read the exit code, and an auto-removed container has

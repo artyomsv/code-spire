@@ -428,7 +428,8 @@ everything else rests on.
 
 Every container of every unit runs with `cap-drop ALL`, `no-new-privileges`,
 a pids limit, and memory and CPU bounds. `SandboxControlsTest` asserts each of them
-reaches all three containers — until it was written, nothing anywhere did.
+reaches all three containers — until it was written, nothing anywhere did. The limit is 512 processes and
+threads; the agent and the check commands have 4096 on Docker, because a Java build needs more than 512.
 
 ### The agent's egress goes through a per-run proxy (Docker arm)
 

@@ -194,7 +194,7 @@ final class DockerVerifyUnits {
         // user of the build removed the attempt between two containers. Not found is "could not be created".
         client.inspectVolumeCmd(DockerRunRuntime.volumeName(spec.runId(), spec.volume())).exec();
         ContainerSpec check = spec.checks().get(index);
-        HostConfig host = hostOf(spec, check).withTmpFs(Map.of(DockerRunRuntime.TMPFS_MOUNT, DockerRunRuntime.TMPFS_OPTIONS + spec.diskBytes()));
+        HostConfig host = hostOf(spec, check).withPidsLimit(DockerRunRuntime.AGENT_PIDS_LIMIT).withTmpFs(Map.of(DockerRunRuntime.TMPFS_MOUNT, DockerRunRuntime.TMPFS_OPTIONS + spec.diskBytes()));
         if (reach.networkMode() != null) host.withNetworkMode(reach.networkMode());
         return createContainer(spec, check, labels, "check-" + index, host);
     }
