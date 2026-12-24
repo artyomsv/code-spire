@@ -30,7 +30,7 @@ final class SlowTracker implements WorkSource {
     @Override
     public Fetch fetch(WorkIssueLocation ignored) {
         meanwhile.run();
-        return refuses ? new Fetch.Unavailable("TEST-refused", true)
+        return refuses ? new Fetch.Unavailable("TEST-refused", true, null)
                 : new Fetch.Found(new WorkTicket(ticket, WorkItemTitleFixture.RENAMED, "TEST-body", "open", Set.of(CONFIDENTIAL),
                 WorkItemTitleFixture.CHANGED.plus(Duration.ofMinutes(5))));
     }
