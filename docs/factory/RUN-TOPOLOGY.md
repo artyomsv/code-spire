@@ -418,7 +418,7 @@ What a worker can still owe when a run is over, and whether the drain waits for 
 | the release of kept work, its disk, its object in the store, and what a dead worker left | does not wait | rows: any worker does it later |
 
 When the broker does not take an answer, that pass ends. In `OwedResults` this answer then goes to the end of the line, and stored answers come in a random order in each pass. So one that is always refused, too large for example, holds no other back. It keeps the drain open
-until the time given to `spire-drain` is over. The script then ends with 1, the operator decides, and a stop names what is left in the log.
+until the time given to `spire-drain` is over. The script then ends with 1. On Docker the operator decides what comes next. On Kubernetes the stop follows at once. A stop names what is left in the log.
 Only a result that can never be sent as it is, too large for example, is replaced by the short `RESULT_UNPUBLISHABLE`. After any other failure the full result is kept.
 
 **A command that waited while no worker took it** is read by the next one, also when the group never saved a place. The worker does not begin a check past its end,

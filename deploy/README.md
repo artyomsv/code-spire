@@ -541,6 +541,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **A message broker that is away keeps the old pod** until `runWorker.drainSeconds` is over: a result that is not sent counts as work. The new worker
   can send a stored one too, and then the old pod ends. When the time is over, the result of a `/fix`, a specification, a plan or a review is lost, because it
   is not stored. No other result is.
+  A result that the broker refuses each time, for example because it is too large, does the same for its own run. It holds no other result back.
 - **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
   older chart nothing drains.
