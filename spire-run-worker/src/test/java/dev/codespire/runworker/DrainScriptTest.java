@@ -46,7 +46,9 @@ class DrainScriptTest {
 
     private static Ended end(Process script) throws Exception {
         boolean hasEnded = script.waitFor(PATIENCE_SECONDS, TimeUnit.SECONDS);
-        script.destroyForcibly();
+        if (!hasEnded) {
+            script.destroyForcibly(); // Not otherwise: on Linux it closes the output, which is read below.
+        }
         assertTrue(hasEnded, "the script did not end");
         return new Ended(script.exitValue(), new String(script.getInputStream().readAllBytes()));
     }

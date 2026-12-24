@@ -24,6 +24,7 @@ class DrainDuringPublicationTest extends DrainCase {
     @Test
     void thePublicationIsMadeAndReportedBeforeTheDrainEnds() throws Exception {
         RunCommand.ExecuteWorkRun waiting = waitingBuild();
+        runs.acknowledged(HeldBuildFixture.ready(waiting)); // Long ago, or nobody would have given a permit for it.
         RunCommand.ExecuteRun fix = fix(); // Keeps the drain open until the permit is there.
         CountDownLatch publishing = new CountDownLatch(1);
         CountDownLatch published = new CountDownLatch(1);
