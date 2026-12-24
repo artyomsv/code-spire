@@ -19,6 +19,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.sql.*;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -62,10 +63,14 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         forge.stubFor(post(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":false}")));
         forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{}")));
     }
-    /** The sweep's clock, for the tests that move time. WorkClock has one method, so this fake covers every path. */
+    /**
+     * The sweep's clock, for the tests that move time. WorkClock has one method, so this fake covers every path. It tells
+     * whole microseconds, as the database keeps them: the PostgreSQL driver rounds the rest up or down, and a stored time
+     * that was rounded up is later than the time it came from, so a bound that is reached exactly reads as not reached.
+     */
     void clockAt(Instant instant) {
         now.set(instant);
-        QuarkusMock.installMockForType(new WorkClock(){@Override public Instant now(){return now.get();}},WorkClock.class);
+        QuarkusMock.installMockForType(new WorkClock(){@Override public Instant now(){return now.get().truncatedTo(ChronoUnit.MICROS);}},WorkClock.class);
     }
 
     // --- an item at an approved land gate, the way the review step reaches land ---

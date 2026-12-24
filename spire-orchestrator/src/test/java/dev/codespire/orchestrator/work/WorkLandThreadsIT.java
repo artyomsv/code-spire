@@ -19,6 +19,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -80,6 +81,8 @@ class WorkLandThreadsIT extends WorkLandFixture {
                 "{\"isResolved\":false,\"path\":\"docs/TEST.md\",\"line\":3,\"opened\":{\"nodes\":[{\"databaseId\":7001,\"url\":\""+LINK
                         +"\",\"author\":{\"databaseId\":"+BOT+"}}]},\"recent\":{\"nodes\":["+recent+"]}}"))));
     }
+    /** Now, with a part of a microsecond that the database rounds up: the tests that reach a bound exactly start here. */
+    static Instant roundedUpWhenStored() {return Instant.now().truncatedTo(ChronoUnit.MICROS).plusNanos(900);}
     void branchRequiresResolvedThreads() {
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/rules/branches/main")).willReturn(okJson(
                 "[{\"type\":\"pull_request\",\"parameters\":{\"required_approving_review_count\":0,\"require_code_owner_review\":false,\"required_review_thread_resolution\":true}}]")));
@@ -163,7 +166,7 @@ class WorkLandThreadsIT extends WorkLandFixture {
         assertNull(landThreads.of(review,HEAD));
     }
     @Test void aFaultHoldsTheMergeBackForAWhileOnly() throws Exception {
-        clockAt(Instant.now());
+        clockAt(roundedUpWhenStored());
         String id=approved();openAt(HEAD,"clean",null);
         forge.stubFor(post(urlPathEqualTo("/graphql")).willReturn(aResponse().withStatus(502)));
         land.drain();
@@ -192,7 +195,7 @@ class WorkLandThreadsIT extends WorkLandFixture {
         assertEquals(0,merges());assertEquals("land_read_failed",effect(id,"reason"));
     }
     @Test void anOutageBeforeItDoesNotShortenTheWaitForTheThreads() throws Exception {
-        clockAt(Instant.now());
+        clockAt(roundedUpWhenStored());
         String id=approved();
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(502)));
         land.drain();assertNotNull(effect(id,"failing_since"));
