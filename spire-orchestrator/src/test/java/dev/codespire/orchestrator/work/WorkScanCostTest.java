@@ -5,6 +5,7 @@ import dev.codespire.http.usage.ForgeApiSources;
 import dev.codespire.orchestrator.provider.ProviderInput;
 import dev.codespire.worksource.WorkPage;
 import dev.codespire.worksource.WorkSource;
+import dev.codespire.worksource.WorkSourceType;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.time.Instant;
@@ -17,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** What a scan sends, and when it stops for its budget or for the limit of the account (artyomsv/code-spire#638). */
 @QuarkusTest
 class WorkScanCostTest extends WorkScanFixture {
+    private static final int SHARE = WorkScanWaits.scanShare(WorkSourceType.GITHUB);
     @Inject WorkScanWaits waits;
 
     @Test
@@ -96,11 +98,11 @@ class WorkScanCostTest extends WorkScanFixture {
 
     private long revision() { return sources.get(source).orElseThrow().version().source(); }
 
-    /** Five requests are left of the budget: the client, the list and one ticket. The rest goes on later, on the same page. */
+    /** Five requests are left of the scan's share: the client, the list and one ticket. The rest goes on later, on the same page. */
     @Test
     void aSpentBudgetPausesTheScanAndTheLastTicketIsStillReached() throws Exception {
         lists(labelled(61), labelled(62), labelled(63));
-        executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?", WorkScanWaits.REQUEST_BUDGET - 5, source);
+        executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?", SHARE - 5, source);
         forge.resetRequests();
 
         assertTrue(scanner.scan(source));
@@ -153,11 +155,11 @@ class WorkScanCostTest extends WorkScanFixture {
         assertNotNull(store.load(id(61)));
     }
 
-    /** Listing the page spends the last of the budget. */
+    /** Listing the page spends the last of the scan's share. */
     @Test
     void aBudgetSpentOnTheListLeavesTheFirstTicketForLater() throws Exception {
         lists(labelled(61));
-        executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?", WorkScanWaits.REQUEST_BUDGET - 2, source);
+        executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?", SHARE - 2, source);
 
         assertTrue(scanner.scan(source));
 

@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.http.usage.ForgeApiSources;
 import dev.codespire.orchestrator.provider.ProviderRegistry;
 import dev.codespire.orchestrator.usage.ForgeApiHeadroom;
+import dev.codespire.worksource.WorkSourceType;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -21,6 +22,9 @@ import javax.sql.DataSource;
  * page and the same ticket: a pass that needs more than one budget still reaches its last ticket. Only the scan stops;
  * the work of the items does not ask here.
  *
+ * <p>The scan stops while a round of {@link WorkTitleRecheck} still fits. Without that a busy source could spend the whole
+ * budget in every window, and a title would stay visible after its access was lost.
+ *
  * <p>Everything is in the source's row, so a restart keeps the budget and the wait. The row names the forge account they
  * were measured for: an account whose credential now belongs to another bot starts without them.
  */
@@ -34,9 +38,14 @@ class WorkScanWaits {
     @Inject ProviderRegistry providers;
     @Inject ForgeApiHeadroom headroom;
 
+    /** What the scan itself may send of the budget. */
+    static int scanShare(WorkSourceType type) {
+        return REQUEST_BUDGET - WorkTitleRecheck.mostRequests(type, WorkTitleRecheck.TICKETS_PER_PASS);
+    }
+
     /** Whether the scan of this source must not send a request now. Asked before each page and each ticket. */
     boolean waits(WorkSourceRegistry.Source source) {
-        if (isPaused(source.id())) return true;
+        if (isPaused(source)) return true;
         Optional<Instant> low = lowUntil(source);
         low.ifPresent(reset -> rateLimited(source, reset));
         return low.isPresent();
@@ -60,31 +69,40 @@ class WorkScanWaits {
         return lowUntil(source).isEmpty();
     }
 
+    /** Whether an earlier window ended and nothing was sent since. False for a source that never sent anything. */
+    boolean startsWindow(UUID source) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM work_source WHERE id=? AND scan_spent_since<=now()-make_interval(mins => ?)")) {
+            ps.setObject(1, source); ps.setInt(2, BUDGET_WINDOW_MINUTES);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
     private Optional<Instant> lowUntil(WorkSourceRegistry.Source source) {
         return providers.resolveById(source.accountId())
                 .flatMap(account -> headroom.lowUntil(ForgeApiSources.scm(account.baseUrl(), account.botAccountId())));
     }
 
-    /** Pauses first when the window's budget is spent, then says whether a pause still runs. */
-    private boolean isPaused(UUID source) {
+    /** Pauses first when the scan's share of the window is spent, then says whether a pause still runs. */
+    private boolean isPaused(WorkSourceRegistry.Source source) {
         try (Connection c = dataSource.getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("""
                     UPDATE work_source s SET scan_resume_at=NULL,scan_spent=0,scan_bot=NULL FROM scm_provider a
                      WHERE s.id=? AND a.id=s.account_id AND s.scan_bot<>a.bot_account_id
                     """)) {
-                ps.setObject(1, source); ps.executeUpdate();
+                ps.setObject(1, source.id()); ps.executeUpdate();
             }
             try (PreparedStatement ps = c.prepareStatement("""
                     UPDATE work_source SET scan_resume_at=scan_spent_since+make_interval(mins => ?),scan_requested=true
                      WHERE id=? AND scan_spent>=? AND scan_spent_since>now()-make_interval(mins => ?)
                        AND (scan_resume_at IS NULL OR scan_resume_at<=now())
                     """)) {
-                ps.setInt(1, BUDGET_WINDOW_MINUTES); ps.setObject(2, source);
-                ps.setInt(3, REQUEST_BUDGET); ps.setInt(4, BUDGET_WINDOW_MINUTES);
+                ps.setInt(1, BUDGET_WINDOW_MINUTES); ps.setObject(2, source.id());
+                ps.setInt(3, scanShare(source.type())); ps.setInt(4, BUDGET_WINDOW_MINUTES);
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = c.prepareStatement("SELECT coalesce(scan_resume_at>now(),false) FROM work_source WHERE id=?")) {
-                ps.setObject(1, source);
+                ps.setObject(1, source.id());
                 try (ResultSet rs = ps.executeQuery()) { return rs.next() && rs.getBoolean(1); }
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

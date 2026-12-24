@@ -63,6 +63,8 @@ public class WorkSourceScanner {
         WorkSourceRegistry.Source source = sources.get(id).orElseThrow();
         if (!source.enabled()) { sources.health(id, "source_unavailable"); return false; }
         if (waits.waits(source)) return false;
+        // Its reads may have met the rate limit, and a stopping server ends here.
+        if (titleRecheck.beforeScan(id) && (Thread.currentThread().isInterrupted() || waits.waits(source))) return false;
         long policyRevision = policies.get(source.repositoryId()).revision();
         boolean scanned = batch.next(source) == null ? scanPage(source, policyRevision) : reconcilePending(source, policyRevision);
         if (scanned) titleRecheck.afterScan(id);

@@ -326,10 +326,11 @@ after it. An item that a failed tracker read stopped is read again on each pass 
 not change and no list names it, a full list included when the ticket is closed (`WorkScanBatch.addStopped`). The good read then
 moves the item on through the same transition as a recheck (`WorkScanRecovery`). Such a ticket gets one try per pass and holds
 neither the time nor the health: it may be gone for good. A pass that ended normally then checks the titles of 3 tickets that it did not
-return (`WorkTitleRecheck`), inside the same request budget. Outside the scan, a label audit that did not answer is a tracker that did
+return (`WorkTitleRecheck`), inside the same request budget. A round
+that had no room, or whose pass is still open or failed, goes before the scan in the next window. Outside the scan, a label audit that did not answer is a tracker that did
 not answer: nothing is decided from it. An audit longer than one read takes is `label_audit_too_long` and is not read again.
 
-**A scan waits** (`WorkScanWaits`) when its source has sent 100 requests in five minutes, when the account's
+**A scan waits** (`WorkScanWaits`) when its source has sent 95 requests in five minutes (94 for Jira; the budget is 100, and the rest is for the title checks), when the account's
 REST count is under the low mark of the bell, and when a read is refused for a rate limit, a read of a stopped item's specification or plan included. The wait is
 in the source's row, with the forge account it was measured for, and the scan goes on at the same page and ticket. Only the
 scan waits; the work of the items does not. At most ten tickets are read per sweep (`WorkScanBatch`). One client serves one

@@ -204,7 +204,8 @@ rename that only the list knows, a rename that only the ticket read knows, no ne
 decrypted, a row that another transaction holds, a page that is stored after a newer read, and a title that cannot be encrypted or written.
 `WorkSourceParityCases`: a scan of each tracker stores the title, and hides it when the list leaves the ticket out and the ticket answers 404.
 `WorkTitleRecheckTest`: tickets that a scan pass did not return are read again, three for each pass, the one checked longest ago first, and none after a
-failed pass, behind a rate limit or without room in the scan's request budget. `WorkItems.list.test.tsx`: the server's title and no tracker read.
+failed pass, behind a rate limit or without room in the scan's request budget. What was left out goes first in the next window of that budget, also
+while a pass is paused or fails. `WorkTitleRecheckBusyTest`: a source that spends its full share in every window still checks its other tickets in turn, within the budget. `WorkItems.list.test.tsx`: the server's title and no tracker read.
 
 **What is open.**
 - **Nothing ran live.** V172 ran on no real database, and no real rename was followed.
@@ -221,19 +222,24 @@ failed pass, behind a rate limit or without room in the scan's request budget. `
     answer 200. After each scan pass that ended normally, `WorkTitleRecheck` reads 3 tickets of the source again that the pass did not return, the
     one checked longest ago first. A refusal hides the title; any other answer sends the ticket to the end of the line.
     **The worst delay** is about the number of shown titles of the source, divided by 3, times the time between two passes, which is about
-    5 minutes: 30 titles give 50 minutes, 1000 give 28 hours. All of them take turns, because a pass that asks for changes does not return the
+    5 minutes: 30 titles give 50 minutes, 1000 give 28 hours. A busy source is not much slower: 30 titles take about an hour, 1000 about 31 hours. Its
+    budget has windows of 5 minutes, the scan starts up to 30 seconds after one ends, and over several windows there is at least one round for each window (the first
+    can come one window later). All of them take turns, because a pass that asks for changes does not return the
     unchanged tickets (artyomsv/code-spire#638). A full pass, every six hours, puts the tickets it lists at the end, so the ones it leaves out are first after it.
     With many listed tickets the delay is therefore at most six hours and the turns of the titles that the full list leaves out: on GitHub each
-    closed ticket, on GitLab and Jira normally very few. Work items that the lists leave out have their turns too. It is longer when a pass has many pages (one page, or ten tickets that need a read, every 30 seconds), when more
-    than ten sources share the scan (one source every 30 seconds), and by one pass after each restart. Opening the item's page checks the ticket at once.
+    closed ticket, on GitLab and Jira normally very few. Work items that the lists leave out have their turns too. A pass with many pages (one page, or ten tickets that need a read, every 30 seconds) has a round in each window too. The delay is longer when more
+    than ten sources share the scan (one source every 30 seconds), by one pass or window after each restart, and by each wait for a rate limit or a low account, up to 65 minutes at a time. A round
+    that ends early checks fewer than 3. Opening the item's page checks the ticket at once.
     **The cost** is 3 requests for each pass and 1 to open the source (2 for Jira): at most about 48 an hour for one source, 60 for Jira. A pass
     in which a ticket is refused asks the list once more. A pass with nothing to read again costs none. The normal counting of forge requests sees them,
-    and they are part of the scan's budget of 100 requests in five minutes (artyomsv/code-spire#638). A pass that leaves no room for the whole round
-    makes none of its reads, and so does an account under the low mark, so a source that spends its budget on every pass checks no title until it is quieter;
+    and they are part of the scan's budget of 100 requests in five minutes (artyomsv/code-spire#638). The scan stops at 95 of them, 94 for
+    Jira, so a whole round still fits. A ticket with a label history of more than one page can use that room; then the round goes first in the next window, before the
+    scan reads anything. So does the round of a pass that is still open or that failed when a window ends. A busy source can have two rounds in one window, which doubles the cost
+    above and stays inside the budget. An account under the low mark has none;
   - a round stops at the first answer that is neither the ticket nor a refusal of it. A rate limit also makes the next pass wait for its reset. So one ticket that always fails, for example one that was transferred to another repository, ends its round early each time its turn comes, and
     its last title stays;
   - **a ticket that the tracker refuses for ever while it is pending in a scan** (deleted after the list named it, before it was read) leaves the pass after
-    three tries, about 30 seconds apart. Until then the pass does not end, so no title is checked. Each try also asks the list once, so a source-wide refusal is still found;
+    three tries, about 30 seconds apart. Until then only the start of a new window checks titles. Each try also asks the list once, so a source-wide refusal is still found;
 - **A refused ticket stays hidden until a read of it, or a list that names it, succeeds.** A closed GitHub ticket that was read while Issues were
   switched off is in no list and has no turn in `WorkTitleRecheck`, so its title comes back when its page is opened or its label changes.
 - **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
@@ -3498,7 +3504,8 @@ after. To close it, compare `forge_api_usage` of one bot account over comparable
   retires the item. Going on by itself after a good read is proven for an item at verify; the other phases use the same transition.
 - **The low mark** uses the last reported count, up to about a minute old, and exists for GitHub only. GitLab and Jira have no
   meter, so their scan stops at the budget or at a refusal. A real rate-limit answer of any of the three was not seen.
-- **The budget** (100 requests in five minutes for each source) is a constant. It is counted per source: several sources on one account add up.
+- **The budget** (100 requests in five minutes for each source) is a constant. The scan stops at 95 (94 for Jira) and leaves the rest for the title checks. It is
+  asked before each ticket, so one ticket with a long label history, at most 22 requests, can pass both numbers. It is counted per source: several sources on one account add up.
 - **What still counts as a failure at a rate limit:** the dispatch of a build, a verify, a land read and a gate answer. A specification or a
   plan, and the copy of a ticket as a task, wait. For a build the item then waits as `tracker_rate_limited` or is stopped, and the scan moves only the first on.
 

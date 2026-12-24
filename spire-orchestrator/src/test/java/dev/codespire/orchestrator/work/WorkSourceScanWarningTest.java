@@ -185,6 +185,7 @@ class WorkSourceScanWarningTest extends WorkFixture {
         subject.titles = titles;
         subject.titleRecheck = new WorkTitleRecheck() {
             @Override void afterScan(UUID id) { /* its reads are WorkTitleRecheckTest's subject */ }
+            @Override boolean beforeScan(UUID id) { return false; }
         };
         subject.waits = waits;
         subject.idle = idle;

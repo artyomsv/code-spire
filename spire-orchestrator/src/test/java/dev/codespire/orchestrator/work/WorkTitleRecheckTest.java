@@ -200,6 +200,68 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
         assertRead(line, 1, 1, 1);
     }
 
+    /** The next window begins with the round, whatever its scan does then. */
+    @Test
+    void aRoundThatHadNoRoomGoesBeforeTheNextScan() throws Exception {
+        discoverIdle();
+        List<String> line = kept(3);
+        checkedAt(itemId, 200);
+        spend(WorkScanWaits.REQUEST_BUDGET - 2 - 4);
+        pass();
+        assertRead(line, 0, 0, 0);
+        expectFullPass();
+        answer(listing(1), aResponse().withStatus(503));
+        forge.resetRequests();
+
+        nextWindow();
+        assertFalse(scanner.scan(source));
+
+        assertRead(line, 1, 1, 1);
+        assertEquals(1 + 3 + 2, spent());
+    }
+
+    /** A source with a ticket that always fails never ends a pass normally, so the end of a pass may not be the only turn. */
+    @Test
+    void aSourceWhosePassesFailStillHasARoundInEachWindow() throws Exception {
+        discoverIdle();
+        List<String> line = kept(4);
+        checkedAt(itemId, 200);
+        answer(listing(1), aResponse().withStatus(503));
+        assertFalse(scanner.scan(source));
+        forge.resetRequests();
+
+        nextWindow();
+        assertFalse(scanner.scan(source));
+        assertRead(line, 1, 1, 1, 0);
+        assertFalse(scanner.scan(source));
+        assertRead(line, 1, 1, 1, 0);
+
+        nextWindow();
+        assertFalse(scanner.scan(source));
+        assertEquals(1, reads(line.get(3)));
+    }
+
+    @Test
+    void aRoundThatIsDueWaitsForTheRateLimitAndMeetsItBeforeTheScan() throws Exception {
+        discoverIdle();
+        List<String> line = kept(3);
+        answer(listing(1), aResponse().withStatus(503));
+        assertFalse(scanner.scan(source));
+        nextWindow();
+        execute("UPDATE work_source SET scan_resume_at=now()+interval '1 hour' WHERE id=?", source);
+        forge.resetRequests();
+
+        assertFalse(scanner.scan(source));
+        assertEquals(List.of(), forge.getAllServeEvents());
+
+        execute("UPDATE work_source SET scan_resume_at=NULL WHERE id=?", source);
+        answer(line.getFirst(), aResponse().withStatus(429));
+        assertFalse(scanner.scan(source));
+        assertRead(line, 1, 0, 0);
+        assertEquals(0, reads(listing(1)), "the scan does not ask an account that was just refused");
+        assertEquals(WorkRateWait.REASON, sources.get(source).orElseThrow().health());
+    }
+
     /** The list of changes names nothing. That is an answer, and it says nothing against any title. */
     @Test
     void aPassForChangesThatNamesNothingHidesNothing() throws Exception {
@@ -218,6 +280,11 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
 
     private void spend(int requests) throws SQLException {
         executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?", requests, source);
+    }
+
+    /** The window of the requests so far is over. */
+    private void nextWindow() throws SQLException {
+        execute("UPDATE work_source SET scan_spent_since=now()-interval '6 minutes' WHERE id=?", source);
     }
 
     private long spent() throws SQLException {

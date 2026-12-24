@@ -616,7 +616,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `ofTickets` (a 410 counts) for a ticket and the list only. A refused `fetch` asks the list once: a pending batch never reads it.
   A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets after each finished scan pass, by
   `title_checked_at`; it may write titles only, and stops at the first answer that is neither the ticket nor a refusal. Its reads are part of the
-  scan's budget (`WorkScanWaits.hasRoomFor`, then `spent` before each request), and a rate limit there pauses the scan.
+  scan's budget (`WorkScanWaits.hasRoomFor`, then `spent` before each request), and a rate limit there pauses the scan. The scan stops at `WorkScanWaits.scanShare`, so a round still fits, and a round that
+  was left out goes first in the next window (`beforeScan`): work that takes from this budget must not be able to starve it.
   Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
 
 - **A run's failure in parts** (artyomsv/code-spire#626, V178; built, not live-proven). `RunFailed.facts` (`RunFailureFacts`) carries the

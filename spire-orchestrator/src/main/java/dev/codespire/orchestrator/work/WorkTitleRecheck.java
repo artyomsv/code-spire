@@ -5,6 +5,7 @@ import dev.codespire.worksource.WorkIssueLocation;
 import dev.codespire.worksource.WorkIssueRef;
 import dev.codespire.worksource.WorkSource;
 import dev.codespire.worksource.WorkSourceException;
+import dev.codespire.worksource.WorkSourceType;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
@@ -37,8 +39,10 @@ import org.jboss.logging.Logger;
  * return the unchanged tickets, so they have a turn too; after a full pass the ones it left out are first again. Only titles
  * are written: no decision and no event.
  *
- * <p>The reads are part of the scan's request budget (artyomsv/code-spire#638). There are none when the budget has no room for a
- * whole round, while the source waits, or when the account runs low, and a rate limit makes the next pass wait for its reset.
+ * <p>The reads are part of the scan's request budget (artyomsv/code-spire#638), and the scan leaves room for one round of them.
+ * One long label history can still use that room, and a long pass may not end for many windows. So a round that had no room, or
+ * whose pass did not end normally, goes before the scan in the next window. There are no reads while the source waits or its
+ * account runs low, and a rate limit makes the next pass wait for its reset.
  */
 @ApplicationScoped
 class WorkTitleRecheck {
@@ -66,6 +70,8 @@ class WorkTitleRecheck {
      * because nothing tells then which tickets that pass returned.
      */
     private final Map<UUID, Timestamp> lastRound = new ConcurrentHashMap<>();
+    /** The sources whose last round had no room. */
+    private final Set<UUID> skipped = ConcurrentHashMap.newKeySet();
 
     private record Kept(String id, WorkIssueLocation issue) {
     }
@@ -77,18 +83,40 @@ class WorkTitleRecheck {
     /** Called after each scan that did not fail; it does something only when that scan ended its pass. Never fails the scan. */
     void afterScan(UUID sourceId) {
         try {
-            if (!passEnded(sourceId)) return;
-            WorkSourceRegistry.Source source = sources.get(sourceId).orElseThrow();
-            Timestamp previous = lastRound.get(sourceId);
-            List<Kept> line = previous == null ? List.of() : line(source, previous);
-            // The round before stays the last one, so a later pass takes the same tickets.
-            if (!line.isEmpty() && !waits.hasRoomFor(source, mostRequests(source, line))) return;
-            if (!line.isEmpty()) readAgain(source, line);
-            if (Thread.currentThread().isInterrupted()) return;
-            lastRound.put(sourceId, databaseTime());
+            if (passEnded(sourceId)) round(sourceId);
         } catch (SQLException | RuntimeException failure) {
             LOG.warnf(failure, "Ticket titles of work source %s were not checked", sourceId);
         }
+    }
+
+    /**
+     * Called before each scan that may send requests, when nothing of a new window is spent yet. Never fails the scan.
+     *
+     * @return whether a round was due, so the caller asks again whether the source waits
+     */
+    boolean beforeScan(UUID sourceId) {
+        try {
+            if (!waits.startsWindow(sourceId) || !skipped.contains(sourceId) && passEnded(sourceId)) return false;
+            round(sourceId);
+        } catch (SQLException | RuntimeException failure) {
+            LOG.warnf(failure, "Ticket titles of work source %s were not checked", sourceId);
+        }
+        return true;
+    }
+
+    private void round(UUID sourceId) throws SQLException {
+        WorkSourceRegistry.Source source = sources.get(sourceId).orElseThrow();
+        Timestamp previous = lastRound.get(sourceId);
+        List<Kept> line = previous == null ? List.of() : line(source, previous);
+        // The round before stays the last one, so the next round takes the same tickets.
+        if (!line.isEmpty() && !waits.hasRoomFor(source, mostRequests(source.type(), line.size()))) {
+            skipped.add(sourceId);
+            return;
+        }
+        if (!line.isEmpty()) readAgain(source, line);
+        if (Thread.currentThread().isInterrupted()) return;
+        lastRound.put(sourceId, databaseTime());
+        skipped.remove(sourceId);
     }
 
     private boolean passEnded(UUID source) throws SQLException {
@@ -126,8 +154,8 @@ class WorkTitleRecheck {
     }
 
     /** A client, each ticket, and the list that {@link WorkTitleAccess} asks for once after a refused ticket. */
-    private static int mostRequests(WorkSourceRegistry.Source source, List<Kept> line) {
-        return source.type().requestsToOpen() + line.size() + 1;
+    static int mostRequests(WorkSourceType type, int tickets) {
+        return type.requestsToOpen() + tickets + 1;
     }
 
     /**

@@ -4720,6 +4720,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A list of changes no longer proves that a title may still be seen** (artyomsv/code-spire#643). The title check counted on a list that names every
     ticket. Its reads now go round all shown titles, they are part of the scan's budget, and there are none while a source waits.
     The GitLab and Jira lists give the title too, because their unchanged tickets are not read any more.
+    A review found that a busy source could spend the whole budget first, so no title was ever checked. The scan now leaves room for a round, and a round
+    that was left out goes first in the next window.
   - **An idle item is left out, not deleted,** and its history decides that nothing happened to it. A row can look untouched
     after a label was removed.
 

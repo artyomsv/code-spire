@@ -24,11 +24,11 @@ tickets without a factory label, then one ticket with it. A read of one ticket i
 - Two of the 4 are the pass, a client and an empty list. The other two check the title of the one item (`WorkTitleRecheck`,
   artyomsv/code-spire#643): a client and one ticket read. With more items a pass that ended normally checks 3 tickets that it did not return, so
   such a pass costs 6 on GitHub, however many items there are, and one more when a ticket is refused, because the list is asked then. The first pass after a
-  start checks none. These reads are part of the budget below, and there are none when it has no room for all of them.
+  start checks none. These reads are part of the budget below. The scan leaves room for one round, and a round that did not fit goes first in the next window.
 - An item that a failed tracker read stopped is read again on each pass until a read answers: three requests, or one when
   its ticket cannot be read. The good read then moves the item on, which also reads its specification and plan when they are tickets. An item whose
   ticket is gone costs its one request on every pass.
-- A source sends at most about 100 scan requests in five minutes, and the scan stops while the account is under the low mark of the
+- A source sends at most about 100 scan requests in five minutes, 5 of them (6 for Jira) kept for the title checks, and the scan stops while the account is under the low mark of the
   bell (`spire.forge-api-usage.low-percent`). It goes on at the same ticket.
 
 `WorkItemIntakeIT.requestBaseline` checks the same per caller: discovery 8 requests (its labelled ticket has two timeline
