@@ -887,9 +887,18 @@ pod has no log. The check that ran at the limit gets no exit code. Tails are the
 listed. Each attempt has its own Secrets, so a late removal of one attempt cannot take the credential of the next. The
 Role may not list Secrets, so a cancel, a park and a release find the attempts by their claims (`VerifySecrets`): an
 attempt's claim is made before its Secrets and deleted after them. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
-hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods; the worker that verifies has the run
-registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
-supported.
+hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods. A watchdog
+does not cancel a build that somebody checks.
+
+**Who owns a check** (artyomsv/code-spire#677). The row of a running check names its worker (`owner_id`) and the worker's last sign of life
+(`owner_seen_at`, renewed with the lease heartbeat, every 30 s). Every 5 s each worker ends the checks that it owns and does not run any more,
+and those whose owner was silent for longer than `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` (600). It first makes itself the owner with one
+conditional update, so of two workers one ends the check. An owner that lost its row makes nothing more and drops its result. A worker that
+stops gives its checks up, and the next pass of any worker ends them. The watchdog takes the lock of the held build, and stops the build only when no worker
+checks or publishes it (`HeldStops`). A claim that comes meanwhile waits.
+
+Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no speed
+yet: the topic has one partition, and nobody ran two of them live.
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim

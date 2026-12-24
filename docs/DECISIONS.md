@@ -413,15 +413,13 @@ this arm.
 - **Rejected:** one pod with a fetch proxy that closes (it needs a proxy pod, and an `emptyDir` over its limit evicts
   the pod); a mirror of the base on the handoff claim (every held build pays for a whole history, and the gate stops
   being a pod that only reads).
-- **Not supported:** two build-lane workers on one run namespace. A sibling's watchdog can cancel a live verify, which
-  deletes its Secret.
+- **Not supported then:** two build-lane workers on one run namespace. Changed on 2026-12-24, below.
 - Design: [the step 5 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md).
 
 **Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** One run worker may have several held
 builds, checks and pushing runs in the run namespace at once (ADR-050, amended the same day). The arm needed no change:
 every object is named for its run, and one build has one user at a time (artyomsv/code-spire#667). The run namespace's
-quota does not grow by itself: raise it before the number of slots, or a run fails `quota_exceeded`. Two build-lane
-workers on one run namespace are still not supported.
+quota does not grow by itself: raise it before the number of slots, or a run fails `quota_exceeded`.
 
 **Amended 2026-12-23 (artyomsv/code-spire#682, a way to the build store).** The gate pod sends a finished build to the build store of
 ADR-053. A store on a public address and port 443 or 80 needs no rule. For another one the chart has
@@ -430,6 +428,16 @@ pod of the same cluster by an address. The rule is on the pods that run trusted 
 the pod that prepares a check. It is never on the unit pod, a web proxy or the checks. The chart and the run worker refuse a block that holds a whole
 private range, or that is loopback or link-local. The gate's `/tmp` limit grew by the size of four of the largest bundles, because a pod over its limit
 is evicted: two for each of its two phases (the proof, whose files go first, and the upload), and two more because a proof can need more.
+
+**Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
+do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
+- **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
+  renews it. A worker ends its own checks, and those of an owner that was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
+  conditional update that makes it the owner. A worker that stops gives its checks up, so the next one ends them at once.
+- **The watchdog asks the database and not its own memory.** It takes the lock of the held build, looks for a user in any worker, and stops the
+  build while it has the lock. A check or a publication that is claimed meanwhile waits for the end of that stop.
+- **Rejected: a table of workers.** A second row about the same process can disagree with the first, and a missing row could mean a dead worker
+  or one that did not write it yet.
 
 ---
 

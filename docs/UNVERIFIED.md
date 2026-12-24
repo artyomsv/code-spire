@@ -579,16 +579,11 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 - **Checks and gates of many builds can meet on one node.** Only a unit's proxy pod prefers a node of its own. On the home
   cluster three units ran on three nodes, and every later pod of all of them on one. What that does under load is not known.
 - **The four faults the proof found are fixed and not live-proven** (artyomsv/code-spire#690, 2026-12-23). No worker with the
-  fixes has run a build outside CI. Six limits stay:
+  fixes has run a build outside CI. Five limits stay:
   - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`. The
     publication of an approved build runs on the control channel's threads and still warns after 60 seconds.
   - An older version cannot read a stored `runtime_quota_full` result, nor load an item that has recorded it, also after a
     retry. That was read in the code, not tried.
-  - The watchdog can still end a check or a publication of a kept build that begins while its stop of that same build runs.
-    The gap is older than these fixes and is one stop call long, once per sweep (5 minutes). A check may then end as "could
-    not run" or as failed with exit code 137, and Retry build repeats it. On Docker a publication may be recorded as
-    failed, also when its push had got through. It was never seen. To close it, every user of a
-    held build would have to wait for the watchdog, with a claim already written.
   - A pod on a lost node that is already being deleted counts as stopped, so the watchdog is silent about it.
   - `runtime_quota_full` names a refusal of the checks' claim, pods or policies. The run page reads a full quota from the
     run's failure detail, by the Kubernetes arm's exact words. A quota that refuses for another reason than "exceeded quota"
@@ -597,6 +592,34 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
     Linux host.
 
 **What would settle it.** A worker restart while three builds run, and three real agents at once.
+
+---
+
+## Two run workers and one held build (2026-12-24, artyomsv/code-spire#677)
+
+**The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no
+speed yet: the topic has one partition, and nobody ran two of them live.
+
+**What tests show.** Two workers that are made by hand, on one real database with a stand-in runtime: `TwoWorkersCheckTest`,
+`TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
+answer of the database is a stand-in.
+
+**What is open.**
+- **Two workers never ran live,** not on Kubernetes and not on Docker, and not with two real processes.
+- **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it removes anything, before it makes anything and
+  at each look at a pod. When it freezes inside the removal of old objects, or between an answer and the next call, it can still
+  remove or make one object of a check that another worker has ended by then. That check ends as "could not run". A check that another worker started
+  on the same build can be hit the same way.
+- **A worker that gives its check up while it stops** does so on an interrupted thread. That was tested with the test application only. When it
+  fails, the check is ended after 10 minutes and not in seconds.
+- **A publication on Docker whose worker was silent for 10 minutes.** Its lease is not marked as preserved, so a sweep can stop the publisher before the
+  recovery takes the publication back. The recovery runs every 5 seconds and the sweep every 5 minutes. A push that got through can then be recorded as failed.
+- **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
+  creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
+- **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
+
+**What would settle it.** Two run workers on one cluster and on one Docker host with several partitions (artyomsv/code-spire#679), a check in one of them
+while the other one sweeps, and a kill of the one that checks.
 
 ---
 
@@ -1236,7 +1259,6 @@ on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, 
   step 4's question.
 - **A large repository.** The whole history is cloned within `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s; Docker allows 15 minutes)
   into a 2 GiB volume. The limit of either has not been met.
-- **Two Docker run workers** still end each other's running verifies: `WorkVerifyStore.running` names no owner.
 - **Two arms answer image questions from one group.** The Kubernetes worker reads a registry, so an image that only the
   Docker host has can be reported `IMAGE_UNAVAILABLE`.
 - **A very small stop window.** A worker that stops after a read-only run's last check and before its first object is made
@@ -1393,7 +1415,7 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   another user could not write to the tree that the prepare pod made. Not tested with such an image.
 - **A storage class that binds at once** can place the handoff claim and the verify claim on two nodes, and the prepare
   pod then never starts; the verify ends as "could not run" after the start timeout. kind has one node's disk.
-- **Two build-lane workers on one run namespace** are not supported: a sibling's watchdog can cancel a live verify.
+- **Two run workers** are in "Two run workers and one held build", with what no test shows.
 - **One user of a held build at a time** (artyomsv/code-spire#667, 2026-12-22): who is let in, and that a retry, a later
   step, a permit or a removal ends a check first, is proven on a real database with a fake runtime. On kind a build
   starts from a claim whose running check was removed by the arm, on one node: the test removes it, not the run worker.
