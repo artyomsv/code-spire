@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -97,6 +99,17 @@ abstract class DrainCase extends WorkerStopCase {
             }
         }
         return read;
+    }
+
+    /** How many workers the broker counts in the lane's group. */
+    static int membersOf(String lane) {
+        String group = valueOf("mp.messaging.incoming." + lane + ".group.id");
+        try (AdminClient admin = AdminClient.create(Map.of("bootstrap.servers", brokers()))) {
+            return admin.describeConsumerGroups(List.of(group)).describedGroups().get(group).get(30, TimeUnit.SECONDS)
+                    .members().size();
+        } catch (Exception unread) {
+            throw new IllegalStateException("the members of " + group + " could not be read", unread);
+        }
     }
 
     private static String valueOf(String property) {

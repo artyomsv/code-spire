@@ -50,8 +50,11 @@ class DrainWithWorkTest extends DrainCase {
     @Test
     void everyRunEndsInItsOwnTimeAndLaterWorkGoesToTheNextWorker() throws Exception {
         everyKindWorks();
+        assertTrue(membersOf(BUILD_LANE) > 0 && membersOf(REVIEW_LANE) > 0, "guards the guard: this worker is a member");
         asksForADrain();
         assertStillDraining();
+        // Asked before the next worker joins: with a second member the broker would give it a share of the work anyway.
+        await(() -> membersOf(BUILD_LANE) == 0 && membersOf(REVIEW_LANE) == 0);
 
         assertLaterCommandsGoToTheNextWorker();
         assertTheHeartbeatGoesOn();

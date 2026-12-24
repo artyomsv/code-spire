@@ -13,12 +13,15 @@ import io.smallrye.reactive.messaging.kafka.KafkaProducer;
 import io.smallrye.reactive.messaging.kafka.KafkaShareConsumer;
 import io.smallrye.reactive.messaging.kafka.impl.ReactiveKafkaConsumer;
 import io.smallrye.reactive.messaging.kafka.impl.RuntimeKafkaSourceConfiguration;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -44,6 +47,8 @@ class RunChannelsTest {
         private final String channel;
         private final RuntimeException failure;
         final List<String> calls = new CopyOnWriteArrayList<>();
+        /** How long the polling thread was held. */
+        final CompletableFuture<Duration> hold = new CompletableFuture<>();
 
         Reader(String channel, RuntimeException failure) {
             super(Map.of(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, "example.invalid:9092",
@@ -60,7 +65,9 @@ class RunChannelsTest {
         public Uni<Void> runOnPollingThread(java.util.function.Consumer<Consumer<String, String>> action) {
             return Uni.createFrom().voidItem().invoke(() -> {
                 calls.add("held");
+                long begun = System.nanoTime();
                 action.accept(null);
+                hold.complete(Duration.ofNanos(System.nanoTime() - begun));
             }).runSubscriptionOn(Infrastructure.getDefaultExecutor());
         }
 
@@ -168,5 +175,16 @@ class RunChannelsTest {
         leaveAll();
 
         assertEquals(List.of("held", "close"), readers.get(BUILDS).calls);
+    }
+
+    /** A hold that ends at once protects nothing: the next read is queued before the close has begun. */
+    @Test
+    void theReadsStayHeldWhileTheCloseBegins() throws Exception {
+        reader(BUILDS, null);
+
+        leaveAll();
+
+        Duration hold = readers.get(BUILDS).hold.get(10, TimeUnit.SECONDS);
+        assertTrue(hold.toMillis() >= 10, "held for " + hold);
     }
 }

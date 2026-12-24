@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.runtime.StartupEvent;
+import io.smallrye.health.SmallRyeHealth;
+import io.smallrye.health.SmallRyeHealthReporter;
 import jakarta.annotation.Priority;
 import jakarta.interceptor.Interceptor;
+import jakarta.json.Json;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -182,6 +185,24 @@ class WorkerDrainTest {
         assertEquals(List.of(), done);
         assertFalse(hand.isDraining());
         assertTrue(answer().contains("liveness is down") && answer().contains("TEST-run"), answer());
+    }
+
+    /** The other tests set the answer themselves, so only this one shows what a worker asks. */
+    @Test
+    void itAsksForTheLivenessThatAProbeIsTold() {
+        assertTrue(asks("DOWN"));
+        assertFalse(asks("UP"));
+    }
+
+    private static boolean asks(String liveness) {
+        WorkerDrain unset = new WorkerDrain();
+        unset.health = new SmallRyeHealthReporter() {
+            @Override
+            public SmallRyeHealth getLiveness() {
+                return new SmallRyeHealth(Json.createObjectBuilder().add("status", liveness).build());
+            }
+        };
+        return unset.isNotLive.getAsBoolean();
     }
 
     @Test
