@@ -583,6 +583,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   that cannot be stored undoes itself alone (savepoint as SQL: Agroal refuses `rollback(Savepoint)` in a JTA transaction) and never the
   decision beside it.
   `title_account` is the account and token that saw it: a title of another one is not served, so read the column through `WorkItemTitles` only.
+  Nor is it served while the source, its repository or its account is off, or while the tracker refuses the account (`title_refused`,
+  `work_source.titles_refused`): `WorkTitleAccess` marks that around every client of `WorkSourceRegistry.client`, so take no tracker client
+  another way, and give a new method of `WorkSource` a place there. A new adapter must pass `AccessLost` on in its fixed reasons.
   Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
 
 - **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over

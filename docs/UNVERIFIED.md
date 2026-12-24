@@ -173,19 +173,27 @@ decrypted, a row that another transaction holds, a page that is stored after a n
 - **Closed tickets.** On GitHub the scan lists open tickets only. So scans leave the item of a closed ticket as it is, with its number or
   its last title, until a label delivery refreshes it or the ticket is opened again.
 - **Access that is taken away in the tracker.** A title is hidden when the source gets another account, or its account another bot or a new
-  token (`WorkItemTitleAccountTest`). A right that the tracker takes from the same token is not seen: the last title stays.
+  token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, or a 403 that is no rate limit (`WorkTitleAccessTest`, with a
+  stand-in for GitHub; `GitLabAccessLostTest` and `JiraAccessLostTest` hold only that those adapters report it). What is not seen is access that is
+  taken away while nothing reads the tracker:
+  - until the next scan of the source, about 5 minutes, the last titles stay;
+  - one GitHub ticket that alone becomes unreadable, for example a deleted one, keeps its title until something reads it. The scan reads neither
+    a finished ticket nor an idle one by itself; the item's own page does;
+  - a ticket that a list only leaves out, for example a GitLab issue made confidential, gives no refusal, so its title stays.
 - **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
   do not observe closed tickets, as above.
-- **A source that is switched off.** It is not scanned, so its items keep their number, or their last title, until it is switched on and
-  scanned.
-- **Migration order.** V165 to V169 are held by other open changes. A database that ran V170 first refuses to start when one of them
+- **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
+  switched on, and items that never had one get it at the next scan.
+- **Migration order.** V165 to V168 are held by other open changes. A database that ran V170 first refuses to start when one of them
   arrives (docs/HISTORY.md, "Merge order"). Nothing in CI catches that, because CI always starts from an empty database.
 - **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
   not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.
 - **A busy item.** A row that another transaction holds is skipped, and the scan still goes on. The title comes at a later scan.
 
 **What would settle it.** Upgrade a deployment with open and closed items, watch the list after one scan, rename an idle ticket and a
-labelled one, and check that the forge request count of a list visit is zero.
+labelled one, and check that the forge request count of a list visit is zero. Then take the bot's access to the repository away and give it back.
+
+---
 
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 

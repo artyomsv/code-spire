@@ -8,7 +8,9 @@ refs: artyomsv/code-spire#643
   busy at that moment gets it at a later scan. Its own page also shows the title that the ticket has now, when the two differ.
 - After the update an existing item shows its number until the next scan. A GitHub scan lists open tickets only, so the
   item of a closed ticket keeps the number in the list until a label is added or removed on the ticket, or it is opened again; its own page
-  still shows the title. The items of a source that is switched off keep the number until it is switched on
+  still shows the title. The items of a source that is switched off show the number until it is switched on
   and scanned.
 - When a source gets another account, or its account a new token, its items show their number until the ticket has been read again.
+- When the tracker refuses the account a ticket or its whole repository, those titles are hidden until it can be read again. They are also
+  hidden while the source, its repository or its account is switched off.
 - The text and the comments of a ticket are still not stored.

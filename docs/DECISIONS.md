@@ -1516,6 +1516,14 @@ forge for the title of every row on every visit, and a read that was slow or fai
   new at each save of a token). When one of them changes, the title counts as none, also in the comparison of times, until the ticket is observed
   again. The check is made at each read, so changing an account locks no item. An edit that keeps the token keeps the titles, and a source that
   returns to an account whose token did not change shows what that same token saw.
+- **It is not shown where the live read would be refused.** While the source, its repository or its account is switched off, the title counts as
+  none. When the tracker itself answers 401, 404, or a 403 that is no rate limit, the titles that this read covers are hidden: all of the source for
+  its repository, project or ticket list, one for a ticket. `WorkTitleAccess` sees this around the one client that every tracker read uses, and a later successful
+  read of the same thing shows them again. A rate limit, a timeout and a server fault hide nothing, because they say nothing about access. The
+  label audit alone hides nothing: the ticket is always read again right after it, and that answer decides.
+- **It has no lifetime.** A scan of a GitHub source does not read finished tickets again, so titles that expire would leave exactly the items that
+  this change is about with a bare number. An enabled source is read about every five minutes, and that read finds a lost repository. The dashboard already
+  shows the stored findings of a review to every viewer without a new permission check at the forge (`GET /api/reviews/{workspace}/{slug}/{pr}`).
 - **It never stops anything.** Titles are written under a savepoint, so a title that cannot be encrypted or stored undoes the titles alone
   (SQL `SAVEPOINT` statements, because the pool refuses `Connection.rollback(Savepoint)` inside a JTA transaction); the decision or the scan page beside it commits, and the next observation tries again. A title that cannot be decrypted counts as none: the
   row shows the ticket's number, and the next observation writes it again. A row that another transaction holds is left for the next observation, because the scan holds

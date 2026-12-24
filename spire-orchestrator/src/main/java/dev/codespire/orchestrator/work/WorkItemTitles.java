@@ -34,13 +34,20 @@ class WorkItemTitles {
      * ciphertext, which is new each time a token is saved, also for the same bot, and stays through any other edit.
      */
     private static final String ACCOUNT = "concat_ws(':', a.id, a.bot_account_id, encode(sha256(convert_to(a.auth_secret, 'UTF8')), 'hex'))";
-    /** A title that another account or token saw counts as none: the present one may not be allowed to read that ticket. */
-    private static final String READ = "SELECT w.id, CASE WHEN w.title_account = " + ACCOUNT + " THEN w.title END,"
-            + " CASE WHEN w.title_account = " + ACCOUNT + " THEN w.title_changed_at END FROM work_item w"
-            + " JOIN work_source s ON s.id = w.source_id JOIN scm_provider a ON a.id = s.account_id WHERE w.id = ANY(?)";
+    /**
+     * A title counts as none when the live tracker read would be refused: the source, its repository or its account is
+     * switched off ({@link WorkSourceRegistry#client}), the tracker refused the present account ({@link WorkTitleAccess}),
+     * or another account or token saw it, because the present one may not be allowed to read that ticket.
+     */
+    private static final String SHOWN = "s.enabled AND r.enabled AND a.enabled AND NOT s.titles_refused AND NOT w.title_refused"
+            + " AND w.title_account = " + ACCOUNT;
+    private static final String READ = "SELECT w.id, CASE WHEN " + SHOWN + " THEN w.title END,"
+            + " CASE WHEN " + SHOWN + " THEN w.title_changed_at END FROM work_item w"
+            + " JOIN work_source s ON s.id = w.source_id JOIN repository r ON r.id = s.repository_id"
+            + " JOIN scm_provider a ON a.id = s.account_id WHERE w.id = ANY(?)";
     private static final String HOLD = READ + " FOR NO KEY UPDATE OF w SKIP LOCKED";
     /** Both callers hold the source and its account, unchanged since the ticket was read, so the present account saw it. */
-    private static final String WRITE = "UPDATE work_item SET title = ?, title_changed_at = ?, title_account = (SELECT " + ACCOUNT
+    private static final String WRITE = "UPDATE work_item SET title = ?, title_changed_at = ?, title_refused = false, title_account = (SELECT " + ACCOUNT
             + " FROM work_source s JOIN scm_provider a ON a.id = s.account_id WHERE s.id = work_item.source_id) WHERE id = ?";
     private static final String SAVEPOINT = "SAVEPOINT work_item_titles";
     private static final String RELEASE = "RELEASE " + SAVEPOINT;
@@ -49,7 +56,7 @@ class WorkItemTitles {
     @Inject
     EncryptionService encryption;
 
-    /** What a row has. No ciphertext: no title, or one that another account or token saw. No text beside one: it cannot be decrypted. */
+    /** What a row has. No ciphertext: no title, or one that is not {@link #SHOWN}. No text beside one: it cannot be decrypted. */
     private record Stored(byte[] ciphertext, String text, Instant changedAt) {
         /** A blank title says nothing, and a read of the ticket as it was before the stored one is late. */
         boolean yieldsTo(TicketTitle observed) {
@@ -72,7 +79,7 @@ class WorkItemTitles {
         return "work-item:" + id + ":title";
     }
 
-    /** The titles by item id. One that cannot be decrypted, or that another account or token saw, is left out. */
+    /** The titles by item id. One that cannot be decrypted, or that is not {@link #SHOWN}, is left out. */
     Map<String, String> read(Connection c, Collection<String> ids) throws SQLException {
         Map<String, String> titles = new HashMap<>();
         for (Map.Entry<String, Stored> entry : stored(c, ids, READ).entrySet()) {

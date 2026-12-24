@@ -12,6 +12,11 @@ ALTER TABLE work_item ADD COLUMN title BYTEA;
 ALTER TABLE work_item ADD COLUMN title_changed_at TIMESTAMPTZ;
 ALTER TABLE work_item ADD COLUMN title_account TEXT;
 
+-- The tracker refused the present account the ticket, or the whole repository or project: 401, 404, or a 403 that is no
+-- rate limit. The titles stay stored and are not shown until a later read succeeds (WorkTitleAccess).
+ALTER TABLE work_item ADD COLUMN title_refused BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE work_source ADD COLUMN titles_refused BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- The update trigger of V104 with one more bookkeeping column. A changed title is shown, so it sends the item's id; a
 -- comment on the ticket moves title_changed_at alone, and no screen shows that. Encrypting the same title twice gives
 -- other bytes, so the writer keeps the stored bytes of an unchanged title, or every scan would send a notice.

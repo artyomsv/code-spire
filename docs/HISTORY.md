@@ -4671,14 +4671,17 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     JTA transaction, and a test on a connection outside the pool does not show that.
   - **A stored copy outlives the right to read it.** After a source got an account with less access, the list still showed the titles that the
     earlier one had seen (found in review). The account now goes with the title, and a title of another account is not shown.
-    A new token of the same bot can be the narrower one too (found in the next review), so the token counts as well.
+    A new token of the same bot can be the narrower one too (found in the next review), so the token counts as well. And the same token can lose
+    its access, or be switched off with its account (found in the review after that). A tracker that refuses a read now hides the titles which that
+    read covers until it succeeds again; an outage or a rate limit hides nothing. The adapters had turned every failure into one fixed
+    sentence, so nothing could tell the two apart: they now say whether access was refused.
 
   Upgrading (orchestrator V170 runs at start, nothing to set): existing items get their title at the next scan. The scan of a
   GitHub source lists open tickets only, so scans leave the item of a closed ticket with its number in the list until a label is added or
   removed on the ticket or it is opened again; its own page shows the title, read from the tracker.
-  A source that is switched off is not scanned, so its items keep their number until it is switched on and scanned.
+  The items of a source that is switched off show their number until it is switched on and scanned.
 
-  **Merge order.** V165 to V169 belong to other open changes, and Flyway runs without out-of-order. A database that ran V170 before those
+  **Merge order.** V165 to V168 belong to other open changes, and Flyway runs without out-of-order. A database that ran V170 before those
   numbers were on master refuses to start once they arrive. So the lower numbers go to master first, or the change that merges last is
   renumbered above V170.
 

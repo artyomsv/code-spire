@@ -174,7 +174,8 @@ is every row in the line, and `workers` are those seen in the last 90 s. Each an
 (`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
 item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
 `GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
-when it cannot be decrypted, or when the source's account or its token has changed since. The list then shows `issueKey`; the item's page shows
+when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
+switched off, and while the tracker refuses that account the ticket or its repository. The list then shows `issueKey`; the item's page shows
 the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643). Both have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
 null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the

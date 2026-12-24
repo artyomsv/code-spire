@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -85,6 +87,32 @@ class WorkItemTitleAccountTest extends WorkItemTitleFixture {
         providers.update(account, input("TEST-bot", null));
 
         assertEquals(TITLE, title());
+    }
+
+    /** The live tracker read is refused for each of them, so the stored title is too. */
+    @ParameterizedTest
+    @ValueSource(strings = {"account", "repository", "source"})
+    void nothingIsServedWhileTheAccountTheRepositoryOrTheSourceIsSwitchedOff(String part) throws Exception {
+        discoverIdle();
+
+        switchTo(part, false);
+
+        given().get("/api/work-items?repo=" + repository).then().statusCode(200)
+                .body("items.id", equalTo(List.of(itemId))).body("items[0].title", nullValue());
+        given().get("/api/work-items/" + itemId).then().statusCode(200).body("title", nullValue());
+
+        switchTo(part, true);
+
+        assertEquals(TITLE, title());
+    }
+
+    private void switchTo(String part, boolean enabled) throws Exception {
+        switch (part) {
+            case "account" -> executeWith("UPDATE scm_provider SET enabled=? WHERE id=?", enabled, account);
+            case "repository" -> executeWith("UPDATE repository SET enabled=? WHERE id=?", enabled, repository);
+            case "source" -> executeWith("UPDATE work_source SET enabled=? WHERE id=?", enabled, source);
+            default -> throw new IllegalArgumentException(part);
+        }
     }
 
     private void replaceAccount() {

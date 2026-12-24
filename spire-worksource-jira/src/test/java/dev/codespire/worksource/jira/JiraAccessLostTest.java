@@ -1,0 +1,57 @@
+package dev.codespire.worksource.jira;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.context.jira.JiraConfig;
+import dev.codespire.worksource.*;
+import java.net.URI;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** The adapter's fixed reasons keep whether the tracker refused access or only failed. */
+class JiraAccessLostTest {
+    private static final String PROJECT = "/rest/api/2/project/TEST";
+    private WireMockServer api;
+
+    @BeforeEach
+    void start() {
+        api = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+        api.start();
+    }
+
+    @AfterEach
+    void stop() {
+        api.stop();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"401,true", "403,true", "404,true", "429,false", "503,false"})
+    void everyReadSaysWhetherAccessIsLost(int status, boolean lost) {
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(status)));
+        api.stubFor(get(urlEqualTo(PROJECT)).willReturn(okJson("{\"id\":\"10001\",\"key\":\"TEST\"}")));
+        api.stubFor(get(urlEqualTo("/rest/api/2/serverInfo")).willReturn(okJson("{\"deploymentType\":\"Cloud\"}")));
+        JiraWorkSource source = open();
+        WorkIssueLocation issue = new WorkIssueLocation(new WorkIssueRef(WorkSourceType.JIRA, api.baseUrl(), "10001", "50001"), "TEST-42",
+                URI.create(api.baseUrl() + "/browse/TEST-42"));
+
+        assertEquals(lost, assertInstanceOf(WorkSource.Fetch.Unavailable.class, source.fetch(issue)).accessLost());
+        assertEquals(lost, assertThrows(WorkSourceException.class, () -> source.listedIssues(null)).accessLost());
+        assertEquals(lost, assertThrows(WorkSourceException.class, () -> source.activities(issue, null)).accessLost());
+        assertEquals(lost, assertThrows(WorkSourceException.class, () -> source.findComment(issue, "TEST-text", "TEST-effect")).accessLost());
+
+        api.stubFor(get(urlEqualTo(PROJECT)).willReturn(aResponse().withStatus(status)));
+        assertEquals(lost, assertThrows(WorkSourceException.class, this::open).accessLost());
+    }
+
+    private JiraWorkSource open() {
+        return new JiraWorkSource(new JiraConfig(api.baseUrl(), "basic", "TEST-account@example.invalid", "TEST-token", Set.of("TEST")),
+                new ObjectMapper(), "10001", "TEST");
+    }
+}

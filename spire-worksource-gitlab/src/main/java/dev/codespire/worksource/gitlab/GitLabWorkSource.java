@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.gitlab.*;
 import dev.codespire.contract.scm.ForgeOrigin;
+import dev.codespire.http.AccessLost;
 import dev.codespire.http.PinnedJsonResponse;
 import dev.codespire.http.PinnedJsonWriter;
 import dev.codespire.worksource.*;
@@ -81,7 +82,8 @@ public final class GitLabWorkSource implements WorkSource {
                     node.path("state").asText(""), labels, TrackerTime.parse(node.path("updated_at").asText(""))));
         } catch (RuntimeException unavailable) {
             // Private/confidential issues can be hidden by 404; token failures never prove deletion.
-            return new Fetch.Unavailable("GitLab ticket unavailable; check the account and project scope.");
+            return new Fetch.Unavailable("GitLab ticket unavailable; check the account and project scope.",
+                    unavailable instanceof WorkSourceException safe && safe.accessLost());
         }
     }
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {
@@ -144,8 +146,9 @@ public final class GitLabWorkSource implements WorkSource {
             throw failure("Transition acknowledgement did not match the issue and state.");
     }
     private WorkTicket requireFetched(WorkIssueLocation issue) {
-        if (fetch(issue) instanceof Fetch.Found found) return found.ticket();
-        throw failure("The issue identity could not be refreshed; no write was sent.");
+        Fetch current = fetch(issue);
+        if (current instanceof Fetch.Found found) return found.ticket();
+        throw new WorkSourceException("The issue identity could not be refreshed; no write was sent.", current.accessLost());
     }
     private String json(Object body) {
         try { return mapper.writeValueAsString(body); }
@@ -216,7 +219,7 @@ public final class GitLabWorkSource implements WorkSource {
     private static void requireArray(JsonNode node) { if (!node.isArray()) throw failure("Expected a complete array response."); }
     private static dev.codespire.http.PinnedJsonResponse evidence(GitLabIssueClient client, String path) {
         try { return client.getEvidence(path); }
-        catch (RuntimeException unavailable) { throw failure("Tracker evidence is unavailable; check the selected account and scope."); }
+        catch (RuntimeException unavailable) { throw new WorkSourceException("Tracker evidence is unavailable; check the selected account and scope.", AccessLost.causedBy(unavailable)); }
     }
     private static WorkSourceException failure(String reason) { return new WorkSourceException(reason); }
 }

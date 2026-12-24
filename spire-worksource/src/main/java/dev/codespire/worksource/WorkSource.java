@@ -66,8 +66,14 @@ public interface WorkSource {
     }
 
     sealed interface Fetch {
+        /** Whether the tracker refused this account the ticket. */
+        default boolean accessLost() { return false; }
+
         record Found(WorkTicket ticket) implements Fetch {}
-        record Unavailable(String reason) implements Fetch {}
+        /** @param accessLost as {@link WorkSourceException#accessLost()}; false for an outage, a rate limit or a malformed answer */
+        record Unavailable(String reason, boolean accessLost) implements Fetch {
+            public Unavailable(String reason) { this(reason, false); }
+        }
         /** Use only for confirmed deletion; a hidden issue or token outage is Unavailable. */
         record Deleted() implements Fetch {}
         /** Confirmed move; the workflow must explicitly re-admit under the destination policy. */
