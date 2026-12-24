@@ -154,6 +154,7 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
       {tracker.error ? <p className="prov-error" role="alert">Tracker unavailable: {tracker.error}. The workflow above remains available.</p> :
         !tracker.value ? <p className="prov-note" role="status" aria-busy="true">Loading current tracker content…</p> : <>
           <p className="factory-note">Tracker status: {tracker.value.trackerStatus}</p>
+          {tracker.value.title !== titleOf(item, tracker) && <p className="factory-note">Title in the tracker now: {tracker.value.title}</p>}
           <p className="work-body">{tracker.value.body}</p>
         </>}
     </details>

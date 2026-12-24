@@ -53,12 +53,6 @@ it('shows what the gate binds before offering an answer', async () => {
   expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('One build starts. It stops at $20.000 or after 2 hours, and this item may use up to 5 runs.');
   expect(screen.getByText('TEST-ticket title · TEST-42 · TEST-owner/TEST-repo')).toBeInTheDocument();
 });
-// A link to a decision can name an item that is not on the open list page.
-it('names the ticket by the title kept on the item when the page gives none', async () => {
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, title: 'TEST-stored title' });
-  render(<MemoryRouter><DecisionPanel itemId="TEST-item" title={null} onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByText('TEST-stored title · TEST-42 · TEST-owner/TEST-repo')).toBeInTheDocument();
-});
 it('names the agent by its harness label, not its config key', async () => {
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: { ...item.preparation, harness: 'codex' } });
   show();

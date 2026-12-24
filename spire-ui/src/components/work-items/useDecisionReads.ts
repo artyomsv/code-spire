@@ -1,0 +1,41 @@
+import { useEffect, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getWorkItem, type WorkItemDetail } from '../../api';
+import * as approvalsApi from './approvalsApi';
+import { workKeys } from './workQueries';
+
+interface Loaded { approval: approvalsApi.Approval | null; item: WorkItemDetail }
+
+/** An item's open decision and the item itself, offered together only when both name the same gate. */
+export function useDecisionReads(itemId: string) {
+  // The open decisions and the item are read apart, and the item under the key the detail page keeps it under. On the
+  // list the change feed re-reads both while the panel is open; Approve follows the binding checks below, so a newer
+  // read can only take Approve away, never offer it for something the operator did not see.
+  // This item's open decision is asked for by its id: the whole list stops at 100, so a missing row would prove nothing.
+  const approval = useQuery({ queryKey: workKeys.openApproval(itemId), queryFn: () => approvalsApi.approvals(false, itemId),
+    select: open => open.find(row => row.workItemId === itemId) ?? null });
+  const itemRead = useQuery({ queryKey: workKeys.item(itemId), queryFn: () => getWorkItem(itemId) });
+  // The two are read at different moments, and the item may come from the cache: they can name different gates. The
+  // words, the evidence and the binding checks follow the item while the answer goes to the decision's gate, so an old
+  // verify item beside a new land gate would offer Retry build and approve the land (review of PR 357, H-1). Only a
+  // pair that names one gate is loaded; a pair that does not is read again, once, and offers no answer meanwhile.
+  const bothRead = approval.data !== undefined && itemRead.data !== undefined;
+  const itemGate = itemRead.data?.gate ?? null;
+  const sameGate = !approval.data || itemRead.data?.workflowStatus === 'waiting_approval'
+    && itemGate?.state === 'OPEN' && approval.data.gate.state === 'OPEN' && itemGate.id === approval.data.gate.id && itemGate.version === approval.data.gate.version;
+  // Loaded once both answered: "no open decision" answers null, and a failed re-read keeps the last answer.
+  const loaded: Loaded | null = bothRead && sameGate ? { approval: approval.data ?? null, item: itemRead.data! } : null;
+  const apart = bothRead && !sameGate
+    ? `${approval.data?.gate.id}:${approval.data?.gate.version}/${itemGate?.id}:${itemGate?.version}` : null;
+  const reading = approval.isFetching || itemRead.isFetching;
+  const client = useQueryClient(), rereadFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!apart || reading || rereadFor.current === apart) return;
+    rereadFor.current = apart;
+    void client.invalidateQueries({ queryKey: workKeys.openApproval(itemId), exact: true });
+    void client.invalidateQueries({ queryKey: workKeys.item(itemId), exact: true });
+  }, [apart, reading, client, itemId]);
+  return { loaded, apart, reading, itemGate, readFailure: approval.error ?? itemRead.error,
+    /** The title the server keeps, also while the two reads name different gates. */
+    storedTitle: itemRead.data?.title ?? null };
+}
