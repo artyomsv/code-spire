@@ -117,7 +117,9 @@ public class WorkItemResource {
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
                        FactoryQueueView.Place queue, Costs costs,
                        /** The item waits for the factory's own next step, so no person is asked for anything. */
-                       boolean preparing) {}
+                       boolean preparing,
+                       /** The newest pull request of this attempt, also while a later build runs; null before the first. */
+                       dev.codespire.contract.scm.PullRequestRef pullRequest) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -206,7 +208,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing());
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events));
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;

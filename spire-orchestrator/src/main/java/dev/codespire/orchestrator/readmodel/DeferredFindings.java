@@ -104,7 +104,17 @@ public class DeferredFindings {
 
     /** Every deferred finding of a review, the newest round first; empty when they cannot be read. */
     public List<DeferredFinding> of(String reviewId) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+        try (Connection c = dataSource.getConnection()) {
+            return of(c, reviewId);
+        } catch (SQLException | RuntimeException e) { // the page shows the rest of the review without them
+            LOG.errorf(e, "Could not read the deferred findings of %s", reviewId);
+            return List.of();
+        }
+    }
+
+    /** {@link #of(String)} on the caller's connection; a failed read is the caller's to answer. */
+    List<DeferredFinding> of(Connection c, String reviewId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
                 SELECT round, commit_sha, path, start_line, severity, message FROM review_deferred_finding
                  WHERE review_id = ? ORDER BY round DESC, id
                 """)) {
@@ -117,9 +127,6 @@ public class DeferredFindings {
                 }
             }
             return found;
-        } catch (SQLException | RuntimeException e) { // the page shows the rest of the review without them
-            LOG.errorf(e, "Could not read the deferred findings of %s", reviewId);
-            return List.of();
         }
     }
 

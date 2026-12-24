@@ -552,6 +552,7 @@ public class ReviewProjection {
             ps.setString(4, reviewId);
             ps.setString(5, commit);
         });
+        notices.changed(reviewId); // the threads were marked before this, so their links are ready to read
     }
 
     /** Same commit guard as {@link #recordPosted}: a superseded run's event cannot stamp the newer head (ADR-047). */
@@ -566,6 +567,7 @@ public class ReviewProjection {
             ps.setString(4, reviewId);
             ps.setString(5, commit);
         });
+        notices.changed(reviewId);
     }
 
     /** The open BLOCKER count: {@link #openBlocking} at {@code BLOCKER}, the rule before V115 (ADR-047 D1, D4). */
@@ -1816,6 +1818,16 @@ public class ReviewProjection {
      *  per {@link #loadDetail} / {@link #priorRunFor} call. */
     private record ThreadIndex(Map<String, String> threadByLoc, Set<String> summaryRefs,
                                Set<String> resolvedRefs, Map<String, String> locByThread) {}
+
+    /** The threads a review's findings were posted in, by {@code path:line}, and the threads of its summary comments. */
+    record FindingThreads(Map<String, String> byLoc, Set<String> summaries) {
+    }
+
+    /** {@link FindingThreads} as {@link #loadDetail} joins them to the findings, on the caller's connection. */
+    FindingThreads findingThreads(Connection c, String reviewId) throws SQLException {
+        ThreadIndex index = buildThreadIndex(loadThreadRows(c, reviewId));
+        return new FindingThreads(index.threadByLoc(), index.summaryRefs());
+    }
 
     private ThreadIndex buildThreadIndex(List<ThreadRow> threadRows) {
         Map<String, String> threadByLoc = new HashMap<>();
