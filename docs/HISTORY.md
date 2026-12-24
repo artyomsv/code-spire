@@ -5008,7 +5008,6 @@ Run history on the detail page links each run ID and shows its kind and individu
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
 
-<<<<<<< HEAD
 ### 2026-12-24 — Java failures in long CI logs
 
 The default check repair scan grew from 256 to 4096 KiB per failed job. The smaller tail missed Java failures
@@ -5043,7 +5042,7 @@ supports a new batch. The review start records the consumed revision, round and 
 run token. The decision checks the encrypted readiness report against the saved LEFT numbers and locks
 the worker run and hold again after the provider reads. The original checkpoint never gets a delivery
 permit. Both rounds remain in history and share the item's allowance. No migration is required.
-=======
+
 ## 2026-12-24 — Commands on the ticket
 
 The ticket channel stopped the work of the people who used it (artyomsv/code-spire#621, artyomsv/code-spire#614). It accepted only the
@@ -5058,7 +5057,6 @@ the tracker outbox and the id of the answered comment. The tracker is asked abou
 comment that is restricted or deleted by then gets none. A specification, plan, reply or post-merge comment, or a ticket close on GitHub or GitLab, is tried again when the reads before the write
 failed or took too long: earlier it stayed uncertain and was never sent. A preparation comment is refused when the ticket still cannot be read at the
 next try, and a Jira transition stays uncertain. Nothing was tried live ([UNVERIFIED.md](UNVERIFIED.md), "Commands on the ticket").
->>>>>>> spire-base-d048098c7b9558ce6f938ed2476e7f4dcb0dee3d
 
 ## 2026-12-23 — Factory activity sender attribution
 
