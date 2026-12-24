@@ -14,8 +14,9 @@ import java.util.UUID;
  *
  * <ul>
  * <li>Listed by a worker at work: that worker's, with no limit of time.
- * <li>Listed last by a worker that stopped or went silent: the total's, until the row closes or the hold limit passes.
- *     Its containers may still be there.
+ * <li>Still in the last list of a worker that stopped or went silent: the total's, until the row closes or the hold limit
+ *     passes. Its containers may still be there. This is so, too, when another worker listed the id later and it left that
+ *     list: a worker lists a command before its claim, so also one that comes twice and is refused.
  * <li>On its way to a worker that can take it: that worker's.
  * <li>Gone from the list of its worker: the total's for {@link FactorySlots#HANDOVER_LIMIT}, because its result travels on
  *     another topic and its check comes after it. Then nobody's.
@@ -75,8 +76,8 @@ final class SlotCount {
     /** The partitions of each worker that gives slots. */
     private final Map<String, List<Integer>> giving;
 
-    /** The newest listing of each id, one of a worker at work before any other. */
-    private final Map<String, Listing> newest = new HashMap<>();
+    /** The strongest listing of each id ({@link Claim}), and the newest of two equal ones. */
+    private final Map<String, Listing> strongest = new HashMap<>();
 
     private final Map<String, Claim> claims = new HashMap<>();
 
@@ -111,11 +112,10 @@ final class SlotCount {
     }
 
     private void keep(Listing listing, Claim claim) {
-        Listing known = newest.get(listing.holdId());
-        boolean isStronger = known == null || claims.get(listing.holdId()) != Claim.AT_WORK
-                && (claim == Claim.AT_WORK || listing.seenAt().isAfter(known.seenAt()));
-        if (isStronger) {
-            newest.put(listing.holdId(), listing);
+        Listing known = strongest.get(listing.holdId());
+        int order = known == null ? -1 : claim.compareTo(claims.get(listing.holdId()));
+        if (order < 0 || order == 0 && listing.seenAt().isAfter(known.seenAt())) {
+            strongest.put(listing.holdId(), listing);
             claims.put(listing.holdId(), claim);
         }
     }
@@ -128,7 +128,7 @@ final class SlotCount {
         } else if (holder.isHandover()) {
             addUnplaced(holder);
         } else if (claim == Claim.LEFT) {
-            if (now.isBefore(newest.get(holder.id()).seenAt().plus(FactorySlots.HANDOVER_LIMIT))) {
+            if (now.isBefore(strongest.get(holder.id()).seenAt().plus(FactorySlots.HANDOVER_LIMIT))) {
                 addUnplaced(holder);
             }
         } else if (!holder.isPastLimit()) {

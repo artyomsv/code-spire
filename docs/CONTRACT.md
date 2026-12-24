@@ -180,8 +180,10 @@ moves up one rank for each 30 minutes it has waited. A row counts for its reposi
 counts and reads the waiting rows again under a lock, so a row that another orchestrator's work or a newer check moved back takes no slot. The first claim that finds
 no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
 only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
-row and item checks. Capacity is the sum of the slots of the workers seen in the last 90 s. In use are the runs that are
-`queued`, `running` or `dispatch_uncertain` and not reviews, each for at most `spire.factory-slot-hold-limit` (90 min) from its
+row and item checks. Each worker's slots are counted apart
+(`SlotCount`; the table is in docs/factory/RUN-TOPOLOGY.md §6B): a run that a worker at work lists counts against that worker until it leaves the list, and a run on its way
+counts against the worker it was sent to. Capacity is the sum of the slots of the workers seen in the last 90 s; while one of them reads a partition, one that reads none gives no slots. In use are the runs that are
+`queued`, `running` or `dispatch_uncertain` and not reviews, each one that no worker at work lists for at most `spire.factory-slot-hold-limit` (90 min) from its
 agent's start or else its own, the builds at `awaiting_delivery` whose item has not gone on yet (their attempt is `started` and
 `ready_processed` is false), each for at most 2 minutes from `work_ready_at`, because the row of their check comes with it, and the checks that are `sent` or `uncertain`, which their deadline ends. No worker ever seen: no limit.
 A check with no commands needs no slot. A waiting row stays `pending` and nothing about the wait is written to it.

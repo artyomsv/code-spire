@@ -672,8 +672,8 @@ a restarted, a stopped and a dead worker did what the claim says.
   again. So its slot can come back before the limit has passed since the second send, and one run too many is sent.
 - **More than the slots.** A `/fix` and a manual run do not wait, so with them more can be sent than there are slots. The
   rest waits in Kafka.
-- **A slot that comes back is not a run that ended.** After `SPIRE_FACTORY_SLOT_HOLD_LIMIT` a run no longer counts, also when
-  its agent still runs. The next run then waits in Kafka.
+- **A slot that comes back is not a run that ended.** After `SPIRE_FACTORY_SLOT_HOLD_LIMIT` a run that no working run
+  worker reports no longer counts, also when its agent still runs. The next run then waits in Kafka. A run that a working worker reports keeps its slot.
 - **A policy that is saved while a build waits** stops that build with `policy_changed_before_dispatch`, as before. Work now
   waits longer, so this can happen more often. Re-admit the item.
 - **Two orchestrators** ran live with 6 tickets, and nothing was sent twice. Which one sent what was not seen.

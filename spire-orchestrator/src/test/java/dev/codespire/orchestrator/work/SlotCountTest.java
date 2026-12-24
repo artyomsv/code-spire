@@ -194,13 +194,28 @@ class SlotCountTest {
         assertEquals(1, taken.free());
     }
 
+    /** The broker gave the command to a second worker, whose claim refused it. The containers of the first one are still there. */
     @Test
-    void withNoLivingWorkerTheNewestListingCounts() {
+    void aRefusedRedeliveryDoesNotHideTheRunOfADeadWorker() {
         Worker dead = new Worker("TEST-dead", 1, ago(500), false, List.of(), List.of(new Listing(RUN, true, ago(500))));
+        Worker refused = worker("TEST-a", 1, List.of(0), left(RUN, 200));
 
-        FactorySlots.Usage usage = count(List.of(dead, worker("TEST-a", 1, List.of(0), left(RUN, 200))), open(RUN, "TEST-dead"));
+        for (List<Worker> workers : List.of(List.of(dead, refused), List.of(refused, dead))) {
+            FactorySlots.Usage usage = count(workers, open(RUN, "TEST-dead"));
+            assertEquals(1, usage.unplaced());
+            assertEquals(0, usage.free());
+            assertEquals(1, count(workers).free(), "the row closed");
+            assertEquals(1, count(workers, pastTheLimit(RUN, "TEST-dead")).free());
+        }
+    }
 
-        assertEquals(1, usage.free(), "the worker that took it over finished it");
+    @Test
+    void ofTwoWorkersThatItLeftTheNewerTimeCounts() {
+        Worker earlier = worker("TEST-a", 1, List.of(0), left(RUN, 200));
+        Worker later = worker("TEST-b", 0, List.of(), left(RUN, 60));
+
+        assertEquals(1, count(List.of(earlier, later), open(RUN, null)).unplaced());
+        assertEquals(1, count(List.of(later, earlier), open(RUN, null)).unplaced());
     }
 
     @Test

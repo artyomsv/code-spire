@@ -391,8 +391,8 @@ not wait here, but they count.
 
 - When work waits and no run worker with a build slot has reported for 90 seconds, the bell says so. Start the run worker,
   or switch its build lane on.
-- A run that has not ended `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent
-  started, or after its own start when no agent did, no longer counts, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
+- A run that a working run worker reports keeps its slot until it ends. Any other run, for example one of a worker that went silent, no longer counts
+  `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent started, or after its own start when no agent did, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
 - An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
 - To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
@@ -540,8 +540,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
   start and its log names both numbers. Each second counts once for `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, twice for
   `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` and `SPIRE_RUN_K8S_INIT_TIMEOUT`, four times for `SPIRE_RUN_K8S_SEAL_DEADLINE` and five times for
   `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3480 is enough.
-- **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
-  worker's run ends. Reviews and `/fix` do not wait for it.
+- **The old worker's runs do not hold back the new one.** They count against the old worker only, so the new one takes work at once. They take slots of the new
+  worker in two cases: the old one is of a version that does not report its runs, or it stopped or went silent with work left. Then they count until
+  each run is closed or `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
 - **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once, and that takes less than 60 seconds:
 
