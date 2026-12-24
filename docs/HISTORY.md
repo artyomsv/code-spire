@@ -4818,7 +4818,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V174 and run worker V9 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#643, artyomsv/code-spire#655, artyomsv/code-spire#675). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V175 and run worker V9 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#643, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4834,7 +4834,7 @@ reading the code of both versions.
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V174 and the run worker V9. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V175 and the run worker V9. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
@@ -4894,6 +4894,11 @@ in the bucket, and its disk is deleted: at once with an `https://` store, and 45
 those disks. Builds that already wait stay on their disks. On Docker the containers of a run must reach the store (deploy/README.md, "Build storage").
 On Kubernetes a store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` in the same update (deploy/README.md,
 "Build storage"). Without it no build fails: it stays on its disk, and the run page says that the store did not answer.
+
+**A comment on a ticket no longer pauses work** (artyomsv/code-spire#614). If people used a comment to stop an item, tell them to use the
+dashboard or a comment on the pull request. The gateway and the orchestrator may be updated in either order: until both are
+new, the word `/approve` alone is not answered, and the complete command works. To go back with the orchestrator, let the ticket
+replies be sent first: an older one treats a waiting `reply` row as a phase comment.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
@@ -4998,6 +5003,18 @@ workflow warning for unknown usage remains visible even when a subscription pric
 Run history on the detail page links each run ID and shows its kind and individual price using the
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
+
+## 2026-12-24 — Commands on the ticket
+
+The ticket channel stopped the work of the people who used it (artyomsv/code-spire#621, artyomsv/code-spire#614). It accepted only the
+complete command, which stood on the dashboard alone. Everything else was a takeover: `/approve` without its values, a command
+with an old digest, `/fix`, and a question. A comment even suspended an item that the factory had never started.
+
+Now a comment on a ticket changes nothing unless it is a command that answers the open decision. The word alone answers the one open
+decision when the comment is newer than it. The comments with a specification, a plan and a preparation end with the complete
+commands. A refused command gets one reply with the reason and the right command. On the pull request, a command of
+a person with push access is no takeover either, and `/approve` there is answered on the ticket. V174 adds the `reply` class to
+the tracker outbox. Nothing was tried live ([UNVERIFIED.md](UNVERIFIED.md), "Commands on the ticket").
 
 ## 2026-12-23 — Factory activity sender attribution
 

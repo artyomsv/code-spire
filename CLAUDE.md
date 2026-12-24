@@ -575,6 +575,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   thread (`WorkLandThreadStep` holds the claim), or Stop land and a second orchestrator cannot stop it. `land_blocked` carries `MergeBlocks`; a rule that could not be read goes to `unread`,
   never treat it as met (docs/UNVERIFIED.md, "A land that names what blocks it").
 
+- **Commands on the ticket** (artyomsv/code-spire#621, artyomsv/code-spire#614, V174; built, not live-proven). No ticket comment suspends an
+  item (`WorkTicketCommands`); a refused command gets one `reply` outbox row (`WorkCommandReplies`), written with its receipt. A
+  command word is recognised by `SlashCommand` only: add a new command there, or it counts as a takeover on the pull
+  request. `/approve` alone binds the one open gate and needs a comment newer than it. The state table is in docs/factory/AUTONOMY.md.
+
 - **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
   test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),

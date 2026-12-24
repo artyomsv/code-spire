@@ -139,6 +139,8 @@ invalidating milestones refuse a pending row with `work_item_invalidated`, as fo
 after the switch (A16). It widens the V93 `work_tracker_outbox.effect_class` CHECK with `draft`: a ticket comment
 carrying a written specification or plan, bound to the generation and the draft attempt, never the item revision.
 The plan named this migration V97; slice 4 took that number for `ARTIFACT_MISSING`.
+V174 widens the same CHECK with `reply`: the answer to a refused ticket command, bound to the generation. Its id is derived from the
+item, the channel and the delivery, and it commits with that delivery's `work_activity_receipt`, so there is one reply per delivery.
 
 What the row holds (slice 6): the dispatcher's claim writes `run_id`, `provisional_digest` and `setup_revision`
 before the send. The automatic retry is a new row, inserted with `DRAFT_RETRY_REQUESTED`, whose `retry_of` names the

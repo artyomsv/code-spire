@@ -1458,6 +1458,14 @@ A command that fails its authorization checks cannot borrow the gate-answer exce
 and PR-review channels must prove their own stable actor and current artifact/head before entering
 the same decision boundary; the dashboard permission does not grant them authority.
 
+*Amended 2026-12-24 (artyomsv/code-spire#621, artyomsv/code-spire#614).* Takeover is a push to the branch or an activity on the
+pull request. A comment on the ticket never suspends an item: the first people who used the channel typed `/approve`, and the
+factory stopped the work they wanted to continue. A command never suspends either, on the ticket or, from a person with push access,
+on the pull request; a refused one gets a reply on the ticket with the reason. A ticket command may also be the word alone. It then
+binds the one open gate as the factory reads the comment, and only when the comment is newer than that gate, so a late
+delivery cannot approve a text its writer never saw. The long form keeps its exact check. An unreadable permission gives
+no authority and does not suspend. Only a measured refusal leaves a pull request comment to the takeover rule.
+
 All three channels enter `ResolveGate` and persist `GATE_RESOLVED`. Tracker answers require an exact
 `/approve <gate-id> <generation> <artifact>` or `/reject` command (`-` explicitly binds an absent
 artifact), by a person allowed in that source. Signed GitHub/GitLab comments and authenticated Jira

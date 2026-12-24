@@ -23,6 +23,10 @@ display choice, not the whole effective policy. Events retain applied/ignored ev
 source, account, repository and policy revisions. Humans register fetched specification and plan
 references; their versions bind later decisions. Dashboard answers, explicit tracker commands
 and supported current native PR approvals enter `ResolveGate` and persist `GATE_RESOLVED`.
+A comment activity on `cs.work-integration` carries `answer` (a complete command), `command` (`word`, and `bare` when the
+comment is `/approve` or `/reject` alone) and `occurredAt`, never the text. `command` is absent from an older gateway: a complete
+command still works, and any other comment is recorded. A refused command queues a `reply` row in `work_tracker_outbox`
+(docs/factory/AUTONOMY.md, "Comments and commands on the ticket").
 VERIFY runs since M4 slice 1 (ADR-046), and LAND on GitHub since M4 slice 2 (ADR-048, below);
 manual artifact acceptance does not invent an executor completion. Tracker status never supplies workflow status.
 
@@ -712,6 +716,9 @@ cs.work-integration rather than the SCM review path.
 FACTORY `RepositoryActivity` carries optional `attribution` with `bot`, a nullable account `login` and a
 controlled `action` description. Missing attribution on older deliveries or other adapters supplies no
 bot evidence. Authorization and machine matching still use `actorId`. The routing `kind` is unchanged.
+A comment also carries `command`, the word it starts with (`approve`, `reject`, `fix`, `review`, `finding`) or null.
+`fixCommand` keeps its meaning: `/fix` where the deployment accepts it. `SlashCommand` (`spire-worksource`) is the one
+list of these words; a new command must be added there, or it counts as a takeover.
 For verified GitHub activity, only root `sender.type` equal to `Bot` qualifies. Only when the field is
 absent can an exact terminal `[bot]` on the sender login qualify. The adapter distinguishes reviews,
 inline and conversation comments, branch pushes and pull request updates without copying comment text.

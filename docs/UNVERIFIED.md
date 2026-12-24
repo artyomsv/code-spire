@@ -309,6 +309,29 @@ resolve them before the merge, and a merge GitHub still blocks is handed over wi
 
 ---
 
+## Commands on the ticket (2026-12-24, artyomsv/code-spire#621, artyomsv/code-spire#614)
+
+**The claim.** A person answers a decision with `/approve` or `/reject` alone, a refused command gets one reply with the right
+command, and no comment on a ticket suspends an item.
+
+**Why nothing catches a fault today.** Nothing here ran against a live tracker. The tests use signed payloads that this project
+wrote, and a WireMock GitHub.
+
+- **The time of the comment.** The short form compares the forge's clock with the factory's. Forge times have whole seconds, so a
+  command written in the second in which the decision opened is refused, and so is one from a forge whose clock is behind. The
+  person gets the long command in the reply. The other way round, a forge clock that is ahead can let in a comment written just before
+  the decision opened.
+- **GitLab.** GitLab has an `/approve` quick action of its own for merge requests. Whether it removes the line from a comment on an issue, so that
+  no webhook text arrives, was not measured. Its two time formats come from its documentation, not from a delivery.
+- **Jira.** The reply and the commands stand in `{noformat}` blocks. Copying from them was not tried.
+- **The comment that opens a decision.** Only a specification, a plan and a preparation post one. The other decisions post nothing on the
+  ticket: there a person uses the word alone or copies the command from the dashboard.
+- **An unreadable permission.** A command on the pull request no longer suspends work then. A real outage was not seen.
+
+**What would settle it.** On a test repository, for each tracker: open a plan decision, copy the command from the comment, and
+answer. Repeat with the word alone, with an old comment, with a wrong digest and with `/fix`, and count the replies. Write a plain
+comment on an item at work and on one that is `not_eligible`, and see that nothing changes.
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.
@@ -3375,8 +3398,8 @@ HTTP calls. Confirm on a polling tracker that an active gate receives its answer
 first sweep behind 20 idle items and the idle timestamps stay unchanged. On Jira, leave a human
 comment while idle, admit the issue, then verify the new gate survives the first poll
 and accepts a fresh answer. Repeat with the old response held until readmission.
-Check that a comment during a live run or pending delivery still suspends work after
-another policy observation.
+Check that a comment during a live run or pending delivery still gets its receipt after
+another policy observation. Since artyomsv/code-spire#614 it no longer suspends work.
 
 Check that both unchanged baseline cycles show repeated idle requests from reconciliation
 before attributing a reduction to filtering. Compare the same fixture rows after the
