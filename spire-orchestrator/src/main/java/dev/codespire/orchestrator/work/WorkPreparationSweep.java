@@ -57,9 +57,7 @@ public class WorkPreparationSweep {
     @Inject RepositoryAccounts accounts;
     @Inject ProviderClients clients;
     @Inject WorkSourceEffects effects;
-    @Inject dev.codespire.orchestrator.llm.LlmModelRegistry models;
-    @Inject dev.codespire.orchestrator.llm.LlmModelPricer pricer;
-    @Inject dev.codespire.orchestrator.factory.HarnessCatalogues catalogues;
+    @Inject BuildSetupChecks checks;
 
     /** Read-then-write, so a slow forge cannot hold an item lock; the write re-checks under the lock. */
     private static final int MAX_ITEMS_PER_SWEEP = 5;
@@ -76,12 +74,6 @@ public class WorkPreparationSweep {
      * screen told them to repair. Refusals that cost a forge or tracker call keep the exponential one.
      */
     private static final Duration LOCAL_BACKOFF = Duration.ofSeconds(60);
-
-    /** Whether this refusal was decided without asking the forge, the tracker or the agent. */
-    private static boolean settledLocally(String reason) {
-        return reason.equals("build_defaults_missing") || reason.equals("model_disabled")
-                || reason.equals("catalogue_unavailable") || reason.startsWith("model_pricing_incomplete:");
-    }
 
     @Scheduled(every = "${spire.work-preparation-interval:20s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void sweep() {
@@ -206,7 +198,7 @@ public class WorkPreparationSweep {
                            List<dev.codespire.contract.event.EventEnvelope> history, long expectedRevision,
                            WorkItemEvent item, long generation) {
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
-        String local = localRefusal(setup);
+        String local = checks.refusal(setup);
         if (local != null) return refuse(id, generation, expectedRevision, local);
 
         var observed = transitions.observe(item.sourceId(), item.issue());
@@ -242,7 +234,8 @@ public class WorkPreparationSweep {
                 setup.baseBranch(), head, setup.harness(), setup.model(),
                 actor == null ? "system:build-defaults@" + setup.revision() : actor,
                 WorkPreparation.VERIFY_BINDING, setup.effort(), setup.payWith(),
-                setup.verifyCommands(), setup.verifyTimeoutSeconds()).withAgentInternet(internet.get(item.repositoryId()).setting());
+                setup.verifyCommands(), setup.verifyTimeoutSeconds()).withAgentInternet(internet.get(item.repositoryId()).setting())
+                .withToolchain(setup.toolchain());
 
         // The saved setup is compared again INSIDE the registration's own transaction: it was read
         // before a forge call this waited on, and a repository whose setup or internet setting changed since is refused.
@@ -257,30 +250,6 @@ public class WorkPreparationSweep {
         // The reason is the workflow's own: a plan gate opens as approval_required, an autonomous item
         // goes straight on. Both are prepared; only the sentence differs.
         return new Result(true, outcome.reason());
-    }
-
-    /**
-     * What the dispatch will ask, asked before an approval is opened on it, from the database alone. Without this,
-     * disabling a model after the setup was saved still produced a decision whose build was already refused. The
-     * draft sweep asks the same before it starts a specification run (M4 slice 3).
-     *
-     * @return the refusal, or null when the setup may run
-     */
-    String localRefusal(BuildDefaults.Defaults setup) {
-        if (!setup.set()) return "build_defaults_missing";
-        boolean subscription = dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(setup.payWith());
-        try {
-            // A subscription is not priced per token, so the price list neither enables nor blocks it.
-            if (!subscription && models.isDisabled(setup.model())) return "model_disabled";
-            var unpriced = subscription ? java.util.List.<dev.codespire.contract.review.TokenType>of()
-                    : pricer.unpricedTypes(setup.model(), setup.harness());
-            if (!unpriced.isEmpty()) return "model_pricing_incomplete:"
-                    + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
-            // The setup was checked against the image it was saved for; the harness may run another now.
-            return catalogues.refusal(setup.harness(), setup.model(), setup.effort()).orElse(null);
-        } catch (dev.codespire.orchestrator.llm.LlmModelRegistry.CatalogueUnavailable unavailable) {
-            return "catalogue_unavailable";
-        }
     }
 
     /** The head of the default base branch, through the repository's own account (decision 2A); a draft run reads it too. */
@@ -312,7 +281,8 @@ public class WorkPreparationSweep {
         var winner = prepared.preparation();
         String text = "Prepared by the factory from this ticket.\n\n"
                 + "- Specification digest: `" + winner.specification().sha256() + "`\n"
-                + "- Plan: one step, built from " + winner.harness() + " on " + winner.model() + "\n"
+                + "- Plan: one step, built from " + winner.harness() + " on " + winner.model()
+                + (winner.toolchain() == null ? "" : " in the agent image " + winner.toolchain()) + "\n"
                 + "- Starts from `" + winner.baseBranch() + "` at `" + winner.baseCommit() + "`\n\n"
                 + "Editing this ticket does not change what was prepared; prepare it again to pick up an edit." + WorkDraftComments.internet(winner.agentInternet());
         try { effects.enqueue(UUID.randomUUID(), id, revision, WorkSourceEffects.Kind.COMMENT, text); }
@@ -362,8 +332,8 @@ public class WorkPreparationSweep {
                        last_at=now(), retry_after=now()+(LEAST(?::bigint,
                            ?::bigint*POWER(2,LEAST(work_item_preparation_attempt.attempts,10))))*interval '1 second'
                 """)) {
-            long first = settledLocally(reason) ? LOCAL_BACKOFF.toSeconds() : FIRST_BACKOFF.toSeconds();
-            long cap = settledLocally(reason) ? LOCAL_BACKOFF.toSeconds() : MAX_BACKOFF.toSeconds();
+            long first = BuildSetupChecks.settledLocally(reason) ? LOCAL_BACKOFF.toSeconds() : FIRST_BACKOFF.toSeconds();
+            long cap = BuildSetupChecks.settledLocally(reason) ? LOCAL_BACKOFF.toSeconds() : MAX_BACKOFF.toSeconds();
             ps.setString(1, id); ps.setLong(2, generation); ps.setString(3, reason);
             ps.setString(4, first + " seconds");
             ps.setString(5, id); ps.setLong(6, expectedRevision);
@@ -383,16 +353,4 @@ public class WorkPreparationSweep {
 
     /** What the screens show beside an item that the system has not managed to prepare. */
     public record Health(String reason, int attempts, Instant lastAt, Instant retryAfter) {}
-
-    public java.util.Optional<Health> health(String id, long generation) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT reason,attempts,last_at,retry_after FROM work_item_preparation_attempt WHERE work_item_id=? AND generation=?")) {
-            ps.setString(1, id); ps.setLong(2, generation);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return java.util.Optional.empty();
-                return java.util.Optional.of(new Health(rs.getString(1), rs.getInt(2),
-                        rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()));
-            }
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-    }
 }

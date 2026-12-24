@@ -86,12 +86,15 @@ a command with its stores: each row keeps `withStore(null)` or `withoutStores()`
 disk although a store was asked for: a cause of the upload such as `unreachable` or `address_refused`, or `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed`, `wrong_size` or `not_supported`. The orchestrator adds
 `keys_unreadable` itself when it could not open the saved keys and sent no store. A ready of a plan step that committed nothing
 (`empty`) names no place.
-`RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome: the run worker asked the store
-before it claimed the permit, got no answer and claimed nothing. The orchestrator takes back that one permit, found by its
+`RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome. Nothing was pushed under this permit. Either the
+run worker asked the store before it claimed the permit and got no answer, or it claimed the permit and the publisher could not read the
+store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). The orchestrator takes back that one permit, found by its
 `issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The first permit of
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
-this message the orchestrator asks the store before it sends another permit. While every arm keeps every disk, no run worker sends it. The run worker
-records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it.
+this message the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it; both arms do. The run worker
+records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was
+claimed, the report goes out as soon as the row says so. The publisher's pod and the mark of the permit are removed after it. A next permit that comes
+before that is done waits up to 30 s, and is then declined in the same way.
 
 **Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
 to prove a bundle with and only the other one has the link:
@@ -99,7 +102,8 @@ to prove a bundle with and only the other one has the link:
 - The gate of a held build (`spire-publish-held`) with `SPIRE_STORE_WANTED=1` rebuilds the checkpoint's head from one bundle in a
   repository that has only the forge's objects. It prints `{"event":"store_bundle","head":…,"sha256":…}`, or `store_failed` with
   the cause `bundle_not_proved`. Neither changes the result of the build.
-- `spire-handoff-store` uploads exactly the file with that SHA-256. It gets no forge credential.
+- `spire-handoff-store` uploads exactly the file with that SHA-256. It gets no forge credential. The Docker arm runs it after the agent and the gate have ended
+  (artyomsv/code-spire#675).
 
 On Kubernetes one container does both: the gate runs there after the agent (`--agent-ended`), and gets the link in its own Secret. It
 proves the bundle and uploads it after its checkpoint lines, and prints `{"event":"stored","bytes":…}` or `store_failed`. Its exit
@@ -111,6 +115,12 @@ gate run once more, without a link and without a key (`PublicationRuntime.gateAg
 not. The build then stays on its disk, and `why` is the cause that the first gate gave or `no_report`. There is no third gate, and never a second
 publisher that pushes.
 
+**Who reads the object** (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). `spire-clone` for a build that starts from another one, `spire-verify-prepare` for a
+check, and `spire-publish-permitted` for a permit. Each gets a link, the data key and a budget, and writes the bundle to its own temporary
+directory. The publisher ends its read early enough to push inside the permit. When it could not read the store it says
+`STORE_UNAVAILABLE` before any push and exits with 1. When the object is gone (404) it says `CHECKPOINT_MISSING` and exits with 3. The run
+worker decides by the cause and not by the exit code.
+
 Their environment is made for each container by the run worker. An operator sets none of it:
 
 | Variable | Read by | Meaning |
@@ -119,13 +129,17 @@ Their environment is made for each container by the run worker. An operator sets
 | `SPIRE_STORE_BUNDLE` | `spire-handoff-store` | the SHA-256 from `store_bundle` |
 | `SPIRE_STORE_PUT_URL` | `spire-handoff-store`, and the held gate on Kubernetes | a signed link to write one object. A secret |
 | `SPIRE_STORE_GET_URL` | `spire-clone`, `spire-verify-prepare`, `spire-publish-permitted` | a signed link to read one object. A secret. Without it the bundles are read from the disk |
+| `SPIRE_STORE_ADDRESS` | `spire-clone` | the address of the store, looked up and checked by the run worker, because the clone can look up no name. It is checked again. On Docker it is set too |
 | `SPIRE_STORE_KEY` | all that read or write the object | the data key of this one build. A secret |
 | `SPIRE_STORE_RUN` | all that read or write the object | the run whose work the object is |
 | `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together, for the held gate from its own start; 600 when it is not set |
 | `SPIRE_STORE_UNTIL_EPOCH_SECONDS` | the held gate on Kubernetes | the moment when its work for the store must have ended, in seconds since 1970. The earlier of the two limits counts |
 
 A transfer that fails for any cause but a 404 is `STORE_UNAVAILABLE`; a 404 is `CHECKPOINT_MISSING`. A link with `http` is
-followed only to a private address and never through a proxy. A link with `https` goes through the proxy of the
+followed only to a private address. It never goes through a proxy as a plain request. With `SPIRE_STORE_ADDRESS` it goes through the
+clone's proxy as a tunnel to that address (`CONNECT`), so the
+request line of the `CONNECT`, which is what the proxy logs, has the address and the port only. The tunnel then carries the signed request in clear text: the proxy and
+the network between the pods and the store could read it. A link with `https` goes through the proxy of the
 container if there is one. Without one it goes to an address that was checked, and never to loopback or a link-local address.
 
 `ExecuteWorkDraftRun(runId, execution, draft)` (M4 slice 3) is a specification or plan run, also on
@@ -144,7 +158,8 @@ pushed ref, charges it under the run's kind, and neither proposes it nor hands i
 **What may be sent** (artyomsv/code-spire#671). `FactoryQueue` looks at every waiting draft, build and check each
 `spire.work-run-interval`, in the order of `FactoryOrder`: a check, a build that continues an item (a later step, a retry,
 a land fix, a review fix), a first build, a draft; then the repository with the fewest in use; then the oldest. A row
-moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. The claim
+moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. A build that starts from an earlier one stays
+`pending` while the build store that has the earlier one gives no answer (`WorkRetryStores`), and the rows behind it are sent. The claim
 counts and reads the waiting rows again under a lock, so a row that another orchestrator's work or a newer check moved back takes no slot. The first claim that finds
 no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
 only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
@@ -159,7 +174,11 @@ returns `{slots, inUse, waiting, workers: [{arm, slots, seenAt}]}`: `slots` is n
 is every row in the line, and `workers` are those seen in the last 90 s. Each answer is one database snapshot
 (`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
 item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
-`GET /api/work-items/{id}` have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
+`GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
+when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
+switched off, and while the tracker refuses that account the ticket or its repository. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
+reads 3 tickets again that its list left out (`WorkTitleRecheck`). The list then shows `issueKey`; the item's page shows
+the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643). Both have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
 null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the
 front of the line that find a free slot. A position counts the rows ahead as sent and still at work, so it is a forecast: a run that ends, new work or a longer wait can
@@ -276,8 +295,8 @@ saved with the same `pathStyle`, because it decides the host that is called. Els
 (`revision` is needed only for the saved keys, and an older one is 409), saves nothing,
 writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
 `tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
-text of the store is never in an answer. A run worker on Kubernetes puts an encrypted copy of each finished build in the
-selected place; one on Docker does not yet. Every build is also kept on its disk, and everything still reads the disk.
+text of the store is never in an answer. A run worker puts an encrypted copy of each finished build in the
+selected place, reads it from there and frees the disk of the build. A build that could not be stored stays on its disk.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
@@ -376,6 +395,9 @@ from the base once a chain run exists (decision 11). A later step's `RunFailed` 
 `checkpoint_missing` for `CHECKPOINT_MISSING`, which also records the required start in `lost`. Retry of a step with no
 start left is refused `step_checkpoint_lost` and the gate stays open with Stop. Step 1's failure is still
 `failed / phase_failed`.
+Retry build at a verify gate, of a plan step or of an item without steps, is refused with 503 `build_store_silent` while the build store that has the
+build it starts from gives no answer (artyomsv/code-spire#683). The gate stays open and the item does not change. "There is no such object" is an answer.
+An `/approve` comment on the ticket gets the receipt `gate_answer:build_store_silent` and is not tried again, so later comments are read; the person comments again.
 A step's build whose head is the step's start head (the last changed step's head, or the base while none changed)
 completed empty, whether or not the ready said so (A3): `STEP_EMPTY`, no verify, and the step counts. Its result holds
 a bundle only when it started from a checkpoint, so an empty step from the base leaves the next step starting from the
@@ -436,7 +458,9 @@ Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_cod
 `land_item_limit_reached`, `land_fix_review_blocked`, `land_fix_run_failed`, `land_fix_stopped`,
 `land_account_unavailable`, `land_read_failed`, `land_policy_changed` (the labels, the policy revision or the
 source changed after approval, or land is no longer `approve`; re-observed under the item lock before the merge is
-claimed, as delivery re-observes before its permit). While a land fix is in progress (derived from history
+claimed, as delivery re-observes before its permit). `land_blocked` carries the rules that hold the merge and those that could
+not be read (`LandView.blocks`). Before the merge, the reviewer's bot answers and resolves the threads the gate listed, when it was
+approved in the dashboard (`LandView.threads`, artyomsv/code-spire#655). While a land fix is in progress (derived from history
 under the lock, never by the decider), the build and deliver `approve` gates are skipped; verify and land
 keep theirs. Command refusals: `readmission_landed`, `readmission_land_pending`, `retry_land_required`
 (Recheck on a handed item), `retry_land_unavailable`, and `land_head_moved` (Retry land when the pull
@@ -467,6 +491,22 @@ landing and deletes the branch. A merge is read through `ProviderClients.pullReq
 REVIEWER account may hold when the FACTORY account is unavailable and which never merges or deletes. Land settings are served at
 `GET/PUT /api/repositories/{repository}/factory/land` (`expectedRevision` on PUT, as for build defaults)
 and the methods GitHub allows at `GET …/land/options`.
+
+## The `/fix` switch (artyomsv/code-spire#625)
+
+`GET/PUT /api/repositories/{repository}/factory/fix` (`spire-admin`; `{expectedRevision, enabled}` on PUT) answers
+`{revision, enabled, problem, checked, updatedBy, updatedAt}`. Revision 0 is no row, which is off. `problem` is a sentence on the first
+thing a person must repair before a `/fix` can run, or null: the repository is switched off, the build setup, the factory account, the
+reviewer account, the model and its price, a seat or a key, and last Observe mode. It is not a full check: a resting seat or key, a
+spent budget, a cap, the pull request and the person who types the command are asked at the dispatch only. It is given with the switch
+off too, and it never refuses the save. `checked` is false when it could not be read, and then a null `problem` says nothing. Refusals: 409 `fix_settings_changed`,
+404 `repository_unknown`, 400 `fix_setting_invalid` and `fix_settings_required`.
+
+A `/fix` is an `ExecuteRun` on an existing branch with the build setup's harness, model, `reasoningEffort`, agent image and payment. On a seat
+`harnessSignIn` is true, the row is `paid_by = SUBSCRIPTION`, no cap binds it and no API key is used in its place. The refusals, in order:
+the comment already started a run; the review has no registered repository; the switch is off; no build setup, a harness that only
+reviews, or no agent image; the pull request (`FixDispatch`); no usable factory account; and last `RunFunding`.
+The switch, the build setup and the internet setting are one read (`FixSetups`), so a save between them is seen whole or not at all.
 
 ## Review fix (artyomsv/code-spire#623)
 
@@ -500,6 +540,17 @@ takeover after it, until a later head's review clears it, land, a close, a merge
 `readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
+**The review on the item page (artyomsv/code-spire#624).** The item view's `pullRequest` is the newest one this generation
+recorded; it stays while a later build runs. `GET /api/work-items/{id}/review` (viewer, admin) returns `{review}`, null before
+the item has a pull request or the reviewer has seen it, else the newest review of it: `status`, `degraded`, `verdict`, `round`
+(null while none is posted), `url` (the posted review), `blockApprovalAt`, `blocking` and `findings`. A finding has `state` (`new`,
+`still_open`, `fixed`, `declined`, `acknowledged`, `superseded`, `not_posted`), `sev`, `loc`, `message` (its first line with
+text, cut to 240 code points plus an ellipsis when longer), `blocking`, `url` and, when it was not posted, `round`. Open findings and `blocking` come from the counts and the
+`BlockingRule` of the review page. When the stored findings are damaged, or missing on a completed review, `unreadable` is true,
+`blocking` is null and `findings` is empty: `ReviewEvidence` is the test behind `review_evidence_unreadable` too. One `ReadSnapshot`, no forge call, and nothing is copied into the item's events, because a finding may quote
+source. `url` is made from the pull request address the forge reported and a numeric comment id (`ProviderTypes.commentUrl`),
+or null: a GitLab thread is a discussion id, which is no page address. The page re-reads it on the work-item feed and on the
+reviews feed, which a posted commit and a posted verdict now notify too.
 **A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
 with its base. The review wait's own read of the pull request stores `review_checks_wait.conflicting` (null until GitHub
 has said; an unknown answer keeps the last one), and the item sweep reads that row, never the forge. With Review `auto`
@@ -868,7 +919,7 @@ Every event (integration or domain) is wrapped:
 | `GenerateAgentReview` | `spire-review-worker` (lane `cs.agent-reviews`) | reviewId, repo, prId, commit, run, agent (null = the combined group), attempt (1, or 2 after a retryable failure), contextRef, agents (`ReviewAgents`), priorRun?, verdicts[] (the reconcile's, for the "already reported" list), reviewPrompt?, lensAdditions?, notAfter (the fan-out's deadline: a command still queued too close to it makes no call), scmCredential, llmCredential, replayOnly (absent = false), reviewRound? (from round 2 the agent reads its slice of the change since the last reviewed head; absent reads the whole change; round-aware re-review slice 2) — one per fan-out entry, sent once after the spend gate (review agents increment 2b). A replay-only copy (no credentials, no gate) is sent to a silent entry a claim lease after the deadline and again each lease while it stays silent, up to three leases after the deadline: the worker announces the answer or failure its claim keeps for that attempt, or does nothing; it never claims or calls the model (review of PR #502, H-1). The worker claims `LLM:agent:<name>#<run>` or `LLM:combined#<run>` for the command's attempt (the row records the owning attempt; a failed attempt keeps its failure there, only the next attempt takes it over, and an older attempt never does) (run-bound, so an earlier run's queued command never fills this run's slot), recomputes the plan and refuses an entry it does not hold |
 | `MergeFindings` | `spire-review-worker` | reviewId, repo, prId, commit, run, answered[] (`""` = the combined group), failed[] (`{agent, reason}`), priorRun?, verdicts[], scmCredential — sent when every entry answered or failed; no claim and no paid call, so a re-sent one recomputes the same result; **harness?** (increment 3: read the answers under `harness:agent:<name>#<round>` and `harness:lead#<round>`, the agent lane's encrypted format; no reconcile clipping; absent reads false), **reviewRound?** (as on `GenerateReview`) |
 | `VerifyFindings` | `spire-review-worker` | reviewId, repo, prId, commit, run, result (the API review's `ReviewResult`, inline), verdicts[], scmCredential, llmCredential — sent on an API `ReviewGenerated` with a MINOR or higher finding, after the same pre-spend checks as `GenerateReview`; one paid call checks each such finding against its file's diff (review quality 7c). Its own command, so `GenerateReview`'s two-call ack budget is unchanged |
-| `PostComments` | `spire-review-worker` | reviewId, repo, prId, commit, findings[] (inline — same `ReviewResult` as `ReviewGenerated`; findings are not stored as blobs, ADR-011), verdicts[]? (follow-up reconciliation verdicts — ADR-019), priorSummaryRef? (summary comment to update in place on follow-up review), verdictLabels? (the repository's "Verdict labels" — V120; null is off; false for an approving review that is partial, i.e. its result is `truncated` or names `omittedFiles`: such a review is posted with verdict COMMENT and never labelled `review: approved`, while a blocking one still requests changes — PR 456), declined[]? (the pull request's declined findings, `DecidedFinding` with threadRef and decline, which the body lists as "Declined (N)"; empty when missing — round-aware re-review slice 3) |
+| `PostComments` | `spire-review-worker` | reviewId, repo, prId, commit, findings[] (inline — same `ReviewResult` as `ReviewGenerated`; findings are not stored as blobs, ADR-011), verdicts[]? (follow-up reconciliation verdicts — ADR-019), priorSummaryRef? (summary comment to update in place on follow-up review), verdictLabels? (the repository's "Verdict labels" — V120; null is off; false for an approving review that is partial, i.e. its result is `truncated` or names `omittedFiles`: such a review is posted with verdict COMMENT and never labelled `review: approved`, while a blocking one still requests changes — PR 456), declined[]? (the pull request's declined findings, `DecidedFinding` with threadRef and decline, which the body lists as "Declined (N)"; empty when missing — round-aware re-review slice 3). A forge-native review whose post was not confirmed is looked for by its run marker before `ReviewFailed` is emitted: found, or confirmed by the forge without readable threads, the command answers `CommentsPosted`, unless a finding has no known thread, the update of the body failed too, and the worker does not know that the review was sent with its comments; when it could not be read, `error` says that the review may be on the pull request (ADR-047, artyomsv/code-spire#727) |
 | `AnswerFollowUp` | `spire-review-worker` | reviewId, repo, prId, threadRef, question, replyAuthor? (the triggering comment's author, no email; the answer opens with the forge's mention of them) — the worker fetches the thread history from the SCM on demand (no blob; same re-fetch philosophy as diffs) |
 | `NotifyTurnCap` | `spire-review-worker` | reviewId, repo, prId, threadRef, turnCap — fixed-text hand-off notice, no LLM credential; the worker claims once per thread (the slot is the thread ref) so later replies to a capped thread post nothing |
 | `NotifyArchived` | `spire-review-worker` | reviewId, repo, prId, threadRef? (null → top-level PR comment) — fixed-text retirement notice, no LLM credential; claimed once per review (ADR-024) |
@@ -995,12 +1046,19 @@ interface PullRequestSink {                             // scm adapter — the f
   PullRequestRef open(RepoRef repo, NewPullRequest request);              // throws NothingToPropose
   Optional<PullRequestRef> findByHead(RepoRef repo, String head, String base);  // find-first, so a redelivery opens nothing
 }   // NothingToPropose normalises "the agent changed nothing", which all four forges report as a 4xx that reads like failure
+interface ReviewThreads {                               // scm adapter, bound to one pull request and to the REVIEWER account (GitHub only)
+  Snapshot read();                                      // every open thread, and who resolved each other one; whole or a failure
+  Optional<OpenReviewThread> again(OpenReviewThread thread);   // as it is now; empty = resolved or gone
+  void reply(OpenReviewThread thread, String bodyMd);   // on the thread or a failure, never beside it
+  void resolve(OpenReviewThread thread);                // returns only when the forge confirmed it
+}
 interface PullRequestLander {                           // scm adapter — the factory lands PRs (M4, GitHub only)
   boolean available();                                  // false by default: land is capability_unavailable there
   LandState read(RepoRef repo, long pr);                // state, merged_by, head/base, mergeable(_state), reduced checks
   AllowedMethods allowedMethods(RepoRef repo);          // allow_*_merge; checked=false when not reported
   MergeOutcome merge(RepoRef repo, MergeRequest request);  // (pr, expectedHead, method): Merged | HeadConflict | Refused (<500) | Uncertain (5xx, I/O)
   BranchDeletion deleteBranch(RepoRef repo, String branch, String expectedSha);   // reads first; check-then-act, not a CAS
+  MergeBlocks blocks(RepoRef repo, long pr, LandState state);   // why a merge is blocked: rules found, and rules unread (never taken for met)
 }
 interface ContextProvider {                             // jira, confluence, issues, rules (shipped) / code (P3) / memory
   String source();

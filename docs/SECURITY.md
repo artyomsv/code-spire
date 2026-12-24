@@ -96,6 +96,10 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
 - A viewer therefore sees the reviews list and any review's detail, timeline, threads and assembled
   context, plus the attention panel — and no configuration screen at all. The dashboard hides what it
   cannot use, but the refusal is the API's: hiding is a courtesy, `@RolesAllowed` is the control.
+- A viewer also sees the work items with their stored ticket titles (V172, ADR-043). A title is hidden while the tracker refuses the
+  bot's account. A ticket that the tracker only leaves out of its list, for example a GitLab issue made confidential, keeps its title until
+  a read of that ticket is refused. Each scan pass reads 3 such tickets again, the one checked longest ago first, so the worst delay is about the
+  number of shown titles that the list leaves out, divided by 3, times 5 minutes: 28 hours for 1000 closed GitHub tickets (`docs/UNVERIFIED.md`, "Ticket titles on work items").
 - **The dashboard grants nothing by default.** Every privileged control is gated on a role the session
   is known to hold, so the shell opens with nothing administrative offered and adds it once `/api/me`
   answers — never the reverse. `hasRole(null, …)` is `false`, and guarded routes have a third state
@@ -192,15 +196,36 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
   which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
-- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674 and artyomsv/code-spire#682; only on Kubernetes, and a copy: the disk keeps the build). The agent's container gets no link, no key and no way to
-  the store. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
+- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683 and artyomsv/code-spire#675). The agent's container gets no link and no key, on both
+  arms. On Kubernetes no network rule opens the store for it. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
   link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the
   link, and gives it the time that the container may run. On Kubernetes that container is the gate of the build, which holds the
   forge's write credential too. The link and the data key are in the Secret of that one pod, made with it and deleted after it. They
-  are in no stored unit, and the arm refuses to give them to a publisher that pushes. The network rule for a store
+  are in no stored unit.
+  **On Docker** that container is one of its own, without the forge credential, and the worker removes it when it has ended. When Docker refuses the removal, it stays until the next removal of the build. The link and the data key are in the environment of
+  the container that uses them. So who may use the Docker socket can read them with `docker inspect`, as the forge credential today: in the upload while its container is there, in the
+  container that prepares a check until the check is removed, in the publisher until the build is released, and in the init container of a build that started from this one for as
+  long as that build is on this disk. The link has ended by then or ends soon; the data key does not end, and it opens only this one object. The agent has no
+  Docker socket.
+  There is no network rule for the store on Docker, and the network does not protect the build there. The containers that use the store are on the default bridge. With
+  `SPIRE_RUN_EGRESS_MODE` `report` or `enforce` the agent is not on that bridge and has only its egress proxy. `report` lets it open any host on ports 443 and 80 through
+  that proxy, a store there too. `enforce` lets it open only the hosts that the run may open. With `off` the agent is on the bridge and can open a connection to the store's
+  address. So can the check commands of a repository with no internet setting, in every mode. None of them has a link, a data key or a key of the store, so none can read or write
+  an object of a private bucket.
+  Three readers get a link that can only read, with the same data key: the clone of a build that starts from this one, the pod that
+  prepares a check, and the publisher of a permit. The Secrets of the last two go with their pods. The Secret of the clone goes just after
+  the agent has started, as its forge credential does, so for that moment both are in the cluster while the agent runs. The agent cannot
+  read a Secret. The fetch proxy of the clone gets the store as one more host and port. tinyproxy has one list of ports for all
+  hosts, so while the clone runs, it may also reach the forge on the store's port. The proxy closes before the agent starts. The network rule for a store
   (`runWorker.runs.egress.store`) is on the proxy pod, the gate, the publisher and the pod that prepares a check, and never on the
   agent's pod, a web proxy or the checks. The object is encrypted before it leaves, with a random key for each build that is stored
-  encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open. The
+  encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open.
+  **With an `http` store anybody on the network path can read a signed link:** a node that carries the traffic, the fetch proxy, and the network of the store. Such a
+  person can use it until it ends. A GET link downloads that one encrypted object; a PUT link replaces that one object. Neither lists the bucket, deletes, or
+  reaches another object, and the data key is never on the wire. The tunnel of the clone (`CONNECT`) only keeps the link out of the proxy's log. `https` avoids all
+  of this. `http` is an administrator's choice, for a private address only. So that a replaced object cannot cost a build, the disk of a build in an `http` store goes only
+  after the PUT link has ended and the run worker has opened the whole object with the key of the build. Until then readers use the disk. This has a limit: a store checks a link when an
+  upload starts, so somebody who starts one just before the end and is still sending it 15 minutes later can replace the only copy. That build is then lost; its code is not read. The
   store's keys go to the run worker encrypted, in each command and on `cs.build-stores`; the broker sees no key. The link and the data
   key are secrets of a run: `OutcomeWriter` and the log filter remove them, and no exception holds them. A deleted store loses its
   keys in the orchestrator at once and in each run worker with the next `BuildStoresCurrent` it reads. No other row holds them:
@@ -577,7 +602,7 @@ the unit as it was built, encrypted, with the build's credentials in it: that wa
 that never saw the build publish it.
 
 **The permit is a lease.** The publisher refuses to push after `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30; 300 from the
-chart with its run worker). On this arm a cancel leaves a permit's publisher pod, because its log is the one record of a
+chart with its run worker). For a build that is in a build store it is 300 or more, on both arms, because the publisher downloads the build first. On this arm a cancel leaves a permit's publisher pod, because its log is the one record of a
 push, so that lifetime is also how long a push may land after an item lost its authority.
 
 **What it removes.** The Docker socket. The run worker holds a namespaced Role in the run namespace and nothing

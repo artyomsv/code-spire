@@ -91,7 +91,8 @@ public class AgentInternetSettings {
         return setting == null ? INSTALLED : setting.mode().name().toLowerCase(Locale.ROOT);
     }
 
-    private static AgentInternet settingOf(String mode, List<String> hosts) {
+    /** The setting of a stored or sent word; null for as installed. */
+    static AgentInternet settingOf(String mode, List<String> hosts) {
         for (AgentInternet.Mode known : AgentInternet.Mode.values()) {
             if (known.name().toLowerCase(Locale.ROOT).equals(mode)) {
                 return new AgentInternet(known, known == AgentInternet.Mode.HOSTS ? hosts : List.of());

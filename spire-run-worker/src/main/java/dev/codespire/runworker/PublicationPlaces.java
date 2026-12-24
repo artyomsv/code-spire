@@ -1,0 +1,125 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.command.RunCommand;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.Optional;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
+
+/**
+ * Where the publisher of a permit reads its build, and whether it was started, for an arm that keeps no mark of its own. Both
+ * are in the build's row, because a container that ended can be removed by anybody, and then only the row knows that it was.
+ */
+@ApplicationScoped
+public class PublicationPlaces {
+
+    /** Where a publisher reads the build. */
+    enum Place { DISK, STORE }
+
+    /**
+     * What an earlier call decided for this permit.
+     *
+     * @param isStarted a publisher was started, or was about to be, so it may have pushed
+     */
+    record Chosen(Place from, boolean isStarted) {
+    }
+
+    @Inject
+    DataSource dataSource;
+
+    /**
+     * Empty while nobody chose for this permit and nothing was started. A worker from before these columns wrote no time of the
+     * permit, no place and no mark. It read the disk, and nobody knows whether it started a publisher.
+     */
+    Optional<Chosen> of(RunCommand.PublishWorkRun permit) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT COALESCE(publish_from,'DISK'),publisher_started_at IS NOT NULL OR permit_issued_at IS NULL
+                FROM runworker.work_run WHERE run_id=? AND permit_id=?
+                    AND (permit_issued_at IS NULL OR (permit_issued_at=? AND publish_from IS NOT NULL))
+                """)) {
+            bindPermit(ps, permit);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next() ? Optional.of(new Chosen(Place.valueOf(row.getString(1)), row.getBoolean(2)))
+                        : Optional.empty();
+            }
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    /**
+     * The place for a build that is being published. The first answer is kept, and the choice is not asked for again.
+     *
+     * @throws IllegalStateException when the build is not being published
+     */
+    Place once(String runId, Supplier<Place> choice) {
+        Optional<Place> known = chosen(runId);
+        return known.isPresent() ? known.orElseThrow() : kept(runId, choice.get());
+    }
+
+    private Optional<Place> chosen(String runId) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT publish_from FROM runworker.work_run WHERE run_id=? AND state='publishing' AND publish_from IS NOT NULL")) {
+            ps.setString(1, runId);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next() ? Optional.of(Place.valueOf(row.getString(1))) : Optional.empty();
+            }
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    private Place kept(String runId, Place wanted) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run SET publish_from=COALESCE(publish_from,?) WHERE run_id=? AND state='publishing'
+                RETURNING publish_from
+                """)) {
+            ps.setString(1, wanted.name());
+            ps.setString(2, runId);
+            try (ResultSet row = ps.executeQuery()) {
+                if (!row.next()) {
+                    throw new IllegalStateException("The build is not being published any more");
+                }
+                return Place.valueOf(row.getString(1));
+            }
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    /**
+     * Called when the publisher exists, and right before it is started. A build that no store has has no place yet: its
+     * publisher reads the disk.
+     *
+     * @return false when this permit does not publish the build any more; then nothing may be started
+     */
+    boolean starts(RunCommand.PublishWorkRun permit) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run
+                SET publisher_started_at=COALESCE(publisher_started_at,now()),publish_from=COALESCE(publish_from,'DISK')
+                WHERE run_id=? AND permit_id=? AND (permit_issued_at IS NULL OR permit_issued_at=?) AND state='publishing'
+                """)) {
+            bindPermit(ps, permit);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    /** One delivery attempt gets several permits, so its id alone would let a late thread mark the next one. */
+    private static void bindPermit(PreparedStatement ps, RunCommand.PublishWorkRun permit) throws SQLException {
+        ps.setString(1, permit.runId());
+        ps.setObject(2, permit.permit().deliveryAttemptId());
+        ps.setTimestamp(3, Timestamp.from(permit.permit().issuedAt()));
+    }
+
+    private static IllegalStateException failed(SQLException failure) {
+        return new IllegalStateException("The place of a publication could not be read or recorded", failure);
+    }
+}

@@ -81,6 +81,39 @@ class RunAckBudgetPublishTest {
         assertTrue(refusal.getMessage().contains(RunAckBudget.WORK_CHANNEL), refusal.getMessage());
     }
 
+    /** An upload of 660 s after the agent, and a publication of 600 s after the wait of 180 s for a check. */
+    @Test
+    void anArmThatUploadsAndKeepsNoUnitHasTimeForBoth() {
+        budget.runtime = new HeldRunLauncherTest.HeldRuntime() {
+            @Override public Duration keepWindow() {
+                return Duration.ofSeconds(660);
+            }
+
+            @Override public boolean unitOutlivesItsWork() {
+                return false;
+            }
+
+            @Override public Duration storedPublishWindow() {
+                return Duration.ofSeconds(600);
+            }
+
+            @Override public Duration drainWindow() {
+                return Duration.ofSeconds(60);
+            }
+        };
+        budget.maxAgeMs = Duration.ofSeconds(2820).toMillis();
+        budget.controlMaxAgeMs = Duration.ofSeconds(1080).toMillis();
+        assertDoesNotThrow(() -> budget.check(null));
+
+        budget.controlMaxAgeMs -= 1;
+        assertTrue(assertThrows(IllegalStateException.class, () -> budget.check(null)).getMessage()
+                .contains(RunAckBudget.CONTROL_CHANNEL));
+        budget.controlMaxAgeMs += 1;
+        budget.maxAgeMs -= 1;
+        assertTrue(assertThrows(IllegalStateException.class, () -> budget.check(null)).getMessage()
+                .contains(RunAckBudget.WORK_CHANNEL));
+    }
+
     @Test
     void anArmThatRefusesPushingRunsPublishesNothingLate() {
         arm.refusals.put(LaneWork.PUSHING_RUN, "TEST-cannot-build");

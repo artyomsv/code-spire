@@ -1,7 +1,7 @@
 package dev.codespire.orchestrator.readmodel;
 
-import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.review.ReviewRound;
+import dev.codespire.contract.review.Severity;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.BlockingRule;
@@ -14,6 +14,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.regex.Pattern;
 
 /**
@@ -87,33 +88,59 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenF
      * the whole read.
      */
     static BlockingRule ruleOf(Connection c, String reviewId) throws SQLException {
-        BlockApprovalAt level;
-        SeverityLadder ladder;
+        return postedRuleOf(c, reviewId).rule();
+    }
+
+    /** The rule of the last posted verdict, and its round: null when no review is posted, or its round cannot be read. */
+    record PostedRule(BlockingRule rule, Integer round) {
+    }
+
+    /** {@link #ruleOf} with the round it was decided in. */
+    static PostedRule postedRuleOf(Connection c, String reviewId) throws SQLException {
+        Saved saved = saved(c, reviewId).orElse(null);
+        if (saved == null) {
+            return new PostedRule(BlockingRule.at(BlockApprovalAt.DEFAULT), null);
+        }
+        OptionalInt posted = postedReviews(c, reviewId);
+        return new PostedRule(BlockingRule.of(saved.level(), posted.isEmpty() ? null : roundOf(saved.ladder(), posted.getAsInt())),
+                posted.orElse(0) == 0 ? null : posted.getAsInt());
+    }
+
+    /**
+     * {@link #ruleOf} for a caller that acts on what does not block: with no repository, or a round that cannot be read,
+     * it throws instead of falling back to a rule the posted round may not have had (artyomsv/code-spire#655).
+     */
+    static BlockingRule provenRuleOf(Connection c, String reviewId) throws SQLException {
+        Saved saved = saved(c, reviewId).orElseThrow(() -> new IllegalStateException("Review " + reviewId + " names no repository"));
+        return BlockingRule.of(saved.level(), roundOf(saved.ladder(), countPosted(c, reviewId)));
+    }
+
+    /** Before the first post the page counts as round 1 does. */
+    private static ReviewRound roundOf(SeverityLadder ladder, int posted) {
+        return ladder.round(Math.max(1, posted));
+    }
+
+    /** What the review's repository saved: its level and its ladder. */
+    private record Saved(BlockApprovalAt level, SeverityLadder ladder) {
+    }
+
+    /** Empty when the review names no repository. */
+    private static Optional<Saved> saved(Connection c, String reviewId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT r.block_approval_at, " + SeverityLadder.COLUMNS
                 + " FROM review_status s JOIN repository r ON r.id = s.repository_id WHERE s.review_id = ?")) {
             ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return BlockingRule.at(BlockApprovalAt.DEFAULT);
-                }
-                level = BlockApprovalAt.valueOf(rs.getString(1));
-                ladder = SeverityLadder.of(rs, 2);
+                return rs.next() ? Optional.of(new Saved(BlockApprovalAt.valueOf(rs.getString(1)), SeverityLadder.of(rs, 2)))
+                        : Optional.empty();
             }
         }
-        return BlockingRule.of(level, lastPostedRound(c, reviewId, ladder).orElse(null));
     }
 
-    /** The round of the last posted review; empty when the count cannot be read (a savepoint keeps the transaction). */
-    private static Optional<ReviewRound> lastPostedRound(Connection c, String reviewId, SeverityLadder ladder)
-            throws SQLException {
+    /** The posted reviews since the last reset; empty when they cannot be counted (a savepoint keeps the transaction). */
+    private static OptionalInt postedReviews(Connection c, String reviewId) throws SQLException {
         java.sql.Savepoint before = c.getAutoCommit() ? null : c.setSavepoint();
-        try (PreparedStatement ps = c.prepareStatement(ReviewRuns.POSTED_SINCE_RESET)) {
-            ps.setString(1, reviewId);
-            ps.setString(2, ReviewRuns.COMPLETED_EVENT);
-            ps.setString(3, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return Optional.of(ladder.round(Math.max(1, rs.next() ? rs.getInt(1) : 0)));
-            }
+        try {
+            return OptionalInt.of(countPosted(c, reviewId));
         } catch (SQLException unreadable) {
             if (before != null) {
                 c.rollback(before);
@@ -121,7 +148,18 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenF
             org.jboss.logging.Logger.getLogger(OpenFindingCounts.class).errorf(
                     "Could not count the posted reviews of %s (%s) -- showing the repository's level", reviewId,
                     unreadable.getSQLState());
-            return Optional.empty();
+            return OptionalInt.empty();
+        }
+    }
+
+    private static int countPosted(Connection c, String reviewId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(ReviewRuns.POSTED_SINCE_RESET)) {
+            ps.setString(1, reviewId);
+            ps.setString(2, ReviewRuns.COMPLETED_EVENT);
+            ps.setString(3, reviewId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
         }
     }
 }

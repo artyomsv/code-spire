@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -16,6 +17,7 @@ import java.util.OptionalLong;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Against a server that checks the signature and the rights of a key ({@link S3TestServer}). */
 class ObjectStoreServerTest {
@@ -48,6 +50,17 @@ class ObjectStoreServerTest {
             assertEquals(OptionalLong.empty(), store.size("TEST-round/one"));
             assertEquals(Optional.empty(), store.get("TEST-round/one", LIMIT));
             store.delete("TEST-round/one");
+        }
+    }
+
+    @Test
+    void anObjectIsReadWhileItArrives() {
+        try (ObjectStore store = store()) {
+            store.put("TEST-stream", CONTENT);
+            assertArrayEquals(CONTENT,
+                    store.read("TEST-stream", Duration.ofMinutes(1), InputStream::readAllBytes).orElseThrow());
+            store.delete("TEST-stream");
+            assertTrue(store.read("TEST-stream", Duration.ofMinutes(1), InputStream::readAllBytes).isEmpty());
         }
     }
 

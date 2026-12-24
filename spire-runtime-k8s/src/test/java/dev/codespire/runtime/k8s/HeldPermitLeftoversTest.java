@@ -8,13 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.Finalization;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
+import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Secret;
+import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -100,19 +105,58 @@ class HeldPermitLeftoversTest {
         assertNull(pod(UnitNames.publisherPod(RUN)));
     }
 
-    /**
-     * The mark is what stops a second pod, so it must be on the anchor before the pod is asked for. Here the pod's
-     * create is refused (the name is taken by a pod that has run), and the mark must be there all the same.
-     */
+    /** The mark is what stops a second pod, so a permit that cannot be marked asks for none. */
     @Test
     void theMarkIsWrittenBeforeThePodIsAskedFor() {
+        AtomicBoolean isPodAskedFor = new AtomicBoolean();
+        server.expect().patch().withPath("/api/v1/namespaces/" + NAMESPACE + "/configmaps/" + UnitNames.anchor(RUN))
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
+        server.expect().post().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods").andReply(403, request -> {
+            isPodAskedFor.set(true);
+            return new StatusBuilder().withCode(403).withReason("Forbidden").build();
+        }).always();
+
+        assertFalse(publish().salvaged(), "not final: nothing was made");
+
+        assertNull(permitOnTheAnchor());
+        assertFalse(isPodAskedFor.get(), "the pod was asked for before the permit was marked");
+    }
+
+    /** A permit was taken back and the worker died before it removed the ended pod, whose name the next one needs. */
+    @Test
+    void anEndedPublisherWithNoMarkIsRemovedBeforeTheNextOne() {
         seedThePublisherPod();
         publisherEnded();
+        CompletableFuture<Finalization> publishing = CompletableFuture.supplyAsync(this::publish);
 
-        assertTrue(publish().salvaged(), "a pod that has run may have pushed, so this end is final");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!hasANewPublisher()) {
+            assertTrue(System.nanoTime() < deadline, "no new publisher was made");
+            Thread.onSpinWait();
+        }
 
-        assertEquals(PERMIT.toString(), permitOnTheAnchor(), "the pod was asked for before the permit was marked");
-        assertTrue(said(PublicationEnds.UNKNOWN), lines.toString());
+        publisherEnded();
+        assertTrue(publishing.join().salvaged());
+        assertEquals(PERMIT.toString(), permitOnTheAnchor());
+    }
+
+    /** It has the name of the old one, so it is told by its status, which no kubelet has written yet. */
+    private boolean hasANewPublisher() {
+        Pod found = client.pods().inNamespace(NAMESPACE).withName(UnitNames.publisherPod(RUN)).get();
+        return found != null && !UnitOutcome.hasEnded(found);
+    }
+
+    /** It may still push, whatever its unit says. */
+    @Test
+    void aPublisherThatRunsWithNoMarkIsLeftAlone() {
+        seedThePublisherPod();
+
+        Finalization end = publish();
+
+        assertFalse(end.salvaged());
+        assertEquals(HeldPublication.PUBLISHER_NOT_ENDED, end.detail());
+        assertNotNull(pod(UnitNames.publisherPod(RUN)));
+        assertNull(permitOnTheAnchor());
     }
 
     /** A parked build has no pod. One that still runs could go on writing to the claim the publisher reads. */

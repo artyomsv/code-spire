@@ -27,7 +27,11 @@ public class WorkItemTransitions {
     @Inject WorkGateAnswers answers;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
+<<<<<<< HEAD
     @Inject WorkReviewRecheck recheck;
+=======
+    @Inject WorkRetryStores retryStores;
+>>>>>>> spire-base-2dee6b7ab3958b50a36b4c590238688dacda6401
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
             this(source,policy,evidence,WorkArtifacts.Evidence.absent(),null);
@@ -384,6 +388,8 @@ public class WorkItemTransitions {
 
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
         String id = gateItem(command.gateId());
+        // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
+        if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, require(id));
         Observation observed = observe(require(id));
         if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
             return new Outcome(503, "authority_changed_during_read", require(id));

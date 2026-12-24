@@ -68,7 +68,7 @@ export default {
     ] },
     { h: 'What can go another way', items: [
       'A repository with the `composed` setup has no draft run. The system composes the specification and the plan from the ticket.',
-      'A build can also be in a build store. The first permit is sent without a question to the store. A run worker that can publish only from the store, and gets no answer from it, claims nothing and sends `RunWorkStoreUnavailable` on `cs.run-results`: the permit is taken back, and the delivery goes from `publishing` back to `pending`. From then on the store is asked first, once a minute. No run worker does this while every disk is kept.',
+      'A build can also be in a build store. The first permit is sent without a question to the store. A run worker that can publish only from the store, and gets no answer from it, pushes nothing and sends `RunWorkStoreUnavailable` on `cs.run-results`: the permit is taken back, and the delivery goes from `publishing` back to `pending`. From then on the store is asked first, once a minute. While the disk is there and whole, the run worker does not need the store for this.',
       'A verify that fails opens a gate. Retry build starts again from the checkpoint.',
       'A repository with no check commands skips verify when the profile sets it to `auto`. The item goes on, and the pull request says that nothing was checked.',
       'A verify whose checks did not run opens the same gate. An administrator can also accept the build unverified, with a note. The item then goes on with that build, and the pull request says that it was not verified.',
@@ -78,7 +78,7 @@ export default {
     { h: 'Limits today', wide: true, items: [
       'Landing works on GitHub only. GitLab and Bitbucket cannot land, and cannot mark a draft pull request as ready.',
       'The generated specification, plan and steps were proven live on one harness and one model.',
-      'The run worker on Kubernetes runs a work item from its specification to its land fix. Each build is held on a disk of its own. A later plan step and a retried build read the disk of the build before, in their clone only; once the new build is ready, the old disk is released. The check commands reach what the repository’s internet setting opens, and nothing with no setting.',
+      'The run worker on Kubernetes runs a work item from its specification to its land fix. Each build is held on a disk of its own or in the build store. A later plan step and a retried build read the build before from there, in their clone only; once the new build is ready, the old one is released. The check commands reach what the repository’s internet setting opens, and nothing with no setting.',
     ] },
   ],
 };

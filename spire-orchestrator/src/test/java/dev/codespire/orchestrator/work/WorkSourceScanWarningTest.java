@@ -177,6 +177,10 @@ class WorkSourceScanWarningTest extends WorkFixture {
         subject.dataSource = dataSource;
         subject.policies = policies;
         subject.store = store;
+        subject.titles = titles;
+        subject.titleRecheck = new WorkTitleRecheck() {
+            @Override void afterScan(UUID id) { /* its reads are WorkTitleRecheckTest's subject */ }
+        };
         subject.sources = new WorkSourceRegistry() {
             @Override public Optional<Source> get(UUID id) { return sources.get(id); }
             @Override Optional<Source> get(Connection c, UUID id, boolean lock) throws SQLException {

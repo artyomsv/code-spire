@@ -5,15 +5,11 @@ import dev.codespire.contract.store.HeldIn;
 import dev.codespire.objectstore.SignedLink;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
-import dev.codespire.secrets.SecretScrub;
-import dev.codespire.secrets.SignedLinkSecrets;
 import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -33,6 +29,9 @@ public class KeptWorkUploads {
     /** Longer than an upload may take, and no longer: whoever has the link can write the object. */
     private static final Duration LINK_LIFE = Duration.ofMinutes(30);
 
+    /** The clocks of a store and of the database differ, and an upload that began in time ends later. It has no upper limit. */
+    private static final Duration LINK_MARGIN = Duration.ofMinutes(15);
+
     /** A container says that it sent the build, and the store did not say that it has it. */
     static final String NOT_CONFIRMED = "not_confirmed";
 
@@ -47,6 +46,9 @@ public class KeptWorkUploads {
 
     @Inject
     BuildStoreCalls calls;
+
+    @Inject
+    EnterpriseEnvironmentConfig enterprise;
 
     /** How long a second and a third question wait. Not final: a test does not wait. */
     Duration pause = Duration.ofSeconds(2);
@@ -77,7 +79,7 @@ public class KeptWorkUploads {
             Optional<HeldObject> object = objects.find(gate.runId());
             if (object.isPresent()) {
                 Map<String, String> environment = environmentOf(object.orElseThrow(), gate.life());
-                register(gate.runId(), environment);
+                StoreSecrets.register(gate.runId(), environment);
                 seen.linkGiven();
                 return environment;
             }
@@ -87,6 +89,17 @@ public class KeptWorkUploads {
         }
         seen.notSent(HeldIn.UNREADABLE);
         return Map.of();
+    }
+
+    /**
+     * How long after its confirmation an upload with the link that wrote an object can still start, with the margin. Every
+     * such link is made before the confirmation, and none after it.
+     *
+     * @param gateLife how long a gate may run
+     */
+    static Duration linkLifeAfterConfirmation(Duration gateLife) {
+        Duration longest = gateLife.compareTo(LINK_LIFE) > 0 ? gateLife : LINK_LIFE;
+        return longest.plus(LINK_MARGIN);
     }
 
     HeldIn keep(PublicationRuntime runtime, Kept kept) {
@@ -113,7 +126,9 @@ public class KeptWorkUploads {
             if (bundle.isEmpty()) {
                 return Optional.of(NOT_PROVED);
             }
-            Map<String, String> environment = new HashMap<>(environmentOf(object, LINK_LIFE));
+            // The company's CA and proxy first, so that they can replace nothing that the upload is told.
+            Map<String, String> environment = new HashMap<>(enterprise.environment().environment());
+            environment.putAll(environmentOf(object, LINK_LIFE));
             environment.put("SPIRE_STORE_BUNDLE", bundle.orElseThrow());
             environment.put("SPIRE_BUNDLE_MAX_BYTES", Long.toString(RunUnitBuilder.BUNDLE_MAX_BYTES));
             if (!isTried(runtime, kept, Map.copyOf(environment))) {
@@ -153,29 +168,19 @@ public class KeptWorkUploads {
     /** @return false when the arm has no way to send a build */
     private boolean isTried(PublicationRuntime runtime, Kept kept, Map<String, String> environment) {
         String runId = kept.ready().runId();
-        register(runId, environment);
+        StoreSecrets.register(runId, environment);
         boolean isTried = runtime.storeKeptWork(kept.handle(), environment, kept.seen()::accept);
         if (!isTried) {
             LiveSecrets.forget(runId + LiveSecrets.STORE); // No container was told them.
         }
+        WorkerStopped.check(kept.isAbandoned()); // The upload can take minutes, and a stop cuts the wait for it.
         return isTried;
-    }
-
-    private static void register(String runId, Map<String, String> environment) {
-        LiveSecrets.register(runId + LiveSecrets.STORE, () -> SecretScrub.of(secretsIn(environment)));
     }
 
     /** What a container that sends a build must have, whoever starts it. */
     private Map<String, String> environmentOf(HeldObject object, Duration life) {
         SignedLink link = calls.writeLink(object.storeId(), object.name(), life);
-        return Map.of("SPIRE_STORE_PUT_URL", link.uri().toString(), "SPIRE_STORE_KEY", object.dataKey(),
-                "SPIRE_STORE_RUN", object.runId());
-    }
-
-    private static List<SecretScrub.Credential> secretsIn(Map<String, String> environment) {
-        List<SecretScrub.Credential> secrets =
-                new ArrayList<>(SignedLinkSecrets.of(environment.get("SPIRE_STORE_PUT_URL")));
-        secrets.add(new SecretScrub.Credential(null, environment.get("SPIRE_STORE_KEY")));
-        return secrets;
+        return Map.of(StoreSecrets.PUT_LINK, link.uri().toString(), StoreSecrets.KEY, object.dataKey(),
+                StoreSecrets.RUN, object.runId());
     }
 }

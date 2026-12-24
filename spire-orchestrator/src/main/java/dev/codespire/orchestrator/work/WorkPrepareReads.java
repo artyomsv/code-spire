@@ -31,6 +31,7 @@ public class WorkPrepareReads {
     @Inject WorkSourceRegistry sources;
     @Inject BuildDefaults defaults;
     @Inject WorkPreparationSweep sweep;
+    @Inject BuildSetupChecks checks;
 
     /**
      * One draft attempt's effect row, decrypted.
@@ -80,7 +81,7 @@ public class WorkPrepareReads {
         String evidence = observed.evidence().failure();
         if (evidence != null) return TRANSIENT_EVIDENCE.contains(evidence) ? Reads.deferred(evidence) : Reads.refused(evidence);
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
-        String local = sweep.localRefusal(setup);
+        String local = checks.draftRefusal(setup);
         if (local != null) return Reads.refused(local);
         WorkSource.Fetch fetched;
         try { fetched = sources.client(observed.source()).fetch(item.issue()); }

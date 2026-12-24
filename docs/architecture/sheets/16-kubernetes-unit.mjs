@@ -6,7 +6,7 @@ export default {
   slug: 'kubernetes-unit',
   title: 'The run unit on Kubernetes',
   kicker: 'The same review unit as sheet 05, as two pods and an anchor in a separate run namespace.',
-  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, runs that push at once (`/fix`), and a work item\'s builds. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, and it exits before the agent starts: the reviewer token for a read-only run, or, for a run that pushes, the machine token that can also push. The worker deletes that Secret when the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. A held build gets a gate pod in place of pod B, and is then parked: only its anchor and its disk stay. A parked build is checked by two more pods, one after the other, on a disk of their own. A build that continues another run mounts that run’s claim read-only in its clone, and in the seal of its proxy pod so both pods land where the claim is. An unproxied run is refused (`kubernetes_requires_credential_proxy`).',
+  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, runs that push at once (`/fix`), and a work item\'s builds. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, and it exits before the agent starts: the reviewer token for a read-only run, or, for a run that pushes, the machine token that can also push. The worker deletes that Secret when the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. A held build gets a gate pod in place of pod B, and is then parked: only its anchor and its disk stay, or only its anchor when a build store has the build. A parked build is checked by two more pods, one after the other, on a disk of their own. A build that continues another run whose work is on its disk mounts that run’s claim read-only in its clone, and in the seal of its proxy pod so both pods land where the claim is. When the work is read from a build store it mounts no claim of another run. An unproxied run is refused (`kubernetes_requires_credential_proxy`).',
   size: [1440, 980],
   groups: [
     g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, a clone token in init', { subject: true }),
@@ -22,12 +22,12 @@ export default {
     n('fetch', 'part', 260, 360, 200, 90, 'fetch (init 2)', ['clone token, clones', 'through the fetch proxy'], { key: true }),
     n('fclosed', 'part', 260, 480, 200, 90, 'fetch-closed (init 3)', ['closes the fetch proxy,', 'proves :8889 is dead']),
     n('pub', 'part', 480, 480, 200, 90, 'publisher', ['read-only runs: a', 'sidecar, publish-none']),
-    n('vols', 'part', 260, 600, 420, 70, 'Volumes', ['/inputs: a Secret, agent only, read-only;', 'workspace, handoff: node disk (push: a claim);', 'checkpoint: the claim of the build before, read-only, fetch only']),
+    n('vols', 'part', 260, 600, 420, 70, 'Volumes', ['/inputs: a Secret, agent only, read-only;', 'workspace, handoff: node disk (push: a claim);', 'checkpoint: the build before, fetch only: its claim, or scratch']),
 
-    n('sealp', 'part', 800, 140, 400, 50, 'seal (init)', ['proves the policy of pod P is in force;', 'mounts the checkpoint claim, so P lands where it is']),
+    n('sealp', 'part', 800, 140, 400, 50, 'seal (init)', ['proves the policy of pod P is in force;', 'mounts a checkpoint claim, if any, to land there']),
     n('mp', 'part', 800, 220, 190, 90, 'model-proxy :8080', ['holds the model key', 'or the seat token'], { key: true }),
     n('ep', 'part', 1010, 220, 190, 90, 'egress-proxy :8888', ['declared hosts,', 'loopback only']),
-    n('fp', 'part', 800, 360, 190, 90, 'fetch-proxy :8889', ['forge host only,', 'exits on :8890']),
+    n('fp', 'part', 800, 360, 190, 90, 'fetch-proxy :8889', ['forge, or also store,', 'exits on :8890']),
 
     n('sealb', 'part', 800, 570, 190, 90, 'seal (init)', ['proves the policy', 'of pod B is in force']),
     n('pubb', 'part', 1010, 570, 190, 90, 'publisher', ['git write token,', 'gates and pushes'], { key: true }),
@@ -52,12 +52,12 @@ export default {
   ],
   sections: [
     { h: 'Who holds what', wide: true, head: ['Pod', 'Container', 'Image, command', 'Credential'], rows: [
-      ['P', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none. For a build that starts from a checkpoint it mounts that claim read-only and reads nothing: the mount makes the scheduler choose the node of the claim.'],
+      ['P', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none. For a build that starts from a checkpoint on a disk it mounts that claim read-only and reads nothing: the mount makes the scheduler choose the node of the claim. For a start from a build store it mounts nothing, and the scheduler is free.'],
       ['P', '`model-proxy`', '`spire-model-proxy`', 'The model key, or the access token and account id of a seat.'],
       ['P', '`egress-proxy`', '`spire-egress-proxy`', 'none. It accepts connections from its own pod only.'],
-      ['P', '`fetch-proxy`', '`spire-egress-proxy`, `spire-fetch-proxy`', 'none. It lets through the forge host only, and exits when a connection reaches port 8890 or at its deadline.'],
+      ['P', '`fetch-proxy`', '`spire-egress-proxy`, `spire-fetch-proxy`', 'none. It lets through the forge host only. For a start from a build store it also lets through the host of the store. tinyproxy has one list of ports for all hosts, so the forge can then be reached on the port of the store too. It exits when a connection reaches port 8890 or at its deadline.'],
       ['U', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
-      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The token of the clone, through `spire-fetch:8889`: the reviewer token, or the machine token of a run that pushes. A conflict repair also merges the base commit here.'],
+      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The token of the clone, through `spire-fetch:8889`: the reviewer token, or the machine token of a run that pushes. For a start from a build store also a short-lived signed GET link and the data key of that one build; it then writes the build to a private scratch volume and mounts no volume of another run. A conflict repair also merges the base commit here.'],
       ['U', '`fetch-closed` (init)', '`spire-publisher`, `spire-fetch-closed`', 'none. No agent starts until port 8889 refuses.'],
       ['U', '`publisher`', '`spire-publisher`, `spire-publish-none --stay-until-term`', 'none. A native sidecar: it prints the artifact once and waits for `TERM`.'],
       ['U', '`agent`', '`spire-agent-codex` or `spire-agent-claude-code`', 'Placeholders only.'],
@@ -80,13 +80,15 @@ export default {
       'A work item\'s build is created with its publication binding on the anchor (`dev.codespire/publication-hold`). Its pod U is as for a run that pushes.',
       'When pod U has ended, the run worker makes pod G `unit-<d>-gate`: `spire-publish-held --agent-ended`. It checks the work, prints the checkpoint, and pushes nothing. With a build store selected it then sends one encrypted copy there: its Secret has the signed link and the key of that one build. When the answer of the gate is lost, the worker removes its pod and makes it once more, without the link and the key. The pod that pushes is never made twice.',
       'Then the unit is parked: every pod, Secret and policy is deleted. The anchor and the claim stay. A build that keeps a pod or a Secret is not reported ready.',
+      'When the build store has the whole build, the claim is deleted too: at once with an `https` store, and with an `http` store only after the upload link has ended and the worker has opened the whole object. Then the clone of a next build, the prepare pod of a check and pod B mount no claim of it. Each gets a signed link to read that one object, and the clone reads through the fetch proxy.',
+      'When pod B could not read the store, nothing was pushed: the worker clears the permit on the anchor and removes the pod, and the build waits for its next permit.',
       'A permit writes its id on the anchor, and then makes pod B with `spire-publish-permitted` from the unit that the worker stored. Any worker can do this, also after a restart.',
       'A second call with the same permit reads the pod that exists. A pod that is gone with the permit on the anchor ends the publication as not known, and no second pod is made.',
       'A cancel leaves the pod B of a permit, because the watchdog cancels every abandoned held unit at each sweep.',
     ] },
     { h: 'A verify of a parked build', items: [
       'One attempt gets a claim `unit-<d>-verify-<a>` and two pods. They are not in the drawing.',
-      'The prepare pod runs `spire-verify-prepare` after a seal. It holds the forge credential in the Secret `unit-<d>-env-verify-<a>`, reads the handoff and writes a clean copy of the code to the claim.',
+      'The prepare pod runs `spire-verify-prepare` after a seal. It holds the forge credential in the Secret `unit-<d>-env-verify-<a>`, reads the handoff and writes a clean copy of the code to the claim. For a build in a build store the Secret also holds a short-lived signed GET link and the data key of that one build, and the pod mounts no claim of the build.',
       'The worker reads its result, deletes the Secret, the pod and its policy, and waits until they are gone. If it cannot, no check runs.',
       'The checks pod runs each command as an init container, and the last as its container, in the agent image. It has no Secret, no token and no handoff. Its policy opens DNS only.',
       'When the repository’s internet setting is a list or Open, a web proxy pod of the attempt starts after the prepare pod is gone and before the checks pod. The checks may open that pod alone, and it filters by host name.',
@@ -128,8 +130,8 @@ export default {
     { h: 'Slots and the quota', items: [
       'The run worker does `runWorker.reviewConcurrency` reviews (2) and `runWorker.buildConcurrency` factory runs (1) at once. A specification, a plan, a build, a `/fix` and a check each take one build slot until they end.',
       'The chart puts a ResourceQuota on the run namespace (`runWorker.runs.quota`). It refuses to render when a key is too small for every slot at work and one seat sign-in. Each slot counts as a pod U, a pod P and a pod W. It reads whole numbers only (`14`, `500m`, `5Gi`, `512Mi`) and does not check a key in another form.',
-      'A build slot counts two claims. A build that starts from an earlier one has its own disk and that build\'s, each of `runWorker.runs.disk.size`. A check has the build\'s disk and one of its own, always 2Gi.',
-      'A parked build keeps one claim more, outside the slots. The publisher pod of a permit takes no slot. The chart counts neither.',
+      'A build slot counts two claims. A build that starts from an earlier one on a disk has its own disk and that build\'s, each of `runWorker.runs.disk.size`. A check has the build\'s disk and one of its own, always 2Gi.',
+      'A parked build keeps one claim more, outside the slots, or none when a build store has it. The publisher pod of a permit takes no slot. The chart counts neither.',
     ] },
     { h: 'The self-check at startup', p: [
       'Before the run worker takes a run, `ClusterSelfCheck` checks the Kubernetes version (1.29 or later), the verbs of its Role, the `default-deny` policy, and three probe pods for egress, the canary and ingress (`spire-listen` is their target). Before the probes, when no storage class is named, it makes one claim and writes the class the cluster gave it to the log (`SelfCheckStorage`); no class is a warning, never a refusal, because reviews need no disk. A failure stops the startup with one sentence for each reason (`SPIRE_RUN_K8S_SELF_CHECK`, `enforce` or `skip`).',

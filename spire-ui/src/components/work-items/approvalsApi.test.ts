@@ -30,6 +30,13 @@ it('reports a refused Revise as a decision conflict', async () => {
   await expect(revise(gate, 'TEST-key', 'TEST-note')).rejects.toBeInstanceOf(DecisionConflict);
 });
 
+it('says that Retry build waits for the build store and that the decision is still open', async () => {
+  vi.mocked(auth.apiFetch).mockResolvedValue(Response.json({ reason: 'build_store_silent' }, { status: 503 }));
+  const refused = answer(gate, 'TEST-key', true, '');
+  await expect(refused).rejects.toThrow(/build store .* gives no answer\. This decision stays open.*No answer was recorded/);
+  await expect(refused).rejects.not.toBeInstanceOf(DecisionConflict);
+});
+
 it('asks for one item\'s decisions by its id', async () => {
   vi.mocked(auth.apiFetch).mockResolvedValue(Response.json([]));
   await approvals(false, 'TEST-item/1');

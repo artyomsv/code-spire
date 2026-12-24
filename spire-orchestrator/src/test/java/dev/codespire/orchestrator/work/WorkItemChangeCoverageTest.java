@@ -40,11 +40,13 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
-            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource");
+            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
+            "WorkItemReviewResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");
 
+    /** The title on work_item (V172) is shown, so its change sends a notice; title_changed_at and title_checked_at are bookkeeping. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
             "work_check_log_notice", "factory_run", "llm_charge");
@@ -52,6 +54,8 @@ class WorkItemChangeCoverageTest {
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
     private static final String QUEUE = "covered: FactoryQueue sends '*' when the view of the queue changes (FactoryQueueNotices)";
+    private static final String REVIEW = "covered: WorkItemReviewResource reads it, and the page re-reads that on the reviews feed"
+            + " (ReviewChangeNotices, useReviewChanges); no other work-item GET does";
     private static final Map<String, String> EXEMPT = exempt();
 
     @Inject DataSource dataSource;
@@ -146,6 +150,13 @@ class WorkItemChangeCoverageTest {
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
         exempt.put("run_worker", QUEUE);
+        exempt.put("review_status", REVIEW);
+        exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
+                + " screens show the list stored on work_item_gate and work_land_effect");
+        exempt.put("review_deferred_finding", REVIEW);
+        exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
+        exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"
+                + " AttentionBroadcaster; no work-item screen shows the switch");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
@@ -162,7 +173,7 @@ class WorkItemChangeCoverageTest {
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-                "app_setting", "dlq_entry", "review_status", "work_delivery_effect")) {
+                "app_setting", "dlq_entry", "work_delivery_effect")) {
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);

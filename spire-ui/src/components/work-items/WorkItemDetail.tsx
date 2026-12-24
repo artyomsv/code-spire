@@ -15,9 +15,11 @@ import WorkItemRuns from './WorkItemRuns';
 import WorkItemSteps from './WorkItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
-import { nextAction } from './workJourney';
+import { nextAction, shownStatus } from './workJourney';
 import { queuePlace } from './workQueue';
 import { workReason } from './workReasons';
+import { deliveredPullRequest } from './workReviewApi';
+import { safeHttpUrl } from '../../render';
 import { WorkflowStatus } from './WorkItems';
 
 function useItemActions(id: string, panel: string | null) {
@@ -36,6 +38,7 @@ function useItemActions(id: string, panel: string | null) {
     void client.invalidateQueries({ queryKey: workKeys.drafts(id) });
     void client.invalidateQueries({ queryKey: workKeys.steps(id), exact: true });
     void client.invalidateQueries({ queryKey: workKeys.reviewFixes(id), exact: true });
+    void client.invalidateQueries({ queryKey: workKeys.review(id) });
     void client.invalidateQueries({ queryKey: workKeys.allApprovals() });
   }
   function reread(message = '') { setNotice(message); invalidate(); }
@@ -73,17 +76,23 @@ function useDetail() {
 
 type DetailView = ReturnType<typeof useDetail> & { item: Detail };
 
+/** The title the server keeps; an item that no scan observed since V172 has none, so the ticket read below fills in. */
+function titleOf(item: Detail, tracker: DetailView['tracker']): string | null {
+  return item.title ?? tracker.value?.title ?? null;
+}
+
 function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) {
+  const pullRequest = safeHttpUrl(deliveredPullRequest(item)?.url);
   return <>
-    {/* The ticket title names the work; the key alone is a bare number on GitHub. The title comes
-        from the separate tracker read, which may fail on its own, so the key heads until it lands. */}
+    {/* The ticket title names the work; the key alone is a bare number on GitHub. */}
     <div className="work-head">
       <div className="grow">
-        <h2>{tracker.value ? tracker.value.title : item.issueKey}</h2>
+        <h2>{titleOf(item, tracker) ?? item.issueKey}</h2>
         <p className="prov-sub">{item.issueKey} · {item.repository}</p>
       </div>
       <div className="prov-actions">
         <a className="btn-ghost sm" href={item.trackerUrl} target="_blank" rel="noreferrer">Open ticket in tracker</a>
+        {pullRequest && <a className="btn-ghost sm" href={pullRequest} target="_blank" rel="noreferrer">Open pull request</a>}
         <button className="btn-ghost sm" type="button" onClick={() => { start(); reread(); }}>Refresh workflow</button>
         {!panel && feed.status === 'down' && <span className="chip warn">Live updates paused</span>}
       </div>
@@ -108,7 +117,8 @@ function TakeoverNotice({ item }: { item: Detail }) {
 }
 
 function Workflow({ item, tracker, notice, open, start, action, reread, invalidate }: DetailView) {
-  const next = nextAction(item);
+  // The list asks nobody while the factory prepares the task; here a person may still prepare it by hand first.
+  const next = nextAction({ ...item, preparing: false });
   return <>
     {/* Generated specifications have no ticket digest to compare. */}
     {!item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
@@ -119,7 +129,7 @@ function Workflow({ item, tracker, notice, open, start, action, reread, invalida
         text that was prepared; prepare it again to use the edit.
         {tracker.value.composedRefusal && <> As it stands now it could not be prepared at all: {workReason(tracker.value.composedRefusal)}</>}</p>}
     <div className="work-status">
-      <WorkflowStatus status={item.workflowStatus} queue={queuePlace(item)} /><JourneyStrip item={item} />
+      <WorkflowStatus status={shownStatus(item)} queue={queuePlace(item)} /><JourneyStrip item={item} />
       <span>Total cost <WorkItemCost item={item} /></span>
       <span className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</span>
     </div>
@@ -144,6 +154,7 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
       {tracker.error ? <p className="prov-error" role="alert">Tracker unavailable: {tracker.error}. The workflow above remains available.</p> :
         !tracker.value ? <p className="prov-note" role="status" aria-busy="true">Loading current tracker content…</p> : <>
           <p className="factory-note">Tracker status: {tracker.value.trackerStatus}</p>
+          {tracker.value.title !== titleOf(item, tracker) && <p className="factory-note">Title in the tracker now: {tracker.value.title}</p>}
           <p className="work-body">{tracker.value.body}</p>
         </>}
     </details>
@@ -172,7 +183,7 @@ export default function WorkItemDetail() {
       <ItemHeading {...view} item={item} />
       <Workflow {...view} item={item} />
       <ItemHistory item={item} tracker={tracker} />
-      {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={tracker.value?.title ?? null} onClose={close}
+      {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={titleOf(item, tracker)} onClose={close}
         onDecided={message => { close(); reread(message); }} />}
       {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>

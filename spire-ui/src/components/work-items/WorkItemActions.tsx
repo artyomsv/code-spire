@@ -112,7 +112,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
     ? `Write a land note to unlock ${handedAtLand ? 'Retry land and Stop land' : 'Stop land'}.` : 'Write a stop note to unlock Stop.') : null;
   const resumeHint = canResume && item.workflowStatus === 'suspended' && !note.trim() ? 'Write a resume note to unlock Recheck and resume.' : null;
   return <div className="work-actions">
-    {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Why work may continue after a person took over; recorded with the resume.">
+    {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Look at what the person did first, then write why work may continue; recorded with the resume.">
       <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
     {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}
     {stoppableAtLand && <SettingField label="Land note" scope="work item" hint="Required. Why land may be tried again, or why it stops here; recorded with the item. Stop leaves the pull request open, and re-admitting afterwards builds the work again.">

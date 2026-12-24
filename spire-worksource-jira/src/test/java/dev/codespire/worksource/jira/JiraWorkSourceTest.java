@@ -55,11 +55,11 @@ class JiraWorkSourceTest {
     JiraConfig config() { return new JiraConfig(api.baseUrl(),"basic","TEST-account@example.invalid","TEST-token",Set.of("TEST")); }
     ObjectNode ticket() {
         ObjectNode node=mapper.createObjectNode().put("id","50001").put("key","TEST-42");
-        ObjectNode fields=node.putObject("fields").put("summary","TEST-ticket").put("description","TEST-body");
+        ObjectNode fields=node.putObject("fields").put("summary","TEST-ticket").put("description","TEST-body").put("updated","2026-09-13T14:00:00.000+0200");
         fields.putObject("project").put("id","10001"); fields.putObject("status").put("id","10002").put("name","TEST-open");
         fields.putArray("labels").add("TEST-old").add("TEST-auto"); return node;
     }
-    void fetched(ObjectNode ticket) { api.stubFor(get(urlEqualTo(path+"?fields=project,summary,description,status,labels")).willReturn(okJson(ticket.toString()))); }
+    void fetched(ObjectNode ticket) { api.stubFor(get(urlEqualTo(path+"?fields=project,summary,description,status,labels,updated")).willReturn(okJson(ticket.toString()))); }
     ObjectNode history(int id,String before,String after,String actor) {
         ObjectNode node=mapper.createObjectNode().put("id",Integer.toString(id)).put("created","2026-09-13T12:00:00.000+0000");
         ObjectNode author=node.putObject("author").put("displayName","TEST-person");
@@ -118,7 +118,8 @@ class JiraWorkSourceTest {
         var page=source.candidates(null); assertEquals(List.of(issue),page.items()); assertEquals("TEST-next&token",page.nextCursor());
         source.candidates("TEST-prior");
         api.verify(getRequestedFor(urlPathEqualTo("/rest/api/2/search/jql")).withQueryParam("nextPageToken",equalTo("TEST-prior")));
-        var found=assertInstanceOf(WorkSource.Fetch.Found.class,source.fetch(issue)); assertEquals("TEST-ticket",found.ticket().title());
+        WorkSource.Fetch.Found found=assertInstanceOf(WorkSource.Fetch.Found.class,source.fetch(issue));
+        assertEquals(new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-09-13T12:00:00Z")),found.ticket().observedTitle());
         api.verify(getRequestedFor(urlPathEqualTo(path)).withHeader("Authorization",equalTo("Basic "+Base64.getEncoder().encodeToString("TEST-account@example.invalid:TEST-token".getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
     }
     @Test void missingSearchCompletionCannotSkipAPage() {

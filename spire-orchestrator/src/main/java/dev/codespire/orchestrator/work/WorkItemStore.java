@@ -27,6 +27,8 @@ public class WorkItemStore {
     @Inject EncryptionService encryption;
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
+    @Inject WorkItemTitles titles;
+    @Inject dev.codespire.orchestrator.readmodel.LandThreads landThreads;
 
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
@@ -75,33 +77,53 @@ public class WorkItemStore {
                 throw new IllegalArgumentException("Work evidence is outside the registered source");
             WorkPolicyRegistry.Policy policy = policies.get(c, current.repositoryId(), true);
             if (policy.revision() != policyRevision) { sources.health(current.id(), "policy_changed_during_read"); return null; }
-            try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")) {
-                ps.setString(1, id); ps.execute();
-            }
-            try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_item_delivery(work_item_id,delivery_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
-                ps.setString(1, id); ps.setString(2, deliveryId);
-                if (ps.executeUpdate() == 0) return id;
-            }
+            if (!firstDelivery(c, id, deliveryId)) return id;
             List<EventEnvelope> history = history(id);
             WorkItemEvent previous = WorkItemLifecycle.fold(history.stream().map(event -> (WorkItemEvent) event.payload()).toList());
-            WorkPolicy.Selection selection = transitions.select(current, policy, evidence, previous);
-            WorkItemEvent.Authority authority = WorkItemTransitions.authority(current);
-            WorkItemEvent next = WorkItemLifecycle.reconcile(id, current.id(), current.repositoryId(), evidence.issue(), policy.revision(), authority, selection, previous);
-            if(previous==null)try(var ps=c.prepareStatement("SELECT bot_account_id FROM scm_provider WHERE id=?")) {
-                ps.setObject(1,current.accountId());try(var rs=ps.executeQuery()) {
-                    if(rs.next())next=next.controlled(new WorkControl(null,null,null,null,null,null,null,null,rs.getString(1)));
-                }
-            }
-            // Before admission, so a drafted item is never turned into a spec permission gate (M4 slice 3, A16).
-            if (dev.codespire.orchestrator.factory.BuildDefaults.GENERATED.equals(buildDefaults.get(c, current.repositoryId(), false).preparation()))
-                next = WorkDraftLifecycle.admitGenerated(previous, next);
-            next = transitions.admission(next, history.size());
-            if (next.equals(previous)) { sources.health(current.id(), "healthy"); return id; }
-            appendDecision(c, history, next, deliveryId);
+            WorkItemEvent next = transitions.admission(decide(c, new Observation(id, current, policy, evidence), previous), history.size());
+            if (!next.equals(previous)) appendDecision(c, history, next, deliveryId);
+            // The title is no part of the decision: it is kept beside it, also when nothing was decided.
+            titles.refresh(c, id, evidence.title());
             sources.health(current.id(), "healthy");
             return id;
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot encode work event", failure); }
+    }
+
+    /** One observed ticket, under the source and the policy that are current. */
+    private record Observation(String id, WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence) {}
+
+    /** What the observation makes of the item, before admission. */
+    private WorkItemEvent decide(Connection c, Observation seen, WorkItemEvent previous) throws SQLException {
+        WorkSourceRegistry.Source source = seen.source();
+        WorkPolicy.Selection selection = transitions.select(source, seen.policy(), seen.evidence(), previous);
+        WorkItemEvent.Authority authority = WorkItemTransitions.authority(source);
+        WorkItemEvent next = WorkItemLifecycle.reconcile(seen.id(), source.id(), source.repositoryId(), seen.evidence().issue(), seen.policy().revision(), authority, selection, previous);
+        if (previous == null) next = pinnedToBot(c, source, next);
+        // Before admission, so a drafted item is never turned into a spec permission gate (M4 slice 3, A16).
+        if (dev.codespire.orchestrator.factory.BuildDefaults.GENERATED.equals(buildDefaults.get(c, source.repositoryId(), false).preparation()))
+            next = WorkDraftLifecycle.admitGenerated(previous, next);
+        return next;
+    }
+
+    private static WorkItemEvent pinnedToBot(Connection c, WorkSourceRegistry.Source source, WorkItemEvent next) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT bot_account_id FROM scm_provider WHERE id=?")) {
+            ps.setObject(1, source.accountId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? next.controlled(new WorkControl(null, null, null, null, null, null, null, null, rs.getString(1))) : next;
+            }
+        }
+    }
+
+    /** Takes the item's lock, then false when this delivery was already handled. */
+    private static boolean firstDelivery(Connection c, String id, String deliveryId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")) {
+            ps.setString(1, id); ps.execute();
+        }
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_item_delivery(work_item_id,delivery_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
+            ps.setString(1, id); ps.setString(2, deliveryId);
+            return ps.executeUpdate() == 1;
+        }
     }
 
     void appendDecision(Connection c, List<EventEnvelope> history, WorkItemEvent next, String cause) throws SQLException, java.io.IOException {
@@ -144,6 +166,31 @@ public class WorkItemStore {
         }
     }
 
+    /**
+     * The review threads approving a land gate resolves, encrypted (artyomsv/code-spire#655): read once, as the gate opens,
+     * so the approval covers what the decision showed. Null when there is no list, and for a gate that is there already,
+     * whose own list the upsert leaves alone. A thread an earlier land of this item resolved is left out: the review still
+     * holds its finding open, and approving would do nothing to it.
+     */
+    private byte[] listedThreads(Connection c,WorkItemEvent item,WorkGate gate) throws SQLException {
+        WorkExecution execution=item.progress().execution();
+        if(!"land".equals(gate.phase()) || !"OPEN".equals(gate.state()) || gate.artifact()==null || execution==null || execution.reviewId()==null)return null;
+        try(PreparedStatement ps=c.prepareStatement("SELECT 1 FROM work_item_gate WHERE id=?")) {
+            ps.setObject(1,gate.id());try(ResultSet rs=ps.executeQuery()){if(rs.next())return null;}
+        }
+        List<dev.codespire.orchestrator.readmodel.LandThreads.Listed> listed=landThreads.of(execution.reviewId(),gate.artifact());
+        if(listed==null)return null;
+        Set<String> resolved=threadsLandResolved(c,item.workItemId());
+        try{return encryption.encrypt(mapper.writeValueAsBytes(listed.stream().filter(thread->!resolved.contains(thread.ref())).toList()),WorkLandEffects.threadsBoundTo(item.workItemId()));}
+        catch(com.fasterxml.jackson.core.JsonProcessingException failure){throw new IllegalStateException("Cannot record the threads of a land gate",failure);}
+    }
+    private static Set<String> threadsLandResolved(Connection c,String item) throws SQLException {
+        Set<String> refs=new HashSet<>();
+        try(PreparedStatement ps=c.prepareStatement("SELECT unnest(threads_resolved) FROM work_land_effect WHERE work_item_id=?")) {
+            ps.setString(1,item);try(ResultSet rs=ps.executeQuery()){while(rs.next())refs.add(rs.getString(1));}
+        }
+        return refs;
+    }
     private void projectExecution(Connection c,WorkItemEvent item,long revision) throws SQLException {
         // A merge or a close on GitHub ends the item while a land fix may be running; its pending work is refused and its
         // running build held like a takeover's (M4 land, spec §7.8, A6).
@@ -190,7 +237,7 @@ public class WorkItemStore {
         WorkGate gate=item.gate();
         if(gate!=null)try(PreparedStatement ps=c.prepareStatement("""
                 INSERT INTO work_item_gate(id,work_item_id,generation,phase,state,version,item_revision,policy_revision,artifact,
-                opened_at,expires_at,resolver,channel,answer_key,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                opened_at,expires_at,resolver,channel,answer_key,note,land_threads) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET state=excluded.state,version=excluded.version,resolver=excluded.resolver,
                 channel=excluded.channel,answer_key=excluded.answer_key,note=excluded.note
                 """)) {
@@ -198,7 +245,8 @@ public class WorkItemStore {
             ps.setString(5,gate.state());ps.setLong(6,gate.version());ps.setLong(7,gate.itemRevision());ps.setLong(8,gate.policyRevision());
             ps.setString(9,gate.artifact());ps.setTimestamp(10,Timestamp.from(gate.openedAt()));ps.setTimestamp(11,gate.expiresAt()==null?null:Timestamp.from(gate.expiresAt()));
             ps.setString(12,gate.resolver());ps.setString(13,gate.channel());ps.setString(14,gate.answerKey());
-            ps.setBytes(15,gate.note()==null?null:encryption.encrypt(gate.note().getBytes(java.nio.charset.StandardCharsets.UTF_8),"work-gate:"+gate.id()));ps.executeUpdate();
+            ps.setBytes(15,gate.note()==null?null:encryption.encrypt(gate.note().getBytes(java.nio.charset.StandardCharsets.UTF_8),"work-gate:"+gate.id()));
+            ps.setBytes(16,listedThreads(c,item,gate));ps.executeUpdate();
         }
         WorkProgress progress=item.progress();
         if(progress.attemptId()!=null)try(PreparedStatement ps=c.prepareStatement("""
@@ -220,12 +268,13 @@ public class WorkItemStore {
                 ps.setBoolean(6,item.preparation()==null || !item.preparation().verifyCommands().isEmpty());ps.executeUpdate();
             }
         // Only an approval of this execution's head starts a land: a PHASE_STARTED alone is not one (M4 land, spec §7.3).
+        // Only the dashboard shows the thread list, so an approval from the ticket or from a pull request review covers none.
         if("land".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null && progress.execution().pullRequest()!=null
                 && gate!=null && "land".equals(gate.phase()) && "APPROVED".equals(gate.state()) && gate.generation()==item.generation()
                 && Objects.equals(gate.artifact(),progress.execution().head()))
-            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_land_effect(effect_id,work_item_id,generation,item_revision,pr_number,approved_head,state) VALUES (?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {
+            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_land_effect(effect_id,work_item_id,generation,item_revision,pr_number,approved_head,state,land_threads) VALUES (?,?,?,?,?,?,'pending',(SELECT land_threads FROM work_item_gate WHERE id=? AND channel='dashboard')) ON CONFLICT DO NOTHING")) {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());ps.setLong(4,revision);
-                ps.setLong(5,progress.execution().pullRequest().number());ps.setString(6,gate.artifact());ps.executeUpdate();
+                ps.setLong(5,progress.execution().pullRequest().number());ps.setString(6,gate.artifact());ps.setObject(7,gate.id());ps.executeUpdate();
             }
         if("deliver".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null)
             try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state) VALUES (?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {

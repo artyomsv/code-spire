@@ -30,13 +30,19 @@ class WorkItemCostsTest extends WorkCostFixture {
         return resource.list(params).items();
     }
 
+    /** The status the list files an item under: one that the factory prepares is not among awaiting_input (artyomsv/code-spire#613). */
+    private static String listStatus(WorkItemResource.View item) {
+        return item.preparing() ? WorkItemListQuery.PREPARING : item.workflowStatus();
+    }
+
     private Costs bothReads() {
         WorkItemResource.View detail = resource.get(itemId);
-        WorkItemResource.View listed = listedItems(detail.workflowStatus()).stream()
+        WorkItemResource.View listed = listedItems(listStatus(detail)).stream()
                 .filter(item -> item.id().equals(itemId)).findFirst().orElseThrow();
         assertEquals(detail.costs(), listed.costs());
         assertEquals(detail.queue(), listed.queue());
         assertEquals(detail.progress(), listed.progress());
+        assertEquals(detail.preparing(), listed.preparing());
         return detail.costs();
     }
 
@@ -80,7 +86,7 @@ class WorkItemCostsTest extends WorkCostFixture {
         String second = finished(other, "BUILD", 1);
         seat(second, new Dimension("other", "INPUT"), 300L);
 
-        var rows = listedItems(resource.get(itemId).workflowStatus());
+        var rows = listedItems(listStatus(resource.get(itemId)));
         Costs first = rows.stream().filter(row -> row.id().equals(itemId)).findFirst().orElseThrow().costs();
         Costs last = rows.stream().filter(row -> row.id().equals(other)).findFirst().orElseThrow().costs();
         assertEquals(69_000, first.seatCost().listCostMillicents());

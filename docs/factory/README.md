@@ -105,8 +105,18 @@ key or a repository with no items returns an empty page, zero `total` and empty 
 
 The server applies the repository and comma-separated status filters before pagination. It returns
 the newest updates first, breaking ties by item ID. `total` counts all matches across pages.
-`counts` gives the number of items in each workflow status in the selected repository across all
-pages, even when the requested status has no matches.
+`counts` gives the number of items in each status in the selected repository across all pages, even
+when the requested status has no matches.
+
+One status is made by the list and is not a workflow status: `preparing`. It holds the
+`awaiting_input` items whose next step the factory takes by itself: a ticket to copy as a task, a
+specification to write, or a plan to write after the profile approved the specification. They are
+filtered and counted as `preparing` and never as `awaiting_input`, so **Running** shows them and
+**Needs you** does not. When the last try to start that step failed, the item is `awaiting_input` again
+and `preparationHealth` says why.
+Each row, and `GET /api/work-items/{id}`, says the same in `preparing`; `workflowStatus` keeps the
+workflow's own status. An open gate is never `preparing`, also when its phase is `auto`: such a gate
+opens only because a person must decide.
 
 ## Reading order
 

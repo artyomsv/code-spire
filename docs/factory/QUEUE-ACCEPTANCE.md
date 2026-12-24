@@ -67,7 +67,7 @@ An own kind cluster again (Kubernetes 1.37.0, Calico, 8 cores), the chart with i
 Before it, 6 of 26 checks were late. At that rate, 9 good ones in a row come by luck about 9 times in 100. So the run fits
 the repair and is not a full proof alone. The tests of artyomsv/code-spire#713 hold the exact case.
 
-**Seen on the way, not repaired:** a new ticket stands under "Needs you" for some seconds while the factory still prepares it by
+**Seen on the way, not repaired then (changed later by artyomsv/code-spire#613):** a new ticket stands under "Needs you" for some seconds while the factory still prepares it by
 itself (docs/UNVERIFIED.md).
 
 **Not tried in the second run:** a restore of the backup, Compose, Helm 3, a broker outside the chart, an upgrade while work

@@ -66,7 +66,7 @@ public final class WorkRunRecoveryProcess {
         RunLauncher launcher=new RunLauncher();launcher.runtime=runtime;launcher.builder=builder;launcher.failures=failures;
         launcher.harnesses=new HarnessRegistry(){@Override public HarnessAdapter forName(String name){return harness;}};
         WorkRunWorker worker=worker(stores,runtime);
-        HeldUnitSuccessors successors=new HeldUnitSuccessors();successors.credentials=credentials;successors.enterprise=environment;successors.publisherImage=builder.publisherImage;successors.maxWallClockSeconds=builder.maxWallClockSeconds;
+        HeldUnitSuccessors successors=new HeldUnitSuccessors();successors.credentials=credentials;successors.enterprise=environment;successors.publisherImage=builder.publisherImage;successors.maxWallClockSeconds=builder.maxWallClockSeconds;successors.reads=new FakeStoredReads();worker.reads=successors.reads;
         worker.launcher=launcher;worker.successors=successors;worker.failures=failures;worker.results=reporter;
         if(mode.equals("build")) {
             worker.execute(Message.of((RunCommand)command),command).toCompletableFuture().join();
@@ -104,7 +104,7 @@ public final class WorkRunRecoveryProcess {
         HeldBuildUsers users=new HeldBuildUsers();users.dataSource=stores.source();users.runtime=runtime;users.registry=new RunRegistry();
         WorkPublicationClaims publications=new WorkPublicationClaims();
         publications.dataSource=stores.source();publications.store=stores.runs();publications.leases=stores.leases();publications.users=users;
-        WorkRunWorker worker=new WorkRunWorker();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.users=users;worker.publications=publications;
+        WorkRunWorker worker=new WorkRunWorker();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.places=new PublicationPlaces();worker.places.dataSource=stores.source();worker.users=users;worker.publications=publications;
         worker.store=stores.runs();worker.claims=stores.claims();worker.leases=stores.leases();
         worker.registry=users.registry;worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.transcript=new RunTranscript(){@Override public void emit(RunEventRecord event,java.util.function.BiConsumer<Void,Throwable> done){done.accept(null,null);}};

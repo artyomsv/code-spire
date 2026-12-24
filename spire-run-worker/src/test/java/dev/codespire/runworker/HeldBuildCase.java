@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.WorkPublicationPermit;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -42,6 +44,9 @@ abstract class HeldBuildCase {
 
     @Inject
     DeclinedPermits declined;
+
+    @Inject
+    PublicationPlaces places;
 
     @Inject
     DataSource dataSource;
@@ -76,6 +81,7 @@ abstract class HeldBuildCase {
         publications.users = users;
         fixture.builds.publications = publications;
         fixture.builds.declined = declined;
+        fixture.builds.places = places;
         fixture.builds.claims = claims;
         fixture.checks.claims = claims;
         fixture.builds.leases = leases;
@@ -151,6 +157,20 @@ abstract class HeldBuildCase {
         return new RunResult.RunFailed(build.runId(), "CANCELLED", "TEST superseded", false, null, List.of());
     }
 
+    /** As the orchestrator issues it: the database has no smaller part of a second. */
+    static RunCommand.PublishWorkRun permitOf(RunCommand.ExecuteWorkRun held) {
+        WorkPublicationPermit permit = HeldBuildFixture.permitOf(held).permit();
+        return HeldBuildFixture.permitOf(held).withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(),
+                permit.head(), permit.issuedAt().truncatedTo(ChronoUnit.MICROS), permit.expiresAt(), permit.protectedPaths()));
+    }
+
+    /** The next permit of the same delivery. */
+    static RunCommand.PublishWorkRun later(RunCommand.PublishWorkRun declined) {
+        WorkPublicationPermit permit = declined.permit();
+        return declined.withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
+                permit.issuedAt().plusSeconds(1), permit.expiresAt(), permit.protectedPaths()));
+    }
+
     /** The checks of the build that the next user must end or remove. */
     List<UUID> owedChecks(RunCommand.ExecuteWorkRun held) {
         try (Connection c = dataSource.getConnection()) {
@@ -186,6 +206,15 @@ abstract class HeldBuildCase {
                 return count(ps);
             } catch (SQLException unreadable) {
                 throw new IllegalStateException(unreadable);
+            }
+        }
+
+        /** The database ends the statements that wait for a lock of this holder, as it does after a lock timeout. */
+        void refuseWaiting() throws SQLException {
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT pg_cancel_backend(pid) FROM pg_locks WHERE NOT granted AND ?=ANY(pg_blocking_pids(pid))")) {
+                ps.setInt(1, process);
+                ps.executeQuery().close();
             }
         }
 

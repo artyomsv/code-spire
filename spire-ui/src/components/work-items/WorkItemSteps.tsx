@@ -4,18 +4,22 @@ import { Link } from 'react-router';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { actorLabel } from '../actorsApi';
-import { JOURNEY, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
+import { JOURNEY, itemReason, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
 import { queueHint, queuePlace, queueText } from './workQueue';
 import { workReason } from './workReasons';
 import VerifyResult from './VerifyResult';
 import DraftArtifact from './DraftArtifact';
 import StepRows from './StepRows';
+import ReviewFindings from './ReviewFindings';
+import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
 import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
+import { deliveredPullRequest } from './workReviewApi';
+import { safeHttpUrl } from '../../render';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue'>;
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: Item, generation: number | undefined) => generation !== undefined && generation === item.generation;
@@ -50,7 +54,7 @@ function stepState(cell: Cell) {
 /** Why the item stands at the current step. One that waits for a build slot has started its phase, but nothing runs. */
 function CurrentReason({ item }: { item: Item }) {
   const place = queuePlace(item);
-  if (!place) return <p className="work-reason">{workReason(item.reason)}</p>;
+  if (!place) return <p className="work-reason">{itemReason(item)}</p>;
   return <>
     <p className="work-reason">{queueText(place)}</p>
     <p className="factory-note">{queueHint(place)}</p>
@@ -141,24 +145,29 @@ function Build({ item }: { item: Item }) {
   </>;
 }
 
-function Delivery({ item, phase }: { item: Item; phase: 'verify' | 'deliver' | 'review' }) {
+function Verification({ item }: { item: Item }) {
   const execution = item.progress?.execution;
   if (!execution || !current(item, execution.build.generation)) return null;
   // The outcome decides the look: a recorded attempt is not a pass (M4).
-  if (phase === 'verify') return execution.verification
+  return execution.verification
     ? <VerifyResult verification={execution.verification} />
     : <p className="factory-note">{execution.verificationAttempt ? 'Verification recorded without a result' : 'Verification not recorded'}</p>;
-  if (phase === 'review') {
-    if (!execution.reviewId) return null;
-    // "review::<workspace>/<slug>#<pr>" — the review page shows how the review was posted (ADR-047).
-    const review = /^review::(.+)\/([^/#]+)#(\d+)$/.exec(execution.reviewId);
-    const href = review ? `#/r/${review[1]}/${review[2]}/${review[3]}` : null;
-    return <p className="factory-note">Review recorded for this build.{href && <> <a href={href}>Open the review</a> to see how it was posted.</>}</p>;
-  }
-  const pr = execution.pullRequest;
+}
+
+/** The pull request of this attempt, also while a later build of it runs. */
+function Delivery({ item }: { item: Item }) {
+  const pr = deliveredPullRequest(item);
   if (!pr) return null;
   const name = pr.draft === true ? 'Draft pull request' : pr.draft === false ? 'Pull request' : 'Pull request · draft state unknown';
-  return <p className="factory-note"><a href={pr.url} target="_blank" rel="noreferrer">{name} #{pr.number}</a></p>;
+  const url = safeHttpUrl(pr.url);
+  return <p className="factory-note">{name} #{pr.number}{url && <> · <a href={url} target="_blank" rel="noreferrer">Open pull request</a></>}</p>;
+}
+
+/** Whether the review that let this build go on is recorded; {@link ReviewFindings} links the review itself. */
+function ReviewRecorded({ item }: { item: Item }) {
+  const execution = item.progress?.execution;
+  if (!execution?.reviewId || !current(item, execution.build.generation)) return null;
+  return <p className="factory-note">Review recorded for this build.</p>;
 }
 
 /** Each build of this attempt that went on although its checks did not run, latest first: who accepted it, or that nobody was asked. */
@@ -174,8 +183,12 @@ function AcceptedUnverified({ item }: { item: Item }) {
 function Land({ item }: { item: Item }) {
   const text = landProgress(item);
   const note = landNote(item.land?.note);
+  const resolved = item.land?.threadsResolved ?? 0;
+  const blocks = item.phase === 'land' && item.land?.handedOver ? item.land.blocks : null;
   return <>
     {text && <p className="factory-note">{text}</p>}
+    {blocks && <LandBlocks blocks={blocks} />}
+    {resolved > 0 && <p className="factory-note">{resolved} review {resolved === 1 ? 'thread' : 'threads'} resolved with this approval</p>}
     {note && <p className="factory-note">{note}</p>}
   </>;
 }
@@ -198,9 +211,9 @@ function Evidence({ item, phase }: { item: Item; phase: JourneyPhase }) {
     case 'plan': return <><Prepared item={item} part="plan" /><DraftArtifact item={item} part="plan" /><Decisions item={item} phase="plan" /></>;
     case 'build': return <Build item={item} />;
     case 'land': return <><Land item={item} /><LandCommands item={item} /><Decisions item={item} phase="land" /></>;
-    case 'verify': return <><Delivery item={item} phase="verify" /><AcceptedUnverified item={item} /></>;
-    case 'review': return <><Delivery item={item} phase="review" /><ReviewFixRounds item={item} /></>;
-    default: return <Delivery item={item} phase={phase} />;
+    case 'verify': return <><Verification item={item} /><AcceptedUnverified item={item} /></>;
+    case 'review': return <><ReviewRecorded item={item} /><ReviewFindings item={item} /><ReviewFixRounds item={item} /></>;
+    default: return <Delivery item={item} />;
   }
 }
 
@@ -214,6 +227,8 @@ export default function WorkItemSteps({ item, current: actions }: { item: Item; 
   const hasCurrent = cells.some(cell => cell.startsWith('now-'));
   // A land fix runs in the build, verify, deliver and review steps, but it is land's attempt, so the Land step says so.
   const landSays = landProgress(item) !== null;
+  // A fix or a rebuild moves the item back before Deliver, and its pull request and review are still on the forge.
+  const delivered = deliveredPullRequest(item) !== null;
   return <><ol className="factory-steps work-steps" aria-label="Journey">
     {JOURNEY.map((phase, index) => {
       const cell = cells[index];
@@ -226,7 +241,7 @@ export default function WorkItemSteps({ item, current: actions }: { item: Item; 
             <span className="factory-q">{QUESTIONS[phase]}</span>
             <span className="factory-k">{phase} · {modeWords(item.effectiveModes?.[phase.toUpperCase()])}</span>
           </div>
-          {(!later || phase === 'land' && landSays) && <div className="factory-body">
+          {(!later || phase === 'land' && landSays || delivered && (phase === 'deliver' || phase === 'review')) && <div className="factory-body">
             {now && <CurrentReason item={item} />}
             <Evidence item={item} phase={phase} />
             {now && actions}

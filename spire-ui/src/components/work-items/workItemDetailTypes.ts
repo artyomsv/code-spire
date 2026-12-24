@@ -1,0 +1,103 @@
+import type { WorkItemSummary } from './workItemTypes';
+import type { Preparation, WorkBuild, WorkControl, WorkExecution } from './workPreparationApi';
+
+export interface WorkItemDetail extends WorkItemSummary {
+  control?: WorkControl | null;
+  preparation?: Preparation | null;
+  /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
+  generated?: boolean;
+  builds?: WorkBuild[];
+  /** The newest pull request of this attempt, also while a later build runs; absent from an older server. */
+  pullRequest?: WorkExecution['pullRequest'];
+  /** The factory takes the next step by itself, so no person is asked for anything. The server decides; absent from an older one. */
+  preparing?: boolean;
+  /** Null when the item does not wait for a build slot; absent from an older server. */
+  queue?: import('./factoryQueueApi').QueuePlace | null;
+  progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
+  effectiveLimits?: import('./workPolicyApi').Limits;
+  admittedLimits?: import('./workPolicyApi').Limits;
+  gate?: import('./approvalsApi').Gate | null;
+  refusalDecision?: import('./refusalApi').RefusalDecision | null;
+  effectiveModes: Record<string, string>;
+  admittedModes: Record<string, string>;
+  policyReason: string;
+  ceiling: WorkItemSummary['profile'];
+  appliedLabels: { label: string; actorId: string; origin: string; eventId: string; profileId: string; profileVersion: number }[];
+  /** The source's allowed people, so a label's stored id can be shown as the handle the tracker knows. */
+  people?: { providerUserId: string; handle: string | null; displayName: string | null }[];
+  /**
+   * Why the factory has not composed this item's task yet, when it has tried. Separate from the
+   * workflow reason: an automatic failure written into that would stop the sweep retrying for ever.
+   */
+  preparationHealth?: { reason: string; attempts: number; lastAt: string; retryAfter: string } | null;
+  /** The latest land attempt of this generation (M4 land); absent until land is approved. */
+  land?: LandView | null;
+  ignoredLabels: { label: string; reason: string; actorId: string | null; origin: string }[];
+  /**
+   * Each entry of the history. A resolved gate carries what it approved (`gateArtifact`, the head for land) and the
+   * channel its resolver answered on; a land command (Stop land, Retry land) carries its operator and note.
+   */
+  events: WorkItemMilestone[];
+  /** The operators this item names, as they last signed in: never an email (live land acceptance, issue #62). */
+  operators?: WorkOperator[];
+}
+
+export interface WorkItemMilestone {
+  sequence: number; type: string; reason: string; occurredAt: string; phase?: string; workflowStatus?: string;
+  attemptId?: string | null; gateId?: string | null; gateState?: string | null; resolver?: string | null; generation?: number;
+  gateArtifact?: string | null; gateChannel?: string | null; operator?: string | null; note?: string | null;
+}
+
+/** A signed-in operator: the stable OIDC subject and the names they last signed in with. */
+export interface WorkOperator { subject: string; username: string; displayName: string }
+
+/** One failed or not-code check, as GitHub reported it. */
+export interface LandFailedCheck { name: string; conclusion: string; title: string; summary: string; annotations: string[] }
+
+/** The head's checks reduced to one verdict; `done` of `total` have finished. */
+export interface LandChecks { state: 'PASSED' | 'PENDING' | 'FAILED' | 'NOT_CODE'; done: number; total: number; failed: LandFailedCheck[] }
+
+/** A review thread that approving land resolves. `document` says that its finding does not block because it is in a document. */
+export interface LandThread { ref: string; loc: string; severity: string; document: boolean }
+
+export type LandBlockRule = 'UNRESOLVED_THREADS' | 'CHANGES_REQUESTED' | 'MISSING_APPROVAL' | 'CODE_OWNER' | 'REQUIRED_CHECK' | 'BRANCH_RULES';
+
+/** One rule that holds the merge. `required` is false when GitHub did not say that the branch demands it. */
+export interface LandBlock { rule: LandBlockRule; required: boolean; have: number | null; need: number | null; items: { name: string; url: string | null }[] }
+
+/** What blocks the merge on GitHub, and the rules that could not be read: those are unknown, never met. */
+export interface LandBlocks { found: LandBlock[]; unread: LandBlockRule[] }
+
+/**
+ * Where the land of an approved pull request stands. `message` is GitHub's own words when it refused;
+ * `branchDeleted` is false once deleting the branch gave up (note `branch_delete_failed`), null before.
+ */
+export interface LandView {
+  state: string;
+  reason: string | null;
+  message: string | null;
+  checks: LandChecks | null;
+  method: string;
+  ticketRule: string;
+  branchDeleted: boolean | null;
+  note: string | null;
+  /** Counted fix attempts of this generation (a branch behind its base is not counted). */
+  attempt: number;
+  /** The smaller of the repository's fix attempts and the runs this item has left. */
+  attemptsAllowed: number;
+  /** A land fix is building, verifying, delivering or being reviewed; readmit would open a second pull request. */
+  fixInProgress: boolean;
+  /** Land handed the item to the operator: Retry land and Stop land are the ways on. The server decides, from its own reasons. */
+  handedOver: boolean;
+  /** Stop land may end the item now: handed over, waiting at land with nothing to move it, or a land that has sent no merge yet. */
+  stoppable: boolean;
+  /**
+   * The reviewer's open threads that approving here resolves: of the open land decision, else of the attempt shown. Null when
+   * none were recorded or the approval did not show them; none is resolved then.
+   */
+  threads?: LandThread[] | null;
+  /** How many of them this attempt resolved. */
+  threadsResolved?: number;
+  /** Why GitHub blocked the merge; null when nobody asked. */
+  blocks?: LandBlocks | null;
+}

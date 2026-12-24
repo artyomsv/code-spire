@@ -746,7 +746,9 @@ to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to t
 `unit-<d>-to-web-policy` lets U reach W, and `unit-<d>-web-policy` lets W reach DNS and 443 and 80 on public addresses, plus
 `runWorker.runs.egress.agentCidrs` for a list. It is a pod of its own so that traffic the agent chooses never meets the
 pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
-failure cause. Off adds no pod.
+failure cause. Off adds no pod. An agent that has a proxy, W or on an unproxied unit
+the egress proxy, also gets it as `JAVA_TOOL_OPTIONS` (since 2026-12-24), because a JVM reads no proxy variable; `spire-model` is in
+its `http.nonProxyHosts`. The model proxy never gets that variable.
 
 **On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same
 address `http://spire-web:8891`. It is on the default bridge and the agent's network, never on the model proxy's second network,
@@ -775,6 +777,7 @@ Pod G  "gate"    unit-<d>-gate          role=gate; seal, then spire-publish-held
          once more                      when its answer was lost: the first pod is removed, and the second gets no link
 confirm      the run worker asks the store for the object's size, and writes stored_at
 park         every pod, Secret and policy of the unit is deleted; the anchor and the claim stay
+drop         with stored_at written, and after the ready was sent, the claim is deleted too; the anchor stays
    ... a decision, hours or days later; the worker may have restarted ...
 publishHeld  dev.codespire/publication-permit: <permit id> is written on the anchor, then
 Pod B  "publish" unit-<d>-publish       spire-publish-permitted: checks the head against the permit, pushes
@@ -803,9 +806,62 @@ two is the same one, so it stays. There is no second gate when the first never s
 worker that dies between the two leaves the unit to recovery, as it does during the first. The second gate has a time of its own of the same length, and
 `RunAckBudget` counts both. The active time of a ready build ends before the first gate pod is made, so none of this counts against the time limit of the ticket.
 The ready says `heldIn` = the store only after the run worker has seen the object with the size that the gate gave. Else it says the
-disk and why. The claim stays in both cases, and a check, a later step and a permit read it. No permit waits for the store, and only the
-claim decides whether a build can be continued. The four pods with trusted code
+disk and why, and the claim stays.
+
+**A build without a claim** (artyomsv/code-spire#683). When the store has the build, the worker saves the ready, sends it, then deletes the claim, and writes
+`handoff_dropped_at`. With an `http` store it waits until the link of the upload has ended, 45 minutes or more, looks up an IPv4 address of the store for a clone, and opens the whole object; until then the readers use the disk. The unit is then its anchor alone, which carries the hold and the permit. Its readers mount no claim of it:
+
+| Reader | How it reaches the store | When the store is silent |
+|---|---|---|
+| the clone of a build that starts from it | through the fetch proxy of its pod P, which gets the store as a second host and port | the build is not sent (below). When the store goes silent later, the run fails with `RUNTIME_UNAVAILABLE` before its clone or in it, and never starts from the base |
+| the prepare pod of a check | directly, by the rule for a store | the check could not run |
+| pod B of a permit | directly, by the same rule | the permit is given back and the build waits |
+
+**The orchestrator asks first.** Before it takes Retry build, and before it sends a build that starts from a stored one, it asks the store of that build
+(`WorkRetryStores`). No answer refuses the retry with `build_store_silent` and leaves its gate open, or leaves the waiting build `pending`; the rows behind it are
+sent. Nothing asks for a land fix or a review fix, which clone the branch. `RUNTIME_UNAVAILABLE` is the cause of a run that could not start.
+`STORE_UNAVAILABLE` is what a container writes when it could not read the store, so it can be in the detail of the run only when the clone ran.
+
+A stored build that starts from another stored one mounts nothing in the seal of pod P either, so the scheduler is free. To give a permit back the
+arm clears it on the anchor and then removes pod B, for up to 60 s. It refuses while pod B still runs. The report goes to the orchestrator before that, because the permit goes on to end. When it could not be
+done, the next permit does it before it is claimed, and is not taken when it fails again. The next permit also removes an ended pod B
+that has no permit on the anchor, and stops when that one still runs. The four pods with trusted code
 (proxy, gate, publisher, prepare) get one more egress rule when the chart names `runWorker.runs.egress.store`.
+
+**The build store on Docker** (artyomsv/code-spire#675). The unit of a held build stays on the daemon while the build waits. With a store selected this is added:
+
+```
+gate         spire-publish-held names the one bundle (store_bundle); it gets no link
+upload       spire-<d>-store, role store-upload: spire-handoff-store, /handoff read-only; at most 11 minutes; then removed. A refused removal is logged, and the
+             container stays with its link and data key until the next removal of the build
+confirm      the run worker asks the store for the object's size, and writes stored_at
+drop         after the ready is saved and sent: every container, volume and network of the run is removed; handoff_dropped_at
+   ... a decision, hours or days later ...
+publishHeld  spire-<d>-publish-<attempt>  mounts nothing of the build; it gets a link for reading and the data key
+```
+
+The place is chosen by the same rule as on Kubernetes (`StoredReads`). A clone needs the handoff volume; a check and a publisher need the ended agent and the first publisher too.
+An unmounted reader reaches the store from Docker's default bridge. Docker has no anchor to keep a permit on, so the row of the build
+remembers what its publisher did. A worker that finds a publication that has not ended does this:
+
+| `publish_from` | `publisher_started_at` | What is on the daemon | What happens |
+|---|---|---|---|
+| null | null | anything | the place is chosen, and written when a store has the build, then as below |
+| `STORE` | null | no publisher, or one that was only made | it is made if needed, the mark is written, and it starts |
+| `STORE` | set | its publisher | it is read to its end; no other one is made. When it never started, the permit is given back |
+| `STORE` | set | no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`: it may have pushed |
+| `DISK` | null | the whole unit | it is made if needed, the mark is written, and it starts |
+| `DISK` | set | the whole unit and its publisher | it is read to its end. When it was only made, it starts now |
+| `DISK` | set | no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`: it may have pushed |
+| `DISK` | set or null | not the whole unit, but its publisher | it is read to its end |
+| `DISK` | null | not the whole unit, and no publisher | nothing was started: the permit is given back, and the next one chooses again. When the mark comes meanwhile, the claim stays |
+
+A row that an older run worker claimed has no `permit_issued_at`. It counts as `DISK` with the mark set, because nobody knows whether its publisher started.
+With Disk selected the table is the same: the mark writes `DISK` into the row.
+
+A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then
+the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
+permit does it, the next permit before it is claimed.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's
@@ -1055,7 +1111,9 @@ directories.
    memory limit, and a large clone could OOM the publisher before it filled the mount. Only the agent's
    `/tmp` is a memory-backed `emptyDir` (`medium: Memory`, `sizeLimit`), as on Docker. A volume past its
    `sizeLimit` does not give `ENOSPC`: the kubelet evicts the pod, and the run ends `SANDBOX_LOST` with its
-   logs gone. The agent's real memory headroom is between 2 GiB (a full `/tmp`) and its 4 GiB limit.
+   logs gone. What `/tmp` holds, up to 2 GiB, is taken from the agent's memory limit (`SPIRE_RUN_AGENT_MEMORY_MIB`, chart
+   `runWorker.runs.limits.memory`). At the default of 4 GiB a full `/tmp` leaves about 2 GiB; a lower limit can be used up
+   before `/tmp` reaches its own size.
 
    On **Docker** it covers `/tmp` only. Two things were measured rather than assumed:
    `--storage-opt size=` needs xfs with `pquota` and so fails at container creation on Docker

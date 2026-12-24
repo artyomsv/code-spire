@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.github.GitHubIssueClient;
 import dev.codespire.context.github.GitHubIssueConfig;
 import dev.codespire.contract.scm.ForgeOrigin;
+import dev.codespire.http.AccessLost;
 import dev.codespire.http.PinnedJsonResponse;
 import dev.codespire.worksource.*;
 import java.net.URI;
@@ -52,7 +53,7 @@ public final class GitHubWorkSource implements WorkSource {
             JsonNode repository = read.getEvidence("/repos/" + name).body();
             if (!name.equalsIgnoreCase(repository.path("full_name").asText())) throw unavailable("Repository scope did not match.");
             return new Scope(id(repository.path("id")), name, httpUri(repository.path("html_url").asText()));
-        } catch (RuntimeException failure) { throw unavailable("GitHub repository metadata is unavailable; check the selected account and scope."); }
+        } catch (RuntimeException failure) { throw unavailable("GitHub repository metadata is unavailable; check the selected account and scope.", failure); }
     }
 
     @Override public Set<Capability> capabilities() {
@@ -75,12 +76,18 @@ public final class GitHubWorkSource implements WorkSource {
             return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
         } catch (WorkSourceException safe) {
             throw safe; // a fixed reason from this adapter, so the scanner's warning tells pagination from access
-        } catch (RuntimeException failure) { throw unavailable("GitHub issue candidates could not be read completely."); }
+        } catch (RuntimeException failure) {
+            throw new WorkSourceException("GitHub issue candidates could not be read completely.", AccessLost.ofTickets(failure));
+        }
     }
 
     @Override public WorkIssueLocation resolve(String issueKey) {
         if (issueKey == null || !issueKey.matches("[1-9][0-9]*")) throw unavailable("Enter an issue number in this source.");
-        JsonNode node = read.getEvidence("/repos/" + scope.name() + "/issues/" + issueKey).body();
+        JsonNode node;
+        try { node = read.getEvidence("/repos/" + scope.name() + "/issues/" + issueKey).body(); }
+        catch (RuntimeException failure) {
+            throw new WorkSourceException("The GitHub issue is unavailable; check the selected account and scope.", AccessLost.ofTickets(failure));
+        }
         if (node.has("pull_request")) throw unavailable("An artifact must be a tracker ticket, not a pull request.");
         WorkIssueLocation found = location(node);
         if (!issueKey.equals(found.issueKey())) throw unavailable("The resolved issue number changed.");
@@ -103,10 +110,11 @@ public final class GitHubWorkSource implements WorkSource {
                 current.add(name);
             }
             return new Fetch.Found(new WorkTicket(found, response.path("title").asText(""), response.path("body").asText(""),
-                    response.path("state").asText(""), current));
+                    response.path("state").asText(""), current, TrackerTime.parse(response.path("updated_at").asText(""))));
         } catch (RuntimeException failure) {
             // A 404 can hide a private issue; a 410 can mean disabled issues. Neither proves deletion.
-            return new Fetch.Unavailable("GitHub ticket is unavailable or no longer matches this source; check account access and scope.");
+            return new Fetch.Unavailable("GitHub ticket is unavailable or no longer matches this source; check account access and scope.",
+                    AccessLost.ofTickets(failure));
         }
     }
 
@@ -141,7 +149,7 @@ public final class GitHubWorkSource implements WorkSource {
     }
     @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {
         try { return findCommentBody(issue,text,effectId); }
-        catch (RuntimeException unavailable) { throw unavailable("GitHub comment recovery is unavailable; check the selected account and scope."); }
+        catch (RuntimeException failure) { throw unavailable("GitHub comment recovery is unavailable; check the selected account and scope.", failure); }
     }
     private String findCommentBody(WorkIssueLocation issue, String text, String effectId) {
         requireWritableIssue(issue);
@@ -160,7 +168,8 @@ public final class GitHubWorkSource implements WorkSource {
     @Override public boolean transitionApplied(WorkIssueLocation issue, String transitionId, String effectId) {
         WorkEffectMarker.of(effectId);
         if (!Set.of("open","closed").contains(transitionId)) throw unavailable("GitHub supports only open/closed transitions.");
-        if (!(fetch(issue) instanceof Fetch.Found found)) throw unavailable("The issue could not be refreshed.");
+        Fetch current = fetch(issue);
+        if (!(current instanceof Fetch.Found found)) throw new WorkSourceException("The issue could not be refreshed.", current.accessLost());
         return transitionId.equals(found.ticket().trackerStatus());
     }
     @Override public void transition(WorkIssueLocation issue, String transitionId, String effectId) {
@@ -170,7 +179,9 @@ public final class GitHubWorkSource implements WorkSource {
     }
 
     private void requireWritableIssue(WorkIssueLocation issue) {
-        if (!(fetch(issue) instanceof Fetch.Found)) throw unavailable("The ticket identity could not be refreshed; no tracker write was sent.");
+        Fetch current = fetch(issue);
+        if (!(current instanceof Fetch.Found))
+            throw new WorkSourceException("The ticket identity could not be refreshed; no tracker write was sent.", current.accessLost());
     }
 
     private WorkIssueLocation location(JsonNode issue) {
@@ -295,4 +306,8 @@ public final class GitHubWorkSource implements WorkSource {
         return uri;
     }
     private static WorkSourceException unavailable(String reason) { return new WorkSourceException(reason); }
+    private static WorkSourceException unavailable(String reason, RuntimeException cause) { return new WorkSourceException(reason, accessLost(cause)); }
+    private static boolean accessLost(RuntimeException cause) {
+        return cause instanceof WorkSourceException safe ? safe.accessLost() : AccessLost.causedBy(cause);
+    }
 }

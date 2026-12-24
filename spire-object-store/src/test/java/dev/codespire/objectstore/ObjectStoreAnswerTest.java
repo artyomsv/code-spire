@@ -5,6 +5,8 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -18,6 +20,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.head;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
@@ -26,6 +30,8 @@ class ObjectStoreAnswerTest extends StandInStore {
 
     /** Less than the limit of a whole call, which would end the call too. */
     private static final Duration LESS_THAN_A_CALL = Duration.ofSeconds(14);
+
+    private static final Duration READ_LIMIT = Duration.ofMinutes(1);
 
     @Test
     void aReadTakesUpToItsLimit() {
@@ -78,6 +84,64 @@ class ObjectStoreAnswerTest extends StandInStore {
              ObjectStore store = ObjectStore.open(connection(raw.endpoint()))) {
             assertEquals(StoreFault.UNREACHABLE, assertTimeoutPreemptively(Duration.ofSeconds(25),
                     () -> failed(() -> store.get("one", 100_000))));
+        }
+    }
+
+    @Test
+    void aReaderGetsAnObjectLongerThanItsBuffer() {
+        server.stubFor(get(anyUrl()).willReturn(aResponse().withStatus(200).withBody("x".repeat(200_000))));
+        try (ObjectStore store = ObjectStore.open(connection(endpoint()))) {
+            assertEquals(200_000L, store.read("one", READ_LIMIT,
+                    content -> content.transferTo(OutputStream.nullOutputStream())).orElseThrow());
+        }
+    }
+
+    /** The limit of the read counts, not that of every other call: this one ends long before 15 seconds. */
+    @Test
+    void aReadThatTakesTooLongIsGivenUpAtItsOwnLimit() throws IOException {
+        try (RawStore raw = new RawStore("HTTP/1.1 200 OK\r\nContent-Length: 100000", Duration.ofMillis(500));
+             ObjectStore store = ObjectStore.open(connection(raw.endpoint()))) {
+            assertEquals(StoreFault.UNREACHABLE, assertTimeoutPreemptively(Duration.ofSeconds(12),
+                    () -> failed(() -> store.read("one", Duration.ofSeconds(2), InputStream::readAllBytes))));
+        }
+    }
+
+    /** What is left of a bad object is not read: here it would take hours. */
+    @Test
+    void aReaderMayStopEarly() throws IOException {
+        try (RawStore raw = new RawStore("HTTP/1.1 200 OK\r\nContent-Length: 100000", Duration.ofMillis(500));
+             ObjectStore store = ObjectStore.open(connection(raw.endpoint()))) {
+            Integer first = assertTimeoutPreemptively(Duration.ofSeconds(12),
+                    () -> store.read("one", READ_LIMIT, InputStream::read).orElseThrow());
+            assertEquals((int) 'x', first);
+        }
+    }
+
+    /** Such a reader is common, and the close of a connection reads what is left of the answer first. */
+    @Test
+    void aReaderThatClosesTheContentMayStopEarlyToo() throws IOException {
+        try (RawStore raw = new RawStore("HTTP/1.1 200 OK\r\nContent-Length: 100000", Duration.ofMillis(500));
+             ObjectStore store = ObjectStore.open(connection(raw.endpoint()))) {
+            Integer first = assertTimeoutPreemptively(Duration.ofSeconds(12), () -> store.read("one", READ_LIMIT, content -> {
+                try (content) {
+                    return content.read();
+                }
+            }).orElseThrow());
+            assertEquals((int) 'x', first);
+        }
+    }
+
+    @Test
+    void theTextOfAFailedReaderDoesNotLeave() {
+        server.stubFor(get(anyUrl()).willReturn(aResponse().withStatus(200).withBody("abc")));
+        try (ObjectStore store = ObjectStore.open(connection(endpoint()))) {
+            ObjectStoreException named = assertThrows(ObjectStoreException.class, () -> store.read("one", READ_LIMIT,
+                    content -> {
+                        throw new IOException(HIDDEN);
+                    }));
+            assertEquals(StoreFault.UNREACHABLE, named.fault());
+            assertFalse(named.getMessage().contains(HIDDEN), named.getMessage());
+            assertNull(named.getCause());
         }
     }
 

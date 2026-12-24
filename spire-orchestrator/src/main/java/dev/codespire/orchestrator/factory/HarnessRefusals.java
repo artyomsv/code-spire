@@ -61,19 +61,4 @@ final class HarnessRefusals {
         if (!HarnessPolicy.allowsBuilds(harness))
             throw new IllegalStateException(HarnessPolicy.HARNESS_REVIEWS_ONLY);
     }
-
-    /**
-     * Why {@code SPIRE_FACTORY_FIX_HARNESS} cannot run a fix, or null when it can: unset, or a harness that may only
-     * review.
-     */
-    static String fixHarnessRefusal(String harness) {
-        if (harness.isBlank()) {
-            return "this deployment has not enabled /fix — an operator must set SPIRE_FACTORY_FIX_HARNESS";
-        }
-        if (!HarnessPolicy.allowsBuilds(harness)) {
-            return "the '" + harness + "' harness reviews pull requests only (" + HarnessPolicy.HARNESS_REVIEWS_ONLY
-                    + "), so it cannot run a fix — an operator must set SPIRE_FACTORY_FIX_HARNESS to a harness that builds";
-        }
-        return null;
-    }
 }

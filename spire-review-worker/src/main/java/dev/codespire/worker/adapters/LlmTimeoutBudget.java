@@ -1,5 +1,6 @@
 package dev.codespire.worker.adapters;
 
+import dev.codespire.contract.port.CommentSink;
 import dev.codespire.llm.LangChain4jLlmProvider;
 import dev.codespire.llm.LlmConfig;
 import io.quarkus.runtime.StartupEvent;
@@ -72,6 +73,28 @@ public class LlmTimeoutBudget {
     /** The posting path's own sleep ceiling, which {@link #NON_LLM_OVERHEAD_MS} has to cover. */
     static final long POSTING_BUDGET_FLOOR_MS = 180_000L;
 
+    /** Posts of one review that a PostComments may make: the full review, then one for each of two refusals. */
+    public static final int REVIEW_POSTS_PER_COMMAND = 3;
+
+    /** How long after an unconfirmed post a look for the review may start. No look starts after it; the last may end later. */
+    public static final long REVIEW_LOOK_MS = 60_000L;
+
+    /**
+     * Paged reads of reviews that a PostComments may make, each up to {@link CommentSink#REVIEW_READ_TIMEOUT}: the look
+     * before the post, the read of the posted threads, the last look for an unconfirmed review, and the dismissal.
+     */
+    static final int REVIEW_READS_PER_COMMAND = 4;
+
+    /**
+     * What is allowed for one PostComments: the fetches, the posting sleep and the body update of
+     * {@link #NON_LLM_OVERHEAD_MS}, each post of the review and each paged read at its own limit, and the time in which
+     * looks may start (artyomsv/code-spire#727). It makes no model call and a command with model calls posts no review, so
+     * a record needs the longer of the two, not the sum.
+     */
+    static final long POST_COMMAND_MS = NON_LLM_OVERHEAD_MS
+            + REVIEW_POSTS_PER_COMMAND * CommentSink.REVIEW_POST_TIMEOUT.toMillis()
+            + REVIEW_READS_PER_COMMAND * CommentSink.REVIEW_READ_TIMEOUT.toMillis() + REVIEW_LOOK_MS;
+
     /**
      * Past this multiple of what a command needs, the threshold stops working as a health check.
      * Warned about rather than refused: an over-generous value weakens stall detection, while too
@@ -128,8 +151,8 @@ public class LlmTimeoutBudget {
 
     /** As {@link #needed(int, int)} for a client making {@code attemptsPerCall} HTTP attempts per call. */
     static long needed(int timeoutSeconds, int inFlightRecords, int attemptsPerCall) {
-        return ((long) timeoutSeconds * 1000L * LLM_CALLS_PER_COMMAND * attemptsPerCall + NON_LLM_OVERHEAD_MS)
-                * inFlightRecords;
+        long modelCommand = (long) timeoutSeconds * 1000L * LLM_CALLS_PER_COMMAND * attemptsPerCall + NON_LLM_OVERHEAD_MS;
+        return Math.max(modelCommand, POST_COMMAND_MS) * inFlightRecords;
     }
 
     /**
@@ -160,7 +183,8 @@ public class LlmTimeoutBudget {
                 + "between being polled and being acknowledged (" + inFlightRecords + " record(s) in "
                 + "flight, each up to " + LLM_CALLS_PER_COMMAND + " LLM call(s) of " + ATTEMPTS_PER_CALL
                 + " attempt(s) at spire.llm.timeout-seconds=" + timeoutSeconds + ", plus " + NON_LLM_OVERHEAD_MS
-                + "ms of fetches, retries and posting). A review that takes its full budget would go "
+                + "ms of fetches, retries and posting, or " + POST_COMMAND_MS + "ms for the post of a review when that "
+                + "is longer). A review that takes its full budget would go "
                 + "unacknowledged, fail the commands-in channel, and stall every later command until "
                 + "the consumer group is seeked past it. Raise SPIRE_KAFKA_ACK_MAX_AGE_MS above "
                 + needed + ", lower the LLM timeout, or reduce how many records may be in flight.";

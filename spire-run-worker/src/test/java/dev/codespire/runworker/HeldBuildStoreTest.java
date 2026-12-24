@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.SealedBuildStore;
-import dev.codespire.contract.work.WorkPublicationPermit;
 import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -82,20 +81,6 @@ class HeldBuildStoreTest extends HeldBuildCase {
         assertTrue(publications.claim(HeldBuildFixture.permitOf(held).withStore(STORE)));
 
         assertNull(rowOf(held).permit().store());
-    }
-
-    private RunCommand.PublishWorkRun permitOf(RunCommand.ExecuteWorkRun held) {
-        // As the orchestrator issues it: the database has no smaller part of a second.
-        WorkPublicationPermit permit = HeldBuildFixture.permitOf(held).permit();
-        return HeldBuildFixture.permitOf(held).withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(),
-                permit.head(), permit.issuedAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS), permit.expiresAt(),
-                permit.protectedPaths()));
-    }
-
-    private static RunCommand.PublishWorkRun later(RunCommand.PublishWorkRun declined) {
-        WorkPublicationPermit permit = declined.permit();
-        return declined.withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
-                permit.issuedAt().plusSeconds(1), permit.expiresAt(), permit.protectedPaths()));
     }
 
     @Test
@@ -172,7 +157,7 @@ class HeldBuildStoreTest extends HeldBuildCase {
     private RunCommand.ExecuteWorkRun inStore() throws SQLException {
         RunCommand.ExecuteWorkRun build = fixture.waiting();
         execute("UPDATE runworker.work_run SET store_id=gen_random_uuid(),object_key='TEST-object',data_key='TEST'::bytea,"
-                + "stored_at=now(),stored_bytes=1 WHERE run_id=?", build.runId());
+                + "stored_at=now(),stored_bytes=1,ready_sent_at=now() WHERE run_id=?", build.runId());
         return build;
     }
 
@@ -216,6 +201,19 @@ class HeldBuildStoreTest extends HeldBuildCase {
 
         assertTrue(isRemoved(build));
         assertFalse(disks.owed().contains(build.runId()));
+    }
+
+    /** The removal may take minutes, and nothing about the build may wait for it. A later pass sends the ready. */
+    @Test
+    void theDiskOfABuildWhoseReadyWasNotSentStays() throws SQLException {
+        RunCommand.ExecuteWorkRun build = inStore();
+        execute("UPDATE runworker.work_run SET ready_sent_at=NULL WHERE run_id=?", build.runId());
+
+        assertFalse(isRemoved(build));
+        assertFalse(disks.owed().contains(build.runId()));
+
+        runs.acknowledged(HeldBuildFixture.ready(build));
+        assertTrue(isRemoved(build));
     }
 
     /** A user that starts while the disk goes waits for the lock, and then finds the build in the store only. */

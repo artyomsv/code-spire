@@ -5,6 +5,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.objectstore.SignedLink;
+import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.RunHandle;
 import java.net.URI;
 import java.time.Duration;
@@ -37,6 +38,10 @@ abstract class KeptWorkUploadsCase {
 
     final HeldRunLauncherTest.HeldRuntime silent = new HeldRunLauncherTest.HeldRuntime();
     final KeptWorkUploads uploads = new KeptWorkUploads();
+    final FakeStoredReads reads = new FakeStoredReads();
+
+    /** The company's CA and proxy variables of this worker. */
+    Map<String, String> deployment = Map.of();
 
     boolean isNamed = true;
     boolean linkFails;
@@ -82,6 +87,11 @@ abstract class KeptWorkUploadsCase {
         uploads.objects = rows();
         uploads.calls = store();
         uploads.pause = Duration.ZERO;
+        uploads.enterprise = new EnterpriseEnvironmentConfig() {
+            @Override public EnterpriseEnvironment environment() {
+                return new EnterpriseEnvironment(List.of(), deployment);
+            }
+        };
     }
 
     /** The row of the build, and what is recorded there. */
@@ -165,6 +175,7 @@ abstract class KeptWorkUploadsCase {
         WorkRunWorker worker = new WorkRunWorker();
         worker.runtime = arm;
         worker.uploads = uploads;
+        worker.reads = reads;
         worker.registry = registry;
         worker.claims = new RunClaimStore() {
             @Override public boolean taken(String id, String slot) {

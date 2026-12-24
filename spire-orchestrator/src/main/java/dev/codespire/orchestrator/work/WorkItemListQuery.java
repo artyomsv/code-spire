@@ -9,18 +9,42 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
-/** Select the page before loading any event histories. Counts span every status in the same repository. */
+/**
+ * Select the page before loading any event histories. Counts span every status in the same repository.
+ *
+ * <p>This is the one place that decides whether an {@code awaiting_input} item waits for the factory or for a person
+ * (artyomsv/code-spire#613): the filter, the counts and the mark on each row all read {@link #UNDER_PREPARATION}.
+ */
 @ApplicationScoped
 class WorkItemListQuery {
     private static final String EVERY_REPOSITORY = " FROM work_item WHERE TRUE";
     /** A plain equality, so a generic prepared plan can use the index V155 adds. */
     private static final String ONE_REPOSITORY = " FROM work_item WHERE repository_id = ?";
-    private static final String STATUSES = " AND (?::text[] IS NULL OR workflow_status = ANY(?::text[]))";
+    /** The status the list gives an item that waits for the factory's own next step and for nobody else. */
+    static final String PREPARING = "preparing";
+    /**
+     * What {@link WorkPreparationSweep} and {@link WorkDraftSweep} select: the wait before a task is composed, before a
+     * specification is written, and between a specification its profile approved and the plan. An attempt row says that
+     * the last try failed, so such an item is a person's again. An open gate is never here: no profile answers one.
+     */
+    private static final String UNDER_PREPARATION = """
+            (workflow_status = 'awaiting_input'
+             AND (preparation_mode = 'composed' AND phase = 'spec' AND reason = 'specification_required'
+                  OR preparation_mode = 'generated' AND (phase = 'spec' AND reason = 'specification_to_write'
+                                                         OR phase = 'plan' AND reason = 'plan_to_write'))
+             AND NOT EXISTS (SELECT 1 FROM work_item_preparation_attempt a
+                              WHERE a.work_item_id = work_item.id AND a.generation = work_item.generation))""";
+    /** The status an item is filtered and counted by: its workflow status, or {@link #PREPARING}. */
+    static final String LIST_STATUS = "CASE WHEN " + UNDER_PREPARATION + " THEN '" + PREPARING + "' ELSE workflow_status END";
+    private static final String STATUSES = " AND (?::text[] IS NULL OR " + LIST_STATUS + " = ANY(?::text[]))";
 
     ListPage<String> list(Connection connection, WorkItemSnapshot.Query query) throws SQLException {
         PageParams page = query.page();
@@ -33,6 +57,41 @@ class WorkItemListQuery {
         long total = total(connection, filters);
         Map<String, Long> counts = counts(connection, filters);
         return new ListPage<>(ids(connection, filters, page), total, page.offset(), page.limit(), counts);
+    }
+
+    /** Which of these items wait for the factory's own next step, by the rule the filter and the counts use. */
+    Set<String> preparing(Connection connection, List<String> ids) throws SQLException {
+        Set<String> preparing = new HashSet<>();
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT id FROM work_item WHERE id = ANY(?::text[]) AND " + UNDER_PREPARATION)) {
+            query.setArray(1, connection.createArrayOf("text", ids.toArray()));
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) preparing.add(rows.getString(1));
+            }
+        }
+        return preparing;
+    }
+
+    /**
+     * Why the last automatic try of each item's present generation failed; an item with no such try is absent. Read beside
+     * {@link #preparing} on one connection, or an answer could call an item prepared and name its failure at once.
+     */
+    Map<String, WorkPreparationSweep.Health> preparationHealth(Connection connection, List<String> ids) throws SQLException {
+        Map<String, WorkPreparationSweep.Health> health = new HashMap<>();
+        try (PreparedStatement query = connection.prepareStatement("""
+                SELECT a.work_item_id, a.reason, a.attempts, a.last_at, a.retry_after
+                  FROM work_item_preparation_attempt a
+                  JOIN work_item i ON i.id = a.work_item_id AND i.generation = a.generation
+                 WHERE a.work_item_id = ANY(?::text[])""")) {
+            query.setArray(1, connection.createArrayOf("text", ids.toArray()));
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    health.put(rows.getString(1), new WorkPreparationSweep.Health(rows.getString(2), rows.getInt(3),
+                            rows.getTimestamp(4).toInstant(), rows.getTimestamp(5).toInstant()));
+                }
+            }
+        }
+        return health;
     }
 
     /** The repository a key names, or null. {@code UUID.fromString} also reads shortened groups, which name none. */
@@ -78,7 +137,7 @@ class WorkItemListQuery {
     private Map<String, Long> counts(Connection connection, Filters filters) throws SQLException {
         Map<String, Long> counts = new TreeMap<>();
         try (PreparedStatement query = connection.prepareStatement(
-                "SELECT workflow_status, count(*)" + filters.scope() + " GROUP BY workflow_status")) {
+                "SELECT " + LIST_STATUS + ", count(*)" + filters.scope() + " GROUP BY 1")) {
             filters.bindScope(query);
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) counts.put(rows.getString(1), rows.getLong(2));

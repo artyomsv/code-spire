@@ -209,7 +209,8 @@ public class RunControlListener {
      * and reads the unit's own cancel mark between them, so every unit of this run is cancelled: that sets
      * the mark and stops the create. A cancel that arrives before the unit has any object finds nothing
      * here; the claim recorded above stops it once {@code create} returns, before anything is attached
-     * ({@code RunLeaseKeeper.stopIfCancelledWhileCreating}).
+     * ({@code RunLeaseKeeper.stopIfCancelledWhileCreating}). The check of a build that only a build store has is in no
+     * list, so it is asked for by its run ({@link HeldUnits#cancelUnlisted}).
      */
     private void cancelDiscoveredUnits(String runId) {
         for (RunHandle unit : runtime.discoverUnits()) {
@@ -217,6 +218,7 @@ public class RunControlListener {
                 runtime.cancel(unit);
             }
         }
+        HeldUnits.cancelUnlisted(runtime, runId);
     }
 
     /**

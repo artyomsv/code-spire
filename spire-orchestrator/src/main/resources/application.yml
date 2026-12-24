@@ -497,6 +497,10 @@ spire:
   # send when the agent never started. A run that ends gives its slot back at once; this is for one that never says so.
   # Keep it above the longest run (SPIRE_FACTORY_WALL_CLOCK_SECONDS) plus an image pull. Not under factory, as above.
   factory-slot-hold-limit: ${SPIRE_FACTORY_SLOT_HOLD_LIMIT:90m}
+  # Agent images with a toolchain added, listed by name beside each harness's own one (ToolchainImages): entries
+  # harness/name=image, separated by commas. A repository's build setup picks a name; its builds and their checks run in
+  # that image. Empty offers none. Each must hold the harness and its entrypoint. Not under factory, as above.
+  factory-toolchain-images: ${SPIRE_FACTORY_TOOLCHAIN_IMAGES:}
   # How subscription seats are renewed before their 10-day access token expires (SeatRenewal). The
   # client and address are the vendor CLI's own: read from the codex-cli 0.156.1 binary on 2026-10-08.
   # The address answered a placeholder refresh token for this client with 401 token_expired, and a
@@ -523,10 +527,10 @@ spire:
     # gets it whole). Startup refuses one below the base or above wall-clock-seconds; keep the run worker's
     # SPIRE_RUN_MAX_WALL_CLOCK_SECONDS at or above it (review quality increment 6c).
     review-wall-clock-max-seconds: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS:1800}
-    # What a /fix run uses, since nobody types it. NO DEFAULTS on purpose: an operator who has
-    # not named both has not turned /fix on, and the command says which key is missing rather
-    # than picking a harness and a price on their behalf. Both are refused at dispatch, before a
-    # row is written or a token moves -- the same place an unconfigured agent image is refused.
+    # Not a setting any more: /fix is a switch of each repository (Settings -> Repositories, Factory tab) and runs on
+    # its build setup. With both set, the first start after the upgrade gives every repository that exists the switch on,
+    # once, and every start warns while one of them is set (FixSwitchUpgrade). For one release only; remove both keys with
+    # that class.
     fix:
       harness: ${SPIRE_FACTORY_FIX_HARNESS:}
       model: ${SPIRE_FACTORY_FIX_MODEL:}
@@ -636,6 +640,8 @@ spire:
     work-draft-interval: "off"
     work-prepare-interval: "off"
     harness-catalogue-interval: "off"
+    # One listed toolchain image, so a test can choose a name; no test runs it.
+    factory-toolchain-images: codex/test-java=TEST-java-image
     harness-sign-in-retry-interval: "off"
     seat-renewal-interval: "off"
     work-verify-deadline-interval: "off"

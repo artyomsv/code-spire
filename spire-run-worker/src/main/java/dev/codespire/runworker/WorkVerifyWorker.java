@@ -119,7 +119,7 @@ public class WorkVerifyWorker {
         if (held.isEmpty()) return Observed.untouched(CHECKPOINT_MISSING);
         RunCommand.ExecuteWorkRun build = held.orElseThrow().execution();
         if (isStopped(build)) return Observed.untouched(COULD_NOT_RUN);
-        Optional<RunHandle> unit = localUnit(command.runId());
+        Optional<RunHandle> unit = new HeldUnits(runtime, stored).usable(command.runId());
         if (unit.isEmpty()) return Observed.untouched(CHECKPOINT_MISSING);
         BooleanSupplier isAbandoned = () -> registry.isAbandoned(command.runId());
         if (!WorkerStopped.after(isAbandoned, () -> users.end(command.runId(), older, HeldBuildUsers.LIMIT))) {
@@ -204,14 +204,11 @@ public class WorkVerifyWorker {
         }
     }
 
-    private Optional<RunHandle> localUnit(String runId) {
-        return runtime.discoverUnits().stream().filter(handle -> handle.runId().equals(runId)).findFirst();
-    }
-
     /** @return false when a removal is still owed: it failed, or this worker cannot see the held build */
     private boolean removeStranded(RunCommand.VerifyWork stranded) {
         if (!(runtime instanceof PublicationRuntime publication)) return false;
-        return localUnit(stranded.runId()).map(unit -> removeQuietly(publication, unit, stranded.attemptId())).orElse(false);
+        return new HeldUnits(runtime, stored).usable(stranded.runId())
+                .map(unit -> removeQuietly(publication, unit, stranded.attemptId())).orElse(false);
     }
 
     /** @return whether nothing of the attempt is left */

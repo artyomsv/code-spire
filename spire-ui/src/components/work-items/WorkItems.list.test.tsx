@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import { deferred, item, mockListReads, showList } from '../../test/workItemsList';
@@ -83,6 +83,52 @@ it('counts the items that need a person and shows them on request', async () => 
   await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith({ offset: 0, limit: 50, statuses: ['waiting_approval', 'awaiting_input', 'suspended'], repo: '' }));
 });
 
+// A ticket titled as a fault read as a fault the dashboard reported (artyomsv/code-spire#613).
+it('keeps the count, the ticket and the action of the band apart', async () => {
+  const waiting = { ...item(), workflowStatus: 'suspended', title: 'TEST-the scan fails' };
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [waiting], total: 1, offset: 0, limit: 50, counts: { suspended: 1 } });
+  showList();
+  const band = within(await screen.findByRole('region', { name: 'Needs you' }));
+  expect((await band.findByText('TEST-the scan fails')).tagName).toBe('Q');
+  expect(band.getByText('1 item needs you')).toBeInTheDocument();
+  expect(band.getByText('Ticket TEST-0 · TEST-owner/TEST-repo')).toBeInTheDocument();
+  const action = band.getByRole('link', { name: 'Resume, ticket TEST-0 in TEST-owner/TEST-repo' });
+  expect(action.textContent).toBe('Resume');
+  expect(action).toHaveAttribute('href', '/work-items/TEST-item-0');
+});
+
+it('tells two tickets with one number in two repositories apart', async () => {
+  const waiting = (index: number, repository: string) => ({ ...item(index), issueKey: '42', repository, workflowStatus: 'suspended' });
+  const items = [waiting(0, 'TEST-owner/TEST-a'), waiting(1, 'TEST-owner/TEST-b')];
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items, total: 2, offset: 0, limit: 50, counts: { suspended: 2 } });
+  showList();
+  const band = within(await screen.findByRole('region', { name: 'Needs you' }));
+  expect(band.getByRole('link', { name: 'Resume, ticket 42 in TEST-owner/TEST-a' })).toHaveAttribute('href', '/work-items/TEST-item-0');
+  expect(band.getByRole('link', { name: 'Resume, ticket 42 in TEST-owner/TEST-b' })).toHaveAttribute('href', '/work-items/TEST-item-1');
+  expect(band.getByText('Ticket 42 · TEST-owner/TEST-b')).toBeInTheDocument();
+});
+
+it('names an item whose draft could not be started, with a way to it', async () => {
+  const failed = { ...item(), reason: 'specification_to_write', preparing: false,
+    preparationHealth: { reason: 'preparation_failed', attempts: 1, lastAt: '2026-12-24T00:00:00Z', retryAfter: '2026-12-24T00:00:30Z' } };
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [failed], total: 1, offset: 0, limit: 50, counts: { awaiting_input: 1 } });
+  showList();
+  const band = within(await screen.findByRole('region', { name: 'Needs you' }));
+  expect(band.getByRole('link', { name: 'View item, ticket TEST-0 in TEST-owner/TEST-repo' })).toHaveAttribute('href', '/work-items/TEST-item-0');
+});
+
+it('counts an item that the factory prepares as running and shows no band for it', async () => {
+  const preparing = { ...item(), reason: 'specification_required', preparing: true };
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [preparing], total: 1, offset: 0, limit: 50, counts: { preparing: 1 } });
+  showList();
+  expect(await screen.findByText('Preparing')).toHaveClass('pill');
+  expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Prepare the task' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Needs you/ })).toHaveTextContent('0');
+  expect(screen.getByRole('button', { name: /^Running/ })).toHaveTextContent('1');
+  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('1');
+});
+
 it('shows no band when nobody is needed', async () => {
   vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50, counts: { active: 1 } });
   showList();
@@ -90,12 +136,20 @@ it('shows no band when nobody is needed', async () => {
   expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
 });
 
-it('heads a row with its ticket title once the tracker answers', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  vi.mocked(api.getWorkItemTracker).mockResolvedValue({ title: 'TEST-row title', body: 'TEST-body', trackerStatus: 'open' });
+// Fifty rows were fifty forge reads on every visit, and a failed one left a bare number (artyomsv/code-spire#643).
+it('heads each row with the title the server sent and never reads the tracker', async () => {
+  const suspended = { workflowStatus: 'suspended' };
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [{ ...item(), ...suspended, title: 'TEST-row title' }, { ...item(1), ...suspended, title: null }],
+    total: 2, offset: 0, limit: 50, counts: { suspended: 2 } });
   showList();
   expect(await screen.findByRole('link', { name: 'TEST-row title' })).toHaveAttribute('href', '/work-items/TEST-item-0');
   expect(screen.getByText('TEST-0 · TEST-owner/TEST-repo')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'TEST-1' })).toHaveAttribute('href', '/work-items/TEST-item-1');
+  const band = within(screen.getByRole('region', { name: 'Needs you' }));
+  expect(band.getByText('TEST-row title').tagName).toBe('Q');
+  expect(band.getByText('Ticket TEST-1 · TEST-owner/TEST-repo').parentElement).toHaveTextContent(/^Ticket TEST-1 · TEST-owner\/TEST-repo$/);
+  await act(async () => {});
+  expect(api.getWorkItemTracker).not.toHaveBeenCalled();
 });
 
 it('says a cost is unknown rather than showing the priced part as the total', async () => {
@@ -103,20 +157,6 @@ it('says a cost is unknown rather than showing the priced part as the total', as
   showList();
   expect(await screen.findByText('unknown')).toBeInTheDocument();
   expect(screen.queryByText('$0.095')).toBeNull();
-});
-
-// Review finding: each page turn started three more title reads while the old page's kept going.
-it('keeps the tracker read limit across page turns', async () => {
-  vi.mocked(api.getWorkItemTracker).mockReturnValue(new Promise(() => {}));
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async ({ offset = 0 } = {}) => ({
-    items: Array.from({ length: 5 }, (_, index) => item(offset + index)), total: 100, offset, limit: 50 }));
-  showList();
-  await screen.findByText('TEST-0');
-  await waitFor(() => expect(api.getWorkItemTracker).toHaveBeenCalledTimes(3));
-  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-  await screen.findByText('TEST-50');
-  await act(async () => {});
-  expect(api.getWorkItemTracker).toHaveBeenCalledTimes(3);
 });
 
 // The workflow's own reason is a phase sentence: "a specification is required" is equally true of an

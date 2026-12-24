@@ -11,8 +11,7 @@ import Pager from '../Pager';
 import RepositoryFilter from '../RepositoryFilter';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
-import { FILTERS, filterById, nextAction } from './workJourney';
-import { useTicketTitles } from './useTicketTitles';
+import { FILTERS, filterById, nextAction, type NextAction } from './workJourney';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import type { QueuePlace } from './factoryQueueApi';
 import { queueText } from './workQueue';
@@ -32,15 +31,17 @@ const STATES = new Map(Object.entries({
   awaiting_input: { label: 'Awaiting input', tone: 'refused' },
   capability_unavailable: { label: 'Capability unavailable', tone: 'refused' },
   active: { label: 'Active', tone: 'reviewing' },
+  preparing: { label: 'Preparing', tone: 'reviewing' },
   waiting_approval: { label: 'Waiting for approval', tone: 'refused' },
   stopped: { label: 'Stopped', tone: 'cancelled' },
   suspended: { label: 'Suspended', tone: 'refused' },
   retired: { label: 'Retired', tone: 'cancelled' },
   completed: { label: 'Completed', tone: 'completed' },
   failed: { label: 'Failed', tone: 'failed' },
-} satisfies Record<WorkWorkflowStatus, { label: string; tone: string }>));
+} satisfies Record<WorkWorkflowStatus | 'preparing', { label: string; tone: string }>));
 
 interface WorkflowStatusProps {
+  /** `shownStatus` of the item. */
   status: string;
   /** The place of an item that waits for a build slot (`queuePlace`); it says more than "Active". */
   queue: QueuePlace | null;
@@ -138,10 +139,29 @@ function WorkItemsHeader({ query, refresh }: HeaderProps) {
 interface ListProps {
   list: ListParams<string>;
   page: WorkItemPage | null;
-  titles: ReadonlyMap<string, string>;
 }
 
-function WorkFilters({ list, page, titles }: ListProps) {
+interface WaitingTicketProps {
+  issueKey: string;
+  /** Two repositories can have the same ticket number, so both the text and the button's name carry it. */
+  repository: string;
+  /** The title the server keeps; absent until a scan or a delivery stores one. */
+  title?: string | null;
+  action: NextAction;
+}
+
+/**
+ * One ticket of the banner. The ticket and what to do about it are separate elements: written as one sentence, a ticket
+ * titled as a fault read as a fault the dashboard reported (artyomsv/code-spire#613).
+ */
+function WaitingTicket({ issueKey, repository, title, action }: WaitingTicketProps) {
+  return <li>
+    <span className="attn-ticket"><span className="prov-sub">Ticket {issueKey} · {repository}</span>{title && <q>{title}</q>}</span>
+    <Link className="btn sm" to={action.to} aria-label={`${action.label}, ticket ${issueKey} in ${repository}`}>{action.label}</Link>
+  </li>;
+}
+
+function WorkFilters({ list, page }: ListProps) {
   const { filter, setFilter } = list;
   const repositories = useQuery({
     queryKey: workKeys.repositories(),
@@ -150,13 +170,16 @@ function WorkFilters({ list, page, titles }: ListProps) {
   const needs = countOf(page, filterById('needs-you').statuses);
   const actions = page?.items.flatMap(row => {
     const action = nextAction(row, list.repo);
-    return action ? [<span key={row.id} className="attn-item"> · <Link to={action.to}>{titles.get(row.id) ?? row.issueKey}: {action.label}</Link></span>] : [];
+    return action ? [<WaitingTicket key={row.id} issueKey={row.issueKey} repository={row.repository}
+      title={row.title} action={action} />] : [];
   });
   return <>
     {needs !== null && needs > 0 && <div className="attn" role="region" aria-label="Needs you">
       <AlertTriangle size={17} aria-hidden="true" />
-      <span className="grow"><b>{needs === 1 ? '1 item needs you' : `${needs} items need you`}</b>
-        {actions?.slice(0, 3)}</span>
+      <div className="grow">
+        <b>{needs === 1 ? '1 item needs you' : `${needs} items need you`}</b>
+        {actions && actions.length > 0 && <ul className="attn-items">{actions.slice(0, 3)}</ul>}
+      </div>
       {filter !== 'needs-you' && <button className="btn sm" type="button" onClick={() => setFilter('needs-you')}>Show them</button>}
     </div>}
     <div className="chips work-filters" role="group" aria-label="Filter work items">
@@ -174,7 +197,7 @@ interface ResultsProps extends ListProps {
   error: Error | null;
 }
 
-function WorkResults({ list, page, titles, loading, error }: ResultsProps) {
+function WorkResults({ list, page, loading, error }: ResultsProps) {
   if (!page && !error) return <p className="prov-note" role="status" aria-busy="true">Loading work items…</p>;
   const rows = page?.items ?? [];
   return <>
@@ -184,7 +207,7 @@ function WorkResults({ list, page, titles, loading, error }: ResultsProps) {
         <div className="wh-empty-icon"><ListTodo size={22} aria-hidden="true" /></div>
         <div className="wh-empty-title">{list.filter === 'all' ? 'No work items yet.' : 'No work items match this filter.'}</div>
         <p className="wh-empty-text">{list.filter === 'all' ? 'Registered sources admit tickets after a scan or label event.' : 'Choose another filter to see more items.'}</p>
-      </div> : <WorkItemTable repo={list.repo} rows={rows} titles={titles} busy={loading} />}
+      </div> : <WorkItemTable repo={list.repo} rows={rows} busy={loading} />}
       <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />
     </>}
   </>;
@@ -197,15 +220,14 @@ export default function WorkItems() {
   const query = useWorkItemPage(list);
   const refresh = useRefresh();
   const page = query.data ?? null;
-  const titles = useTicketTitles(page?.items.map(row => row.id) ?? []);
   const deciding = params.get('decide');
   function without(key: string) { const next = new URLSearchParams(params); next.delete(key); setParams(next); }
 
   return <section className="content"><div className="card">
     <WorkItemsHeader query={query} refresh={refresh} />
-    <WorkFilters list={list} page={page} titles={titles} />
-    <WorkResults list={list} page={page} titles={titles} loading={query.isFetching} error={query.error} />
-    {deciding && <DecisionPanel key={deciding} itemId={deciding} title={titles.get(deciding) ?? null} onClose={() => without('decide')}
+    <WorkFilters list={list} page={page} />
+    <WorkResults list={list} page={page} loading={query.isFetching} error={query.error} />
+    {deciding && <DecisionPanel key={deciding} itemId={deciding} title={null} onClose={() => without('decide')}
       onDecided={message => { refresh.setNotice(message); without('decide'); refresh.reread(); }} />}
     {params.get('history') && <PastDecisions onClose={() => without('history')} />}
   </div></section>;

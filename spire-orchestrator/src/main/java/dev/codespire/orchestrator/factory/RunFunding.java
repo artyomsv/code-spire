@@ -8,6 +8,8 @@ import dev.codespire.orchestrator.llm.LlmModelRegistry;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -25,6 +27,8 @@ import java.util.stream.Collectors;
  */
 @ApplicationScoped
 public class RunFunding {
+    private static final Logger LOG = Logger.getLogger(RunFunding.class);
+
     @Inject MachineAccounts accounts;
     @Inject HarnessCredentialPool pool;
     @Inject SeatRestStore seatRests;
@@ -33,8 +37,17 @@ public class RunFunding {
     @Inject LlmModelRegistry models;
     @Inject HarnessCatalogues catalogues;
 
-    /** What a run is asked to run with, and whether a subscription seat pays for it. */
-    public record Choice(String harness, String model, String effort, boolean subscription) {}
+    /**
+     * What a run is asked to run with, and whether a subscription seat pays for it.
+     *
+     * @param toolchain the toolchain image the preparation bound, or the build setup names for a {@code /fix}; null for the harness's own image
+     */
+    public record Choice(String harness, String model, String effort, boolean subscription, String toolchain) {
+        /** A run that never compiles: a specification, a plan, a review or a reply uses the harness's own image. */
+        public Choice(String harness, String model, String effort, boolean subscription) {
+            this(harness, model, effort, subscription, null);
+        }
+    }
 
     /** The pool member that pays, what the agent is handed, and the exact image the checked list was read from. */
     public record Funded(HarnessCredentialPool.PoolMember member, String handedOver, String image) {}
@@ -58,9 +71,25 @@ public class RunFunding {
      * the cap window does not count a seat's charges either ({@code SpendWindow}). Before this, a seat's zero-cost
      * calls filled the call cap and every seat review was refused as if money had run out.
      *
+     * @param work what the run is for, such as a work item's id: only for the log
      * @throws IllegalStateException naming the refusal
      */
-    public Funded fund(Choice choice) {
+    public Funded fund(Choice choice, String work) {
+        HarnessCatalogues.Admission admission = admissible(choice);
+        if (!choice.subscription()) refuseOverTheCaps(work);
+        HarnessCredentialPool.PoolMember member = choice.subscription() ? pickSeat(choice.harness()) : pickKey(choice.harness());
+        // The agent gets the sign-in with its refresh token emptied; the whole file stays here, encrypted.
+        String handedOver = choice.subscription() ? SignInFiles.forAgent(member.apiKey()) : member.apiKey();
+        return new Funded(member, handedOver, admission.image());
+    }
+
+    /**
+     * The checks of {@link #fund} that only read and that time does not change: what the harness, the model, the level and
+     * the price list allow. {@link FixReadiness} asks them before anybody types a command.
+     *
+     * @throws IllegalStateException naming the refusal
+     */
+    HarnessCatalogues.Admission admissible(Choice choice) {
         // First, before anything is asked: a choice stored before the refusal existed, or a dispatch made by hand,
         // reaches this point as it is.
         // NOT ALLOWED — kept for history only. Anthropic's terms forbid a third-party product to route requests
@@ -71,24 +100,24 @@ public class RunFunding {
         try { if (!choice.subscription() && models.isDisabled(choice.model())) throw new IllegalStateException("model_disabled"); }
         catch (LlmModelRegistry.CatalogueUnavailable unreadable) { throw new IllegalStateException("catalogue_unavailable"); }
         // Approved against the image the harness ran then; it may run another by now (§6A.4b).
-        HarnessCatalogues.Admission admission = catalogues.admit(choice.harness(), choice.model(), choice.effort());
+        HarnessCatalogues.Admission admission = catalogues.admit(new HarnessImage(choice.harness(), choice.toolchain()),
+                choice.model(), choice.effort());
         if (admission.refusal() != null) throw new IllegalStateException(admission.refusal());
         if (!choice.subscription()) {
             java.util.List<dev.codespire.contract.review.TokenType> unpriced = pricer.unpricedTypes(choice.model(), choice.harness());
             if (!unpriced.isEmpty()) throw new IllegalStateException("model_pricing_incomplete:"
                     + unpriced.stream().map(Enum::name).collect(Collectors.joining(",")));
         }
-        if (!choice.subscription()) refuseOverTheCaps();
-        HarnessCredentialPool.PoolMember member = choice.subscription() ? pickSeat(choice.harness()) : pickKey(choice.harness());
-        // The agent gets the sign-in with its refresh token emptied; the whole file stays here, encrypted.
-        String handedOver = choice.subscription() ? SignInFiles.forAgent(member.apiKey()) : member.apiKey();
-        return new Funded(member, handedOver, admission.image());
+        return admission;
     }
 
     /** A cap that fired names its own axis and figure: the call cap and the spend cap are raised in different fields. */
-    private void refuseOverTheCaps() {
+    private void refuseOverTheCaps(String work) {
         SpendGate.Decision cap = spend.decide();
         if (cap.refused()) throw new CapReachedException(cap.refusal());
+        // Not refused: a refusal on a failed read turns an outage into something that reads as policy. A run is a container
+        // with a wall clock, so the log says it too, not only the attention panel. No key is picked yet.
+        if (cap.ledgerUnreadable()) LOG.warnf("The spend cap did not bind the run for %s: the usage ledger could not be read", work);
     }
 
     private HarnessCredentialPool.PoolMember pickSeat(String harness) {
@@ -114,9 +143,9 @@ public class RunFunding {
             // Its own refusal, because its own act ends it: raise a budget. No seat and no other vendor pays instead.
             case HarnessCredentialPool.Selection.OverBudget over -> throw HarnessKeys.budgetReached(harness, over.resetsAt());
             case HarnessCredentialPool.Selection.AddressChanged ignored -> throw HarnessKeys.addressChanged(harness);
-            case HarnessCredentialPool.Selection.Resting ignored -> throw new IllegalStateException("harness_credential_unavailable");
-            case HarnessCredentialPool.Selection.AllRejected ignored -> throw new IllegalStateException("harness_credential_unavailable");
-            case HarnessCredentialPool.Selection.Empty ignored -> throw new IllegalStateException("harness_credential_unavailable");
+            case HarnessCredentialPool.Selection.Resting resting -> throw new KeysUnavailableException(harness, resting);
+            case HarnessCredentialPool.Selection.AllRejected rejected -> throw new KeysUnavailableException(harness, rejected);
+            case HarnessCredentialPool.Selection.Empty empty -> throw new KeysUnavailableException(harness, empty);
         };
     }
 }

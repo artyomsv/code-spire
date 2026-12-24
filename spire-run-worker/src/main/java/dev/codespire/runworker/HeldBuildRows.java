@@ -85,6 +85,15 @@ final class HeldBuildRows {
                 heldRunId);
     }
 
+    /** After a give-back, once the arm has nothing more of that permit. The caller holds {@link #lock}. */
+    static void forgetPermit(Connection c, String heldRunId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE runworker.work_run SET permit_id=NULL WHERE run_id=? AND state='ready'")) {
+            ps.setString(1, heldRunId);
+            ps.executeUpdate();
+        }
+    }
+
     private static boolean exists(Connection c, String query, String runId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(query)) {
             ps.setString(1, runId);

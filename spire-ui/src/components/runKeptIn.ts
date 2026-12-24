@@ -1,6 +1,6 @@
 const CAUSES: Record<string, string> = {
   keys_unreadable: 'the saved keys of the store could not be read',
-  not_supported: 'this run worker does not put builds in a build store yet',
+  not_supported: 'this run worker does not put builds in a build store',
   not_said: 'this run worker is older than the build store',
   store_unreadable: 'the run worker could not open the store settings that it was sent',
   no_report: 'the upload ended and did not say how',
@@ -25,7 +25,7 @@ const CAUSES: Record<string, string> = {
  */
 export function keptIn(place: string | null | undefined, why: string | null | undefined): string | null {
   if (!place) return null;
-  if (place === 'STORE') return 'S3 build store, and a copy on disk';
+  if (place === 'STORE') return 'S3 build store';
   if (!why) return 'Disk';
   return `Disk, although S3 was selected: ${CAUSES[why] ?? `the build could not be stored (${why})`}`;
 }

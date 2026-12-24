@@ -6,6 +6,7 @@ import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunUnitSpec;
 import java.util.Map;
 import org.jboss.logging.Logger;
 
@@ -44,6 +45,11 @@ final class HeldBuildObserver implements RunObserver {
             worker.registry.cancel(id);
             worker.runtime.cancel(handle);
         }
+    }
+
+    @Override
+    public RunUnitSpec startUnit(RunUnitSpec saved) {
+        return worker.reads.started(saved);
     }
 
     /** On an arm that gates after the agent: a cancelled or revoked build gets no gate, which would hold the write credential. */
