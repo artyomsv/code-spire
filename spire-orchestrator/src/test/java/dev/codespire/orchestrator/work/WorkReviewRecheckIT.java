@@ -130,7 +130,7 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
     @Test void acknowledgedHoldAlsoProvesTheCheckpoint() throws Exception {
         String id = delivered(61);
         RunResult.RunWorkReady ready = mixed(id);
-        saga.on(new RunResult.RunFailed(ready.runId(), "CANCELLED", "TEST held", false, Map.of(), List.of()));
+        saga.on(new RunResult.RunFailed(ready.runId(), "CANCELLED", "TEST held", false, ready.tokenUsage(), List.of()));
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         observer.advance(id);
         assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));

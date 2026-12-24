@@ -252,7 +252,9 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
     }
 
     private void noDiagnostics() {
-        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/.*")));
+        // The gate lists /actions/runs to check whether a cancelled run was superseded.
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/jobs/.*")));
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/runs/.*")));
         forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/check-runs/.*")));
     }
 }
