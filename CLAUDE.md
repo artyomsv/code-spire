@@ -583,14 +583,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `FactoryConfig.fix()` and `FixSwitchUpgrade` are for one release: remove both with the two variables in the next
   (docs/UNVERIFIED.md, "`/fix` as a repository setting").
 
-- **Land names what blocks it** (artyomsv/code-spire#655, V174, ADR-048 amended 2026-12-24; built, not live-proven). A land gate lists the
+- **Land names what blocks it** (artyomsv/code-spire#655, V174, ADR-048 amended 2026-12-24; live-proven the same day on one pull request, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). A land gate lists the
   reviewer's open threads that `BlockingRule` does not count (`LandThreads`, stored encrypted on the gate, null when unreadable); after an approval
   in the dashboard, the only place that shows them, `WorkLandThreads` replies on them and resolves them, then the merge runs. Only the REVIEWER
   account may resolve one: a resolve by the factory account reads as a decline at the next review. Ask `holdsThreads` before every write on a
   thread (`WorkLandThreadStep` holds the claim), or Stop land and a second orchestrator cannot stop it. `land_blocked` carries `MergeBlocks`; a rule that could not be read goes to `unread`,
   never treat it as met (docs/UNVERIFIED.md, "A land that names what blocks it").
 
-- **Commands on the ticket** (artyomsv/code-spire#621, artyomsv/code-spire#614, V175; built, not live-proven). No ticket comment suspends an
+- **Commands on the ticket** (artyomsv/code-spire#621, artyomsv/code-spire#614, V175; `/approve` alone live-proven 2026-12-24 on GitHub, the replies not). No ticket comment suspends an
   item (`WorkTicketCommands`); a refused command gets one `reply` outbox row (`WorkCommandReplies`), written with its receipt, and none when the comment
   is restricted or its readers are not known (`unrestricted`, false by default; only an adapter sets it). `WorkCommandReplies.ticketMayAnswer` is the one rule for who may be answered: a
   command on a pull request only on a ticket of the same GitHub repository. Never queue a reply past it. Its readers can change
@@ -682,12 +682,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`HeldDisks`, both arms). A build that another arm holds cannot be read here (`HeldObjects.isOfAnotherArm`): a step is `CHECKPOINT_MISSING`, a retry
   starts from the base, and no link is signed. Never answer `RUNTIME_UNAVAILABLE` for it: that fails the item. A pass over `work_run` that removes something or ends a publication asks for `held_by`.
 
-- **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; built, not live-proven, no image built yet). An operator lists
+- **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image
   reference. `WorkPreparation.toolchain` binds it, hashed only when set, and every build and check of the item runs in it; a `/fix` takes the
   name from the build setup (`FixReadiness.choiceOf`); drafts, reviews and manual runs keep the harness's own image. Ask `HarnessCatalogues` with a `HarnessImage` for a build, never with
   the harness name alone. A `generated` setup needs a model that both images run (`BuildSetupChecks.draftRefusal`). `spire-agent-codex-java25` is the stage `java25` of the Codex Dockerfile; the last stage must stay the plain agent. An agent
-  behind the run's own proxy gets `JAVA_TOOL_OPTIONS`, the model proxy must not. The agent's limits are `AgentLimits` (chart `runWorker.runs.limits`), and the
+  behind the run's own proxy gets `JAVA_TOOL_OPTIONS`, the model proxy must not. The agent's limits are `AgentLimits` (chart `runWorker.runs.limits`; its thread limit, `taskLimit()`, is for Docker only), and the
   quota check counts them (deploy/README.md, "Builds that compile Java"; docs/UNVERIFIED.md, "The Java agent image").
 
 **Limits that remain:**
