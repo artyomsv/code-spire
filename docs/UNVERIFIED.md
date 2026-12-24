@@ -170,6 +170,10 @@ decrypted, and a row that another transaction holds. `WorkItems.list.test.tsx`: 
   title, or a rename is not seen. No test stores a title from GitLab or Jira.
 - **Closed tickets.** On GitHub the scan lists open tickets only. An item whose ticket was closed before the upgrade never gets a title and keeps
   its number in the list. A rename after the close is not seen either.
+- **A source that is switched off.** It is not scanned, so its items keep their number, or their last title, until it is switched on and
+  scanned.
+- **Migration order.** V165 to V169 are held by other open changes. A database that ran V170 first refuses to start when one of them
+  arrives (docs/HISTORY.md, "Merge order"). Nothing in CI catches that, because CI always starts from an empty database.
 - **A long scan.** A title from the list can be up to one page read older than one from a label delivery, and then overwrites it until the
   next scan. Reasoned, not tested.
 

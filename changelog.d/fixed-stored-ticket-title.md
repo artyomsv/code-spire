@@ -6,5 +6,6 @@ refs: artyomsv/code-spire#643
   once and does not use up the request limit.
 - A renamed ticket shows its new title after the next scan of its source, about every 5 minutes.
 - After the update an existing item shows its number until the next scan. An item whose GitHub ticket is already closed keeps the number
-  in the list; its own page still shows the title.
+  in the list; its own page still shows the title. The items of a source that is switched off keep the number until it is switched on
+  and scanned.
 - The text and the comments of a ticket are still not stored.

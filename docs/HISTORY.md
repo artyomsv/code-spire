@@ -4666,6 +4666,11 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading (orchestrator V170 runs at start, nothing to set): existing items get their title at the next scan. The scan of a
   GitHub source lists open tickets only, so an item whose ticket was closed before the upgrade keeps its number in the list; its own page shows the title, read from the tracker.
+  A source that is switched off is not scanned, so its items keep their number until it is switched on and scanned.
+
+  **Merge order.** V165 to V169 belong to other open changes, and Flyway runs without out-of-order. A database that ran V170 before those
+  numbers were on master refuses to start once they arrive. So the lower numbers go to master first, or the change that merges last is
+  renumbered above V170.
 
 ## Upgrading from v0.4.0
 
