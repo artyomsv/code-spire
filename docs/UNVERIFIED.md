@@ -35,17 +35,17 @@ evidence would settle it**.
 
 ## Finished builds in a store, step 4: Docker (2026-12-24, artyomsv/code-spire#675)
 
-**The claim.** On Docker, with S3 selected, a finished build is put in the bucket and nothing of it stays on the host. A check, the next build and the publisher read it
-from the bucket. No build is published twice, also when the run worker or the containers go away in the middle.
+**The claim.** On Docker, with S3 selected, a finished build is sent to the bucket. When the bucket is known to have the whole build, nothing of it stays on the host. A check, the next build and the
+publisher then read it from the bucket. No build is published twice, also when the run worker or the containers go away in the middle.
 
 **What tests are there for it.**
-- **On a Docker daemon** (`DockerKeptWorkIT`, `DockerStoredPublicationIT`): the upload container and what it gets, the drop, a publisher without a unit, the mark, a second
+- **On a Docker daemon** (`DockerKeptWorkIT`, `DockerStoredPublicationIT`, `DockerDiskPublicationIT`): the upload container and what it gets, the drop, a publisher without a unit, the mark, a second
   call with one permit, and the removal after a give-back. The publisher is a stand-in script.
 - **On a Docker daemon with a SeaweedFS over `http`** (`StoredBuildDeliveryIT`): a build with nothing left on the daemon is published, checked, and used as the start of another build. A
   permit that comes while the store is silent changes nothing, and the next one publishes. A publisher that is gone with its result is not made again
   (`StoredBuildFaultIT`, and so are the next three). A build whose upload was refused is checked and published from its disk. A removal that was not written down is written by a later pass. A build whose object was
   deleted ends with `CHECKPOINT_MISSING` and pushes nothing.
-- **On a real database with a stand-in for the arm** (`HeldPublicationRecoveryTest`, `HeldBuildWithoutUnitTest`): each row of the recovery table in docs/factory/RUN-TOPOLOGY.md.
+- **On a real database with a stand-in for the arm** (`HeldPublicationRecoveryTest`, `HeldDiskPublicationRecoveryTest`, `HeldBuildWithoutUnitTest`): each row of the recovery table in docs/factory/RUN-TOPOLOGY.md.
 
 **What is open.**
 - **No live run** from a ticket to a pull request on Docker with S3 selected.
@@ -53,7 +53,7 @@ from the bucket. No build is published twice, also when the run worker or the co
   build counts as abandoned and is released later; that comes from reading the code. Tested only as a row or a container that a test made: an upload container that was left, a removal without
   `handoff_dropped_at`, a claimed permit without a place, and the points between the choice of the place, the mark, the start and the give-back.
 - **A store that goes silent while the publisher reads it,** from the publisher's exit to the next permit, never ran in one piece on Docker. Each half is tested with a stand-in.
-- **`https`, a company CA and a company proxy** with a real upload container. An `http` store behind a proxy must be in `SPIRE_RUN_NO_PROXY`; that comes from reading the code.
+- **`https`, a company CA and a company proxy** with a real upload container. That an upload to an `http` store never uses the proxy, and that the clone of a next build does, comes from reading the code.
 - **The time for a large build.** The publisher on Docker may read until 60 seconds before its permit ends, which is 4 minutes at the default. Nobody measured how large a build may be for that. A build that is too large, or an object that does not open, is
   given back and tried again each minute. The item waits with `build_store_unavailable` until a person stops it.
 - **A volume that a later build still names.** The init container of a build that started from this one's disk stays as long as that build does. Docker should refuse to remove the volume until
@@ -62,7 +62,9 @@ from the bucket. No build is published twice, also when the run worker or the co
 - **The publisher that a give-back left when its worker died.** The next pass removes it. This is tested on a real database with a stand-in for the arm, not with a real container.
 - **The ended publisher of a delivery that failed for another reason.** It keeps the forge credential until the build is released, as with Disk selected: what it did is still read from it.
 - **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
-- **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code.
+- **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
+- **Two arms on one database.** That a step or a retry of a build of the other arm fails before a link is signed is tested with stand-ins and one query on a real database.
+- **A pull of the publisher image during a delivery.** The record age has room for its 10 minutes; no test pulls one that slowly.
 
 **What would settle it.** One work item on the local Docker stack with S3 selected and several plan steps, with the run worker killed once during a delivery and the store stopped once.
 

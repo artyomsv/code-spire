@@ -4657,13 +4657,16 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   Upgrading: follow "Upgrading from v0.5.0". The older run worker must be gone before the new one starts.
 
 - **Finished builds in a store, step 4: Docker (2026-12-24, artyomsv/code-spire#675).** Last coding task of part 3 of artyomsv/code-spire#666. Not live-proven. With S3 selected a run
-  worker on Docker sends each finished build to the bucket with a container of its own, and then removes the containers, the volumes and the networks of the build. A
-  check, a later step, a retry and a delivery work with nothing of the build left on the host.
+  worker on Docker sends each finished build to the bucket with a container of its own. When the bucket is known to have the whole build, it removes the containers, the volumes and the networks of
+  the build. A check, a later step, a retry and a delivery work with nothing of the build left on the host.
   - **Docker keeps nothing that remembers a permit.** On Kubernetes the anchor does. So the row of the build says where its publisher reads and whether it was started (V9). The
     plan was attacked before the code, and two of the answers are here: a worker that starts again must not choose the place a second time, and the mark comes after the
     container was made and before it starts.
   - **A permit of 30 seconds is too short for a download.** A build that is in a store now gets 300 or more, on both arms.
   - **When the run worker dies after the upload and before the result is saved,** the build is not published. The task text said that it would be. But no row says then that the build is ready.
+  - **The review of the pull request found a second push that Disk had too.** A worker that died during a delivery made the publisher again when its ended container had been pruned. Now each
+    start on Docker is in the row, and such a delivery ends as `PUBLICATION_UNKNOWN`.
+  - **It also found that a build of another arm could be cloned from the bucket,** and that a disk could go before the orchestrator knew that the build was ready.
 
   Upgrading: follow "Upgrading from v0.5.0".
 
@@ -4836,8 +4839,11 @@ these times, the need grows by more: each extra second of `SPIRE_RUN_K8S_PUBLISH
 times and of `SPIRE_RUN_K8S_SEAL_DEADLINE` four times.
 
 **If you set these record ages yourself on Docker:** the build lane needs 660,000 ms more than before, for the upload after a build. The control lane
-(`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`) needs 1,080,000 or more. The run worker refuses to start with less, also with
-Disk selected. The defaults are enough.
+(`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`) needs 1,680,000 or more. The run worker refuses to start with less, also with
+Disk selected. The defaults are enough: the one of the control lane is 1,800,000 now, on Kubernetes too.
+
+**On Docker, let open deliveries end before you stop the old run worker,** also with Disk selected. The old one did not write down that it had started a publisher. When it is stopped during a delivery and
+the publisher's container is gone after that, the new one cannot know whether it pushed. It then ends the delivery as `PUBLICATION_UNKNOWN` and does not push again.
 
 **Check three lists of address blocks before the update, on Kubernetes.** The run worker now refuses to start when a block in
 `runWorker.runs.egress.extraCidrs`, `agentCidrs` or `deniedCidrs` is not a plain `address/prefix`: with a leading zero, a sign, a dot at the end
@@ -4864,7 +4870,7 @@ lost.
 
    ```sql
    SELECT count(*) FROM runworker.work_run
-   WHERE released_at IS NULL AND (handoff_dropped_at IS NOT NULL OR (stored_at IS NOT NULL AND state = 'ready'));
+   WHERE released_at IS NULL AND (handoff_dropped_at IS NOT NULL OR (stored_at IS NOT NULL AND state IN ('ready', 'publishing')));
    ```
 
 5. When it gives 0, start the older run worker. When it gives more, start the new one again, and go on with step 2.

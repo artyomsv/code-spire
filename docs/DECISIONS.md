@@ -109,7 +109,7 @@ everything reads it" above.
   first the row goes from `publishing` to `ready` and the report is owed, in one transaction; then the worker lets go of the build and sends the report; then the
   arm forgets the permit and removes its pod, under the lock of the build. The report does not wait for the removal: the orchestrator takes it only while the
   permit lives. A next permit that comes during the removal waits up to 30 s for the lock, and is then not taken and asked for again. When the arm could not
-  forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it. A publisher
+  forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it, and the row forgets that permit when the arm has cleared it. A publisher
   whose end nobody could read may have pushed. Its permit is never given back, and it is never made twice.
 - **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
   leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
@@ -121,7 +121,8 @@ everything reads it" above.
 **Amended 2026-12-24 (artyomsv/code-spire#675, step 4: Docker; built, not live-proven).** The rules above hold for Docker too. These points are different:
 - **The upload has a container of its own.** On Docker the gate runs beside the agent, so it may not get a link. After the agent and the gate have ended,
   a container with `spire-handoff-store` mounts the handoff read-only and sends the one file that the gate proved. It gets the link and the data key, and
-  nothing of the first publisher's environment, which holds the forge credential. It is removed whatever happens. It carries the label of the hold, because one
+  nothing of the first publisher's environment, which holds the forge credential. The worker removes it when it has ended, also after a failure. A daemon can refuse that: then the worker logs it, and
+  the container stays with its link and its data key until the next removal of the build. It carries the label of the hold, because one
   object of a run without it would block each later publication and removal.
 - **Nothing of the build stays.** The drop removes the containers, the volumes and the networks. Kubernetes keeps an anchor with the permit on it; Docker has
   nothing like it. So a build that a store has needs no unit here: a check, a later step and a permit start without one.
@@ -129,9 +130,14 @@ everything reads it" above.
   and the first publisher. The drop removes containers first, so a build that is half removed goes to the store. A daemon that gives no answer never means "gone".
 - **The place of a publication is written down and never chosen again.** The run worker writes `publish_from` before it makes the publisher. Without it a
   worker that starts again could take the other place, and the publisher of the first one may have pushed.
-- **The start of a publisher that reads the store is written down too.** The mark (`publisher_started_at`) is written after the container was made and just before
+- **The start of each publisher on Docker is written down too,** also of one that reads the disk, with S3 or Disk selected: an ended container can be pruned while the volume stays.
+  The mark (`publisher_started_at`) is written after the container was made and just before
   it is started. A container that was only made has done nothing, so a failed create costs nothing. From the mark on the publisher may have pushed, and is only read. When it
   is gone, for example after `docker container prune`, the delivery ends as `PUBLICATION_UNKNOWN`. Nothing is published a second time.
+  A publication that a worker without these columns had claimed counts as marked, because nobody knows.
+- **Only the arm that holds a build reads it, a clone too.** The store would give the build to every worker, but the arm that holds it also ends it. A step or a retry on another
+  arm fails with `RUNTIME_UNAVAILABLE` before a link is signed. It does not start from the base, because that would end the earlier build.
+- **A disk goes only after the orchestrator has the ready of the build.** The row says so (`ready_sent_at`), and each removal asks it, on both arms. A ready that was not sent is sent again by each pass.
 - **A permit that is given back:** the row first, then the container. The other order could leave a mark without a container, and that reads as "may have pushed".
   The ended container holds the forge credential, and no other permit may come. So each pass of the run worker also removes the ones that a dead worker or a refusal left.
 - **An `http` store with IPv6 only keeps every disk here too.** A clone on Docker could look the name up itself, but it uses the address that the run worker gives it, as on
@@ -139,7 +145,8 @@ everything reads it" above.
 - **The permit of a stored build lives 300 seconds or more,** on both arms. The default of 30 is enough to push from a disk, not to download first. The orchestrator
   raises it for a build that it knows to be in a store. Rejected: a higher default for all, because the permit is also how long a push may still land after a stop.
 - **The publisher on Docker reads for longer than on Kubernetes:** until 60 seconds before its permit ends, and 480 seconds at most. An upload may take 600 seconds, and two minutes
-  for the download would leave some builds in the store for ever. This arm waits 600 seconds for the whole publication.
+  for the download would leave some builds in the store for ever. The worker waits up to 600 seconds for a publisher that has started. The pull of its image
+  comes before that and may take 600 seconds more, so the record of a permit may stay open for 28 minutes (`RunAckBudget`).
 
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be

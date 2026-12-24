@@ -506,7 +506,7 @@ this long after an item was stopped.
 mounts a build's disk. When units end with "did not start" on such storage, raise the waits through
 `runWorker.extraEnv`, and keep these numbers in step: `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (300 s) and
 `SPIRE_RUN_K8S_SEAL_DEADLINE` (60 s); `runWorker.startupSeconds`, at least 120 plus those two; the record age of the
-control channel (`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 1,500,000), at least
+control channel (`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 1,800,000), at least
 the start timeout, the seal deadline, `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s) and 5 minutes together; and
 `factory.publicationPermitSeconds`, which must cover a publisher pod's start, attach, seal, clone and push. The run
 worker refuses to start, and says which number, when a record age is too low for the waits. The record age of the build lane
@@ -852,7 +852,7 @@ docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
 needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
 
-With S3 selected, a run worker puts each finished build in the bucket, encrypted. When the store has it, the
+With S3 selected, a run worker sends each finished build to the bucket, encrypted. When the bucket is known to have the whole build, the
 disk of the build is deleted (on Docker its containers, volumes and networks), and checks, later steps and deliveries read the bucket. When the upload fails, the build stays on its disk,
 goes on from there, and the run page says why. The time of an upload does not count against the time limit of the ticket.
 
@@ -916,11 +916,12 @@ look into the bucket before you delete the place: what is there at that moment s
 **On Docker, look at the way to the store too.** The containers that write and read the bucket are on Docker's default bridge. The store must answer
 there, and not only on the host or in the network of a Compose project.
 
-- **Behind a company proxy,** a store with `http://` must be named in `SPIRE_RUN_NO_PROXY`. A signed `http` link is never sent through a proxy, so the upload fails without it and the builds stay on disk.
+- **Behind a company proxy,** a store with `http://` needs a direct way from the default bridge: an upload, a check and a delivery never use the proxy for it. Only the clone of a build that starts from a stored one goes through the
+  proxy, as a tunnel. When the proxy refuses that tunnel, name the store in `SPIRE_RUN_NO_PROXY`.
 - **Use one Docker host for each database.** A second one finds nothing of a build that the first one keeps on its disk. It can still take the build's permit.
   artyomsv/code-spire#680 is to change that.
-- **What is left of a stopped item.** With Disk, the workspace volume of its build can be read on the host until the retention ends. Of a build in the bucket only the
-  encrypted file is left.
+- **What is left of a stopped item.** With Disk, the workspace volume of its build can be read on the host until the retention ends. With S3 the same is
+  true for a build whose disk was not deleted before the stop, for example in the 45 minutes after an `http://` upload. After the disk is deleted only the encrypted file is left.
 - **Test does not prove this way.** Look at "Kept in when finished" on the page of the next finished build.
 
 **On Kubernetes, look at the way to the store too.** The pods of a run may open public addresses on port 443 and 80. A store on another

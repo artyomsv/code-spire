@@ -1,8 +1,8 @@
 ---
-headline: A finished build is kept in your S3 bucket
+headline: Finished builds can be kept in your S3 bucket
 refs: artyomsv/code-spire#682
 ---
-- With S3 selected in Settings → General → Build storage, the run worker puts each finished build in the
+- With S3 selected in Settings → General → Build storage, the run worker sends each finished build to the
   bucket. It is encrypted with a key of its own.
 - An upload that fails, takes too long or is cut off does not fail the build. When the Kubernetes pod that checks and sends the build is lost, the build is checked
   once more without an upload. The run page then says why the build is only on a disk. The time of a finished build's upload does not count against the

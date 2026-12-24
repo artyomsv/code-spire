@@ -427,15 +427,16 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 - `object_checked_at`, `object_deleted_at`: the object is a debt of its own. `released_at` is about the disk and does not wait
   for it, so a store that is down holds up no disk. The least recently tried object goes first.
 
-**Run worker V9** (artyomsv/code-spire#675) adds three columns to `work_run`. Each arm writes the first one. Only an arm that keeps no unit of a stored build writes the other two, so today the one on Docker:
+**Run worker V9** (artyomsv/code-spire#675) adds three columns to `work_run`. Each arm writes the first one. Only an arm that keeps no unit of a stored build writes the other two, so today the one on Docker, with Disk selected too:
 
 - `permit_issued_at`: with `permit_id` it names the one permit of a publication, because one delivery attempt can get several permits.
-- `publish_from` (`DISK` or `STORE`): where the publisher of this permit reads the build. Written once, before the publisher is made. Null for a build that
-  no store has.
-- `publisher_started_at`: written after a publisher that reads the store was made, just before it is started. From here it may have pushed. A CHECK allows it only
+- `publish_from` (`DISK` or `STORE`): where the publisher of this permit reads the build. Written once: for a build that a store has before the publisher is made,
+  for every other build with the mark.
+- `publisher_started_at`: written after a publisher was made, just before it is started. From here it may have pushed. A CHECK allows it only
   with `publish_from`.
 
-The claim of the next permit sets `permit_issued_at` and clears the other two.
+The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
+A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
 
 **The object** is `<path>/<sha256 of the run id>/handoff.v1`: one git bundle, the one that the gate proved, encrypted with Tink streaming AEAD
 (`KeptWorkCipher`, `AES256_GCM_HKDF_1MB`) under the key of its row, with the run id as associated data. One bundle is enough:

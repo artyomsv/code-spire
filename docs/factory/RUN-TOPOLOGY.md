@@ -832,7 +832,8 @@ that has no permit on the anchor, and stops when that one still runs. The four p
 
 ```
 gate         spire-publish-held names the one bundle (store_bundle); it gets no link
-upload       spire-<d>-store, role store-upload: spire-handoff-store, /handoff read-only; at most 11 minutes; always removed
+upload       spire-<d>-store, role store-upload: spire-handoff-store, /handoff read-only; at most 11 minutes; then removed. A refused removal is logged, and the
+             container stays with its link and data key until the next removal of the build
 confirm      the run worker asks the store for the object's size, and writes stored_at
 drop         after the ready is saved and sent: every container, volume and network of the run is removed; handoff_dropped_at
    ... a decision, hours or days later ...
@@ -845,13 +846,18 @@ remembers what its publisher did. A worker that finds a publication that has not
 
 | `publish_from` | `publisher_started_at` | What is on the daemon | What happens |
 |---|---|---|---|
-| null | null | anything | the place is chosen and written, then as below |
+| null | null | anything | the place is chosen, and written when a store has the build, then as below |
 | `STORE` | null | no publisher, or one that was only made | it is made if needed, the mark is written, and it starts |
 | `STORE` | set | its publisher | it is read to its end; no other one is made. When it never started, the permit is given back |
 | `STORE` | set | no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`: it may have pushed |
-| `DISK` | null | the whole unit | as without a store |
-| `DISK` | null | not the whole unit, but its publisher | it is read to its end |
+| `DISK` | null | the whole unit | it is made if needed, the mark is written, and it starts |
+| `DISK` | set | the whole unit and its publisher | it is read to its end. When it was only made, it starts now |
+| `DISK` | set | no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`: it may have pushed |
+| `DISK` | set or null | not the whole unit, but its publisher | it is read to its end |
 | `DISK` | null | not the whole unit, and no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`. It never goes to the store then |
+
+A row that an older run worker claimed has no `permit_issued_at`. It counts as `DISK` with the mark set, because nobody knows whether its publisher started.
+With Disk selected the table is the same: the mark writes `DISK` into the row.
 
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next

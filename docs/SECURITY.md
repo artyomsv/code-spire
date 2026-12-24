@@ -198,8 +198,8 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   link, and gives it the time that the container may run. On Kubernetes that container is the gate of the build, which holds the
   forge's write credential too. The link and the data key are in the Secret of that one pod, made with it and deleted after it. They
   are in no stored unit.
-  **On Docker** that container is one of its own, without the forge credential, and it is removed when it has ended. The link and the data key are in the environment of
-  the container that uses them. So who may use the Docker socket can read them with `docker inspect`, as the forge credential today: in the upload while it runs, in the
+  **On Docker** that container is one of its own, without the forge credential, and the worker removes it when it has ended. When Docker refuses the removal, it stays until the next removal of the build. The link and the data key are in the environment of
+  the container that uses them. So who may use the Docker socket can read them with `docker inspect`, as the forge credential today: in the upload while its container is there, in the
   container that prepares a check until the check is removed, in the publisher until the build is released, and in the init container of a build that started from this one for as
   long as that build is on this disk. The link has ended by then or ends soon; the data key does not end, and it opens only this one object. The agent has no
   Docker socket.

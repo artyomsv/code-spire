@@ -614,8 +614,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   worker must be gone first, and a rollback must wait (docs/HISTORY.md, "Upgrading from v0.5.0").
   **Step 4, Docker** (artyomsv/code-spire#675, run worker V9; not live-proven): the upload is a container of its own (`DockerKeptWork`), after the agent and the gate, never with the first publisher's
   environment. The drop leaves nothing on the daemon, so `PublicationRuntime.unitOutlivesItsWork()` is false: ask `HeldUnits`, never `discoverUnits` alone, whether a held build can be used. The row
-  remembers the publication (`PublicationPlaces`): the place is chosen once for a permit, and the mark is written after the container was made and just before its start. Marked and gone means
-  "may have pushed": never make a second one.
+  remembers the publication (`PublicationPlaces`): the place is chosen once for a permit, and the mark is written after the container was made and just before its start, for a publisher of the
+  disk too, with Disk selected as well. Marked and gone means "may have pushed": never make a second one, and never start a publisher on Docker without `HeldStart.marked`. A disk goes only after `ready_sent_at`
+  (`HeldDisks`, both arms). A clone of a build that another arm holds is refused before a link is signed (`HeldObjects.isOfAnotherArm`).
 
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; built, not live-proven, no image built yet). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image
