@@ -43,15 +43,18 @@ public class WorkLandApproval {
     }
 
     /**
-     * Whether the approval still stands, claiming nothing: asked before the review threads it covers are resolved
-     * (artyomsv/code-spire#655).
+     * Claims the review threads the approval covers for one pass (artyomsv/code-spire#655), under the same lock and the
+     * same checks as {@link #claim}.
      *
-     * @return null when it stands, else the reason {@link #claim} would give
+     * @return null when claimed, else a reason as {@link #claim} gives it; a claim another pass holds is no refusal of the
+     *     approval, so the row waits
      */
-    String refusal(Effect effect, WorkItemTransitions.Observation observed) {
+    String claimThreads(Effect effect, WorkLandEffects.ThreadClaim claim, WorkItemTransitions.Observation observed) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
-                return refusal(c, effect, observed);
+                String refused = refusal(c, effect, observed);
+                if (refused != null) return refused;
+                return WorkLandEffects.claimThreads(c, effect, claim) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }

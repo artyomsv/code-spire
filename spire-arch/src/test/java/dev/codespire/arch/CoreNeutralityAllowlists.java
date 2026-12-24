@@ -21,6 +21,9 @@ final class CoreNeutralityAllowlists {
                         + "context source may use, the forges whose review header names the actor, and the form of a "
                         + "comment's web address on each forge that has one. Split from "
                         + "ProviderClients to keep it within its size; callers read the facts and name no provider.");
+        allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/provider/ReviewThreadClients.java",
+                "Composition root for one adapter: maps a provider type to the client that answers and resolves review "
+                        + "threads, or to none. Split from ProviderClients to keep that file from growing past its size.");
     }
 
     static void addSeatLimits(Map<String, String> allowed) {

@@ -10,17 +10,14 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
-import java.sql.*;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
-import javax.sql.DataSource;
 
 @Path("/api/work-items")
 @RolesAllowed({"spire-viewer", "spire-admin"})
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkItemResource {
-    @Inject DataSource dataSource;
     @Inject WorkItemSnapshot snapshot;
     @Inject WorkItemStore store;
     @Inject WorkRefusalAnswers refusals;
@@ -132,8 +129,9 @@ public class WorkItemResource {
      * @param fixInProgress a land fix is running; readmit is refused then, and the screen cannot see the history that says so
      * @param handedOver land handed the item to the operator: Retry land and Stop land are the ways on
      * @param stoppable Stop land may end the item now
-     * @param threads the reviewer's open threads that approving resolves: of the open land gate, else of the attempt shown;
-     *     null when no list was recorded, and approving then resolves none (artyomsv/code-spire#655)
+     * @param threads the reviewer's open threads that approving resolves: of the open land gate, else those the
+     *     attempt shown may resolve; null when none were recorded or the approval did not show them, and none is resolved then
+     *     (artyomsv/code-spire#655)
      * @param threadsResolved how many of them this attempt resolved
      * @param blocks the rules that held the merge back, and those that could not be read; null when nobody asked
      */
@@ -214,70 +212,13 @@ public class WorkItemResource {
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
-                facts.preparationHealth(),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
+                facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
                 item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title());
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
 
-    @Inject WorkLandEffects landing;
-    @Inject dev.codespire.orchestrator.factory.LandSettings landSettings;
-
-    /** The latest land attempt of this generation, its detail decrypted for the operator; null before land is approved. */
-    private LandView land(String id,WorkItemEvent item,List<EventEnvelope> events) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(
-                "SELECT effect_id,state,reason,detail,method,note,ticket_note,land_threads,cardinality(threads_resolved) FROM work_land_effect WHERE work_item_id=? AND generation=? ORDER BY created_at DESC,effect_id LIMIT 1")) {
-            ps.setString(1,id);ps.setLong(2,item.generation());
-            try(ResultSet rs=ps.executeQuery()) {
-                boolean attempted=rs.next();
-                // A land gate with no attempt yet still says what approving it will do (spec §7.10).
-                if(!attempted && !"land".equals(item.phase()))return null;
-                LandBudget budget=landBudget(item,events);
-                boolean deciding=item.gate()!=null && "land".equals(item.gate().phase()) && "OPEN".equals(item.gate().state());
-                List<dev.codespire.orchestrator.readmodel.LandThreads.Listed> threads=deciding?gateThreads(c,item.gate().id()):attempted?landing.listedThreads(rs.getString(8)):null;
-                dev.codespire.orchestrator.factory.LandSettings.Settings saved=budget.saved();
-                if(!attempted)return new LandView("not_started",null,null,null,dev.codespire.orchestrator.factory.LandSettings.wire(saved.mergeMethod()),
-                        dev.codespire.orchestrator.factory.LandSettings.wire(saved.ticketRule()),null,null,budget.attempt(),budget.allowed(),budget.fixing(),
-                        dev.codespire.contract.work.WorkItemLifecycle.landHandedOver(item),dev.codespire.contract.work.WorkItemLifecycle.landStoppable(item),threads,0,null);
-                return attemptedLand(rs,item,budget,threads);
-            }
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
-    /** The list an open land gate was opened with. */
-    private List<dev.codespire.orchestrator.readmodel.LandThreads.Listed> gateThreads(Connection c,UUID gate) throws SQLException {
-        try(PreparedStatement ps=c.prepareStatement("SELECT land_threads FROM work_item_gate WHERE id=?")) {
-            ps.setObject(1,gate);
-            try(ResultSet rs=ps.executeQuery()){return rs.next()?landing.listedThreads(rs.getString(1)):null;}
-        }
-    }
-    /** The saved land settings, the counted fix attempts of this generation, the attempts it may still spend, and whether a fix runs. */
-    private record LandBudget(dev.codespire.orchestrator.factory.LandSettings.Settings saved,int attempt,int allowed,boolean fixing) {}
-    private LandBudget landBudget(WorkItemEvent item,List<EventEnvelope> events) {
-        List<WorkItemEvent> facts=WorkItemTransitions.facts(events);
-        int attempt=(int)facts.stream().filter(event->event.generation()==item.generation() && "LAND_FIX_REQUESTED".equals(event.milestone())
-                && dev.codespire.contract.work.WorkItemLifecycle.LAND_FIX_COUNTED.contains(event.reason())).count();
-        long runsLeft=Math.max(0,item.policy().limits().maxRunsPerItem()-item.progress().runs());
-        dev.codespire.orchestrator.factory.LandSettings.Settings saved=landSettings.get(item.repositoryId());
-        return new LandBudget(saved,attempt,(int)Math.min(saved.fixAttempts(),runsLeft),dev.codespire.contract.work.WorkItemLifecycle.landFixInProgress(facts));
-    }
-    /** The land row {@code rs} stands on, as the operator reads it. */
-    private LandView attemptedLand(ResultSet rs,WorkItemEvent item,LandBudget budget,List<dev.codespire.orchestrator.readmodel.LandThreads.Listed> threads) throws SQLException {
-        dev.codespire.orchestrator.factory.LandSettings.Settings saved=budget.saved();
-        boolean handedOver=dev.codespire.contract.work.WorkItemLifecycle.landHandedOver(item);
-        WorkLandEffects.Detail detail=landing.detail(rs.getObject(1,UUID.class),rs.getBytes(4));
-        String state=rs.getString(2),note=rs.getString(6),method=rs.getString(5);
-        // Stop land reaches a land that sent no merge yet; the transition refuses the row of the item's own attempt.
-        boolean stoppable=dev.codespire.contract.work.WorkItemLifecycle.landStoppable(item)
-                || "land".equals(item.phase()) && "active".equals(item.workflowStatus()) && WorkLandEffects.BEFORE_MERGE.contains(state)
-                && rs.getObject(1,UUID.class).equals(item.progress().attemptId());
-        Boolean deleted="done".equals(state) && "branch_delete_failed".equals(note)?Boolean.FALSE:"done".equals(state) && note==null?Boolean.TRUE:null;
-        return new LandView(state,rs.getString(3),detail==null?null:detail.message(),detail==null?null:detail.checks(),
-                method==null?dev.codespire.orchestrator.factory.LandSettings.wire(saved.mergeMethod()):method,
-                // One note is shown: a branch that would not delete matters more than a ticket left open (A1).
-                dev.codespire.orchestrator.factory.LandSettings.wire(saved.ticketRule()),deleted,note==null?rs.getString(7):note,
-                budget.attempt(),budget.allowed(),budget.fixing(),handedOver,stoppable,
-                threads,rs.getInt(9),detail==null?null:detail.blocks());
-    }
+    @Inject WorkLandView land;
 
     @Inject WorkPreparationComposer composer;
 

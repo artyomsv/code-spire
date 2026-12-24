@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.provider;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.IdentitySource;
 import dev.codespire.contract.port.PullRequestSink;
@@ -340,20 +339,6 @@ public class ProviderClients {
             default -> throw new UnsupportedOperationException(
                     "Thread re-fetch is not supported for provider type: " + provider.type());
         };
-    }
-
-    /**
-     * The reviewer's own writes on a pull request's threads: land answers and resolves the threads its approval listed
-     * (artyomsv/code-spire#655). Only the REVIEWER account may hold it. The review reads a thread that somebody else with
-     * push access resolved as a decline of its finding, and the factory account has that access; the reviewer's own
-     * resolve never is one.
-     */
-    public CommentSink reviewerComments(ScmProvider provider) {
-        if (provider.role() != ProviderRole.REVIEWER) {
-            throw new IllegalArgumentException("a review thread is answered by the REVIEWER account; "
-                    + "this was handed the " + provider.role() + " provider " + provider.id());
-        }
-        return (CommentSink) threadSource(provider); // every forge's thread reader is its comment sink
     }
 
     /**

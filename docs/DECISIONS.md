@@ -1040,19 +1040,26 @@ operator's decisions and section 10 the review amendments.
 open, and a branch that requires every thread resolved then held an approved land without a named cause.
 
 - When a land gate opens, the reviewer's own open threads whose findings `BlockingRule` does not count are written on the gate and shown in the
-  decision. The approval copies the list, so a later review can never add a thread to it. A review that cannot be read as a whole gives no
-  list, and nothing is resolved.
+  decision. The approval copies the list, so a later review can never add a thread to it. A review that cannot be read as a whole, or a
+  rule that cannot be determined, gives no list, and nothing is resolved. The list is encrypted, because it names open findings.
+- **Only an approval in the dashboard covers the threads,** because only the dashboard shows them. One from the ticket or from a pull request
+  review lands the pull request and resolves none.
 - After the approval, while it still stands, the REVIEWER account replies on each thread with the reason and resolves it. Then the merge goes
   on. A thread stays open when a person opened it, when a person spoke after the bot, when its finding blocks by now, or when any of this cannot
   be read.
 - **It must be the REVIEWER account.** The next review reads a thread that somebody else with push access resolved as a decline of the finding, and the
   factory account has that access. The bot's own resolve never is a decline. No review row changes, so the finding stays open or deferred.
+- One pass at a time writes on the threads, under a claim that ends after two minutes, and it asks for that claim again before each write.
+  Stop land takes it away. A write that is already on its way is not recalled.
+- A land's own reply never counts as the bot's last word, whichever attempt wrote it, so it hides no person who spoke before it. The bot
+  resolves a thread only after it saw its reply there.
 - Each thread stands alone: one that GitHub refuses to resolve stays open, and the others and the merge go on. A thread that a land resolved is
   not listed again by the item's next land gate.
 - A fault while answering holds the merge back for 10 minutes at most, counted from the first such fault. GitHub's own rule decides after that.
-- A blocked merge is handed over with each rule found (threads with links, requested changes, a missing approval, a code owner, a required
+- A blocked merge, one whose checks took too long included, is handed over with each rule found (threads with links, requested changes, a missing approval, a code owner, a required
   check) and each rule that could not be read. `required` is false when GitHub did not say that the branch demands it. An unread rule is
-  never taken for a met one, and with no known cause the screen says so.
+  never taken for a met one, and with no known cause the screen says so. A code owner is always a possible cause only: another owner of the
+  same files can have approved, and GitHub's list of requests does not show it.
 
 **Rejected.** Resolving the threads when the review is posted, because nobody has agreed to it then. Resolving every open thread, because a person's
 question would disappear.

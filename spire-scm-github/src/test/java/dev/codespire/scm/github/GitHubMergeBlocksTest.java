@@ -35,7 +35,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GitHubMergeBlocksTest {
 
     private static final String REPO = "/repos/TEST-owner/TEST-repo";
-    private static final String NO_REVIEW = "{\"reviewDecision\":null,\"latestOpinionatedReviews\":{\"nodes\":[]}}";
+    private static final String HEAD = "b".repeat(40);
+    private static final String AT_HEAD = "\"headRefOid\":\"" + HEAD + "\",";
+    private static final String NO_REVIEW = "{" + AT_HEAD + "\"reviewDecision\":null,\"latestOpinionatedReviews\":{\"nodes\":[]}}";
     private final RepoRef repo = new RepoRef("TEST-owner", "TEST-repo");
     private ReviewChecks required = checks(Checks.PASSED, List.of(), List.of());
     private WireMockServer api;
@@ -56,10 +58,13 @@ class GitHubMergeBlocksTest {
     }
 
     private static ReviewChecks checks(Checks state, List<String> failed, List<String> missing) {
+        return new ReviewChecks(blockedAt(HEAD, state, failed), CheckScope.REQUIRED, missing);
+    }
+
+    private static LandState blockedAt(String head, Checks state, List<String> failed) {
         CheckSummary summary = new CheckSummary(state, 1, 1, failed.stream()
                 .map(name -> new FailedCheck(name, "failure", "", "", List.of())).toList());
-        return new ReviewChecks(new LandState("open", false, null, null, "b".repeat(40), "TEST-head", "main", "a".repeat(40), true,
-                "blocked", summary), CheckScope.REQUIRED, missing);
+        return new LandState("open", false, null, null, head, "TEST-head", "main", "a".repeat(40), true, "blocked", summary);
     }
 
     private void rules(String json) {
@@ -72,7 +77,8 @@ class GitHubMergeBlocksTest {
     }
 
     private void branch(boolean protectedBranch) {
-        api.stubFor(get(urlPathEqualTo(REPO + "/branches/main")).willReturn(okJson("{\"protected\":" + protectedBranch + "}")));
+        api.stubFor(get(urlPathEqualTo(REPO + "/branches/main")).willReturn(okJson("{\"protected\":" + protectedBranch
+                + ",\"protection\":{\"enabled\":" + protectedBranch + "}}")));
     }
 
     private void graphQl(String asks, String pullRequest) {
@@ -90,7 +96,12 @@ class GitHubMergeBlocksTest {
     }
 
     private void reviews(String decision, String nodes) {
-        graphQl("latestOpinionatedReviews", "{\"reviewDecision\":\"" + decision + "\",\"latestOpinionatedReviews\":{\"nodes\":[" + nodes + "]}}");
+        reviewPage("{\"hasNextPage\":false}", decision, nodes);
+    }
+
+    private void reviewPage(String pageInfo, String decision, String nodes) {
+        graphQl("latestOpinionatedReviews", "{" + AT_HEAD + "\"reviewDecision\":\"" + decision
+                + "\",\"latestOpinionatedReviews\":{\"pageInfo\":" + pageInfo + ",\"nodes\":[" + nodes + "]}}");
     }
 
     private static String review(String state, String login) {
@@ -99,7 +110,7 @@ class GitHubMergeBlocksTest {
 
     private MergeBlocks read() {
         GitHubClient client = new GitHubClient(new GitHubConfig(api.baseUrl(), "TEST-token", "TEST-secret"), new ObjectMapper());
-        return new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, 42, "main"), () -> required).read();
+        return new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, 42, "main", HEAD), () -> required).read();
     }
 
     private Block only(MergeBlocks blocks) {
@@ -156,10 +167,20 @@ class GitHubMergeBlocksTest {
         graphQl("branchProtectionRule", "{\"baseRef\":{\"branchProtectionRule\":null}}");
         threads(openThread(7));
 
-        Block block = only(read());
+        MergeBlocks blocks = read();
 
-        assertEquals(BlockRule.UNRESOLVED_THREADS, block.rule());
-        assertFalse(block.required());
+        assertEquals(BlockRule.UNRESOLVED_THREADS, only(blocks).rule());
+        assertFalse(only(blocks).required());
+        assertEquals(List.of(BlockRule.BRANCH_RULES), blocks.unread(), "the rule is there and was not seen");
+    }
+
+    /** What GitHub answers for a branch that only a ruleset protects: protected, with classic protection off. */
+    @Test
+    void aBranchThatOnlyARulesetProtectsHasNoClassicRuleToRead() {
+        pullRequestRule(0, false, false);
+        api.stubFor(get(urlPathEqualTo(REPO + "/branches/main")).willReturn(okJson("{\"protected\":true,\"protection\":{\"enabled\":false}}")));
+
+        assertEquals(new MergeBlocks(List.of(), List.of()), read());
     }
 
     @Test
@@ -171,24 +192,60 @@ class GitHubMergeBlocksTest {
     }
 
     @Test
-    void aCodeOwnerIsNamedWhenTheApprovalsAreEnough() {
+    void anApprovalIsNotCountedFromAPartOfTheReviews() {
+        pullRequestRule(2, false, false);
+        reviewPage("{\"hasNextPage\":true}", "REVIEW_REQUIRED", review("APPROVED", "TEST-one"));
+
+        assertEquals(new Block(BlockRule.MISSING_APPROVAL, true, null, null, List.of()), only(read()));
+    }
+
+    /** A pending request does not prove it: GitHub keeps the request to a second owner open after the first approved. */
+    @Test
+    void aCodeOwnerIsAPossibleCauseAndTheReviewStaysTheKnownOne() {
         pullRequestRule(1, true, false);
         reviews("REVIEW_REQUIRED", review("APPROVED", "TEST-one"));
         graphQl("asCodeOwner", "{\"reviewRequests\":{\"nodes\":[{\"asCodeOwner\":true,\"requestedReviewer\":{\"slug\":\"TEST-owners\"}},"
                 + "{\"asCodeOwner\":false,\"requestedReviewer\":{\"login\":\"TEST-other\"}}]}}");
 
-        assertEquals(new Block(BlockRule.CODE_OWNER, true, null, null, List.of(new BlockItem("TEST-owners", null))), only(read()));
+        assertEquals(List.of(new Block(BlockRule.CODE_OWNER, false, null, null, List.of(new BlockItem("TEST-owners", null))),
+                new Block(BlockRule.MISSING_APPROVAL, true, null, null, List.of())), read().found());
+    }
+
+    /** The owner approved before the last push, and somebody else must approve it: no owner's request is pending. */
+    @Test
+    void aReviewThatIsStillAskedForIsNotBlamedOnAnOwner() {
+        pullRequestRule(1, true, false);
+        reviews("REVIEW_REQUIRED", review("APPROVED", "TEST-owner"));
+        graphQl("asCodeOwner", "{\"reviewRequests\":{\"nodes\":[]}}");
+
+        assertEquals(List.of(new Block(BlockRule.CODE_OWNER, false, null, null, List.of()),
+                new Block(BlockRule.MISSING_APPROVAL, true, null, null, List.of())), read().found());
     }
 
     @Test
-    void aMissingCodeOwnerIsNamedWhenTheirRequestCannotBeRead() {
+    void ownersThatCannotBeReadAreUnread() {
         pullRequestRule(1, true, false);
         reviews("REVIEW_REQUIRED", review("APPROVED", "TEST-one"));
 
+        assertEquals(List.of(BlockRule.CODE_OWNER), read().unread(), "who the owner is stays unread");
+    }
+
+    @Test
+    void aReviewDecisionOfAnotherHeadExplainsNothing() {
+        graphQl("latestOpinionatedReviews", "{\"headRefOid\":\"" + "c".repeat(40)
+                + "\",\"reviewDecision\":\"REVIEW_REQUIRED\",\"latestOpinionatedReviews\":{\"nodes\":[]}}");
+
         MergeBlocks blocks = read();
 
-        assertEquals(BlockRule.CODE_OWNER, only(blocks).rule());
-        assertEquals(List.of(BlockRule.CODE_OWNER), blocks.unread(), "who the owner is stays unread");
+        assertEquals(List.of(), blocks.found());
+        assertEquals(List.of(BlockRule.MISSING_APPROVAL, BlockRule.CHANGES_REQUESTED), blocks.unread(), "no rule asks for an owner here");
+    }
+
+    @Test
+    void checksOfAnotherHeadExplainNothing() {
+        required = new ReviewChecks(blockedAt("c".repeat(40), Checks.FAILED, List.of("TEST-build")), CheckScope.REQUIRED, List.of());
+
+        assertEquals(new MergeBlocks(List.of(), List.of(BlockRule.REQUIRED_CHECK)), read());
     }
 
     @Test
@@ -218,12 +275,12 @@ class GitHubMergeBlocksTest {
         api.resetAll();
         GitHubClient client = new GitHubClient(new GitHubConfig(api.baseUrl(), "TEST-token", "TEST-secret"), new ObjectMapper());
 
-        MergeBlocks blocks = new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, 42, "main"), () -> {
+        MergeBlocks blocks = new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, 42, "main", HEAD), () -> {
             throw new IllegalStateException("TEST-unreadable");
         }).read();
 
         assertEquals(List.of(), blocks.found());
-        assertEquals(List.of(BlockRule.BRANCH_RULES, BlockRule.UNRESOLVED_THREADS, BlockRule.MISSING_APPROVAL, BlockRule.REQUIRED_CHECK),
-                blocks.unread());
+        assertEquals(List.of(BlockRule.BRANCH_RULES, BlockRule.UNRESOLVED_THREADS, BlockRule.MISSING_APPROVAL, BlockRule.CHANGES_REQUESTED,
+                BlockRule.CODE_OWNER, BlockRule.REQUIRED_CHECK), blocks.unread());
     }
 }

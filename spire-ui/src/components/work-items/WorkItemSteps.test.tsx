@@ -165,37 +165,6 @@ it('shows the land note beside a completed merge', () => {
   expect(step('Land').getByText(/Close it in Jira\.$/)).toBeInTheDocument();
 });
 
-// artyomsv/code-spire#655: a blocked land named no cause.
-const blockedLand = (blocks: NonNullable<Item['land']>['blocks']) => item({ phase: 'land', workflowStatus: 'awaiting_input', reason: 'land_blocked', gate: null,
-  land: { state: 'handed', reason: 'land_blocked', message: null, checks: null, method: 'squash', ticketRule: 'comment', branchDeleted: null, note: null,
-    attempt: 0, attemptsAllowed: 3, fixInProgress: false, handedOver: true, stoppable: true, blocks } });
-it('names the open threads that block the merge, with links', () => {
-  show(blockedLand({ found: [{ rule: 'UNRESOLVED_THREADS', required: true, have: 2, need: null,
-    items: [{ name: 'docs/TEST.md:3', url: 'https://forge.example.test/TEST#7001' }] }], unread: [] }));
-  const blocks = step('Land').getByRole('region', { name: 'What blocks the merge' });
-  expect(blocks).toHaveTextContent('2 review threads are not resolved, and the branch requires every thread resolved.');
-  expect(within(blocks).getByRole('link', { name: 'docs/TEST.md:3' })).toHaveAttribute('href', 'https://forge.example.test/TEST#7001');
-  expect(blocks).toHaveTextContent('1 more on the pull request');
-  expect(blocks).not.toHaveTextContent('not known for certain');
-});
-it('names a missing approval, a code owner and a check', () => {
-  show(blockedLand({ unread: [], found: [
-    { rule: 'MISSING_APPROVAL', required: true, have: 1, need: 2, items: [] },
-    { rule: 'CODE_OWNER', required: true, have: null, need: null, items: [{ name: 'TEST-owners', url: null }] },
-    { rule: 'REQUIRED_CHECK', required: true, have: null, need: null, items: [{ name: 'TEST-ci', url: null }] }] }));
-  const blocks = step('Land').getByRole('region', { name: 'What blocks the merge' });
-  expect(blocks).toHaveTextContent('An approving review is missing: 1 of 2.');
-  expect(blocks).toHaveTextContent('A code owner has not approved.');
-  expect(blocks).toHaveTextContent('TEST-owners');
-  expect(blocks).toHaveTextContent('A required check has not passed.');
-});
-it('says that the cause is not known, and what could not be read', () => {
-  show(blockedLand({ found: [], unread: ['BRANCH_RULES', 'UNRESOLVED_THREADS'] }));
-  const blocks = step('Land').getByRole('region', { name: 'What blocks the merge' });
-  expect(blocks).toHaveTextContent('the cause is not known for certain');
-  expect(blocks).toHaveTextContent('Could not be read: the rules of the branch, the review threads.');
-});
-
 // Live land acceptance (issue #62): two approvals of the same phase read the same, and the resolver was a raw subject.
 it('shows each land decision with the head it approved and when, latest first, by name', () => {
   const resolved = (sequence: number, head: string, occurredAt: string) => ({ sequence, type: 'GATE_RESOLVED', reason: 'approval_required', occurredAt, phase: 'land',

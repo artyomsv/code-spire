@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.readmodel;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.review.Severity;
@@ -10,8 +11,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
-import javax.sql.DataSource;
-import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -28,19 +27,21 @@ import java.util.regex.Pattern;
  * open finding and no finding the {@link BlockingRule} blocks on. The open counts are no use here: they keep one finding
  * for each place, so a blocker that shares a thread with a lesser finding would be hidden. Every stored entry is read.
  *
- * <p>It fails closed. A review that is not the posted, whole review of the head, or a column that cannot be read, gives
- * no list at all, and nothing is resolved from it. It only reads: resolving a thread on the forge changes no finding,
- * so the finding is neither declined nor taken off a list.
+ * <p>It fails closed. A review that is not the posted, whole review of the head, a column or a severity that cannot be
+ * read, or a rule that cannot be determined gives no list at all, and nothing is resolved from it. It only reads:
+ * resolving a thread on the forge changes no finding, so the finding is neither declined nor taken off a list.
  */
 @ApplicationScoped
 public class LandThreads {
 
     private static final Logger LOG = Logger.getLogger(LandThreads.class);
     private static final Pattern LINE = Pattern.compile(":\\d+$");
+    /** The severities a review stores. The display reads any other text as INFO, which would be leave to close a thread. */
+    private static final Set<String> SEVERITIES = Set.of("critical", "warning", "suggestion", "nit");
     private static final Set<String> CLOSED = Set.of("RESOLVED", "ACKNOWLEDGED", "SUPERSEDED");
 
     @Inject
-    DataSource dataSource;
+    ReadSnapshot snapshot;
 
     @Inject
     EncryptionService encryption;
@@ -65,11 +66,7 @@ public class LandThreads {
     public List<Listed> of(String reviewId, String head) {
         try {
             // Outside the caller's transaction: a failed read here must not fail the decision that asks.
-            return QuarkusTransaction.suspendingExisting().call(() -> {
-                try (Connection c = dataSource.getConnection()) {
-                    return read(c, reviewId, head);
-                }
-            });
+            return QuarkusTransaction.suspendingExisting().call(() -> snapshot.read(c -> read(c, reviewId, head)));
         } catch (RuntimeException unreadable) {
             // The type only: a parse failure's message can quote a finding.
             LOG.warnf("The review threads of %s could not be read (%s); a land approval resolves none", reviewId,
@@ -78,13 +75,14 @@ public class LandThreads {
         }
     }
 
-    private List<Listed> read(Connection c, String reviewId, String head) throws SQLException, IOException {
+    /** The findings, the threads and the rule of one moment: a review posted in between would mix two rounds. */
+    private List<Listed> read(Connection c, String reviewId, String head) throws SQLException {
         List<Entry> open = openFindings(c, reviewId, head);
         if (open == null) {
             return null;
         }
         List<Thread> threads = threads(c, reviewId);
-        return listed(open, threads, OpenFindingCounts.ruleOf(c, reviewId));
+        return listed(open, threads, OpenFindingCounts.provenRuleOf(c, reviewId));
     }
 
     private static List<Listed> listed(List<Entry> open, List<Thread> threads, BlockingRule rule) {
@@ -126,7 +124,7 @@ public class LandThreads {
     }
 
     /** Every open finding of the posted, whole review of {@code head}; null when the row holds no such review. */
-    private List<Entry> openFindings(Connection c, String reviewId, String head) throws SQLException, IOException {
+    private List<Entry> openFindings(Connection c, String reviewId, String head) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT status, degraded, commit_sha, last_posted_commit, findings_json,"
                 + " open_findings_json, reconciliation_json FROM review_status WHERE review_id = ?")) {
             ps.setString(1, reviewId);
@@ -145,7 +143,7 @@ public class LandThreads {
     }
 
     /** Adds a column's open entries. An entry without a severity or a place cannot be judged, so it fails the read. */
-    private void addOpen(List<Entry> open, String stored, String reviewId) throws IOException {
+    private void addOpen(List<Entry> open, String stored, String reviewId) {
         if (stored == null || stored.isBlank()) {
             return;
         }
@@ -155,7 +153,7 @@ public class LandThreads {
         } catch (RuntimeException notEncrypted) {
             json = stored; // legacy plaintext row
         }
-        JsonNode entries = mapper.readTree(json);
+        JsonNode entries = parsed(json);
         if (!entries.isArray()) {
             throw new IllegalStateException("A findings column held no list");
         }
@@ -167,7 +165,18 @@ public class LandThreads {
             if (!entry.path("sev").isTextual() || !entry.path("loc").isTextual()) {
                 throw new IllegalStateException("A finding named no severity or no place");
             }
+            if (!SEVERITIES.contains(entry.path("sev").asText())) {
+                throw new IllegalStateException("A finding had a severity that no review stores");
+            }
             open.add(new Entry(entry.path("sev").asText(), entry.path("loc").asText(), entry.path("threadRef").asText(null)));
+        }
+    }
+
+    private JsonNode parsed(String json) {
+        try {
+            return mapper.readTree(json);
+        } catch (JsonProcessingException unreadable) {
+            throw new IllegalStateException("A findings column held no JSON"); // no cause: its message quotes the text
         }
     }
 

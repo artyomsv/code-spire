@@ -13,7 +13,7 @@ function blockSentence(block: LandBlock): string {
     case 'CHANGES_REQUESTED': return 'A reviewer asked for changes and has not taken that back.';
     case 'MISSING_APPROVAL': return block.need == null
       ? 'An approving review is missing.' : `An approving review is missing: ${count} of ${block.need}.`;
-    case 'CODE_OWNER': return 'A code owner has not approved.';
+    case 'CODE_OWNER': return block.required ? 'A code owner has not approved.' : 'A code owner may still have to approve.';
     case 'REQUIRED_CHECK': return 'A required check has not passed.';
     case 'BRANCH_RULES': return 'The branch has other rules, and it is not known whether this pull request meets them.';
     default: return `GitHub named a rule this screen does not know: ${String(block.rule)}.`;

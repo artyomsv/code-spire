@@ -14,7 +14,7 @@ class WorkLandThreadsTest {
     private static final String BOT = "900777", PERSON = "900123", MARK = "<!-- land-thread:TEST -->";
 
     private static boolean mayResolve(String openedBy, Comment... recent) {
-        return WorkLandThreads.mayResolve(new OpenReviewThread("7001", null, "TEST-file", 3, openedBy, List.of(recent)), BOT, MARK);
+        return WorkLandThreads.mayResolve(new OpenReviewThread("TEST-thread", "7001", null, "TEST-file", 3, openedBy, List.of(recent)), BOT);
     }
 
     @Test void theBotsOwnThreadWithNoReplyMayBeResolved() {
@@ -34,6 +34,12 @@ class WorkLandThreadsTest {
     }
     @Test void aPersonWhoSpokeAfterItDoesToo() {
         assertFalse(mayResolve(BOT, new Comment(BOT, "TEST-finding"), new Comment(BOT, "TEST-reply " + MARK), new Comment(PERSON, "TEST-objection")));
+    }
+    /** Each attempt writes its own mark, and none of those replies answers the person who spoke before them. */
+    @Test void aPersonWhoSpokeBeforeAnEarlierAttemptsReplyKeepsItOpen() {
+        assertFalse(mayResolve(BOT, new Comment(BOT, "TEST-finding"), new Comment(PERSON, "TEST-objection"),
+                new Comment(BOT, "TEST-reply <!-- land-thread:TEST-earlier -->"), new Comment(BOT, "TEST-reply " + MARK)));
+        assertTrue(mayResolve(BOT, new Comment(BOT, "TEST-finding"), new Comment(BOT, "TEST-reply <!-- land-thread:TEST-earlier -->")));
     }
     @Test void anUnknownAuthorIsNeverTakenForTheBot() {
         assertFalse(mayResolve("", new Comment(BOT, "TEST-finding")));

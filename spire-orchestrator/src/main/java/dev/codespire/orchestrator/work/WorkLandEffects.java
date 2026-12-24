@@ -12,6 +12,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,9 +50,22 @@ public class WorkLandEffects {
      * resolved, and since when answering them fails: apart from {@code failingSince}, which an outage before it can set.
      */
     record Threads(List<Listed> listed, Instant settledAt, int resolved, Instant failingSince) {
+        private static final Duration GRACE = Duration.ofSeconds(60);
+
         /** Whether threads still wait for their answer; the merge comes after it. */
         boolean unsettled() { return settledAt == null && !listed.isEmpty(); }
+
+        /**
+         * Whether a thread may have been resolved so recently that the forge still reports the merge state before it. A
+         * fault while answering counts: the answer to a resolve can be lost and the thread resolved all the same.
+         */
+        boolean justSettled(Instant now) {
+            return settledAt != null && (resolved > 0 || failingSince != null) && now.isBefore(settledAt.plus(GRACE));
+        }
     }
+
+    /** The right of one pass to write on the listed threads: its token, when it was taken and when it ends. */
+    record ThreadClaim(UUID token, Instant now, Instant until) {}
 
     /**
      * What the operator reads: GitHub's own message, the check summary and the rules that block the merge. They may quote
@@ -97,16 +111,42 @@ public class WorkLandEffects {
     }
 
     private Threads threads(ResultSet rs) throws SQLException {
-        List<Listed> listed = listedThreads(rs.getString("land_threads"));
+        List<Listed> listed = listedThreads(rs.getString("work_item_id"), rs.getBytes("land_threads"));
         return new Threads(listed == null ? List.of() : listed, instant(rs, "threads_settled_at"),
                 ((String[]) rs.getArray("threads_resolved").getArray()).length, instant(rs, "threads_failing_since"));
     }
 
-    /** A stored thread list, of a land gate or of its row; null when none was recorded. */
-    List<Listed> listedThreads(String stored) {
+    /** A stored thread list, of a land gate of {@code item} or of its row; null when none was recorded. */
+    List<Listed> listedThreads(String item, byte[] stored) {
         if (stored == null) return null;
-        try { return mapper.readerForListOf(Listed.class).readValue(stored); }
-        catch (IOException failure) { throw new IllegalStateException("Cannot read the threads of a land", failure); }
+        try { return mapper.readerForListOf(Listed.class).readValue(encryption.decrypt(stored, threadsBoundTo(item))); }
+        catch (IOException failure) { throw new IllegalStateException("Cannot read the threads of a land of " + item, failure); }
+    }
+
+    /** What a stored thread list is encrypted for: the item, so an approval can copy the gate's list to its row as it is. */
+    static String threadsBoundTo(String item) { return "work-land-threads:" + item; }
+
+    /**
+     * Takes the listed threads for one pass, on the caller's connection and under its item lock, so a Stop land that
+     * committed first has refused the row already. A claim nobody gave back is free again once it ends.
+     */
+    static boolean claimThreads(Connection c, Effect effect, ThreadClaim claim) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE work_land_effect SET threads_claim=?,threads_claimed_until=?
+                WHERE effect_id=? AND state=? AND threads_settled_at IS NULL AND (threads_claim IS NULL OR threads_claimed_until<=?)
+                """)) {
+            ps.setObject(1, claim.token()); ps.setTimestamp(2, Timestamp.from(claim.until()));
+            ps.setObject(3, effect.id()); ps.setString(4, effect.state()); ps.setTimestamp(5, Timestamp.from(claim.now()));
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    /** Asked before each write on a thread: false once the land was stopped, moved on or was taken by another pass. */
+    boolean holdsThreads(Effect effect, ThreadClaim claim) {
+        return execute("""
+                UPDATE work_land_effect SET threads_claimed_until=?
+                WHERE effect_id=? AND state=? AND threads_settled_at IS NULL AND threads_claim=?
+                """, Timestamp.from(claim.until()), effect.id(), effect.state(), claim.token()) == 1;
     }
 
     /** One listed thread resolved; the item's next land gate does not list it again. */
@@ -117,12 +157,15 @@ public class WorkLandEffects {
                 """, ref, effect.id(), ref);
     }
 
-    /** The threads could not all be answered; the pull request and the ticket were read, so nothing else is failing. */
-    void threadsFailed(Effect effect, String reason, Recheck recheck) {
+    /**
+     * The threads could not all be answered, so the claim is given back for a later pass. The pull request and the ticket
+     * were read, so nothing else is failing.
+     */
+    void threadsFailed(Effect effect, ThreadClaim claim, Recheck recheck) {
         execute("""
-                UPDATE work_land_effect SET reason=?,threads_failing_since=?,failing_since=NULL,next_check_at=?,updated_at=now()
-                WHERE effect_id=? AND state=?
-                """, reason, Timestamp.from(recheck.since()), Timestamp.from(recheck.next()), effect.id(), effect.state());
+                UPDATE work_land_effect SET reason='land_read_failed',threads_failing_since=?,failing_since=NULL,next_check_at=?,
+                threads_claim=NULL,threads_claimed_until=NULL,updated_at=now() WHERE effect_id=? AND state=? AND threads_claim=?
+                """, Timestamp.from(recheck.since()), Timestamp.from(recheck.next()), effect.id(), effect.state(), claim.token());
     }
 
     /**
@@ -132,7 +175,7 @@ public class WorkLandEffects {
      */
     boolean threadsSettled(Effect effect, Instant now) {
         return execute("""
-                UPDATE work_land_effect SET threads_settled_at=?,failing_since=NULL,next_check_at=NULL,updated_at=now()
+                UPDATE work_land_effect SET threads_settled_at=?,threads_claim=NULL,threads_claimed_until=NULL,failing_since=NULL,next_check_at=NULL,updated_at=now()
                 WHERE effect_id=? AND state=? AND threads_settled_at IS NULL
                 """, Timestamp.from(now), effect.id(), effect.state()) == 1;
     }

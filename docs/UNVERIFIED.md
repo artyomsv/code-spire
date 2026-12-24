@@ -244,11 +244,11 @@ a real database.
 
 ## A land that names what blocks it (2026-12-24, artyomsv/code-spire#655)
 
-**The claim.** The land decision lists the reviewer's open threads whose findings do not block. An approval makes the bot reply on them and
+**The claim.** The land decision lists the reviewer's open threads whose findings do not block. An approval in the dashboard makes the bot reply on them and
 resolve them before the merge, and a merge GitHub still blocks is handed over with the rule that blocks it.
 
-**What tests hold it.** `WorkLandThreadsIT` (production gate, approval, sweep and GitHub adapter against a WireMock GitHub),
-`WorkLandThreadsTest`, `GitHubOpenThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
+**What tests hold it.** `WorkLandThreadsIT` and `WorkLandThreadClaimIT` (production gate, approval, sweep and GitHub adapter against a WireMock GitHub),
+`WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
 
 **What is open.**
 - **Nothing ran live.** No real thread was resolved by a land, and no real ruleset was read for the cause.
@@ -258,15 +258,17 @@ resolve them before the merge, and a merge GitHub still blocks is handed over wi
 - **How fast GitHub works out the merge state after a resolve.** `blocked` is read again for 60 seconds before it counts. That time is a guess.
 - **What a token may read.** Classic branch protection needs more rights than a pull request does. Without them the threads are shown as a
   possible cause and the rules of the branch as unread.
-- **A person who replies between the last read and the resolve.** The bot looks again after its replies, and the gap that is left is one request
-  long. GitHub offers no condition on a resolve.
+- **A person who replies between the last read and the resolve.** The bot reads each thread again after its reply, checks its claim in the
+  database, and then resolves. A comment that arrives in between is not seen. GitHub offers no condition on a resolve.
+- **Stop land while a write is on its way.** The claim is asked before each write, so at most one reply or one resolve can still reach GitHub
+  after the stop. The stop, two instances and a lost answer are proven by tests only.
 - **Threads that people resolved.** The list comes from the stored review, and GitHub is not asked when the gate opens. A thread that a person
   resolved on GitHub is still listed; the panel says that such a thread stays as it is.
 - **What GitHub answers when an account may not resolve a thread.** The code expects `FORBIDDEN` or `INSUFFICIENT_SCOPES` with HTTP 200, as other
-  GraphQL refusals have. Any other error type holds the merge back for the 10 minutes.
-- **Rules that are only listed.** Signed commits, a merge queue, deployments and others show as possible causes. Whether the pull request meets
-  them is not read.
-- **An approval from the ticket or from a pull request review** also resolves the listed threads, but only the dashboard shows the list.
+  GraphQL refusals have. So does `undefinedField`. The thread then stays open and
+  the merge goes on. Any other error type counts as a fault: it is tried again each minute, and holds the merge back for 10 minutes at most.
+- **Rules that are only listed.** Signed commits, a merge queue, deployments and others show as "the branch has other rules" when GitHub lists
+  them. Which of them it is, and whether the pull request meets it, is not read.
 
 ---
 
@@ -2583,7 +2585,8 @@ WireMock GitHub and a local origin only, unless a bullet says otherwise.
 - **Merge-queue repositories are handed over, never proven live.** A repository that requires GitHub's
   merge queue is expected to report `blocked`, which hands the item over with `land_blocked`. A ruleset
   requiring one approval was handed over that way live (#66), with no fix run. No test met a real merge
-  queue. Since 2026-12-24 the hand-over reads the rules and names the cause (artyomsv/code-spire#655, its own entry above).
+  queue. Since 2026-12-24 the hand-over reads the branch's rules (artyomsv/code-spire#655, its own entry above):
+  a merge queue then shows as a possible cause among the other rules, and the cause can still be unknown.
 - **Fork pull requests.** The factory opens its pull request from the item branch in the same repository,
   and the land read, the fix clone and the branch delete all assume that. No test lands, fixes or deletes a
   pull request whose head lives in a fork.

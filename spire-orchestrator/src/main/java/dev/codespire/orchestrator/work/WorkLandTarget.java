@@ -34,6 +34,11 @@ record WorkLandTarget(PullRequestLander lander, dev.codespire.contract.scm.RepoR
         }
     }
 
+    /** What a hand-over of {@code pr} keeps, with the rules that hold the merge when the forge reports it blocked. */
+    WorkLandEffects.Detail detail(Effect effect, LandState pr, String message) {
+        return new WorkLandEffects.Detail(message, pr.checks(), "blocked".equals(pr.mergeableState()) ? blocks(effect, pr) : null);
+    }
+
     /**
      * A merge found after a lost answer is the factory's only at the approved head, which is all the sent merge could
      * have merged, and under the factory's own id, current or recorded at the build claim. A person who merged a moved

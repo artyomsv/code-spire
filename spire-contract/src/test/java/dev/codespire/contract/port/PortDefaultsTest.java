@@ -29,7 +29,7 @@ class PortDefaultsTest {
     /** artyomsv/code-spire#655: a forge that cannot say what blocks a merge says that nothing was read, never "nothing blocks". */
     @Test
     void aLanderThatCannotSayWhatBlocksReportsEveryRuleUnread() {
-        PullRequestLander.MergeBlocks blocks = PullRequestLander.MergeBlocks.unreadable();
+        PullRequestLander.MergeBlocks blocks = new PullRequestLander() {}.blocks(repo, 1L, null);
         assertEquals(java.util.List.of(), blocks.found());
         assertEquals(java.util.List.of(PullRequestLander.BlockRule.values()), blocks.unread());
     }

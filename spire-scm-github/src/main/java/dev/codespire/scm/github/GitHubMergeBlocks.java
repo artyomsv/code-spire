@@ -39,7 +39,8 @@ final class GitHubMergeBlocks {
 
     private static final String DECISION = """
             query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
-              reviewDecision latestOpinionatedReviews(first:100,writersOnly:true){nodes{state author{login}}}}}}""";
+              headRefOid reviewDecision latestOpinionatedReviews(first:100,writersOnly:true){
+                pageInfo{hasNextPage} nodes{state author{login}}}}}}""";
     private static final String OWNERS = """
             query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
               reviewRequests(first:100){nodes{asCodeOwner requestedReviewer{... on User{login} ... on Team{slug}}}}}}}""";
@@ -48,7 +49,8 @@ final class GitHubMergeBlocks {
               baseRef{branchProtectionRule{requiresConversationResolution requiresApprovingReviews
                 requiredApprovingReviewCount requiresCodeOwnerReviews}}}}}""";
 
-    record Target(RepoRef repo, long pullRequest, String branch) {
+    /** The pull request as the forge reported it blocked: an answer about another head or branch does not explain that. */
+    record Target(RepoRef repo, long pullRequest, String branch, String head) {
     }
 
     /** What the target branch asks for; null where GitHub did not say. */
@@ -139,15 +141,15 @@ final class GitHubMergeBlocks {
     }
 
     /**
-     * Classic protection. A branch that is not protected asks for nothing. A protected one with no protection rule in the
-     * answer can be protected by a ruleset alone, or by a rule this token may not see: that is unknown.
+     * Classic protection. A branch that is not protected asks for nothing, and neither does one whose classic protection
+     * is off: GitHub calls a branch that only a ruleset protects protected too. A rule this token may not see is unread.
      */
     private Requirements fromProtection() {
-        JsonNode flagged = client.getIdentityJson(GitHubHeadChecks.repoPath(target.repo()) + "/branches/" + branch()).path("protected");
-        if (!flagged.isBoolean()) throw new IllegalStateException("The branch read carried no protected flag");
-        if (!flagged.asBoolean()) return Requirements.NONE;
+        JsonNode branch = client.getIdentityJson(GitHubHeadChecks.repoPath(target.repo()) + "/branches/" + branch());
+        if (!branch.path("protected").isBoolean()) throw new IllegalStateException("The branch read carried no protected flag");
+        if (!branch.path("protected").asBoolean() || Boolean.FALSE.equals(flag(branch.path("protection"), "enabled"))) return Requirements.NONE;
         JsonNode rule = pull(PROTECTION).path("baseRef").path("branchProtectionRule");
-        if (!rule.isObject()) return Requirements.UNKNOWN;
+        if (!rule.isObject()) throw new IllegalStateException("GitHub named no protection rule of a protected branch");
         Boolean reviews = flag(rule, "requiresApprovingReviews");
         Integer approvals = Boolean.FALSE.equals(reviews) ? Integer.valueOf(0) : count(rule, "requiredApprovingReviewCount");
         return new Requirements(flag(rule, "requiresConversationResolution"), flag(rule, "requiresCodeOwnerReviews"), approvals);
@@ -156,7 +158,7 @@ final class GitHubMergeBlocks {
     private void threads(Boolean required) {
         if (Boolean.FALSE.equals(required)) return;
         List<OpenReviewThread> open = ask(BlockRule.UNRESOLVED_THREADS,
-                () -> GitHubOpenThreads.read(client, target.repo(), target.pullRequest()), List.of());
+                () -> new GitHubReviewThreads(client, target.repo(), target.pullRequest()).read().open(), List.of());
         if (open.isEmpty()) return;
         found.add(new Block(BlockRule.UNRESOLVED_THREADS, Boolean.TRUE.equals(required), open.size(), null,
                 open.stream().map(thread -> new BlockItem(place(thread), thread.url())).toList()));
@@ -170,12 +172,17 @@ final class GitHubMergeBlocks {
     /** GitHub's own review decision; it is null when no review is asked for. */
     private void reviews(Requirements required) {
         JsonNode pull = ask(BlockRule.MISSING_APPROVAL, this::decided, null);
-        if (pull == null) return;
+        if (pull == null) {
+            // The one read that failed is all that says whether changes were asked for, or an owner's review.
+            unread.add(BlockRule.CHANGES_REQUESTED);
+            if (!Boolean.FALSE.equals(required.owners())) unread.add(BlockRule.CODE_OWNER);
+            return;
+        }
         String decision = pull.path("reviewDecision").asText("");
         if ("CHANGES_REQUESTED".equals(decision)) {
             found.add(new Block(BlockRule.CHANGES_REQUESTED, true, null, null, reviewers(pull, "CHANGES_REQUESTED")));
         } else if ("REVIEW_REQUIRED".equals(decision)) {
-            approvalMissing(required, reviewers(pull, "APPROVED").size());
+            approvalMissing(required, pull);
         }
     }
 
@@ -183,6 +190,9 @@ final class GitHubMergeBlocks {
         JsonNode pull = pull(DECISION);
         if (pull.path("reviewDecision").isMissingNode() || !pull.path("latestOpinionatedReviews").path("nodes").isArray()) {
             throw new IllegalStateException("GitHub answered no review decision");
+        }
+        if (!target.head().equals(pull.path("headRefOid").asText(""))) {
+            throw new IllegalStateException("The pull request has another head than the one that was blocked");
         }
         return pull;
     }
@@ -197,18 +207,23 @@ final class GitHubMergeBlocks {
         return names;
     }
 
-    /** A review is asked for: a code owner's, more approvals, or both. The numbers are given only while they explain it. */
-    private void approvalMissing(Requirements required, int have) {
+    /**
+     * GitHub says that a review is missing, and not which one. The numbers are given only when they explain it: the
+     * approvals were all read and are too few. An owner is a possible cause and never a known one: GitHub keeps the
+     * request to a second owner open after the first one approved, and an approval that counts for the number may be too
+     * old to count for the owner.
+     */
+    private void approvalMissing(Requirements required, JsonNode pull) {
+        int have = reviewers(pull, "APPROVED").size();
         Integer need = required.approvals();
-        boolean enough = need != null && have >= need;
-        boolean owner = Boolean.TRUE.equals(required.owners());
+        boolean isWhole = Boolean.FALSE.equals(flag(pull.path("latestOpinionatedReviews").path("pageInfo"), "hasNextPage"));
+        boolean isShort = isWhole && need != null && have < need;
         List<BlockItem> owners = Boolean.FALSE.equals(required.owners()) ? List.of()
                 : ask(BlockRule.CODE_OWNER, this::pendingOwners, List.of());
-        boolean ownerMissing = !owners.isEmpty() || owner && enough;
-        if (ownerMissing) found.add(new Block(BlockRule.CODE_OWNER, owner, null, null, owners));
-        if (enough && ownerMissing) return;
-        boolean counted = need != null && !enough;
-        found.add(new Block(BlockRule.MISSING_APPROVAL, true, counted ? Integer.valueOf(have) : null, counted ? need : null, List.of()));
+        if (!owners.isEmpty() || Boolean.TRUE.equals(required.owners())) {
+            found.add(new Block(BlockRule.CODE_OWNER, false, null, null, owners));
+        }
+        found.add(new Block(BlockRule.MISSING_APPROVAL, true, isShort ? Integer.valueOf(have) : null, isShort ? need : null, List.of()));
     }
 
     /** The code owners whose review GitHub still waits for. */
@@ -226,7 +241,7 @@ final class GitHubMergeBlocks {
 
     /** The required checks that failed or never reported. One still running without a name is not told apart, so unread. */
     private void checks() {
-        ReviewChecks checks = ask(BlockRule.REQUIRED_CHECK, requiredChecks, null);
+        ReviewChecks checks = ask(BlockRule.REQUIRED_CHECK, this::checksOfBlockedHead, null);
         if (checks == null || checks.counted() != CheckScope.REQUIRED) return;
         Set<String> names = new LinkedHashSet<>(checks.missing());
         checks.pullRequest().checks().failed().stream().map(FailedCheck::name).forEach(names::add);
@@ -236,6 +251,15 @@ final class GitHubMergeBlocks {
         } else if (checks.pullRequest().checks().state() != dev.codespire.contract.port.PullRequestLander.Checks.PASSED) {
             unread.add(BlockRule.REQUIRED_CHECK);
         }
+    }
+
+    /** The REST fallback of the check read takes whichever head is current, so the answer names whose checks it holds. */
+    private ReviewChecks checksOfBlockedHead() {
+        ReviewChecks checks = requiredChecks.get();
+        if (!target.head().equals(checks.pullRequest().headSha()) || !target.branch().equals(checks.pullRequest().baseBranch())) {
+            throw new IllegalStateException("The checks are of another head or base than the one that was blocked");
+        }
+        return checks;
     }
 
     private JsonNode pull(String query) {

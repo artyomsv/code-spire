@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { LandThread, WorkItemDetail } from '../../api';
+import type { WorkItemDetail } from '../../api';
+import LandThreads from './LandThreads';
 import VerifyResult, { AcceptUnverifiedNote, isAcceptableUnverified, isVerifyResultGate, noChecksOutcome, retryCannotChangeResult } from './VerifyResult';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
@@ -36,17 +37,6 @@ const METHOD_WORDS: Record<string, string> = { merge: 'a merge commit', squash: 
 function TicketRuleSentence({ rule }: { rule: string }) {
   if (rule === 'close') return <p>Then it comments on the ticket that the work is merged, and closes the ticket where the tracker allows.</p>;
   return <p>Then it comments on the ticket that the work is merged; the ticket keeps its status.</p>;
-}
-
-/** The threads approving resolves (artyomsv/code-spire#655): the finding stays open in the review, so the panel says so. */
-function LandThreads({ threads }: { threads: LandThread[] | null | undefined }) {
-  if (!threads) return <p className="prov-note">The open review threads were not recorded for this decision, so approving resolves none.</p>;
-  if (threads.length === 0) return <p className="prov-note">No open review thread will be resolved.</p>;
-  return <>
-    <p>Approving also replies on {threads.length === 1 ? 'this review thread' : `these ${threads.length} review threads`} and resolves {threads.length === 1 ? 'it' : 'them'} before the merge.
-      The findings do not block approval and stay open in the review. A thread stays open if a person replies last, and one that is already resolved on GitHub stays as it is.</p>
-    <ul>{threads.map(thread => <li key={thread.ref}><code>{thread.loc}</code> · {thread.severity.toLowerCase()}{thread.document && ', in a document'}</li>)}</ul>
-  </>;
 }
 
 /** What approving a land decision will do (spec §7.10): the method, the ticket rule, the branch, and the checks when known. */

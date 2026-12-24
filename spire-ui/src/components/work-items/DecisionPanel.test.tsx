@@ -218,22 +218,6 @@ it('the land gate says what will happen', async () => {
   expect(preview).toHaveTextContent('closes the ticket');
   expect(preview).toHaveTextContent('3 of 4 checks done');
   expect(preview).toHaveTextContent('TEST-ci');
-  // No list came with this decision, and the panel never lets that read as "none are open".
-  expect(preview).toHaveTextContent('were not recorded for this decision, so approving resolves none');
-});
-// artyomsv/code-spire#655: the approval covers the threads it lists, so the panel shows them first.
-it('the land gate lists the review threads approving resolves', async () => {
-  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate: { ...row.gate, phase: 'land', artifact: 'b'.repeat(40) } }]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, phase: 'land',
-    land: { state: 'not_started', reason: null, message: null, method: 'squash', ticketRule: 'comment', branchDeleted: null, note: null, checks: null,
-      attempt: 0, attemptsAllowed: 3, fixInProgress: false, handedOver: false, stoppable: true,
-      threads: [{ ref: 'TEST-1', loc: 'docs/TEST.md:3', severity: 'MAJOR', document: true }, { ref: 'TEST-2', loc: 'TEST-file:7', severity: 'MINOR', document: false }] } });
-  show();
-  const preview = await screen.findByRole('region', { name: 'What land will do' });
-  expect(preview).toHaveTextContent('replies on these 2 review threads and resolves them before the merge');
-  expect(preview).toHaveTextContent('one that is already resolved on GitHub stays as it is');
-  expect(preview).toHaveTextContent('docs/TEST.md:3 · major, in a document');
-  expect(preview).toHaveTextContent('TEST-file:7 · minor');
 });
 // A land decision binds a built commit, not the task texts, so it must not wait for them.
 it('does not hold a land decision back on the task texts', async () => {

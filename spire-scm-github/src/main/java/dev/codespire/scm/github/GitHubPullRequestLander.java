@@ -159,7 +159,7 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     @Override
     public MergeBlocks blocks(RepoRef repo, long pullRequest, LandState state) {
         requirePullRequest(pullRequest);
-        return new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, pullRequest, state.baseBranch()),
+        return new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, pullRequest, state.baseBranch(), state.headSha()),
                 () -> readForReview(new ReviewRead(repo, pullRequest, state.headSha(), CheckScope.REQUIRED))).read();
     }
 

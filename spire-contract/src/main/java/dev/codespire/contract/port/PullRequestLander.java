@@ -92,9 +92,9 @@ public interface PullRequestLander {
         UNRESOLVED_THREADS,
         /** A reviewer asked for changes and has not approved since. */
         CHANGES_REQUESTED,
-        /** Too few approving reviews. */
+        /** An approving review that counts is missing. */
         MISSING_APPROVAL,
-        /** No code owner has approved. */
+        /** A code owner's approval may be missing. */
         CODE_OWNER,
         /** A required check that failed, or that never reported on the head. */
         REQUIRED_CHECK,
@@ -109,8 +109,8 @@ public interface PullRequestLander {
     int MAX_BLOCK_ITEMS = 20;
 
     /**
-     * One rule that stands in the way. {@code required} is false when the forge did not say whether the target branch
-     * requires it, so it may be the cause and is not known to be. {@code have} counts the open threads, or the approvals
+     * One rule that stands in the way. {@code required} is false when the forge did not say that the target branch
+     * requires it, or that the pull request lacks it: it may be the cause and is not known to be. {@code have} counts the open threads, or the approvals
      * given; {@code need} is the approvals asked for. Both are null when they are not known.
      */
     record Block(BlockRule rule, boolean required, Integer have, Integer need, List<BlockItem> items) {
