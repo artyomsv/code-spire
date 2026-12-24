@@ -104,6 +104,29 @@ class UnstartedPublicationTest extends HeldBuildCase {
         assertLeft();
     }
 
+    /** Its next permit may publish it. The row still names the permit that was given back. */
+    @Test
+    void aBuildThatWaitsAgainIsNotEnded() {
+        WorkRunStore.Held read = rowOf(held);
+        assertTrue(declined.giveBack(permit));
+
+        isOver(read);
+
+        assertEquals("ready", rowOf(held).state());
+    }
+
+    /** One delivery gets several permits, and the pass had read the row before the next one was claimed. */
+    @Test
+    void theNextPermitIsNotEndedForTheLastOne() {
+        WorkRunStore.Held read = rowOf(held);
+        assertTrue(declined.giveBack(permit));
+        assertTrue(publications.claim(later(permit)));
+
+        isOver(read);
+
+        assertLeft();
+    }
+
     /** Such an arm keeps the mark on the unit, and a unit that it does not list says nothing. */
     @Test
     void anArmThatKeepsItsUnitsEndsNothing() {
