@@ -6,6 +6,8 @@ import dev.codespire.runtime.RunHandle;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
 
 /**
@@ -29,12 +31,12 @@ final class UnfinishedWork {
     void settle(Instant horizon) {
         List<WorkRunStore.Held> unfinished = worker.store.unfinished();
         List<WorkRunStore.Held> publishing = unfinished.stream().filter(UnfinishedWork::isPublishing).toList();
-        unfinished.stream().filter(held -> !isPublishing(held)).filter(this::isTaken)
-                .forEach(held -> settle(held, horizon));
-        if (publishing.isEmpty()) {
-            return;
+        List<WorkRunStore.Held> others = unfinished.stream().filter(held -> !isPublishing(held)).toList();
+        others.stream().filter(this::isTaken).forEach(held -> settle(held, horizon));
+        if (!others.isEmpty() && !publishing.isEmpty()) {
+            Set<String> settled = others.stream().map(held -> held.execution().runId()).collect(Collectors.toSet());
+            worker.answers.send(settled::contains); // Not every answer: a silent broker holds up each send.
         }
-        worker.flushResults();
         publishing.stream().filter(this::isTaken).forEach(held -> publish(held, horizon));
     }
 
@@ -48,7 +50,7 @@ final class UnfinishedWork {
         return !worker.registry.isExecuting(id) && worker.active.enterAlone(id);
     }
 
-    /** In hand from the claim to the sent answer, for a drain. Only its own answer: a silent broker holds up each send. */
+    /** In hand from the claim to the sent answer, for a drain. */
     private void publish(WorkRunStore.Held held, Instant horizon) {
         String id = held.execution().runId();
         boolean isDone = worker.hand.during(id, () -> {
