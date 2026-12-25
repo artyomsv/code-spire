@@ -4771,8 +4771,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **The token of a pod that is ending is not renewed.** The default one can end in the middle of a drain, and the worker could then neither
     watch nor remove its pods. The chart asks for a longer one.
   - **An older chart's values have no drain.** `helm upgrade --reuse-values` brings the old quota without the new key, so a missing key is 0.
-  - **The live proof found a stop that was longer than its time.** With the broker away the stop took 63 s, and a pod has 60 s after its drain. The most likely cause, from reading the library:
-    it closes the Kafka connections last, and waited 10 s for each producer. Now it waits 2 s (`close-timeout`), and 10 s only for the results of runs. A longer time for the pod would not have helped Docker or a restart by a probe. The builds are interrupted
+  - **The live proof found a stop that was longer than its time.** With the broker away the stop took 63 s, and a pod had 60 s after its drain. The most likely cause, from reading the library:
+    it closes the Kafka connections last, and waited 10 s for each producer. Now it waits 2 s (`close-timeout`), and 10 s only for the results of runs.
+    The same stop then took 36 s live, but 75 s with a specification run at work. So a stop has 90 s now, on Docker and at a restart by a probe too. The builds are interrupted
     before the connections close. A kill in that moment can still lose a result that was being sent again.
   - **A stopped sign-in waited up to 30 s for the broker, outside the time of the stop.** Now all sign-ins are reported first, and they share one deadline with the reviews (`StopDeadline`).
   - **It also found a fault that is older than the drain:** after a restart of the broker some channels read nothing more, and their health says UP (artyomsv/code-spire#749).
@@ -5065,7 +5066,10 @@ when its permit ends.
 
 ## Upgrading to the chart with `runWorker.drainSeconds` (artyomsv/code-spire#678)
 
-From this version on, each deploy on Kubernetes lets the old run worker finish: deploy/README.md, "A deploy waits for running work". Docker does not change.
+From this version on, each deploy on Kubernetes lets the old run worker finish: deploy/README.md, "A deploy waits for running work". Docker changes only in the time of a stop.
+
+- **A stop of the run worker has 90 seconds now, not 60,** on Docker and on Kubernetes. If you use a Compose file of your own, set `stop_grace_period: 90s`.
+- **If you raised `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`** to 405 seconds or more, lower it. The run worker refuses to start with it at the other defaults (the limit was 435).
 
 - **This update itself does not wait.** The pod that it replaces was made by the older chart, which asks for no drain. So update when nothing runs. When the older worker has
   `spire-drain` (every release after v0.5.0), you can also call it by hand in the old pod before the update. Nobody tried that on Kubernetes.

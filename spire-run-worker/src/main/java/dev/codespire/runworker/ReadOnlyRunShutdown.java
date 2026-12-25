@@ -78,7 +78,7 @@ public class ReadOnlyRunShutdown {
         if (budget.isZero() || budget.isNegative()) {
             throw new IllegalStateException("spire.run.shutdown-budget (SPIRE_RUN_SHUTDOWN_BUDGET) is " + budget
                     + "; a stopping worker would wait for no report. Set a positive duration below the stop grace"
-                    + " (60 s), for example 45s.");
+                    + " (90 s), for example 45s.");
         }
     }
 

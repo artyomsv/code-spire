@@ -11,7 +11,7 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** The shutdown budget and the wait for the run pools fit in the 60 s before the kill. */
+/** The shutdown budget and the wait for the run pools fit in the 90 s before the kill. */
 class StopTimeTest {
 
     private static final StopTime.PoolStop SHIPPED = new StopTime.PoolStop(Duration.ofSeconds(5), Duration.ofSeconds(1));
@@ -28,7 +28,7 @@ class StopTimeTest {
         assertDoesNotThrow(() -> starts(45, SHIPPED, SHIPPED));
     }
 
-    /** 52 + 5 + 1 + 1 = 59: the longest wait counts once, and every pool's interval counts. */
+    /** 52 + 5 + 1 + 1 + 30 for the closes = 89: the longest wait counts once, and every pool's interval counts. */
     @Test
     void theLargestBudgetIsFiftyTwoSeconds() {
         assertDoesNotThrow(() -> starts(52, SHIPPED, SHIPPED));
@@ -37,7 +37,7 @@ class StopTimeTest {
         assertTrue(refused.getMessage().contains("SPIRE_RUN_SHUTDOWN_BUDGET"), refused.getMessage());
     }
 
-    /** 52.5 + 5 + 1 + 1 = 59.5: only the half second for the last status brings it to the kill. */
+    /** 52.5 + 5 + 1 + 1 + 30 = 89.5: only the half second for the last status brings it to the kill. */
     @Test
     void theWaitForTheLastStatusCounts() {
         List<StopTime.PoolStop> pools = List.of(SHIPPED, SHIPPED);
@@ -46,7 +46,7 @@ class StopTimeTest {
         assertThrows(IllegalStateException.class, () -> StopTime.verify(Duration.ofMillis(52_500), Duration.ZERO, pools));
     }
 
-    /** 49.5 + 0.5 + 5 + 1 + 1 + 3 = 60. The first test here holds that a worker with no drain keeps its 52 s. */
+    /** 49.5 + 0.5 + 5 + 1 + 1 + 3 + 30 = 90. The first test here holds that a worker with no drain keeps its 52 s. */
     @Test
     void theAnswerToADrainCountsWhenOneIsSet() {
         List<StopTime.PoolStop> pools = List.of(SHIPPED, SHIPPED);
@@ -56,7 +56,7 @@ class StopTimeTest {
         assertThrows(IllegalStateException.class, () -> StopTime.verify(Duration.ofMillis(49_500), answer, pools));
     }
 
-    /** 50 + 0.5 + 5 + 1 + 1 = 57.5, and the 3 s of the answer bring it over the 60. */
+    /** 50 + 0.5 + 5 + 1 + 1 + 30 = 87.5, and the 3 s of the answer bring it over the 90. */
     @Test
     void theCheckItselfCountsTheAnswerToADrain() {
         assertDoesNotThrow(() -> withDrain(0).check(null));

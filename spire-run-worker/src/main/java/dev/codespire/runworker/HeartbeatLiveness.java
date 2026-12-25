@@ -36,7 +36,7 @@ public class HeartbeatLiveness {
      * What the process gets for the stop itself: the chart's terminationGracePeriodSeconds less
      * {@code runWorker.drainSeconds}, the terminationGracePeriodSeconds of its probes, and Compose's stop_grace_period.
      */
-    static final Duration STOP_GRACE = Duration.ofSeconds(60);
+    static final Duration STOP_GRACE = Duration.ofSeconds(90);
 
     @ConfigProperty(name = "spire.run.heartbeat-liveness-limit")
     Duration limit;

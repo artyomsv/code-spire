@@ -44,21 +44,21 @@ the files, `DrainRequestRacesTest` has one test for each race between callers an
 could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored cancels, against a stand-in for the broker.
 
 **What ran live** (2026-12-24 to 2026-12-25, docs/factory/DRAIN-ACCEPTANCE.md, a stand-in agent, local kind and Docker): a `helm upgrade` with a build, a check, a delivery and waiting work; a drain that is too short; a stop
-past the time limit; a cancel; a broker that went away and came back; the delete of a pod; a scale to 0; a heartbeat that could not be written; the end by hand; and `spire-drain` on Docker.
+past the time limit; a cancel; a stop by hand with the broker away, alone and with a specification run at work; a broker that went away and came back; the delete of a pod; a scale to 0; a heartbeat that could not be written; the end by hand; and `spire-drain` on Docker.
 
 **What is open.**
 - **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 94 minutes (the longest took about 9.5), `kubectl drain` of a
   node, `docker compose`, and the full update of a release. No CI job runs the worker as a container or a pod.
-- **Changed after the live run:** two startup checks run earlier, the token lives at least 600 seconds, a stop waits 2 seconds for each Kafka producer and not 10 (the results of runs keep 10), and stopped sign-ins share the deadline of the reviews. The 63 seconds of a stop with the broker away
-  were measured before. That it is below 60 now comes from reading the library. With reviews in hand too, a stop can still use more than 60, and the kill then comes while the connections close. A result that was being sent again, the result of a
+- **Changed after the live run:** the 90 seconds of a stop (it was 60), and the token that lives at least 600 seconds. With the broker away a stop took 35.9 seconds, and 75.3 with a specification run at work: one measurement each, and
+  no pod was killed in them, because their drains were not over. Stopped sign-ins share the deadline of the reviews, and no sign-in was stopped live. By the sum of all limits a stop can still use more than 90, and the kill then comes while the connections close. A result that was being sent again, the result of a
   refused run and the end of a transcript can then be lost. A broker that answers after more than 2 seconds can lose the last lines of a transcript also without a kill.
 - **After a broker restart a channel can read nothing more, with health UP** (artyomsv/code-spire#749). Seen after 3 of 3 restarts of a one-node Redpanda v26.1.12, in the orchestrator and in the run worker, not always on
   the same channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
   `FENCED_LEADER_EPOCH`, and the later ones came back empty. Not proven, and not tried on master alone or with another broker.
 - **On Kubernetes, CI checks only the rendered chart** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). `helm --wait` returned after 54 seconds in the live run: it does not wait for the old pod.
-- **The token's life.** The API server of kind gave the 34200 seconds. No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
+- **The token's life.** The API server of kind gave the 34200 seconds that the chart asked for then (34380 now). No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
   that gives tokens a shorter life than the chart asks for was not tried.
-- **A restart by a probe in a drain-enabled pod.** Each probe has 60 seconds of its own for the whole ending, and the hook runs in that time too. That
+- **A restart by a probe in a drain-enabled pod.** Each probe has 90 seconds of its own for the whole ending, and the hook runs in that time too. That
   comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
@@ -167,7 +167,7 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
 - **An old network policy that does not go.** A next try of a delivery that reads the store replaces a policy that differs, and waits 20 seconds at most for the old one to go. After that, or when the API server did not make the policy in time, nothing is started, and the
   permit is given back with the cause `publisher_not_ready`. The item and the bell then say that the publisher could not be made ready, also for a build on its disk, and only the log of the run worker names the policy or the answer of the API server.
   The store does not count as silent, so no other item waits. A delivery that reads the disk waits 5 seconds at most, because its permit may live for 30: that the rest is enough for the pod, the clone and the push was not measured. Some network plugins hold a policy with a finalizer (the one of AWS is said to; not checked). This form ran live on kind on 2026-12-25: a rule that was corrected, an equal policy that stayed, and a finalizer that held the old one for more than 5 minutes (docs/factory/S3-STORAGE-ACCEPTANCE.md).
-  Not live: the 5 seconds of a delivery that reads the disk, an API server that fails (both are tested on a stand-in for the Kubernetes API), and the item's page in the dashboard with this reason. A policy that never goes holds the delivery until somebody removes the finalizer.
+  Not live: the 5 seconds of a delivery that reads the disk, an API server that fails (both are tested on a stand-in for the Kubernetes API). An open page of the item changed from the store to the publisher with no reload. A policy that never goes holds the delivery until somebody removes the finalizer.
   A delete names the version of the policy that was compared. That the API server refuses it for another version is Kubernetes' own rule: the tests only show that the version is sent and that a conflict leads to a new look.
 - **A restart of the run worker during a delivery.** Seen live: the next worker takes a publication over only after 10 minutes, and the permit lives 5. The item stopped with `publication_permit_expired`. The rule is older than the store. Not repaired.
 - **A known fault: a store that goes silent just after a retry was sent.** The orchestrator refuses Retry build and sends no waiting build while the store is silent, and

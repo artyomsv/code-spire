@@ -28,9 +28,10 @@ too long, one thing that the guide did not say, and one fault that is older than
 
 ## Faults found
 
-1. **A stop took longer than the pod's time.** With the broker away it took 63.2 s, and a pod has 60 s after its drain. With the broker there it took 8 to 15 s. *Repaired after this run,
-   and not run live again:* the worker waits 2 s for the close of each Kafka producer, and not 10. Only the results of runs keep 10 s. The most likely cause, from reading the library: it closes its
-   connections last and one after the other. The builds are interrupted before that. A kill at 60 s could still lose a result that was being sent again.
+1. **A stop took longer than the pod's time.** With the broker away it took 63.2 s, and a pod had 60 s after its drain. With the broker there it took 8 to 15 s. *Repaired,
+   and run live again (below):* the worker waits 2 s for the close of each Kafka producer, and not 10. Only the results of runs keep 10 s. The most likely cause, from reading the library: it closes its
+   connections last and one after the other. The builds are interrupted before that.
+   A stop with a specification run at work still took 75.3 s, so a stop has 90 s now. That number itself did not run live. A kill after it could still lose a result that was being sent again.
 2. **A lost result leaves its run "running".** The guide said that the result is lost. It did not say that the run also holds a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`, 90 minutes after
    its agent started, and that a cancel does not free it. *The guide says it now.* The behaviour is the same.
 3. **After a restart of the broker, some channels read nothing more, and the health says UP** (artyomsv/code-spire#749). It came after 3 of 3 restarts, in the orchestrator and in the run worker, not
@@ -40,6 +41,18 @@ too long, one thing that the guide did not say, and one fault that is older than
 **Not faults.** The old pod's readiness says 503 in a drain, and its liveness stays up. When two workers live, both hear a permit, one uses it, and the other logs `publication permit was not claimed`.
 Closing a ticket or taking its label off does not stop a build that runs, with a drain or without.
 
+## The stop again, with the repair
+
+2026-12-25, from 04:56 UTC, run worker and chart of commit `9468d8825`, the same cluster and the stand-in agent. One measurement each.
+
+| Check | Result | What was seen |
+|---|---|---|
+| `helm upgrade` with a run at work | Passed | The new worker was ready, the old one finished its run (one pull request) and then stopped in 8.6 s. |
+| The stop by hand, the broker away, a result owed | Passed | 35.9 s, and the pod was gone after 37.3 s. Before the repair: 63.2 s and 67 s. The owed result is lost, as the guide says. |
+| The same, with a specification run at work too | Too long for 60 s | 75.3 s, and the pod was gone after 77.8 s. The pods of the specification run were gone after 8 s. The waits of the reports came first, for about 45 s, and then the closes. Nothing was killed, because the drain of that pod was not over. |
+
+After this a stop got 90 s in place of 60: after a drain, at a restart by a probe, and on Docker.
+
 ## Not run
 
 - A real `/fix`. The stack had no review with a finding, so a run that was started by hand took its place. It uses the same lane, and its result is also kept in memory only.
@@ -47,4 +60,4 @@ Closing a ticket or taking its label off does not stop a build that runs, with a
 - A drain near its 94 minutes. The longest one took about 9.5 minutes, so no call was made near the end of the token's life.
 - The drain of a node (`kubectl drain`), and `docker compose`: the containers were started with `docker run` and the settings of the compose file.
 - Fault 3 on master alone, or with another version of the broker.
-- What changed after the run: two startup checks that now run before the worker reads its first message, a token that lives at least 600 s, and the repair of fault 1.
+- What changed after the runs: the 90 s of a stop, and a token that lives at least 600 s. A refusal of the two startup checks at their new, earlier place did not run live either.

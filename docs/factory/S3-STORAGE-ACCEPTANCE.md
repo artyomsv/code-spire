@@ -96,7 +96,7 @@ One machine, a store on the same machine, few samples. They are no promise for a
 
 ## The last form of the network rule, live on 2026-12-25
 
-02:36 to 03:13 UTC, commit `ae7ddff2e`: the local kind cluster, MinIO over `https` with the test authority, a new database, the stand-in agent, and four new tickets
+02:36 to 04:56 UTC, commit `ae7ddff2e`, which has the same code as master at `aa30adaa0`: the local kind cluster, MinIO over `https` with the test authority, a new database, the stand-in agent, and seven new tickets
 of artyomsv/spire-test-2. The orchestrator, the run worker and the dashboard were built from that commit. The other images were older; the publisher's module had no change since then.
 
 | Check | Result | What was seen |
@@ -105,11 +105,12 @@ of artyomsv/spire-test-2. The orchestrator, the run worker and the dashboard wer
 | The store rule is corrected while a delivery waits | Passed | Three tries under a wrong port pushed nothing. The next try after the correction made the policy again and delivered about 2 minutes after the correction: one pull request, no click. |
 | An old policy that a finalizer holds | Passed | Four tries ended after about 20 s each. There was no publisher pod, no Secret of it and no mark of the permit. Each permit was given back with `publisher_not_ready`. The log named the policy and said to look for a finalizer. The bell and the item's data named the publisher. After the finalizer was removed, one publisher delivered in 41 s: one pull request, one commit. |
 | Another item meanwhile | Passed | Retry build of a build in the same store was not refused, and its run started. |
+| The item's page in the dashboard | Passed | A later ticket, with its page open and never loaded again. It named the store, then the publisher one second after the permit was given back, and then nothing. The pull request followed. No click. |
 | A next try with an equal policy | Passed | Two items, three tries each, a new pod each time. The policy stayed the same object. |
 
 **Seen beside it:** the bell went on to say that the store gives no answer after the rule was right, until the next try of that delivery.
 
-**Not run:** the limit of 5 seconds for a publisher that reads the disk, an API server that fails, and the item's page in the dashboard with this reason.
+**Not run:** the limit of 5 seconds for a publisher that reads the disk, and an API server that fails.
 
 ## Limits that were seen, not repaired
 

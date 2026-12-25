@@ -522,7 +522,7 @@ stop, and it first drains for up to `runWorker.drainSeconds` (5640). It ends as 
 Work that is left after that time is lost. The drain also ends early, and loses what still runs, when the old worker cannot write its heartbeat.
 A new worker that refuses to start is never ready, so the old one goes on.
 
-- **The old pod can stay for up to 95 minutes** in `Terminating`: 5640 seconds for the drain, and 60 for its stop. This shows it:
+- **The old pod can stay for up to 96 minutes** in `Terminating`: 5640 seconds for the drain, and 90 for its stop. This shows it:
 
   ```bash
   kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker
@@ -536,8 +536,8 @@ A new worker that refuses to start is never ready, so the old one goes on.
   worker's run ends. Reviews and `/fix` do not wait for it.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
 - **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once. That took 8 to 15 seconds in the live test. It takes longer
-  when the message broker is away: 63 seconds were measured, before most connections to the broker got a limit of 2 seconds for their close. The pod has 60 seconds for its
-  stop. When they are over, Kubernetes kills the worker while it closes those connections. The builds are cut before. A result that was still being sent again can be lost:
+  when the message broker is away: 36 seconds were measured, and 75 with a specification run at work too. The pod has 90 seconds for its
+  stop. When they are over, Kubernetes kills the worker, most likely while it closes its connections to the broker. The builds are cut before. A result that was still being sent again can be lost:
 
   ```bash
   kubectl -n <namespace> exec <old pod> -- pkill -f bin/spire-drain
@@ -557,11 +557,11 @@ A new worker that refuses to start is never ready, so the old one goes on.
   `runWorker.runs.createNamespace`, scale the run worker to 0 and wait until its pod is gone. Each of them takes away the rights that the worker needs to
   finish. When the chart made the run namespace, the disks of builds that wait for a decision go with it. A cluster or a tool that gives a pod less time than this still loses its builds.
 - **The pod's own token must outlive the drain.** Kubernetes does not renew the token of a pod that is ending. So the chart asks for one
-  that lives six times as long as the whole ending, 34200 seconds. If your API server gives tokens a shorter life
+  that lives six times as long as the whole ending, 34380 seconds. If your API server gives tokens a shorter life
   (`--service-account-max-token-expiration`), a drain can lose its rights in the middle, and its builds with them.
-- **A restart by a liveness or startup probe has 60 seconds in all.** When the worker's own liveness is down, or the worker does not answer the hook, it does
+- **A restart by a liveness or startup probe has 90 seconds in all.** When the worker's own liveness is down, or the worker does not answer the hook, it does
   not drain and the stop gets that time (about 10 seconds less when it did not answer). When the probe failed only because answers were slow, the worker
-  drains inside those 60 seconds. A run that needs longer is cut about 2 seconds after them, and another check of the leases reports it about 10 minutes later.
+  drains inside those 90 seconds. A run that needs longer is cut about 2 seconds after them, and another check of the leases reports it about 10 minutes later.
 
 **After the message broker was away, restart the orchestrator and the run worker.** This is a known fault and the drain does not cause it
 (artyomsv/code-spire#749). In the live test, after each of three broker restarts, one or more channels of the orchestrator or the run worker read nothing more, and
@@ -840,9 +840,9 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 | `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a restart, or a deploy that did not wait long enough) | nothing; automatic restart runs the review again |
 
 A stop of the run worker ends its open reviews. On Kubernetes a deploy drains first, so its reviews end by themselves; what is left when that time is over is
-ended too. The stop has 60 s for it (on Kubernetes `terminationGracePeriodSeconds` is the drain and these 60 s; Compose
-sets `stop_grace_period: 60s`). The worker ends its reviews within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`), and then
-interrupts its builds, which takes up to 7 s more. Keep the budget below 53 s, or below 49.5 s on Kubernetes with a drain, or the worker refuses to start. Within the
+ended too. The stop has 90 s for it (on Kubernetes `terminationGracePeriodSeconds` is the drain and these 90 s; Compose
+sets `stop_grace_period: 90s`). The worker ends its reviews within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`), and then
+interrupts its builds, which takes up to 7 s more. 30 s are kept for the close of its connections to the broker. Keep the budget below 53 s, or below 49.5 s on Kubernetes with a drain, or the worker refuses to start. Within the
 budget it stops every open review's unit, sends every `worker_stopped` report, then waits for the broker with the time left. A review that is already finished reports its own result: the worker waits for that report
 too, within the same budget. A report not taken by then is left to the next worker's watchdog.
 
@@ -859,9 +859,9 @@ counts when the database ran it. The timings, all before the 10-minute horizon:
 | Heartbeat | every 30 s |
 | Liveness limit | 5 min since the last heartbeat written, or since start |
 | Kubernetes: the probe fails 3 times, 15 s apart; no answer in 5 s is a failure | about 45 s later |
-| The stop (`SPIRE_RUN_SHUTDOWN_BUDGET`) | 45 s, inside the 60 s stop grace |
+| The stop (`SPIRE_RUN_SHUTDOWN_BUDGET`) | 45 s, inside the 90 s stop grace |
 
-On Kubernetes the liveness probe restarts the pod. When the heartbeat is the cause, the worker does not drain and has 60 s for the stop. Under Compose nothing probes, so the worker ends itself
+On Kubernetes the liveness probe restarts the pod. When the heartbeat is the cause, the worker does not drain and has 90 s for the stop. Under Compose nothing probes, so the worker ends itself
 (`SPIRE_RUN_HEARTBEAT_SELF_EXIT=exit`, the default): it logs one ERROR naming the age and the limit, stops through the
 normal shutdown (the open reviews are ended within the budget) with exit code 3, and the service's
 `restart: unless-stopped` starts it again. The chart sets `SPIRE_RUN_HEARTBEAT_SELF_EXIT=off`, because an exit of its own
@@ -869,9 +869,9 @@ would race the kubelet. A new process gets the whole limit again, so a worker wh
 writes (read-only, say) restarts at most about once every 6 minutes. A database that cannot be reached at all
 fails the start at once (Flyway migrates at start), so the restart rate is then Docker's restart delay or
 Kubernetes' CrashLoopBackOff, not the limit. The worker refuses to start unless the limit + the time
-to notice it + the shutdown budget + 60 s of stop grace is below the stale horizon (300 + 60 + 45 + 60 = 465 s by
+to notice it + the shutdown budget + 90 s of stop grace is below the stale horizon (300 + 60 + 45 + 90 = 495 s by
 default). The time to notice it is the larger of 60 s of probes and `SPIRE_RUN_LEASE_HEARTBEAT`, because under Compose
-the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 60 − 1 = 344 s.
+the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 90 − 1 = 314 s.
 
 **Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → AI providers → Harnesses
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same

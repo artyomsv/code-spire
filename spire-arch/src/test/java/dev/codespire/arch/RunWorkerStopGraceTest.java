@@ -10,25 +10,25 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * The run worker gets 60 s to stop in both packaged stacks, more than its shutdown budget (artyomsv/code-spire#555).
+ * The run worker gets 90 s to stop in both packaged stacks, more than its shutdown budget (artyomsv/code-spire#555).
  *
  * <p>Docker's default stop grace is 10 s. A worker killed inside it leaves its open review runs unreported, so each
- * waits for the next worker's watchdog. The chart's 60 s is held by {@code deploy/helm/spire/tests/render.sh}.
+ * waits for the next worker's watchdog. The chart's 90 s is held by {@code deploy/helm/spire/tests/render.sh}.
  */
 class RunWorkerStopGraceTest {
 
     private static final List<String> COMPOSE_FILES = List.of("deploy/compose.yml", "deploy/compose.ghcr.yml");
 
-    private static final String STOP_GRACE = "stop_grace_period: 60s";
+    private static final String STOP_GRACE = "stop_grace_period: 90s";
 
-    private static final Duration GRACE = Duration.ofSeconds(60);
+    private static final Duration GRACE = Duration.ofSeconds(90);
 
     private static final String WORKER_CONFIG = "spire-run-worker/src/main/resources/application.yml";
 
     private static final Pattern BUDGET_DEFAULT = Pattern.compile("shutdown-budget: \\$\\{SPIRE_RUN_SHUTDOWN_BUDGET:(\\d+)s}");
 
     @Test
-    void theRunWorkerHasSixtySecondsToStopInBothStacks() {
+    void theRunWorkerHasNinetySecondsToStopInBothStacks() {
         for (String file : COMPOSE_FILES) {
             Map<String, String> services =
                     DockerSocketMountsAreOptInTest.servicesIn(DockerSocketMountsAreOptInTest.repoRoot().resolve(file));

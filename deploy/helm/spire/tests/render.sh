@@ -838,16 +838,16 @@ check_run_drain() {   # check_run_drain <rendered with the run worker on>
         fail "SPIRE_RUN_DRAIN_SECONDS is '$seconds', expected the time of a drain"
         return ;;
     esac
-    grace=$((seconds + 60))
+    grace=$((seconds + 90))
     has_line "$dep" '    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}' "the old run worker stops only when the new one is ready"
-    has_line "$dep" "      terminationGracePeriodSeconds: $grace" "the pod has the drain and 60 s for its stop"
+    has_line "$dep" "      terminationGracePeriodSeconds: $grace" "the pod has the drain and 90 s for its stop"
     has_line "$dep" '            preStop:' "the pod drains before it is stopped"
     has_line "$dep" "                command: [\"/usr/local/bin/spire-drain\", \"$seconds\"]" "the hook drains for as long as the worker was told"
     for probe in livenessProbe startupProbe; do
-        if [ "$(probe_field "$dep" "$probe" terminationGracePeriodSeconds)" = 60 ]; then
-            pass "a restart by the $probe has 60 s and not a whole drain"
+        if [ "$(probe_field "$dep" "$probe" terminationGracePeriodSeconds)" = 90 ]; then
+            pass "a restart by the $probe has 90 s and not a whole drain"
         else
-            fail "a restart by the $probe has not 60 s but '$(probe_field "$dep" "$probe" terminationGracePeriodSeconds)'"
+            fail "a restart by the $probe has not 90 s but '$(probe_field "$dep" "$probe" terminationGracePeriodSeconds)'"
         fi
     done
     # The kubelet does not renew the token of a pod that is ending. It renews one with a fifth of its life left.
@@ -867,7 +867,7 @@ check_run_drain() {   # check_run_drain <rendered with the run worker on>
 # refuses a token of less than 600 s, and the pod would then never start.
 check_run_short_drain() {
     local value life
-    for value in 1 39; do
+    for value in 1 9; do
         life="$(deployment "$(run_on --set runWorker.drainSeconds="$value")" spire-run-worker | sed -n 's/^ *expirationSeconds: \([0-9][0-9]*\)$/\1/p')"
         if [ "$life" = 600 ]; then
             pass "with a drain of $value s the token lives 600 s, the least that Kubernetes gives"
@@ -890,7 +890,7 @@ check_run_no_drain() {
         fi
         pass "drainSeconds $value takes the smallest quota for each slot once"
         dep="$(deployment "$out" spire-run-worker)"
-        has_line "$dep" '      terminationGracePeriodSeconds: 60' "with drainSeconds $value the pod has 60 s to stop"
+        has_line "$dep" '      terminationGracePeriodSeconds: 90' "with drainSeconds $value the pod has 90 s to stop"
         has_line "$dep" '      automountServiceAccountToken: true' "with drainSeconds $value the pod has the default token"
         lacks "$dep" 'preStop:' "with drainSeconds $value the pod has no hook"
         lacks "$dep" 'serviceAccountToken:' "with drainSeconds $value the pod has no token of its own"
@@ -909,11 +909,11 @@ check_run_no_drain() {
         too_small "a drain of $value" "runWorker.drainSeconds is \"$value\"; it must be a whole number of seconds" \
             --set runWorker.drainSeconds="$value"
     done
-    has_line "$(deployment "$(run_on --set runWorker.drainSeconds=99999)" spire-run-worker)" '      terminationGracePeriodSeconds: 100059' "the longest drain reaches the pod"
+    has_line "$(deployment "$(run_on --set runWorker.drainSeconds=99999)" spire-run-worker)" '      terminationGracePeriodSeconds: 100089' "the longest drain reaches the pod"
     # The same number from a values file reaches the template as a float.
     file="$(mktemp)"
     printf 'runWorker:\n  drainSeconds: 7200\n' > "$file"
-    has_line "$(deployment "$(run_on -f "$file")" spire-run-worker)" '      terminationGracePeriodSeconds: 7260' "a drain set in a values file reaches the pod"
+    has_line "$(deployment "$(run_on -f "$file")" spire-run-worker)" '      terminationGracePeriodSeconds: 7290' "a drain set in a values file reaches the pod"
     rm -f "$file"
 }
 
@@ -1871,25 +1871,25 @@ self_test() {
     breaks "a liveness probe with the default timeout" check_run_worker_pod "timeoutSeconds is ''" "$rw" \
         '/timeoutSeconds: 5/d' || broken=1
     # The drain: each part taken away once.
-    breaks "a drain with no time for it" check_run_drain 'the pod has the drain and 60 s' "$rw" \
-        's/{{- \$grace := add \$drain 60 }}/{{- $grace := 60 }}/' || broken=1
-    breaks "a drain with no time for the stop" check_run_drain 'the pod has the drain and 60 s' "$rw" \
-        's/{{- \$grace := add \$drain 60 }}/{{- $grace := $drain }}/' || broken=1
+    breaks "a drain with no time for it" check_run_drain 'the pod has the drain and 90 s' "$rw" \
+        's/{{- \$grace := add \$drain 90 }}/{{- $grace := 90 }}/' || broken=1
+    breaks "a drain with no time for the stop" check_run_drain 'the pod has the drain and 90 s' "$rw" \
+        's/{{- \$grace := add \$drain 90 }}/{{- $grace := $drain }}/' || broken=1
     breaks "a pod that does not ask its worker to drain" check_run_drain 'the pod drains before it is stopped' "$rw" \
         's/^            preStop:$/            postStart:/' || broken=1
     breaks "a hook with a time of its own" check_run_drain 'the hook drains for as long' "$rw" \
         's/spire-drain", {{ \$drain | quote }}/spire-drain", "60"/' || broken=1
     breaks "an old worker that stops first" check_run_drain 'stops only when the new one is ready' "$rw" \
         's/maxSurge: 1, maxUnavailable: 0/maxSurge: 0, maxUnavailable: 1/' || broken=1
-    breaks "a liveness restart that may last a whole drain" check_run_drain 'the livenessProbe has not 60 s' "$rw" \
-        '/timeoutSeconds: 5/,/startupProbe:/{/terminationGracePeriodSeconds: 60/d}' || broken=1
-    breaks "a startup restart that may last a whole drain" check_run_drain 'the startupProbe has not 60 s' "$rw" \
-        '/startupProbe:/,/securityContext/{/terminationGracePeriodSeconds: 60/d}' || broken=1
+    breaks "a liveness restart that may last a whole drain" check_run_drain 'the livenessProbe has not 90 s' "$rw" \
+        '/timeoutSeconds: 5/,/startupProbe:/{/terminationGracePeriodSeconds: 90/d}' || broken=1
+    breaks "a startup restart that may last a whole drain" check_run_drain 'the startupProbe has not 90 s' "$rw" \
+        '/startupProbe:/,/securityContext/{/terminationGracePeriodSeconds: 90/d}' || broken=1
     breaks "the cluster's default token beside a drain" check_run_drain 'default token of the cluster is not mounted' "$rw" \
         's/automountServiceAccountToken: {{ eq \$drain 0 }}/automountServiceAccountToken: true/' || broken=1
     breaks "a token that ends in a drain" check_run_drain 'less than five times' "$rw" \
         's/{{ max 600 (mul 6 \$grace) }}/3607/' || broken=1
-    breaks "a token that Kubernetes refuses" check_run_short_drain 'drain of 1 s the token lives .366. s' "$rw" \
+    breaks "a token that Kubernetes refuses" check_run_short_drain 'drain of 1 s the token lives .546. s' "$rw" \
         's/{{ max 600 (mul 6 \$grace) }}/{{ mul 6 $grace }}/' || broken=1
     breaks "a token where no client looks" check_run_drain 'where the Kubernetes client looks' "$rw" \
         's/mountPath: \/var\/run\/secrets\/kubernetes\.io\/serviceaccount/mountPath: \/TEST/' || broken=1

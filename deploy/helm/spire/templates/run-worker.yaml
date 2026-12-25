@@ -199,7 +199,7 @@ kubelet (deploy/README.md, "The run worker's liveness"). Quoted: a bare off is Y
 {{- end -}}
 {{- if .Values.runWorker.enabled }}
 {{- $drain := include "spire.runWorker.drainSeconds" . | atoi }}
-{{- $grace := add $drain 60 }}
+{{- $grace := add $drain 90 }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -234,7 +234,7 @@ spec:
       serviceAccountName: spire-run-worker
       # With a drain the pod has the token below in its place.
       automountServiceAccountToken: {{ eq $drain 0 }}
-      # 60 s are for the stop. The worker then ends its open read-only runs: it deletes their pods and reports each one,
+      # 90 s are for the stop (HeartbeatLiveness.STOP_GRACE). The worker then ends its open read-only runs: it deletes their pods and reports each one,
       # and a report may wait 30 s for the broker. The drain before it has runWorker.drainSeconds.
       terminationGracePeriodSeconds: {{ $grace }}
       {{- if $drain }}
@@ -291,7 +291,7 @@ spec:
             timeoutSeconds: 5
             {{- if $drain }}
             # A restart by a probe runs the hook too, and must not wait as long as a deploy.
-            terminationGracePeriodSeconds: 60
+            terminationGracePeriodSeconds: 90
             {{- end }}
           {{- include "spire.readinessProbe" . | nindent 10 }}
           # Holds the liveness probe off while the self-check runs; it allows runWorker.startupSeconds.
@@ -302,7 +302,7 @@ spec:
             periodSeconds: 10
             failureThreshold: {{ div (add (include "spire.runWorker.startupSeconds" . | int) 9) 10 }}
             {{- if $drain }}
-            terminationGracePeriodSeconds: 60
+            terminationGracePeriodSeconds: 90
             {{- end }}
           {{- include "spire.securityContext" . | nindent 10 }}
           resources:

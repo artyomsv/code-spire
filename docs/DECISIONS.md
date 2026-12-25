@@ -449,10 +449,11 @@ ready before the old one gets its stop. The time covers the longest run by its t
 refuses to start with less, because a drain that is too short looks as if it worked. The price is the quota: two workers are at work together, so the chart counts every slot
 twice, and the pods of the new worker's self-check. A missing value is no drain, because `helm upgrade --reuse-values` brings a quota that has no room for two.
 The kubelet renews no token in a pod that is ending, so the pod has a projected token that lives six times as long as its whole ending.
-A restart by a probe has 60 seconds of its own: it must not wait as long as a deploy.
-The 60 seconds of a stop should hold when the broker is away too, because a Kafka producer has 2 seconds for its close (twice that at most), and only the one for the results of runs has 10.
-That was not run live, and it does not always hold with reviews in hand. Sign-ins and reviews share one deadline. A longer time for the pod was not chosen: a container on Docker and a
-restart by a probe have 60 seconds too.
+A restart by a probe has 90 seconds of its own: it must not wait as long as a deploy.
+A stop has 90 seconds everywhere: after a drain, at a restart by a probe, and on Docker. It had 60. Measured on 2026-12-25 with the broker away: 36 seconds, and 75 with a read-only run at work. A Kafka producer
+has 2 seconds for its close (twice that at most), and only the one for the results of runs has 10. Sign-ins and reviews share one deadline. The builds are interrupted after 52.5 seconds at the latest (55.5
+when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can
+still come there. It can lose a result that was being sent again, the result of a refused run and the end of a transcript. More time was not chosen for that, because a dead worker would hold its leases longer.
 
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.

@@ -12,7 +12,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 @ApplicationScoped
 public class StopDeadline {
 
-    /** It must stay below the pod's or container's stop grace (60 s). */
+    /** It must stay below the pod's or container's stop grace (90 s). */
     @ConfigProperty(name = "spire.run.shutdown-budget")
     Duration budget;
 
