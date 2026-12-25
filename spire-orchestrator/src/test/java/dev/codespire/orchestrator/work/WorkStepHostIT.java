@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -63,7 +64,10 @@ class WorkStepHostIT extends WorkStepsFixture {
 
     /** The build of the current step is on the disk of host A, and its check gave its answer. */
     private RunCommand.ExecuteWorkRun checked(String head, boolean isPassed) {
-        RunCommand.ExecuteWorkRun build = last();
+        return checked(last(), head, isPassed);
+    }
+
+    private RunCommand.ExecuteWorkRun checked(RunCommand.ExecuteWorkRun build, String head, boolean isPassed) {
         saga.on(ready(build, head, "TEST-decision").withHeldIn(HeldIn.disk(null).at(HOST_A)));
         verifier.drain();
         verifyResults.apply(isPassed ? passed(verifies.getLast()) : failed(verifies.getLast()));
@@ -113,14 +117,16 @@ class WorkStepHostIT extends WorkStepsFixture {
     @Test
     void aStaleRowHasNoStart() throws Exception {
         String id = building("autonomous", 284, 2);
-        checked("c".repeat(40), true);
+        RunCommand.ExecuteWorkRun first = last();
+        String other = building("autonomous", 285, 2); // Before any second step waits: it sends every build that does.
+        checked("e".repeat(40), true); // The other item has a start, which must not be taken for this row.
+        checked(first, "c".repeat(40), true);
         UUID row = attempt(id);
-        String other = building("autonomous", 285, 2);
-        checked("d".repeat(40), true); // The other item has a start, which must not be taken for this row.
         executeWith("UPDATE work_run_effect SET work_item_id=? WHERE attempt_id=?", other, row);
         try {
             starts.fill();
             assertNull(startOf(id));
+            assertNotNull(startOf(other));
         } finally {
             executeWith("UPDATE work_run_effect SET work_item_id=? WHERE attempt_id=?", id, row);
         }
@@ -129,9 +135,11 @@ class WorkStepHostIT extends WorkStepsFixture {
     @Test
     void aRowThatFailsDoesNotStopTheOtherOnes() throws Exception {
         String broken = building("autonomous", 286, 2);
-        checked("c".repeat(40), true);
-        String id = building("autonomous", 287, 2);
-        RunCommand.ExecuteWorkRun first = checked("d".repeat(40), true);
+        RunCommand.ExecuteWorkRun ofBroken = last();
+        String id = building("autonomous", 287, 2); // Before any second step waits: it sends every build that does.
+        RunCommand.ExecuteWorkRun first = last();
+        checked(ofBroken, "c".repeat(40), true); // Its row is the older one, so the failure comes first.
+        checked(first, "e".repeat(40), true); // Not the fixture's base: a step that ends there committed nothing.
         WorkStarts failing = new WorkStarts();
         failing.dataSource = dataSource;
         failing.steps = steps;
@@ -148,6 +156,7 @@ class WorkStepHostIT extends WorkStepsFixture {
         failing.fill();
 
         assertEquals(first.runId(), startOf(id));
-        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE attempt_id=? AND NOT start_known", attempt(broken)));
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE attempt_id=? AND state='pending' AND NOT start_known",
+                attempt(broken)));
     }
 }
