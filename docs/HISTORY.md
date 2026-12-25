@@ -5169,8 +5169,12 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
 - **V12 of the run worker only adds** one column (`work_run.held_on`). The first start gives the builds that are there the name of its host, when its build lane is on and no other host has a build.
 - **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has. Update the host that builds last. It gives its name to all
   builds that have none, when no other host has a name yet, so if it starts first, the builds of the other hosts are recorded as removed and their volumes stay.
+- **V13 of the run worker only adds** two columns (`work_verify.ran_on`, `work_run.published_on`) and the table `work_guest`: which host ran a check, which one had the last permit, and which ones may have containers of a build that a build store has.
+  A row without a host is handled as before.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. Its builds get their name from the host that has them, at the next cleanup (each 10 minutes).
-- **To go back** needs nothing here: an older run worker ignores the column. It then cleans up as before, so do not have a second host at that time.
+- **When you change the name of a host,** run all the statements that the log gives (deploy/README.md, "The name of the host").
+- **To go back** needs nothing in the database: an older run worker ignores the columns and the table. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names. This query lists them:
+  `SELECT host,run_id FROM runworker.work_guest`. On that host, `docker ps -a --filter label=dev.codespire.runId=<run_id>` shows what is there. A run whose build is still on the disk of that host shows its build there too, so remove only what belongs to a run with a `released_at` or a `handoff_dropped_at` in `runworker.work_run`.
 
 **Several run workers** (artyomsv/code-spire#679). The number of run workers does not change until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Two things are new with one run worker too: the last two points below. Nobody ran this live yet. To have two or more on Kubernetes, do two deploys:
 1. **Deploy the new version with one run worker, while nothing runs.** This is the update of the steps above. The worker of v0.6.0 does not know other workers: its watchdog and its recovery can end what another one does.

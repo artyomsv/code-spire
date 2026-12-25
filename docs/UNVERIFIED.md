@@ -36,19 +36,19 @@ evidence would settle it**.
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
 **The claim.** Each row of a build names the host that made it. A run worker of another host never records that build as removed, never drops its disk and ends it only after two hours of silence.
+On Docker another host may check and publish a build that a build store has. Each host removes its own containers, and a publication of a host that is gone ends after two hours of silence.
 
-**What tests show.** `TwoHostsRowsTest` and `HeldHostsTest` have two hosts on one real database, with stand-in runtimes. `DockerRunRuntimeIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
+**What tests show.** `TwoHostsRowsTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest` and `HeldHostsTest` have two hosts on one real database, with stand-in runtimes. `DockerRunRuntimeIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
 
 **What is open.**
-- **Nothing ran live.** No two hosts shared a database, and no database of v0.6.0 was updated to V12.
+- **Nothing ran live.** No two hosts shared a database, no real daemon had a container for a build of another host, and no database of v0.6.0 was updated to V13.
 - **You still need one host for all builds.** A check, a plan step or a retry still goes to any run worker with room. This change only stops the wrong records.
 - **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
 - **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statement.
-- **A delivery container on another host can stay behind.** When the worker of one host dies while it publishes a build that a build store has, a worker of another Docker host may make the publisher. When that publication fails, or its one cleanup
-  fails, nothing removes the ended container there: only the host of the build may record its removal. The container has the forge credential in its environment. Find it on that host with
-  `docker ps -a --filter label=dev.codespire.runId=<run_id>`, and remove it by hand when the run has ended. The next part of artyomsv/code-spire#680 is to remove it.
-- **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them.
+- **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them. Its rows in `work_guest` stay too, and so do its containers until it is back.
+  A check that it ran stays `running` in the run worker's table. The item does not wait for it: the orchestrator ends the check at its deadline.
+- **A delivery of a lost host that had pushed.** It ends as `PUBLICATION_UNKNOWN`, and a person must look at the branch. When that host comes back, the result that its own thread has is dropped.
 
 ## Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679)
 
@@ -220,7 +220,7 @@ publisher then read it from the bucket. No build is published twice, also when t
   then, and the drop is tried again. This comes from reading about Docker and is not tested.
 - **The leftovers of a check whose worker died,** when nothing else of the build is on the host. The code asks for them by the run id; no test does this for a stored build.
 - **The publisher that a give-back left when its worker died.** The next pass removes it. This is tested on a real database with a stand-in for the arm, not with a real container.
-- **The ended publisher of a delivery that failed for another reason.** It keeps the forge credential until the build is released, as with Disk selected: what it did is still read from it.
+- **The ended publisher of a delivery that failed for another reason.** Once the disk of the build is gone, the next pass removes it (`GuestUnits`, V13). While the build is on this host's disk, or with Disk selected, it keeps the forge credential until the build is released.
 - **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
 - **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.

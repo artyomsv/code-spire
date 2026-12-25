@@ -707,6 +707,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`HeldDisks`, both arms). A build that another arm holds cannot be read here (`HeldObjects.isOfAnotherArm`): a step is `CHECKPOINT_MISSING`, a retry
   starts from the base, and no link is signed. Never answer `RUNTIME_UNAVAILABLE` for it: that fails the item. A pass over `work_run` that ends a publication asks for `held_by`.
   One that removes something, or records that it is gone, asks for the host with `HeldHosts.IS_HERE` or `MAY_BE_RECORDED_GONE` (`held_on`, run worker V12, artyomsv/code-spire#680): a worker on another host finds nothing, whether the build is there or not.
+  A check and a permit name their own host (`ran_on`, `published_on`, V13), which is not always that of the build. A claim that lets a Docker host make a container for a stored build calls `GuestRows.expect` in its own transaction, or nobody removes that container. Never look for, or start, a publisher of another host: `LostPublication` only writes the end.
 
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image

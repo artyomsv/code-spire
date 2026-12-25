@@ -524,6 +524,13 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
 A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
 
+**Run worker V13** (artyomsv/code-spire#680) names the hosts that used a build. Null in the row of an older worker, and then the arm of the build decides, as before:
+
+- `work_verify.ran_on`: the host whose worker claimed the check. Only a worker of that host ends the check when it is silent, waits for it, or records that nothing of it is left.
+- `work_run.published_on`: the host whose worker claimed the last permit. Only a worker of that host looks for the publisher. On an arm that keeps no unit of a stored build, another host ends the row after 12 stale times without a sign of life.
+- `work_guest` (`host`, `run_id`): this host may have containers of a stored build beside the build itself. Written in the transaction that claims a check or a permit, also on the host that made the build, and only on an arm that keeps no unit.
+  A worker of that host removes the containers and the row when nothing there uses the build. On the host that made the build it waits until the disk was dropped or the build was released.
+
 **Run worker V12** (artyomsv/code-spire#680) adds `held_on` to `work_run`: the host that made the unit, as `<arm>:<name>` (the id of the Docker daemon or the run namespace, or `SPIRE_RUN_HOST_ID`). Null in the row of an older worker, until a
 worker names it at its start or in a cleanup. A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
 

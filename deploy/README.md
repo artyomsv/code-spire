@@ -627,16 +627,19 @@ Each finished build is kept on the host that made it, and its row in the databas
 - **for two clusters on one database whose run namespaces have the same name.** The run worker cannot see that either.
 
 **When the name of a host changes,** nothing cleans up the builds that it made before. The name changes when you set or change `SPIRE_RUN_HOST_ID`, and when Docker loses its id
-(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the statement to run. You can also run it yourself, with the two names from the log
-("this worker makes its run units on the host ..."):
+(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the first four statements. You can also run them yourself, with the two names from the log
+("this worker makes its run units on the host ..."). Run all of them:
 
 ```sql
 UPDATE runworker.work_run SET held_on='<new>' WHERE held_on='<old>';
+UPDATE runworker.work_run SET published_on='<new>' WHERE published_on='<old>';
+UPDATE runworker.work_verify SET ran_on='<new>' WHERE ran_on='<old>';
+UPDATE runworker.work_guest SET host='<new>' WHERE host='<old>';
 UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
 ```
 
-The second one changes nothing yet: no version writes that column. Do not run them for a host that is new.
-**Run only a statement with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
+The last one changes nothing yet: no version writes that column. Do not run them for a host that is new.
+**Run only statements with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
 
 ### Several run workers
 
