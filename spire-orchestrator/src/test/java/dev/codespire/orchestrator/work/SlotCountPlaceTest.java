@@ -93,6 +93,16 @@ class SlotCountPlaceTest {
         assertEquals(1, atWork.free());
     }
 
+    /** The manual run fills TEST-a, so the slot for the check can only be the one of TEST-b. */
+    @Test
+    void aFinishedBuildOnAFullWorkerKeepsTheSlotOfAnother() {
+        List<Worker> workers = List.of(having(worker("TEST-a", 1, List.of(0)), holds(RUN)), worker("TEST-b", 1, List.of(1)));
+
+        assertEquals(0, count(workers, handover(RUN), open("TEST-manual", 0)).free());
+        assertEquals(1, count(workers, handover(RUN)).free(), "one slot for one check");
+        assertEquals("TEST-b", count(workers, handover(RUN)).target("TEST-new").workerId(), "the thread of TEST-a did not end yet");
+    }
+
     /** The broker took its partitions, and it has slots all the same. They are not in the capacity either. */
     @Test
     void aFinishedBuildOnAWorkerWithoutPartitionsKeepsASlotOfTheTotalToo() {

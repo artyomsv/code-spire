@@ -160,7 +160,7 @@ class SlotCountTest {
         assertEquals(1, left.unplaced());
 
         FactorySlots.Usage listed = count(List.of(having(worker("TEST-a", 2, List.of(0)), holds(RUN))), handover(RUN));
-        assertEquals(0, listed.unplaced(), "one run, one slot");
+        assertEquals(1, listed.inUse(), "one run, one slot");
         assertEquals(1, listed.free());
     }
 

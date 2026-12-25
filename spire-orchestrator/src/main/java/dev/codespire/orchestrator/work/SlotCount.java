@@ -23,8 +23,9 @@ import java.util.stream.Collectors;
  * <li>On its way: that of the worker that reads its partition now. After a rebalance this is not the one it was sent to.
  * <li>Gone from the list of its worker: the total's for {@link FactorySlots#HANDOVER_LIMIT}, because its result travels on
  *     another topic and its check comes after it. Then nobody's.
- * <li>A finished build whose item did not go on yet: that of the worker that still lists it, when that one gives slots. Else
- *     the total's: its check needs a slot of a worker that takes work, and the slot of a draining one is no such slot.
+ * <li>A finished build whose item did not go on yet: always the total's, and never that of the worker that still lists it. Its
+ *     thread is about to end, and its check may go to any worker. On its own worker it would reserve nothing when other work fills
+ *     that one or when that one gives no slots, and two slots when two workers list it.
  * <li>Everything else: the total's.
  * </ul>
  *
@@ -102,8 +103,8 @@ final class SlotCount {
 
     private final Map<String, Claim> claims = new HashMap<>();
 
-    /** The ids that a worker which gives slots lists: only these are in the load of a worker. */
-    private final Set<String> onAGiver = new HashSet<>();
+    /** The finished builds, which are in the total and so in no worker's load. */
+    private final Set<String> finished = new HashSet<>();
 
     private final Map<String, Integer> sent = new HashMap<>();
 
@@ -119,9 +120,6 @@ final class SlotCount {
         for (Worker worker : workers.all()) {
             for (Listing listing : worker.listings()) {
                 keep(listing, claimOf(worker, listing));
-                if (listing.isHeld() && giving.containsKey(worker.id())) {
-                    onAGiver.add(listing.holdId());
-                }
             }
         }
     }
@@ -167,6 +165,9 @@ final class SlotCount {
     }
 
     private void add(Holder holder) {
+        if (holder.isHandover()) {
+            finished.add(holder.id());
+        }
         Place place = placeOf(holder);
         if (place == Place.NOWHERE) {
             return;
@@ -180,10 +181,10 @@ final class SlotCount {
     }
 
     private Place placeOf(Holder holder) {
-        Claim claim = claims.getOrDefault(holder.id(), Claim.NEVER_LISTED);
         if (holder.isHandover()) {
-            return onAGiver.contains(holder.id()) ? Place.IN_A_LIST : Place.IN_THE_TOTAL;
+            return Place.IN_THE_TOTAL;
         }
+        Claim claim = claims.getOrDefault(holder.id(), Claim.NEVER_LISTED);
         if (claim == Claim.AT_WORK) {
             return Place.IN_A_LIST;
         }
@@ -234,7 +235,8 @@ final class SlotCount {
 
     private WorkerLoad loadOf(String id) {
         Worker worker = atWork.get(id);
-        int listed = Math.toIntExact(worker.listings().stream().filter(Listing::isHeld).count());
-        return new WorkerLoad(id, worker.slots(), giving.get(id), listed, sent.getOrDefault(id, 0));
+        List<String> listed = worker.listings().stream().filter(Listing::isHeld).map(Listing::holdId).toList();
+        int ended = Math.toIntExact(listed.stream().filter(finished::contains).count());
+        return new WorkerLoad(id, worker.slots(), giving.get(id), listed.size(), ended, sent.getOrDefault(id, 0));
     }
 }

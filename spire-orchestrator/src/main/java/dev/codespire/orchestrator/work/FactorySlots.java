@@ -78,7 +78,7 @@ public class FactorySlots {
      * @param isGated      false when no worker ever reported: nothing is held back
      * @param capacity     the slots of every worker that takes factory work now
      * @param inUse        the slots taken on those workers, with {@code unplaced}
-     * @param unplaced     the commands that count against the total, because no worker at work has them
+     * @param unplaced     the commands that count against the total: no worker at work has them, or they are finished builds
      * @param byRepository the open commands of each repository, one on a worker that takes no more work included. For the fair
      *                     order only
      * @param now          the database's clock

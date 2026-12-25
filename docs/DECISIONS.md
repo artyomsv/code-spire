@@ -464,7 +464,8 @@ runs of a draining worker blocked the new one. Now each worker lists the runs th
   as one that nobody took.
 - **A run of a dead or stopped worker counts against the total until its row closes.** Its pods stay for about ten minutes and fill the quota, and a new build beside
   them would fail. `stopped` is in the status for this: a draining worker says 0 slots too, and its runs do not block the new one.
-- **A finished build counts against the total when the worker that lists it gives no slots.** Its check comes next and goes to a worker that takes work, so a new build must not take that slot first.
+- **A finished build counts against the total, also while a worker still lists it.** Its thread is about to end, and its check may go to any worker. Counted on its own worker it reserved
+  nothing when that one was full or drained, and two slots when two workers listed it. `SlotCountStatesTest` goes through every small state.
 - **The worker is chosen inside the claim, under its lock, and written in the same transaction.** Chosen after the commit, two orchestrators could fill one worker.
 - **The broker is asked how many partitions the topic has, before each claim** (`WorkTopic`, amended 2026-12-25). A worker's list can be older than a topic that was made again with fewer
   partitions, and a send to a partition that is gone blocks for a minute and ends as uncertain. The producer is not asked: its answer is up to five minutes old. The question has 2 seconds and is outside the
