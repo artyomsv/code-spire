@@ -2,12 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
-<<<<<<< HEAD
 import dev.codespire.orchestrator.repository.BlockingRule;
-import dev.codespire.encryption.EncryptionService;
-=======
 import dev.codespire.orchestrator.readmodel.ReviewEvidence;
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -46,13 +42,8 @@ public class WorkReviewStatusReader {
     }
 
     @Inject DataSource dataSource;
-<<<<<<< HEAD
-    @Inject EncryptionService encryption;
-    @Inject ObjectMapper mapper;
     @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
-=======
     @Inject ReviewEvidence evidence;
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
 
     /**
      * @param reason why the review is not a result on the delivered head, or null when it is one

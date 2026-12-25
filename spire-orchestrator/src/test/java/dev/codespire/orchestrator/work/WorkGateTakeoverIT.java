@@ -13,6 +13,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 class WorkGateTakeoverIT extends WorkGateFixture {
+    @jakarta.inject.Inject WorkResumePreview previews;
+
+    private WorkItemControl.ResumeRequest request(long revision, String binding) {
+        return new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, revision, binding, "TEST-reviewed current head");
+    }
+
     private FactoryActivity activityAtLandGate() throws Exception {
         landGate();
         return new FactoryActivity(this,consumer,itemId);
@@ -23,11 +29,12 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,FactoryActivity.Sender.HUMAN,1));
         WorkItemEvent first=store.load(itemId);
         long revision=store.history(itemId).size();
-        WorkItemTransitions.Observation observed=transitions.observe(first);
+        var observed=previews.observe(itemId);
         activity.replay(activity.webhook(Webhook.push("c".repeat(40)),FactoryActivity.Sender.BOT,2));
         activity.receipts(1,"ignored_bot");
         assertEquals(revision+1,store.history(itemId).size());
-        WorkItemTransitions.Outcome stale=transitions.resumeControlled(itemId,revision,observed,"TEST-operator","TEST-reviewed",HEAD);
+        WorkItemTransitions.Outcome stale=transitions.resumeControlled(itemId, new WorkResumeDecision("TEST-operator",
+                request(revision, observed.preview().binding()), observed));
         assertEquals(409,stale.status());
         assertEquals("work_item_changed",stale.reason());
         WorkItemEvent suspended=store.load(itemId);
@@ -42,14 +49,15 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,FactoryActivity.Sender.HUMAN,1));
         var first=store.load(itemId);
         long revision=store.history(itemId).size();
-        var observed=transitions.observe(first);
+        var observed=previews.observe(itemId);
 
         var push=new IntegrationEvent.RepositoryActivity(event("push","900456").repo(),"push","900456",
                 "refs/heads/"+BRANCH,OLD_HEAD,0,null,null,false);
         channels.activity(repository,push,"TEST-later-push");
         channels.activity(repository,push,"TEST-later-push");
         assertEquals(revision+1,store.history(itemId).size());
-        var stale=transitions.resumeControlled(itemId,revision,observed,"TEST-operator","TEST-reviewed",HEAD);
+        var stale=transitions.resumeControlled(itemId, new WorkResumeDecision("TEST-operator",
+                request(revision, observed.preview().binding()), observed));
         assertEquals(409,stale.status());
         assertEquals("work_item_changed",stale.reason());
         activity.replay(activity.delivery(FactoryActivity.Action.SYNCHRONIZE,FactoryActivity.Sender.HUMAN,3));
@@ -240,7 +248,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     }
 
     @TestSecurity(user="TEST-takeover-viewer",roles="spire-viewer")
-    @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
+    @Test void refusedResumeRefetchesHeadAndPreservesTakeover()throws Exception {
         var activity=activityAtLandGate();
         String push=activity.delivery(FactoryActivity.Action.PUSH,FactoryActivity.Sender.HUMAN,1);
         activity.replay(push);
@@ -258,16 +266,17 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         assertEquals(first.control(),store.load(itemId).control());
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)).willReturn(okJson("{\"name\":\""+BRANCH+"\",\"commit\":{\"sha\":\""+HEAD+"\"}}")));
         long version=store.history(itemId).size();
-        assertEquals(409,control.resume(itemId,version+1,"TEST-operator","TEST-reviewed current head").status());
+        assertEquals(409,control.resume(itemId,"TEST-operator",request(version+1,"TEST-binding")).status());
         assertEquals("suspended",store.load(itemId).workflowStatus());
-        assertEquals(200,control.resume(itemId,version,"TEST-operator","TEST-reviewed current head").status());
-        var resumed=store.load(itemId);assertEquals(2,resumed.generation());assertEquals("TEST-operator",resumed.control().operator());
+        // This synthetic gate has no approved preparation to establish ownership.
+        var preview=previews.preview(itemId);
+        assertTrue(preview.choices().getFirst().refusals().contains("land_ownership_unconfirmed"));
+        assertEquals(409,control.resume(itemId,"TEST-operator",request(version,preview.binding())).status());
         consumer.on(push);
         consumer.on(later);
-        assertNull(resource.get(itemId).control().takeover());
-        assertEquals(resumed.control(),store.load(itemId).control());
-        assertNotEquals("suspended",store.load(itemId).workflowStatus());
-        assertEquals(HEAD,resumed.control().observedHead());assertEquals("TEST-reviewed current head",resumed.control().note());
+        assertEquals(first.control(),resource.get(itemId).control());
+        assertEquals(version,store.history(itemId).size());
+        assertEquals("suspended",store.load(itemId).workflowStatus());
         forge.verify(getRequestedFor(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)));
     }
     @Test void retiredItemNeverResumes()throws Exception {
@@ -276,7 +285,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
         assertEquals("retired",store.load(itemId).workflowStatus());
         assertNull(store.load(itemId).control().takeover());
-        assertEquals(409,control.resume(itemId,store.history(itemId).size(),"TEST-operator","TEST-retry").status());
+        assertEquals(409,control.resume(itemId,"TEST-operator",request(store.history(itemId).size(),"TEST-binding")).status());
         assertEquals(409,transitions.resume(itemId,store.history(itemId).size(),true).status());
         assertEquals("retired",store.load(itemId).workflowStatus());
     }

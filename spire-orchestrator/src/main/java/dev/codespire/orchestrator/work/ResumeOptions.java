@@ -19,7 +19,7 @@ public final class ResumeOptions {
         }
     }
 
-    record Evidence(Targets targets, WorkFixResume.Evidence fix, WorkArtifacts.Evidence artifacts, WorkStepAssembly.Retry retry, String setupFailure,
+    record Evidence(Targets targets, WorkFixResume.Evidence fix, WorkArtifacts.Evidence artifacts, WorkStepAssembly.Retry retry, String setupFailure, String draftSetupFailure,
                     Set<String> capabilities, List<String> common, String restartHold, String publicationRefusal, WorkRestartClosure.Evidence closure) {}
 
     private final WorkItemEvent item;
@@ -138,7 +138,7 @@ public final class ResumeOptions {
         if (choice == Choice.BACK_TO_PLAN && evidence.publicationRefusal() == null)
             add(reasons, WorkPlanRestart.draftRefusal(item));
         add(reasons, evidence.restartHold());
-        add(reasons, evidence.setupFailure());
+        add(reasons, choice == Choice.START_OVER ? evidence.draftSetupFailure() : evidence.setupFailure());
         requireMode(reasons, "intake");
         String head = evidence.targets().configuredBase().head();
         if (head == null) reasons.add("configured_base_unavailable");

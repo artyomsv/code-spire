@@ -27,17 +27,14 @@ public class WorkItemStore {
     @Inject EncryptionService encryption;
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
-<<<<<<< HEAD
+    @Inject WorkItemTitles titles;
+    @Inject dev.codespire.orchestrator.readmodel.LandThreads landThreads;
+    @Inject WorkIdleItems idle;
     @Inject WorkStepAssembly steps;
 
     WorkStepAssembly.Retry retry(Connection c, WorkItemEvent item) throws SQLException {
         return steps.retry(c, item);
     }
-=======
-    @Inject WorkItemTitles titles;
-    @Inject dev.codespire.orchestrator.readmodel.LandThreads landThreads;
-    @Inject WorkIdleItems idle;
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
 
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");

@@ -65,21 +65,17 @@ public class WorkDeliveryStores {
                 isBack ? "waits" : "is not the one that it asked for, so nothing changed");
     }
 
-<<<<<<< HEAD
     /** Before taking any locks. Only the worker can probe its own disk. */
     boolean checkpointAvailable(String runId) {
         return runId == null || storeOf(runId).map(id -> health.hasCheckpoint(id, runId)).orElse(true);
     }
 
-    /** The store of a delivery whose permit a run worker gave back. Empty for every other delivery. */
-=======
     /** Never the text of the message: a cause that this version does not know is no reason that a page has words for. */
     private static String reasonOf(RunWorkStoreUnavailable unanswered) {
         return unanswered.blamesTheStore() ? REASON : NOT_READY;
     }
 
     /** The store of a delivery whose permit came back because that store was silent. Empty for every other delivery. */
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
     private Optional<UUID> reportedStoreOf(UUID attempt) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("SELECT r.held_store_id"
                 + " FROM work_delivery_effect d JOIN factory_run r ON r.run_id = d.run_id WHERE d.attempt_id = ? AND d.reason = ?")) {

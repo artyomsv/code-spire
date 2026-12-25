@@ -7,24 +7,23 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
-<<<<<<< HEAD
-/** Complete audit and two matching current-label reads, bounded as one remote observation. */
-public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, String ticketDigest) {
-    public WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure) {
-        this(issue, labels, failure, null);
-    }
-=======
 /**
  * Complete audit and two matching current-label reads, bounded as one remote observation.
  *
  * @param title the ticket's title at the second read, or null when the observation failed; ticket text, so never log it
  */
-public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, TicketTitle title, Reading reading) {
+public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, TicketTitle title, Reading reading, String ticketDigest) {
     /** Failures that a later read may not repeat: an outage, a rate limit, or labels that moved while they were read. */
     static final Set<String> TRANSIENT = Set.of("tracker_unavailable", "tracker_changed_during_read", WorkRateWait.REASON);
     /** The ticket's history is longer than one observation reads. Reading it again gives the same answer. */
     static final String AUDIT_TOO_LONG = "label_audit_too_long";
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
+    /** Bind ticket facts only. Each observation has its own read time and request count. */
+    record ResumeFacts(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, String ticketDigest) {}
+
+    ResumeFacts resumeFacts() {
+        return new ResumeFacts(issue, labels, failure, ticketDigest);
+    }
+
     private static final int MAX_AUDIT_PAGES = 20;
     private static final int MAX_AUDIT_EVENTS = 2000;
 
@@ -54,7 +53,7 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     public WorkEvidence { labels = List.copyOf(labels); }
 
     public WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure) {
-        this(issue, labels, failure, null, Reading.NONE);
+        this(issue, labels, failure, null, Reading.NONE, null);
     }
 
     /** When a tracker that refused this observation for its rate limit answers again; null for any other result. */
@@ -78,7 +77,7 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
     }
 
     private static WorkEvidence failed(WorkIssueLocation issue, String failure, Reading reading) {
-        return new WorkEvidence(issue, List.of(), failure, null, reading);
+        return new WorkEvidence(issue, List.of(), failure, null, reading, null);
     }
 
     private static Instant retryAt(WorkSource.Fetch fetch) {
@@ -151,7 +150,8 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
         // A verified hint can explain an unknown label, but cannot complete a missing audit page.
         if (!complete && request.hint() != null) audited.events().addFirst(request.hint());
         return new WorkEvidence(after.ticket().location(), LabelReconciler.reconcile(
-                request.issue().ref(), after.ticket().currentLabels(), audited.events(), complete), null, after.ticket().observedTitle(), reading);
+                request.issue().ref(), after.ticket().currentLabels(), audited.events(), complete), null, after.ticket().observedTitle(), reading,
+                before.ticket().startedAt(null).equals(after.ticket().startedAt(null)) ? digest(after.ticket()) : null);
     }
 
     private static Audited audit(WorkSource source, Request request, WorkIssueLocation location) {
@@ -168,18 +168,11 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
                 // A page that names itself as the next one is a wrong answer, and not a long history.
                 if (!cursors.add(cursor)) return new Audited(events, Audit.FAILED, null);
             }
-<<<<<<< HEAD
-        } catch (RuntimeException unavailable) { complete = false; }
-        WorkSource.Fetch second = source.fetch(before.ticket().location());
-        if (!(second instanceof WorkSource.Fetch.Found after)) return new WorkEvidence(requested, List.of(), "tracker_unavailable");
-        if (!before.ticket().location().ref().equals(after.ticket().location().ref())
-                || !before.ticket().currentLabels().equals(after.ticket().currentLabels()))
-            return new WorkEvidence(requested, List.of(), "tracker_changed_during_read");
-        // A verified hint can explain an unknown label, but cannot complete a missing audit page.
-        if (!complete && hint != null) history.addFirst(hint);
-        return new WorkEvidence(after.ticket().location(), LabelReconciler.reconcile(
-                requested.ref(), after.ticket().currentLabels(), history, complete), null,
-                before.ticket().equals(after.ticket()) ? digest(after.ticket()) : null);
+            return new Audited(events, Audit.TOO_LONG, null);
+        } catch (RuntimeException unavailable) {
+            boolean hasAudit = source.capabilities().contains(WorkSource.Capability.LABEL_AUDIT);
+            return new Audited(events, hasAudit ? Audit.FAILED : Audit.NONE, WorkSourceException.retryAtOf(unavailable));
+        }
     }
 
     /** A changed body invalidates a resume preview without changing ordinary label reconciliation. */
@@ -189,12 +182,5 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
             text.append(value == null ? -1 : value.length()).append(':').append(value);
         }
         return dev.codespire.contract.work.WorkPreparation.digest(text.toString());
-=======
-            return new Audited(events, Audit.TOO_LONG, null);
-        } catch (RuntimeException unavailable) {
-            boolean hasAudit = source.capabilities().contains(WorkSource.Capability.LABEL_AUDIT);
-            return new Audited(events, hasAudit ? Audit.FAILED : Audit.NONE, WorkSourceException.retryAtOf(unavailable));
-        }
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
     }
 }

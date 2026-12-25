@@ -3645,7 +3645,28 @@ scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
 
-<<<<<<< HEAD
+## Request use of a tracker scan (2026-12-24, artyomsv/code-spire#638)
+
+Proven in CI against WireMock and PostgreSQL only. No deployment has run V179, and no account window was measured before or
+after. To close it, compare `forge_api_usage` of one bot account over comparable hours, and look at Work items after the first scan.
+
+- **`since` of the real forges.** That GitHub, GitLab and Jira list a ticket after a label change alone is taken from their
+  documents. Ten minutes of overlap is a choice, not a measurement. A forge that shows a change later than that is seen by the full pass,
+  up to six hours later; a webhook does not wait for either. The Jira query names a time in whole minutes and is
+  widened by twelve hours for the account's time zone; the `updated` time of each found issue, which has a zone, then decides.
+- **A ticket between two pages.** When a ticket is closed while a pass reads, the later ones move up by one, and one may be skipped. The next full pass reads it.
+- **A renamed label** is not known to change its tickets. It is seen at the next full pass.
+- **A source whose label audit always fails,** or with a ticket that can never be read, never gets a time, so each pass lists every ticket. It costs
+  more and loses nothing; the budget still bounds it.
+- **An item whose ticket is gone** after a failed read stopped it costs one request on every pass, and nothing ends that but a person who
+  retires the item. Going on by itself after a good read is proven for an item at verify; the other phases use the same transition.
+- **The low mark** uses the last reported count, up to about a minute old, and exists for GitHub only. GitLab and Jira have no
+  meter, so their scan stops at the budget or at a refusal. A real rate-limit answer of any of the three was not seen.
+- **The budget** (100 requests in five minutes for each source) is a constant. The scan stops at 95 (94 for Jira) and leaves the rest for the title checks. It is
+  asked before each ticket, so one ticket with a long label history, at most 22 requests, can pass both numbers. It is counted per source: several sources on one account add up.
+- **What still counts as a failure at a rate limit:** the dispatch of a build, a verify, a land read and a gate answer. A specification or a
+  plan, and the copy of a ticket as a task, wait. For a build the item then waits as `tracker_rate_limited` or is stopped, and the scan moves only the first on.
+
 ## Suspended work recovery (2026-12-23)
 
 **Live proof pending.** Use the [before-and-after recording template](factory/AUTONOMY.md#live-verification-of-continue-at-review).
@@ -3700,29 +3721,6 @@ new build starts on the configured base and a different branch, with a new pull 
 success. Check that a failed close blocks competing work. The close APIs have no expected-head
 condition. A push between the final inspection and the write can leave the old request closed at
 a different head. Verify that the restart stays blocked and the human commit remains on the branch.
-=======
-## Request use of a tracker scan (2026-12-24, artyomsv/code-spire#638)
-
-Proven in CI against WireMock and PostgreSQL only. No deployment has run V179, and no account window was measured before or
-after. To close it, compare `forge_api_usage` of one bot account over comparable hours, and look at Work items after the first scan.
-
-- **`since` of the real forges.** That GitHub, GitLab and Jira list a ticket after a label change alone is taken from their
-  documents. Ten minutes of overlap is a choice, not a measurement. A forge that shows a change later than that is seen by the full pass,
-  up to six hours later; a webhook does not wait for either. The Jira query names a time in whole minutes and is
-  widened by twelve hours for the account's time zone; the `updated` time of each found issue, which has a zone, then decides.
-- **A ticket between two pages.** When a ticket is closed while a pass reads, the later ones move up by one, and one may be skipped. The next full pass reads it.
-- **A renamed label** is not known to change its tickets. It is seen at the next full pass.
-- **A source whose label audit always fails,** or with a ticket that can never be read, never gets a time, so each pass lists every ticket. It costs
-  more and loses nothing; the budget still bounds it.
-- **An item whose ticket is gone** after a failed read stopped it costs one request on every pass, and nothing ends that but a person who
-  retires the item. Going on by itself after a good read is proven for an item at verify; the other phases use the same transition.
-- **The low mark** uses the last reported count, up to about a minute old, and exists for GitHub only. GitLab and Jira have no
-  meter, so their scan stops at the budget or at a refusal. A real rate-limit answer of any of the three was not seen.
-- **The budget** (100 requests in five minutes for each source) is a constant. The scan stops at 95 (94 for Jira) and leaves the rest for the title checks. It is
-  asked before each ticket, so one ticket with a long label history, at most 22 requests, can pass both numbers. It is counted per source: several sources on one account add up.
-- **What still counts as a failure at a rate limit:** the dispatch of a build, a verify, a land read and a gate answer. A specification or a
-  plan, and the copy of a ticket as a task, wait. For a build the item then waits as `tracker_rate_limited` or is stopped, and the scan moves only the first on.
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
 
 ## Work-item subscription prices
 

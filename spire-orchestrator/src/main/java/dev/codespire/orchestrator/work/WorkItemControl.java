@@ -52,7 +52,7 @@ public class WorkItemControl {
                 || !before.closure().digest().equals(after.closure().digest())
                 || !before.observation().source().version().equals(after.observation().source().version())
                 || before.observation().policy().revision() != after.observation().policy().revision()
-                || !before.observation().evidence().equals(after.observation().evidence())
+                || !before.observation().evidence().resumeFacts().equals(after.observation().evidence().resumeFacts())
                 || !before.observation().artifacts().equals(after.observation().artifacts()))
             return new WorkItemTransitions.Outcome(409, "resume_preview_changed", result.item());
         ResumeRequest confirmed = new ResumeRequest(request.choice(), request.expectedRevision(), after.preview().binding(), request.note());

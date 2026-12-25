@@ -95,19 +95,14 @@ public class WorkLandSweep {
             return;
         }
         Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
-<<<<<<< HEAD
         next = approval.recheck(effect, next, pr);
         if (next == null) { failed(effect, "land_read_failed"); return; }
-        if (next instanceof Next.Merge) merge(effect, item, target);
-        else if (next instanceof Next.Wait) waitForChecks(effect, pr);
-=======
         boolean blocked = next instanceof Next.Hand hand && BLOCKED.equals(hand.reason());
         if (effect.threads().unsettled() && (blocked || next instanceof Next.Merge)) answerThreads(effect, item);
         else if (blocked && effect.threads().justSettled(clock.now())) effects.recheck(effect, clock.now().plus(THREADS_RECHECK));
         else if (blocked) hand(effect, BLOCKED, target.detail(effect, pr, null));
         else if (next instanceof Next.Merge) merge(effect, item, target);
         else if (next instanceof Next.Wait) waitForChecks(effect, pr, target);
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
         else settle(effect, next, new Seen(pr, null));
     }
 

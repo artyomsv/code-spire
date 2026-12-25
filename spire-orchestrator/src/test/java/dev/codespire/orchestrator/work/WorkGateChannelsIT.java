@@ -235,7 +235,6 @@ class WorkGateChannelsIT extends WorkGateFixture {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         channels.activity(repository,event("approval","900123"),"TEST-too-late");assertEquals("suspended",store.load(itemId).workflowStatus());assertEquals(0,resolved());
     }
-<<<<<<< HEAD
     @Test void unsupportedLandResumeNeverRestartsAtIntake()throws Exception {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)).willReturn(okJson("{\"name\":\""+BRANCH+"\",\"commit\":{\"sha\":\""+HEAD+"\"}}")));
@@ -246,15 +245,6 @@ class WorkGateChannelsIT extends WorkGateFixture {
         assertEquals(version,store.history(itemId).size());
         assertEquals("suspended",store.load(itemId).workflowStatus());
     }
-    @Test void retiredItemNeverResumes()throws Exception {
-        landGate();control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
-        assertEquals("retired",store.load(itemId).workflowStatus());
-        assertEquals(409,control.resume(itemId,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(itemId).size(),"TEST-binding","TEST-retry")).status());
-        assertEquals(409,transitions.resume(itemId,store.history(itemId).size(),true).status());
-        assertEquals("retired",store.load(itemId).workflowStatus());
-    }
-=======
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
     @Test void resumeRequiresOperatorNote() throws Exception {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->control.resume(itemId,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(itemId).size(),"TEST-binding"," ")));

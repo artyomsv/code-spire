@@ -26,7 +26,7 @@ public class WorkResumePreview {
     @Inject WorkFixResume fixes;
     @Inject WorkItemTransitions transitions;
     @Inject WorkPhaseCapability capability;
-    @Inject WorkPreparationSweep preparation;
+    @Inject BuildSetupChecks checks;
     @Inject BuildDefaults defaults;
     @Inject ResumeTargets targets;
     @Inject WorkDeliveryStores stores;
@@ -57,8 +57,10 @@ public class WorkResumePreview {
         WorkStepAssembly.Retry retry = mode.fixesPullRequest() ? null : retry(checked);
         WorkFixResume.Evidence fix = "build".equals(item.phase()) && mode.fixesPullRequest()
                 ? fix(history, new WorkFixResume.Input(observed, target)) : null;
+        String buildFailure = checks.refusal(setup);
+        String draftFailure = buildFailure != null ? buildFailure : checks.draftRefusal(setup);
         ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(target, fix,
-                observed.artifacts(), retry, preparation.localRefusal(setup), capabilities(checked),
+                observed.artifacts(), retry, buildFailure, draftFailure, capabilities(checked),
                 refusals(history, observed), WorkReviewFixLifecycle.holdsPullRequest(facts) ? "readmission_review_fix_pending" : null,
                 publicationRefusal(history, closure), closure);
         ResumeOptions options = new ResumeOptions(checked, mode, evidence);
@@ -154,7 +156,7 @@ public class WorkResumePreview {
     private String binding(EventEnvelope event, Observation observed, Snapshot snapshot) {
         try {
             return WorkPreparation.digest(mapper.writeValueAsString(List.of("resume-v1", event.streamId(), event.eventId(),
-                    WorkItemTransitions.authority(observed.source()), observed.policy().revision(), observed.evidence(), snapshot)));
+                    WorkItemTransitions.authority(observed.source()), observed.policy().revision(), observed.evidence().resumeFacts(), snapshot)));
         } catch (JsonProcessingException failure) {
             throw new IllegalStateException("Cannot bind resume evidence", failure);
         }

@@ -51,11 +51,7 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
-<<<<<<< HEAD
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '167 migrations']),
-=======
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '174 migrations']),
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '177 migrations']),
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
@@ -114,11 +110,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-<<<<<<< HEAD
-      'Postgres schema `orchestrator`, migrations V1 to V167. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
-=======
-      'Postgres schema `orchestrator`, 174 migrations up to V182 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
+      'Postgres schema `orchestrator`, 177 migrations up to V185 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

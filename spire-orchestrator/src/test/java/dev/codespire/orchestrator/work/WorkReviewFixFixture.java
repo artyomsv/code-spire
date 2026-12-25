@@ -71,8 +71,7 @@ abstract class WorkReviewFixFixture extends WorkContinuedLandFixture {
         reviews.recordPosted(review,head,"TEST-summary", null);
         domain.on(completed);
     }
-<<<<<<< HEAD
-=======
+    @Override
     RunCommand.ExecuteWorkRun dispatchedFix() {
         int before=heldCommands.size();drainFix();
         if(heldCommands.size()==before)drainFix(); // The first pass may only have asked for the cancel of a stale /fix.
@@ -84,7 +83,6 @@ abstract class WorkReviewFixFixture extends WorkContinuedLandFixture {
         int before=heldCommands.size();drainFix();
         assertEquals(before,heldCommands.size(),"it would run beside a /fix that a worker may still start");
     }
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
     /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
     UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
         saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9)

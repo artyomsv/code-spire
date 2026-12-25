@@ -25,6 +25,18 @@ class WorkStartOverIT extends WorkStepsFixture {
                 preview.binding(), " TEST-new-ticket ");
     }
 
+    @Test void aDraftImageRefusalBlocksOnlyStartOver() throws Exception {
+        String id = building("three-runs", 296, 2);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        io.quarkus.test.junit.QuarkusMock.installMockForType(new BuildSetupChecks() {
+            @Override String refusal(BuildDefaults.Defaults setup) { return null; }
+            @Override String draftRefusal(BuildDefaults.Defaults setup) { return "model_disabled"; }
+        }, BuildSetupChecks.class);
+        var preview = previews.preview(id);
+        assertTrue(preview.choices().getLast().refusals().contains("model_disabled"));
+        assertFalse(preview.choices().get(1).refusals().contains("model_disabled"));
+    }
+
     @Test void redraftsFromEditedTicketAndFitsTheRemainingRun() throws Exception {
         String id = building("three-runs", 296, 2);
         String checkpoint = last().runId();

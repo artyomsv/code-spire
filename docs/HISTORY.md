@@ -5170,7 +5170,7 @@ and waits for a mandatory decision on the configured base. Start over can instea
 drafts and approvals and write a new specification and plan from the current ticket. Drafting uses
 no build runs. The new plan must fit the remaining budget.
 
-V166 records the restart choice, operator, encrypted note, old pull request, branches, observed head
+V184 records the restart choice, operator, encrypted note, old pull request, branches, observed head
 and closure outcome. A suspended generated item at review or land can now restart after confirmed
 closure. Recovery reads that same pull request. It never sends a second close or deletes a branch.
 
@@ -5180,9 +5180,9 @@ three choices at review, a delivered fix build and land, each with the original 
 human push. Four cases preserve the suspension because a fix holds the pull request.
 The [live review check](factory/AUTONOMY.md#live-verification-of-continue-at-review) remains pending.
 
-### Draining restart requests after V166
+### Draining restart requests after V184
 
-On V166 or later, stop submitting restart commands and run this additional check alongside the
+On V184 or later, stop submitting restart commands and run this additional check alongside the
 v0.4.0 drain query. Earlier schemas have no closure table. Wait for active requests to return.
 A crash can leave a sending row. Check the original pull request and reconcile in **Recheck and
 resume** before the upgrade. Uncertain and closed rows wait for an administrator and survive

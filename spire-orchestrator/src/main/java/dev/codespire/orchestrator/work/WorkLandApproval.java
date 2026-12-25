@@ -80,41 +80,28 @@ public class WorkLandApproval {
     private String claimed(Effect effect, WorkItemTransitions.Observation observed, Claim claim) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
-<<<<<<< HEAD
-                if (!transitions.current(c, observed)) return AUTHORITY_CHANGED;
-                WorkItemTransitions.lockItem(c, effect.item());
-                List<EventEnvelope> history = store.history(effect.item());
-                WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-                if (!WorkLandSweep.atAttempt(item, effect)) return WorkLandSweep.WORK_ITEM_CHANGED;
-                if (!stands(history, effect, observed)) return WorkLandSweep.LAND_POLICY_CHANGED;
-                if (WorkContinuedLand.continued(history) && (!WorkLandReads.owned(item, observed.source())
-                        || !reads.reviewed(c, item) || WorkReadmission.mergeUnconfirmed(c, item)
-                        || WorkLandReads.pendingMerge(c, item)))
-                    return WorkLandSweep.LAND_POLICY_CHANGED;
-                return WorkLandEffects.claimMerge(c, effect, method) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
-=======
                 String refused = refusal(c, effect, observed);
                 if (refused != null) return refused;
                 return claim.on(c) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-<<<<<<< HEAD
-    /** The selection, the policy revision and the source the land attempt started under, with an explicit approval of this exact head. */
-=======
     private String refusal(Connection c, Effect effect, WorkItemTransitions.Observation observed) throws SQLException {
         if (!transitions.current(c, observed)) return AUTHORITY_CHANGED;
         WorkItemTransitions.lockItem(c, effect.item());
         List<EventEnvelope> history = store.history(effect.item());
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (!WorkLandSweep.atAttempt(item, effect)) return WorkLandSweep.WORK_ITEM_CHANGED;
-        return stands(history, effect, observed) ? null : WorkLandSweep.LAND_POLICY_CHANGED;
+        if (!stands(history, effect, observed)) return WorkLandSweep.LAND_POLICY_CHANGED;
+        if (WorkContinuedLand.continued(history) && (!WorkLandReads.owned(item, observed.source())
+                || !reads.reviewed(c, item) || WorkReadmission.mergeUnconfirmed(c, item)
+                || WorkLandReads.pendingMerge(c, item)))
+            return WorkLandSweep.LAND_POLICY_CHANGED;
+        return null;
     }
 
-    /** The selection, the policy revision and the source the land attempt started under, with land still {@code approve}. */
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
+    /** The selection, the policy revision and the source the land attempt started under, with an explicit approval of this exact head. */
     private boolean stands(List<EventEnvelope> history, Effect effect, WorkItemTransitions.Observation observed) {
         if (!observed.source().enabled()) return false;
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();

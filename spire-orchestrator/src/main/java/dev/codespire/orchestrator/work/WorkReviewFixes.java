@@ -159,13 +159,8 @@ public class WorkReviewFixes {
     }
 
     /**
-<<<<<<< HEAD
      * The fix in progress, in the shape the run dispatcher, the run assembly and delivery read a land fix in: it clones the
      * item branch at the reviewed head or the resumed lease. Preview repeats this read under lock before admission.
-=======
-     * The fix in progress, in the shape that a land fix is read in: it clones the item branch at the reviewed head, pushes to
-     * that branch expecting the reviewed head, and opens no pull request. Caller holds the item lock.
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
      */
     Optional<WorkLandFixes.Fix> current(Connection c, List<EventEnvelope> history) throws SQLException {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);

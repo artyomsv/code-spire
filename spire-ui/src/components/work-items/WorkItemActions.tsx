@@ -112,15 +112,9 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const landHint = stoppable && !landNote.trim() ? (stoppableAtLand
     ? `Write a land note to unlock ${handedAtLand ? 'Retry land and Stop land' : 'Stop land'}.` : 'Write a stop note to unlock Stop.') : null;
   return <div className="work-actions">
-<<<<<<< HEAD
     {dialog && canResume && item.workflowStatus === 'suspended' &&
       <ResumeDialog id={item.id} revision={item.revision} started={started} cancel={() => setDialog(false)}
         done={number => { if (active.current) { setDialog(false); changed(undefined, number); } }} />}
-=======
-    {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Look at what the person did first, then write why work may continue; recorded with the resume.">
-      <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
-    {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
     {stoppableAtLand && <SettingField label="Land note" scope="work item" hint="Required. Why land may be tried again, or why it stops here; recorded with the item. Stop leaves the pull request open, and re-admitting afterwards builds the work again.">
       <textarea aria-label="Land note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
     {stoppableReviewFix && !stoppableAtLand && <SettingField label="Stop note" scope="work item" hint="Required. Why the item stops here; recorded with the item. Stop leaves the pull request open as it is.">

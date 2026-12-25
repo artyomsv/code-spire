@@ -1621,13 +1621,6 @@ public class ReviewProjection {
         }
     }
 
-<<<<<<< HEAD
-    /** Keep the retry attempt. A paid rerun separates claims and charges by round and fresh token (V121). */
-    public void markRerunStarted(String reviewId, int round) { markRerunStarted(reviewId, round, null); }
-
-    /** A factory resume supplies a freshly verified branch tip, which may precede its push webhook. */
-    public void markRerunStarted(String reviewId, int round, String head) {
-=======
     /**
      * Reset the row to an in-progress state for a manual re-run of {@code round}, clearing any prior terminal error;
      * once per round, never over a header this or a later round wrote (V121).
@@ -1637,17 +1630,14 @@ public class ReviewProjection {
      * claims, so its charges COLLAPSE; a re-run clears them, so its charges SEPARATE, by the run number of
      * {@link dev.codespire.orchestrator.llm.ReviewRuns}.
      */
-    public void markRerunStarted(String reviewId, int round) {
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
+    public void markRerunStarted(String reviewId, int round) { markRerunStarted(reviewId, round, null); }
+
+    /** A factory resume supplies a freshly verified branch tip, which may precede its push webhook. */
+    public void markRerunStarted(String reviewId, int round, String head) {
         // A fresh run_token, so the worker's look-first does not take the earlier run's review (spire-test PR 55).
         update("""
-<<<<<<< HEAD
-                UPDATE review_status SET status = 'reviewing', stage = ?, error_detail = NULL,
-                       commit_sha = COALESCE(?, commit_sha), note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
-=======
                 UPDATE review_status SET status = 'reviewing', stage = ?, attempt = 1, error_detail = NULL,
-                       note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
+                       commit_sha = COALESCE(?, commit_sha), note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
                 WHERE review_id = ? AND COALESCE(run_round, 0) < ?
                 """.formatted(NEW_RUN_TOKEN), ps -> {
             ps.setInt(1, STAGE_DIFF);

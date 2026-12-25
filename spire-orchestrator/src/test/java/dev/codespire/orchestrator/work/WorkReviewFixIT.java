@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
 class WorkReviewFixIT extends WorkReviewFixFixture {
-<<<<<<< HEAD
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
@@ -52,8 +51,6 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(3, store.load(id).progress().runs());
     }
 
-=======
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
     /**
      * Two blocking rounds, then a review with only a lesser finding open: each round is one batch from the head its review
      * held, pushed to the same branch with that head as the lease, and the loop ends at the land gate on the last head.

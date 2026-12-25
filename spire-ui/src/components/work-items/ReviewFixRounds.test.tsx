@@ -142,12 +142,8 @@ it.each([
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
   const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent(message);
-<<<<<<< HEAD
-  expect(rounds).not.toHaveTextContent(/finding|maxRunsPerItem/);
-=======
   if (reason === 'review_fix_checks_left') expect(rounds).toHaveTextContent('Recheck and resume');
-  expect(rounds).not.toHaveTextContent(/finding/);
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
+  expect(rounds).not.toHaveTextContent(/finding|maxRunsPerItem/);
   if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
 });
 

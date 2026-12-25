@@ -384,15 +384,11 @@ public class WorkItemTransitions {
 
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
         String id = gateItem(command.gateId());
-<<<<<<< HEAD
+        // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
+        if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, require(id));
         WorkItemEvent reference = require(id);
         Observation observed = observe(reference);
         var evidence = answers.evidence(command, reference, observed);
-=======
-        // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
-        if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, require(id));
-        Observation observed = observe(require(id));
->>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
         if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
             return new Outcome(503, "authority_changed_during_read", require(id));
         return QuarkusTransaction.requiringNew().call(() -> {
