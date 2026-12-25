@@ -396,6 +396,8 @@ at least one passing forge check because the earlier build verified a different 
 checks to pass and clear any blocking findings. Even under automatic policy, approve the new land
 decision on the dashboard or use its exact tracker command. Earlier answers and pull request reviews
 cannot approve it. If the head moves again, approval or merge will fail. Recheck the latest head.
+If the factory hands land back to you, **Retry land** opens another decision on the same head,
+including under automatic policy. A change to either branch blocks a repair under the old approval.
 
 For an interrupted review or land fix, check the current pull request head and the original repair
 targets. Continue spends one run and keeps the same generation, repair history and completed steps.
@@ -404,11 +406,17 @@ worker, so its unpublished checkpoint cannot be reused. Verification runs again.
 only while the branch still points to the displayed head. The same pull request then returns to review.
 Wait for any competing repair to finish before refreshing the preview.
 
+If the fix was already published on the same pull request and review was interrupted, **Continue**
+requests fresh review without a new build. Both restarts remain unavailable during that review.
+The preview shows the prepared target branch. If it differs from the forge target, check the
+pull request before retrying.
+
 For a build before publication, check the step number and the starting commit. The first step and a step following
 only empty builds can start from the prepared base. A later step needs the parked bundle from its
 predecessor, or its own checkpoint after a failed verification. A changed base or missing required
 bundle blocks continuation. Check the prepared branch and the listed run. The worker checks that
-it can read the bundle before starting. The interrupted attempt stays revoked.
+it can read the bundle before starting. A verified step keeps its checkpoint while the factory
+records its summary. The next build waits for that summary. The interrupted attempt stays revoked.
 
 Allow one run for the retry and one for each later step. For example, retrying step two of four
 requires at least three runs. Continue keeps the generation, approvals and completed steps.

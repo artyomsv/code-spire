@@ -3135,7 +3135,9 @@ base, pull request and remaining runs with a suspended delivered item and verify
 leave its history and runs unchanged. Continue at delivered review is unverified. A person with dashboard
 and forge access must record generation, pull request, head, reviewer request and build count before
 and after Continue. Confirm a fresh review at the current head on the same generation and pull request
-with no new build. Keep this entry until that evidence is recorded.
+with no new build. Repeat after a published fix and on a forge without land support. Recovery after
+a missed checks registration or failed reviewer notification and Retry land under automatic policy
+also await live verification. Keep this entry until that evidence is recorded.
 
 Pre-publication build recovery also needs live proof. Suspend during step two after a verified change
 in step one. Record the prepared base, parked run and commit, cursor, generation and runs spent.
