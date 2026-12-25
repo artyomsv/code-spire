@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
@@ -198,7 +198,9 @@ class TwoWorkersJourneyOnKindIT extends BuildStoreKindCase {
         Worker(KubernetesRunRuntime own) {
             runtime = (PublicationRuntime) Proxy.newProxyInstance(Worker.class.getClassLoader(),
                     new Class<?>[] {PublicationRuntime.class}, (proxy, method, arguments) -> answer(own, method, arguments));
-            ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+            // As the application's own: a stored unit may have a property that its record does not take back.
+            ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
+                    .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
             stores = new StoresByHand(new StoresByHand.Tables(tables.source(), mapper, fixture.encryption), runtime,
                     new HeldBuildUsers());
             wireTheBuilds();

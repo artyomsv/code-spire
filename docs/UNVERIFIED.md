@@ -52,7 +52,7 @@ commands there: no broker and no orchestrator. `ClusterSelfCheckIT` runs two sta
 - **A publication that is stuck delays the next one.** One recovery pass ends the publications of dead workers one after the other, and the next pass waits for it. Builds of dead workers are reported before that, but not those that die meanwhile.
 - **More than 20 open builds.** A pass reads the 20 oldest, and the builds that work in living workers are in that list. A dead one behind them waits until one of them ends.
 - **A drained worker and a living one get the same permit.** When the drained one is first, it gives the permit back, and the delivery begins about a minute later. No permit is lost by it.
-- **A permit with no worker to answer it.** When the drained worker is killed before it gives the permit back, or no worker is up, the item stops with `publication_permit_expired`, as before.
+- **A permit with no worker to answer it.** When the drained worker is killed before it gives the permit back, or no worker is up when the next permit is sent, the item stops with `publication_permit_expired`, as before.
 - **A worker that is frozen and not dead,** or cut off from the broker only.
 - **A takeover on Docker, and one of a build that is in a build store.**
 - **Settings in a Secret or ConfigMap of `runWorker.extraEnvFrom`.** The render cannot read them, so another number of partitions there is not refused.
