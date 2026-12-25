@@ -98,7 +98,7 @@ abstract class StoredBuildCase extends WorkItemRunFixture {
     RunCommand.ExecuteWorkRun onlyInTheStore(String suffix) throws Exception {
         RunCommand.ExecuteWorkRun command = command(suffix);
         execute(command.withStore(storeFor(command.runId())));
-        assertEquals(HeldIn.store(storeId), readyOf(command).heldIn(), "the store has it: " + readyOf(command).heldIn());
+        assertEquals(HeldIn.store(storeId).at("docker"), readyOf(command).heldIn(), "the store has it: " + readyOf(command).heldIn());
         assertFalse(resources(command).isEmpty(), "over http the disk stays until nobody can write the object any more");
         long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
         while (!resources(command).isEmpty()) {

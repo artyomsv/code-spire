@@ -23,6 +23,42 @@ class HostPlaceTest {
     }
 
     @Test
+    void aBuildOnADiskIsReadByItsHostOnly() {
+        assertTrue(HostPlace.admits("test:TEST-a", "test:TEST-a"));
+        assertFalse(HostPlace.admits("test:TEST-a", "test:TEST-b"));
+        assertFalse(HostPlace.admits("test:TEST-a", "other:TEST-a"));
+    }
+
+    @Test
+    void aBuildOfTheWholeArmIsReadByEachOfItsHosts() {
+        String place = HostPlace.anyOf("TEST");
+
+        assertTrue(HostPlace.isValid(place));
+        assertTrue(HostPlace.admits(place, "test:TEST-a") && HostPlace.admits(place, "test:TEST-b"));
+        assertFalse(HostPlace.admits(place, "tester:TEST-a"));
+        assertFalse(HostPlace.admits(place, "other:TEST-a"));
+    }
+
+    @Test
+    void whatNobodySaidRefusesNothing() {
+        assertTrue(HostPlace.admits(null, "test:TEST-a"));
+        assertTrue(HostPlace.admits("test:TEST-a", null));
+    }
+
+    @Test
+    void aNameThatIsAPrefixIsAnotherHost() {
+        assertFalse(HostPlace.admits("test:TEST-a", "test:TEST-ab"));
+        assertFalse(HostPlace.admits("test:TEST-a", "test:TEST-a:b"));
+    }
+
+    @Test
+    void anArmAloneNamesNoHost() {
+        assertTrue(HostPlace.isHost("test:TEST-a"));
+        assertFalse(HostPlace.isHost("test"));
+        assertFalse(HostPlace.isHost(null));
+    }
+
+    @Test
     void aNameWithOtherSignsIsNotValid() {
         for (String id : List.of("", " ", "a b", "-a", "a'b", "a\nb", "a/b", "a".repeat(129))) {
             assertFalse(HostPlace.isValid(HostPlace.host("TEST", id)), id);

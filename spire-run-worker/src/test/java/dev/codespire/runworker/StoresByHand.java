@@ -80,6 +80,7 @@ final class StoresByHand {
         builds.declined = declined;
         builds.places = places;
         builds.guests = guests;
+        builds.host = runs.host;
         checks.store = verifies;
         checks.runs = runs;
         checks.users = users;

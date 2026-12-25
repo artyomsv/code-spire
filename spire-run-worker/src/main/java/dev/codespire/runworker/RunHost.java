@@ -69,6 +69,12 @@ public class RunHost {
         return id;
     }
 
+    /** Which hosts can read a finished build of this one, as the orchestrator is told it. */
+    String placeOf(boolean isStored) {
+        String arm = armOfDropped();
+        return isStored && arm != null ? HostPlace.anyOf(arm) : id();
+    }
+
     boolean takesBuilds() {
         return buildLane.isOn();
     }

@@ -23,9 +23,11 @@ import java.util.List;
  *                   stop too
  * @param stopped    true only in the last status of a worker that stops. A draining one says 0 slots as well, and
  *                   finishes what it holds
+ * @param host       the host on which it makes its run units ({@link dev.codespire.contract.store.HostPlace}). Null from an
+ *                   older worker, which then counts as one that can read every build
  */
 public record RunWorkerStatus(String workerId, String arm, Integer buildSlots, long sequence, Instant at,
-                              List<Integer> partitions, List<String> holds, Boolean stopped) {
+                              List<Integer> partitions, List<String> holds, Boolean stopped, String host) {
 
     public RunWorkerStatus {
         partitions = partitions == null ? null : List.copyOf(partitions);
@@ -35,5 +37,11 @@ public record RunWorkerStatus(String workerId, String arm, Integer buildSlots, l
     /** What a worker of an older version says. */
     public RunWorkerStatus(String workerId, String arm, Integer buildSlots, long sequence, Instant at) {
         this(workerId, arm, buildSlots, sequence, at, null, null, null);
+    }
+
+    /** What a worker says that does not name its host yet. */
+    public RunWorkerStatus(String workerId, String arm, Integer buildSlots, long sequence, Instant at,
+                           List<Integer> partitions, List<String> holds, Boolean stopped) {
+        this(workerId, arm, buildSlots, sequence, at, partitions, holds, stopped, null);
     }
 }

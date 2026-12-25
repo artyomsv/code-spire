@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.store.HeldIn;
 import io.quarkus.test.junit.QuarkusTest;
 import org.junit.jupiter.api.Test;
 
@@ -50,7 +51,7 @@ class StoredBuildDeliveryIT extends StoredBuildCase {
         execute(next.withStartStore(storeFor(next.runId())));
 
         assertNull(store.find(next.runId()).orElseThrow().terminal());
-        assertNull(readyOf(next).heldIn(), "it asked for no store of its own");
+        assertEquals(HeldIn.disk(null).at(TwoHostsCase.HOST_A), readyOf(next).heldIn(), "it asked for no store of its own");
         control.onControl(verifiedTestPermit(next, readyOf(next)));
         assertEquals("2", origin.contentOf(next.execution().branch(), "TEST-build-count"));
     }

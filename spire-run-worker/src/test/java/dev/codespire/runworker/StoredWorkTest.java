@@ -177,12 +177,13 @@ class StoredWorkTest {
     @Test
     void aReadyNamesTheStoreOnlyWhenTheStoreConfirmedIt() {
         base.execute();
-        assertNull(assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast()).heldIn());
+        assertEquals(HeldIn.disk(null).at(base.worker.host.id()),
+                assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast()).heldIn());
 
         base.builds.isConfirmed = true;
         base.execute();
 
-        assertEquals(HeldIn.store(FakeStoredBuilds.STORE),
+        assertEquals(HeldIn.store(FakeStoredBuilds.STORE).at(base.worker.host.placeOf(true)),
                 assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast()).heldIn());
     }
 

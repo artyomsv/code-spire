@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.RunWorkerStatus;
+import dev.codespire.contract.store.HostPlace;
 import dev.codespire.secrets.WithoutText;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -36,7 +37,8 @@ public class RunWorkerStatusConsumer {
     /** A broken status is dropped: the first row closes the gate, and it would do so for a worker that never reports. */
     void keep(RunWorkerStatus status) {
         if (status == null || isBlank(status.workerId()) || isBlank(status.arm())
-                || status.buildSlots() == null || status.buildSlots() < 0 || status.sequence() < 1 || namesABrokenPartition(status)) {
+                || status.buildSlots() == null || status.buildSlots() < 0 || status.sequence() < 1 || namesABrokenPartition(status)
+                || namesABrokenHost(status)) {
             return;
         }
         try {
@@ -52,6 +54,11 @@ public class RunWorkerStatusConsumer {
     private static boolean namesABrokenPartition(RunWorkerStatus status) {
         return status.partitions() != null
                 && status.partitions().stream().anyMatch(partition -> partition < 0 || partition > HIGHEST_PARTITION);
+    }
+
+    /** Such a worker would read no build of its own host, and no build without a host may go to it either. */
+    private static boolean namesABrokenHost(RunWorkerStatus status) {
+        return status.host() != null && !HostPlace.isHost(status.host());
     }
 
     private static boolean isBlank(String value) {

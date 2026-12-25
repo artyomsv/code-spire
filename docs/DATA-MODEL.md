@@ -433,6 +433,10 @@ database's time when the worker's last `RunWorkerStatus` was stored. An empty ta
 and then nothing waits for a slot. Rows not seen for 24 hours are deleted when another status is stored, so the table never
 becomes empty by itself.
 
+V184 adds `host` to it: the host that the worker names, `<arm>:<name>`, null from an older worker. It also adds to `work_run_effect` the build that
+this one starts from, `start_run_id`, and `start_known`. The queue writes them before it looks at its rows (`WorkStarts`). Known and null: the build
+starts from the base or from the branch of its pull request. The claim makes the same choice again and decides.
+
 V183 adds to it `partitions` (of `cs.run-commands`; null from an older worker, empty when it reads none) and `is_stopped` (it said its last
 word; a worker in a drain did not). `run_worker_hold` has one row for each id that a worker listed: `worker_id`, `hold_id` (a run, or the attempt of a
 check), `is_held`, and `seen_at` (when it was listed last, or when it left the list). A row stays after the id left, for 24 hours and for as long as its run or check is open, because a run that left its worker

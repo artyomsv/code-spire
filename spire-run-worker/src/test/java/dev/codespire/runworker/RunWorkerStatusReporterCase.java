@@ -48,6 +48,7 @@ abstract class RunWorkerStatusReporterCase {
         reporter.slots.setting = "3";
         reporter.slots.buildLane = reporter.buildLane;
         reporter.runtimeName = Optional.of(runtime);
+        reporter.host = TestHosts.of(new HeldBuildArm(new ArrayList<>(), new ArrayList<>()), TestHosts.APPLICATION);
         reporter.statuses = broker();
         return reporter;
     }

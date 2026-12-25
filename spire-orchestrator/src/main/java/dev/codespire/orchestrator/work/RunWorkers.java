@@ -59,11 +59,12 @@ public class RunWorkers {
 
     private static boolean isNewer(Connection c, RunWorkerStatus status) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO run_worker (worker_id, arm, build_slots, sequence, seen_at, partitions, is_stopped)
-                VALUES (?, ?, ?, ?, now(), ?, ?)
+                INSERT INTO run_worker (worker_id, arm, build_slots, sequence, seen_at, partitions, is_stopped, host)
+                VALUES (?, ?, ?, ?, now(), ?, ?, ?)
                 ON CONFLICT (worker_id) DO UPDATE
                    SET arm = EXCLUDED.arm, build_slots = EXCLUDED.build_slots, sequence = EXCLUDED.sequence,
-                       seen_at = EXCLUDED.seen_at, partitions = EXCLUDED.partitions, is_stopped = EXCLUDED.is_stopped
+                       seen_at = EXCLUDED.seen_at, partitions = EXCLUDED.partitions, is_stopped = EXCLUDED.is_stopped,
+                       host = EXCLUDED.host
                  WHERE run_worker.sequence < EXCLUDED.sequence
                 """)) {
             ps.setString(1, status.workerId());
@@ -72,6 +73,7 @@ public class RunWorkers {
             ps.setLong(4, status.sequence());
             ps.setArray(5, status.partitions() == null ? null : c.createArrayOf("integer", status.partitions().toArray()));
             ps.setBoolean(6, Boolean.TRUE.equals(status.stopped()));
+            ps.setString(7, status.host());
             return ps.executeUpdate() > 0;
         }
     }

@@ -74,6 +74,7 @@ final class HeldBuildFixture {
         checks.reporter = checkReporter();
         builds.store = runs;
         builds.runtime = runtime;
+        builds.host = TestHosts.of(runtime, TestHosts.APPLICATION);
         builds.successors = checks.successors;
         builds.registry = checks.registry;
         builds.failures = checks.failures;

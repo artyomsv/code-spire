@@ -79,6 +79,9 @@ public class RunWorkerStatusReporter {
     @Inject
     WorkPartitions partitions;
 
+    @Inject
+    RunHost host;
+
     /** A test moves it. */
     LongSupplier nanoTime = System::nanoTime;
 
@@ -132,7 +135,7 @@ public class RunWorkerStatusReporter {
             // A worker that takes nothing new reads nothing, whatever the broker still says.
             List<Integer> read = isStopping || hand.isDraining() ? List.of() : partitions.now();
             RunWorkerStatus status = new RunWorkerStatus(leases.ownerId(), arm, buildSlots, ++sequence, Instant.now(),
-                    read, laneWork.ids(), isStopping);
+                    read, laneWork.ids(), isStopping, host.id());
             return statuses.send(Record.of(status.workerId(), status)).toCompletableFuture();
         } catch (RuntimeException refused) {
             return CompletableFuture.failedFuture(refused);

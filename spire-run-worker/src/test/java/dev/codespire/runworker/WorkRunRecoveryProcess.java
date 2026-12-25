@@ -107,7 +107,7 @@ public final class WorkRunRecoveryProcess {
         publications.dataSource=stores.source();publications.store=stores.runs();publications.leases=stores.leases();publications.users=users;publications.host=users.host;
         WorkRunWorker worker=new WorkRunWorker();worker.hand=new WorkInHand();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.places=new PublicationPlaces();worker.places.dataSource=stores.source();worker.places.host=users.host;worker.guests=new GuestRows();worker.guests.dataSource=stores.source();worker.guests.staleAfterSeconds=60;worker.guests.host=users.host;worker.users=users;worker.publications=publications;
         worker.store=stores.runs();worker.claims=stores.claims();worker.leases=stores.leases();
-        worker.registry=users.registry;worker.runtime=runtime;worker.staleAfterSeconds=60;
+        worker.registry=users.registry;worker.runtime=runtime;worker.host=users.host;worker.staleAfterSeconds=60;
         worker.transcript=new RunTranscript(){@Override public void emit(RunEventRecord event,java.util.function.BiConsumer<Void,Throwable> done){done.accept(null,null);}};
         return worker;
     }

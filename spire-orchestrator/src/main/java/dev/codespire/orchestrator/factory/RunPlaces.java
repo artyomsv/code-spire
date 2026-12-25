@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
+import dev.codespire.contract.store.HostPlace;
 import dev.codespire.orchestrator.factory.FactoryRunProjection.RunPublication;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -23,7 +24,10 @@ final class RunPlaces {
     /** Of a plan step that committed nothing: there is no build to keep. */
     private static final String NOWHERE = "NONE";
 
-    /** Once: a redelivered result changes nothing. */
+    /**
+     * Once: a redelivered result changes nothing. A name that no host can have is not kept, because no worker could ever read
+     * a build that is there.
+     */
     static void record(DataSource dataSource, RunResult.RunWorkReady ready) {
         HeldIn place = ready.heldIn();
         if (place == null && !ready.empty()) {
@@ -35,7 +39,7 @@ final class RunPlaces {
                         + " WHERE run_id = ? AND held_in IS NULL")) {
             ps.setString(1, isKept ? place.kind().name() : NOWHERE);
             ps.setString(2, isKept && place.storeId() != null ? place.storeId().toString() : null);
-            ps.setString(3, isKept ? place.host() : null);
+            ps.setString(3, isKept && HostPlace.isValid(place.host()) ? place.host() : null);
             ps.setString(4, isKept ? place.why() : null);
             ps.setString(5, ready.runId());
             ps.executeUpdate();

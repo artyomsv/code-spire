@@ -35,6 +35,7 @@ public class WorkRunWorker {
     @Inject PublicationPlaces places;
     @Inject GuestRows guests;
     @Inject HeartbeatLiveness liveness;
+    @Inject RunHost host;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
