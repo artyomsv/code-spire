@@ -497,6 +497,10 @@ spire:
   # send when the agent never started. A run that ends gives its slot back at once; this is for one that never says so.
   # Keep it above the longest run (SPIRE_FACTORY_WALL_CLOCK_SECONDS) plus an image pull. Not under factory, as above.
   factory-slot-hold-limit: ${SPIRE_FACTORY_SLOT_HOLD_LIMIT:90m}
+  # How long a check or a build waits for the host that has the build it needs, while that host takes no work and another one
+  # does (WorkHostWait). After it a check ends as could not run, a later plan step asks a person, and a retry starts from the
+  # base. A delivery waits without a limit. Not under factory, as above.
+  factory-host-wait: ${SPIRE_FACTORY_HOST_WAIT:60m}
   # Agent images with a toolchain added, listed by name beside each harness's own one (ToolchainImages): entries
   # harness/name=image, separated by commas. A repository's build setup picks a name; its builds and their checks run in
   # that image. Empty offers none. Each must hold the harness and its entrypoint. Not under factory, as above.

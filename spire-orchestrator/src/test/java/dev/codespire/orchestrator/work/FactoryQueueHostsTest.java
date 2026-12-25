@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -90,6 +91,7 @@ class FactoryQueueHostsTest {
             @Override List<UUID> checksWithoutCommands() { return List.of(); }
         };
         queue.starts = new WorkStarts() { @Override void fill() { } };
+        queue.hostWait = new WorkHostWait() { @Override void pass(FactoryQueueView.Found found) { } };
         queue.view = new FactoryQueueView() { @Override public Found find() { return FactoryQueueHostsTest.this.now(); } };
         queue.checks = new WorkVerifyDispatcher() {
             @Override public boolean dispatch(FactoryTurn turn) { return send(turn); }
@@ -119,6 +121,47 @@ class FactoryQueueHostsTest {
 
         assertEquals(List.of(next), tried, "nobody asks the tracker and the forge for " + waiting);
         assertEquals(List.of("2 to TEST-2"), sent);
+    }
+
+    private static FactoryQueueView.Place place(int position, int waiting, String reason) {
+        return new FactoryQueueView.Place(position, waiting, reason);
+    }
+
+    /** Only a row that goes takes a slot from the rows behind it, so the line on the screen says what the pass does. */
+    @Test
+    void theLineShowsThatOnlyTheRowWithoutRoomWaits() {
+        aIsFullAndBIsFree();
+        waits(Kind.CONTINUATION, A, 9);
+        waits(Kind.FIRST_BUILD, null, 5);
+
+        assertEquals(Map.of("TEST-item-1", place(1, 2, "waiting_for_slot")), now().shown().places());
+
+        waits(Kind.FIRST_BUILD, null, 1);
+        assertEquals(Map.of("TEST-item-1", place(1, 3, "waiting_for_slot"), "TEST-item-3", place(3, 3, "waiting_for_slot")),
+                now().shown().places(), "host B has one slot");
+    }
+
+    /** Two slots are free, one on each host. */
+    @Test
+    void theLineCountsTheRowsOfEachHost() {
+        workers = List.of(worker("TEST-1", A, 1, 0), worker("TEST-2", B, 1, 1));
+        waits(Kind.CONTINUATION, A, 9);
+        waits(Kind.CONTINUATION, A, 5);
+
+        assertEquals(Map.of("TEST-item-2", place(2, 2, "waiting_for_slot")), now().shown().places());
+    }
+
+    @Test
+    void theLineSaysThatTheHostIsAwayAndNotFull() {
+        workers = List.of(worker("TEST-1", A, 0, 0), worker("TEST-2", B, 1, 1));
+        waits(Kind.CONTINUATION, A, 9);
+        waits(Kind.FIRST_BUILD, null, 1);
+
+        assertEquals(Map.of("TEST-item-1", place(1, 2, "held_on_another_host")), now().shown().places());
+
+        workers = List.of(worker("TEST-1", A, 0, 0), worker("TEST-2", B, 0, 1));
+        assertEquals(Map.of("TEST-item-1", place(1, 2, "no_run_worker"), "TEST-item-2", place(2, 2, "no_run_worker")),
+                now().shown().places(), "no host takes work, so the host is not the reason");
     }
 
     /** A new check of B goes, and the check of A, which cannot, is refused or answered when it is stale. */

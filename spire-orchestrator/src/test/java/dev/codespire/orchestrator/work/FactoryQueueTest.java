@@ -95,6 +95,7 @@ class FactoryQueueTest {
             @Override List<UUID> checksWithoutCommands() { return withoutCommands; }
         };
         queue.starts = new WorkStarts() { @Override void fill() { } };
+        queue.hostWait = new WorkHostWait() { @Override void pass(FactoryQueueView.Found found) { } };
         queue.view = new FactoryQueueView() {
             @Override public Found find() { return new Found(new FactorySlots.Usage(true, capacity, 0, Map.of(), NOW), pending); }
         };

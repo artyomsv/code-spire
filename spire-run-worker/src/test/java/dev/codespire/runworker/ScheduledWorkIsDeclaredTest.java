@@ -55,6 +55,16 @@ class ScheduledWorkIsDeclaredTest {
         assertEquals(Scheduled.ConcurrentExecution.SKIP, scheduled.concurrentExecution());
     }
 
+    /** Without it no permit goes out for the builds of a host that got a new name. */
+    @Test
+    void theBuildsOfAnotherNameAreLookedForOnATimer() {
+        Scheduled scheduled = annotationOn(HeldUnderAnotherName.class, "sweep");
+
+        assertNotNull(scheduled);
+        assertEquals("${spire.run.held-retention-sweep}", scheduled.every());
+        assertEquals(Scheduled.ConcurrentExecution.SKIP, scheduled.concurrentExecution());
+    }
+
     /** Without it nobody sees that a drain is asked for, and every deploy ends the runs. */
     @Test
     void theDrainIsLookedForEverySecond() {

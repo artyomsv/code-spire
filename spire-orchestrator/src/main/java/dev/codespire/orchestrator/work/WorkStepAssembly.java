@@ -114,9 +114,10 @@ public class WorkStepAssembly {
     Optional<Start> start(Connection c, WorkItemEvent item) throws SQLException {
         WorkSteps steps = item.steps();
         Optional<WorkVerifyHistory.Previous> mine = verifyHistory.lastNotPassedAtCurrentStep(c, item);
-        String failure = mine.map(previous -> WorkVerifyHistory.promptSection(previous.verification())).orElse("");
+        boolean isMineReadable = mine.isPresent() && verifyHistory.canStartFrom(c, mine.orElseThrow());
+        String failure = mine.map(previous -> WorkVerifyHistory.promptSection(previous.verification(), isMineReadable)).orElse("");
         Optional<WorkSteps.StepResult> chain = steps.chainRun();
-        if (mine.isPresent() && WorkVerifyHistory.checkpointReadable(mine.orElseThrow().verification()) && !steps.lost().contains(mine.orElseThrow().runId()))
+        if (isMineReadable && !steps.lost().contains(mine.orElseThrow().runId()))
             return Optional.of(new Start(mine.orElseThrow().runId(), mine.orElseThrow().head(), chain.isPresent(), failure));
         if (chain.isEmpty()) return Optional.of(new Start(null, null, false, failure));
         String chainRun = chain.orElseThrow().execution().runId();

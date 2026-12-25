@@ -73,7 +73,8 @@ final class RunPlaces {
         return new RunPublication(item, run.getString("checkpoint_head"), ready == null ? null : ready.toInstant(),
                 run.getObject("active_wall_seconds", Long.class), step,
                 step == null ? null : run.getObject("step_total", Integer.class),
-                heldIn, HeldIn.Kind.DISK.name().equals(heldIn) ? heldWhy(run) : null);
+                heldIn, HeldIn.Kind.DISK.name().equals(heldIn) ? heldWhy(run) : null,
+                HeldIn.Kind.DISK.name().equals(heldIn) ? run.getString("held_host") : null);
     }
 
     /** A finished build whose run worker said nothing is on its disk. */

@@ -19,6 +19,7 @@ final class HostWorker {
     final HeldDisks disks = new HeldDisks();
     final HeldHosts hosts = new HeldHosts();
     final HeldRetention retention = new HeldRetention();
+    final HeldUnderAnotherName names = new HeldUnderAnotherName();
     final HeldRemovals removals;
     final HeldBuildFixture worker;
     final RunDispatcher dispatcher = new RunDispatcher();
@@ -70,6 +71,11 @@ final class HostWorker {
         hosts.dataSource = source;
         hosts.host = host;
         hosts.runtime = arm;
+        names.dataSource = source;
+        names.store = stores.runs;
+        names.host = host;
+        names.runtime = arm;
+        names.results = stores.elsewhere.results;
         retention.store = stores.runs;
         retention.releases = releases;
         retention.leases = stores.leases;

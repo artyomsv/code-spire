@@ -4,6 +4,7 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Set;
 
@@ -37,11 +38,12 @@ final class WorkRunHoldOutbox {
                 || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone()) && UNPUBLISHED_HAND_OFFS.contains(item.reason());
     }
 
-    private static final String HOLD_EACH_RUN = """
+    private static final String INSERT = """
             INSERT INTO work_run_hold_outbox(run_id,work_item_id,generation,build_attempt_id,preparation_binding)
             SELECT run_id,work_item_id,generation,attempt_id,preparation_binding FROM work_run_effect
-            WHERE work_item_id=? AND run_id IS NOT NULL AND preparation_binding IS NOT NULL
-            """;
+            WHERE preparation_binding IS NOT NULL""";
+
+    private static final String HOLD_EACH_RUN = INSERT + " AND work_item_id=? AND run_id IS NOT NULL";
 
     /**
      * One row for each run of the item, once: a hold for a run that has ended changes nothing. The rule fires on every
@@ -60,9 +62,27 @@ final class WorkRunHoldOutbox {
         insert(connection, HOLD_EACH_RUN + " ON CONFLICT (run_id) DO UPDATE SET created_at=now()", workItemId);
     }
 
-    private static void insert(Connection connection, String sql, String workItemId) throws SQLException {
+    /**
+     * One build of an item that goes on: the next build does not start from it, because its host was away for too long. Without
+     * this its work would stay on that host until the item ends.
+     */
+    static void holdRun(Connection connection, String runId) throws SQLException {
+        insert(connection, INSERT + " AND run_id=? ON CONFLICT DO NOTHING", runId);
+    }
+
+    /** Whether nobody may start from this build any more. */
+    static boolean isHeld(Connection connection, String runId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT 1 FROM work_run_hold_outbox WHERE run_id=?")) {
+            statement.setString(1, runId);
+            try (ResultSet row = statement.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+
+    private static void insert(Connection connection, String sql, String id) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, workItemId);
+            statement.setString(1, id);
             statement.executeUpdate();
         }
     }

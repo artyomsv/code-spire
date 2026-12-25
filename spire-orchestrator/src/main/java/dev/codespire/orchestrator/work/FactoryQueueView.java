@@ -26,12 +26,15 @@ public class FactoryQueueView {
 
     static final String NO_RUN_WORKER = "no_run_worker";
 
+    /** Other hosts take work, and the one that has the build of this row does not. */
+    static final String HOST_AWAY = "held_on_another_host";
+
     /**
      * Where one item stands in the line.
      *
      * @param position from 1, over every kind and every repository
      * @param waiting  how many rows are in the line
-     * @param reason   {@link #WAITING_FOR_SLOT} or {@link #NO_RUN_WORKER}; derived at each read, never stored
+     * @param reason   {@link #WAITING_FOR_SLOT}, {@link #NO_RUN_WORKER} or {@link #HOST_AWAY}; derived at each read, never stored
      */
     public record Place(int position, int waiting, String reason) {
     }
@@ -51,18 +54,32 @@ public class FactoryQueueView {
                 return new Shown(null, usage.inUse(), pending.size(), Map.of());
             }
             List<FactoryOrder.Pending> order = FactoryOrder.of(pending, usage.byRepository(), usage.now());
-            String reason = usage.hasNoWorker() ? NO_RUN_WORKER : WAITING_FOR_SLOT;
             Map<String, Place> places = new HashMap<>();
             Set<String> seen = new HashSet<>();
+            Map<String, Long> goneTo = new HashMap<>();
+            long gone = 0;
             for (int index = 0; index < order.size(); index++) {
-                String item = order.get(index).workItemId();
-                // An item stands where its first row stands. The first rows find a free slot in the next pass, so they
-                // do not wait for one.
-                if (seen.add(item) && index >= usage.free()) {
-                    places.put(item, new Place(index + 1, order.size(), reason));
+                FactoryOrder.Pending row = order.get(index);
+                // The rule of the pass: a row that finds a free slot goes, and one whose host has none does not hold back the
+                // rows behind it. Only a row that goes takes a slot from them.
+                boolean goes = gone < usage.free() && goneTo.getOrDefault(row.place(), 0L) < usage.free(row.place());
+                if (goes) {
+                    gone++;
+                    goneTo.merge(row.place(), 1L, Long::sum); // A HashMap: null is the place of the rows that any host can do.
+                }
+                // An item stands where its first row stands.
+                if (seen.add(row.workItemId()) && !goes) {
+                    places.put(row.workItemId(), new Place(index + 1, order.size(), reasonOf(usage, row.place())));
                 }
             }
             return new Shown(usage.capacity(), usage.inUse(), order.size(), Map.copyOf(places));
+        }
+
+        private static String reasonOf(FactorySlots.Usage usage, String place) {
+            if (usage.hasNoWorker()) {
+                return NO_RUN_WORKER;
+            }
+            return usage.isAway(place) ? HOST_AWAY : WAITING_FOR_SLOT;
         }
     }
 

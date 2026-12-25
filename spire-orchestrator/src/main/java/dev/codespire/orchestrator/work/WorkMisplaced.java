@@ -23,6 +23,13 @@ public class WorkMisplaced {
     /** On the page of the run until it is sent again. */
     static final String DETAIL = "The run worker that got it cannot read the build it starts from. It is sent again.";
 
+    /**
+     * It waits for a host from now on. With no worker known the older start of that wait stays, because there the work goes back
+     * and forth, and only this counts it ({@link WorkHostWait}).
+     */
+    private static final String GOES_BACK = " SET state = 'pending', reason = NULL, given_back_at = now(), waits_for_host_since ="
+            + " CASE WHEN NOT EXISTS (SELECT 1 FROM run_worker) THEN waits_for_host_since END";
+
     private static final Logger LOG = Logger.getLogger(WorkMisplaced.class);
 
     @Inject
@@ -70,8 +77,7 @@ public class WorkMisplaced {
      * nothing when it starts, so only its end tells a check that runs now from the send that this answers.
      */
     private static boolean isCheckBack(Connection c, RunWorkHeldElsewhere given) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state = 'pending', reason = NULL,"
-                + " sent_at = NULL, sent_limit_seconds = NULL, expires_at = NULL, dispatched_to = NULL, dispatched_partition = NULL"
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect" + GOES_BACK + ", sent_at = NULL, sent_limit_seconds = NULL, expires_at = NULL, dispatched_to = NULL, dispatched_partition = NULL"
                 + " WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain')"
                 + " AND (CAST(? AS timestamptz) IS NULL OR expires_at = CAST(? AS timestamptz))")) {
             Timestamp end = given.expiresAt() == null ? null : Timestamp.from(given.expiresAt());
@@ -84,7 +90,7 @@ public class WorkMisplaced {
     }
 
     private static boolean isBuildBack(Connection c, RunWorkHeldElsewhere given) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_run_effect SET state = 'pending', reason = NULL"
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_run_effect" + GOES_BACK
                 + " WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain') AND result_payload IS NULL")) {
             ps.setObject(1, given.attemptId());
             ps.setString(2, given.runId());

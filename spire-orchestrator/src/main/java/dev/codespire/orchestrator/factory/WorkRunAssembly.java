@@ -92,7 +92,7 @@ public class WorkRunAssembly {
         java.util.Optional<dev.codespire.orchestrator.work.WorkVerifyHistory.Previous> previous=verifyHistory.lastNotPassed(c,item.workItemId(),item.generation())
                 .filter(p->fix==null || fix.runs().contains(p.runId()));
         String prompt=step!=null?in.prompt():fix==null
-                ?in.prompt()+previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.promptSection(p.verification())).orElse("")
+                ?in.prompt()+previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.promptSection(p.verification(),verifyHistory.canStartFrom(c,p))).orElse("")
                 :in.prompt()+dev.codespire.orchestrator.work.WorkLandFixes.promptSection(fix)
                         +previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.landFixPromptSection(p.verification())).orElse("");
         RunCommand.ExecuteRun command=new RunCommand.ExecuteRun(id,source.repository(),FactoryCloneUrls.cloneUrl(source.scm(),account.baseUrl(),source.repository()),
@@ -106,7 +106,7 @@ public class WorkRunAssembly {
                 .paidWith(funded.member().payer());
         if(subscription)command=command.paidBySignIn();
         if(fix!=null)command=command.onExistingBranch(fix.baseBranch());
-        var resumable=previous.filter(p->fix==null && step==null && dev.codespire.orchestrator.work.WorkVerifyHistory.checkpointReadable(p.verification()));
+        var resumable=previous.filter(p->fix==null && step==null && verifyHistory.canStartFrom(c,p));
         if(resumable.isPresent())command=command.fromCheckpoint(resumable.orElseThrow().runId(),resumable.orElseThrow().head());
         if(step!=null && step.start().fromRunId()!=null)command=command.fromCheckpoint(step.start().fromRunId(),step.start().fromHead());
         var held=new RunCommand.ExecuteWorkRun(command,new dev.codespire.contract.work.WorkRunBinding(

@@ -18,6 +18,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** Work that a run worker gave back, because the build that it needs is on another host (artyomsv/code-spire#680). */
@@ -31,6 +32,12 @@ class WorkMisplacedIT extends WorkStepsFixture {
     private static final String BUILD = "work_run_effect";
 
     @Inject WorkItemControl control;
+
+    /** With no worker known, work that came back waits a minute first ({@link WorkGivenBackAgainIT}). */
+    @BeforeEach
+    void aWorkerThatReadsEveryBuildIsKnown() throws SQLException {
+        workerWithSlots(9);
+    }
 
     private String text(String sql, Object key) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {

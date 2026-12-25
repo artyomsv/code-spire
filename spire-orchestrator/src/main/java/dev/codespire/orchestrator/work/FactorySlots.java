@@ -122,6 +122,11 @@ public class FactorySlots {
             return Math.min(free(), readers(place).mapToLong(WorkerLoad::free).sum());
         }
 
+        /** Workers take factory work now, and none of them can read a build of this place: its host is away, not full. */
+        boolean isAway(String place) {
+            return !workers.isEmpty() && readers(place).findAny().isEmpty();
+        }
+
         private Stream<WorkerLoad> readers(String place) {
             return workers.stream().filter(worker -> HostPlace.admits(place, worker.host()));
         }

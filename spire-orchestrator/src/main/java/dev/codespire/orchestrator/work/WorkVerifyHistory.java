@@ -170,9 +170,25 @@ public class WorkVerifyHistory {
         return !"checkpoint_missing".equals(verification.reason());
     }
 
-    /** The section a retried build's prompt gains: what failed, and its output, bounded. */
-    public static String promptSection(WorkVerification verification) {
-        return promptSection(verification, checkpointReadable(verification)
+    /**
+     * Whether the next build may start from this one. Not when its commits could not be read, and not when a build waited too
+     * long for its host ({@link WorkHostWait}).
+     */
+    public boolean canStartFrom(Connection c, Previous previous) {
+        try {
+            return checkpointReadable(previous.verification()) && !WorkRunHoldOutbox.isHeld(c, previous.runId());
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
+        }
+    }
+
+    /**
+     * The section a retried build's prompt gains: what failed, and its output, bounded.
+     *
+     * @param startsFromIt what {@link #canStartFrom} says of that build
+     */
+    public static String promptSection(WorkVerification verification, boolean startsFromIt) {
+        return promptSection(verification, startsFromIt
                 ? "This build starts from that build's last commit. Fix what the checks found.\n"
                 : "Its commits could not be read, so this build starts again from the base.\n");
     }

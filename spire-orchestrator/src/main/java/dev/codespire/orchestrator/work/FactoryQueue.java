@@ -23,7 +23,7 @@ import org.jboss.logging.Logger;
  * order.
  *
  * <p>A row whose build can be read on some hosts only waits for a slot there, and the rows behind it go on: those hosts can be
- * busy or away for hours.
+ * busy or away for hours. {@link WorkHostWait} ends the wait for one that stays away.
  */
 @ApplicationScoped
 public class FactoryQueue {
@@ -54,6 +54,9 @@ public class FactoryQueue {
     @Inject
     WorkTopic topic;
 
+    @Inject
+    WorkHostWait hostWait;
+
     @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void pass() {
         try {
@@ -77,6 +80,7 @@ public class FactoryQueue {
         // draft would ask the tracker and the forge first, so they wait for their turn.
         Stream.concat(order.left().stream(), passedBy.stream()).filter(row -> row.kind() == FactoryOrder.Kind.CHECK)
                 .map(FactoryOrder.Pending::attemptId).forEach(this::settle);
+        hostWait.pass(found);
     }
 
     /** @param passedBy gets the rows that no host with a free slot can read */

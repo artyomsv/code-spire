@@ -119,7 +119,7 @@ public class WorkStarts {
         WorkItemEvent item = current(history);
         if (!WorkStepAssembly.buildsStep(item)) {
             return verifyHistory.lastNotPassed(c, item.workItemId(), item.generation())
-                    .filter(previous -> WorkVerifyHistory.checkpointReadable(previous.verification()))
+                    .filter(previous -> verifyHistory.canStartFrom(c, previous))
                     .map(WorkVerifyHistory.Previous::runId);
         }
         if (item.gate() != null && item.gate().refusal() != null) { // A retry after a refused push starts where the step did.

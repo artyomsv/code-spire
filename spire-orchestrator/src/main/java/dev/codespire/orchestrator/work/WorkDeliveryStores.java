@@ -67,7 +67,10 @@ public class WorkDeliveryStores {
 
     /** Never the text of the message: a cause that this version does not know is no reason that a page has words for. */
     private static String reasonOf(RunWorkStoreUnavailable unanswered) {
-        return unanswered.blamesTheStore() ? REASON : NOT_READY;
+        if (unanswered.blamesTheStore()) {
+            return REASON;
+        }
+        return RunWorkStoreUnavailable.HELD_ELSEWHERE.equals(unanswered.cause()) ? WorkDeliveryHosts.REASON : NOT_READY;
     }
 
     /** The store of a delivery whose permit came back because that store was silent. Empty for every other delivery. */

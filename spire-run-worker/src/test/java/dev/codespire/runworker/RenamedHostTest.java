@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -127,6 +128,73 @@ class RenamedHostTest extends HeldElsewhereCase {
             assertEquals("ready", rowOf(retry).state());
         }
         assertEquals(List.of(), givenBackBy(renamed));
+    }
+
+    private static RunResult isAt(String place, RunCommand.ExecuteWorkRun build) {
+        return new RunWorkHeldElsewhere(build.runId(), build.work().buildAttemptId(), build.runId(), place, null);
+    }
+
+    /** What this worker said of one build; the table can have rows of other cases. */
+    private List<RunResult> saidOf(RunCommand.ExecuteWorkRun build) {
+        return givenBackBy(renamed).stream().filter(said -> said.runId().equals(build.runId())).toList();
+    }
+
+    private RunCommand.ExecuteWorkRun reported(RunCommand.ExecuteWorkRun build) throws SQLException {
+        execute("UPDATE runworker.work_run SET ready_sent_at=now() WHERE run_id=?", build.runId());
+        return build;
+    }
+
+    /** The orchestrator looks for a worker with the old name, and would give no permit for ever. */
+    @Test
+    void itSaysThatTheBuildsOfTheOldNameAreHere() throws SQLException {
+        RunCommand.ExecuteWorkRun build = reported(fixture.waiting());
+
+        renamed.names.sweep();
+        a.names.sweep();
+        b.names.sweep();
+
+        assertEquals(List.of(isAt(NEW_NAME, build)), saidOf(build));
+        assertEquals(List.of(), givenBackBy(a), "it kept its name");
+        assertEquals(List.of(), givenBackBy(b), "the build is not on its disk");
+        assertEquals("ready", rowOf(build).state());
+    }
+
+    /** The orchestrator would send the build again: it does not know yet that it ended. */
+    @Test
+    void aBuildWhoseEndIsNotSentIsNotNamed() throws SQLException {
+        RunCommand.ExecuteWorkRun build = fixture.waiting();
+        execute("UPDATE runworker.work_run SET ready_sent_at=NULL WHERE run_id=?", build.runId());
+
+        renamed.names.sweep();
+
+        assertEquals(List.of(), saidOf(build));
+    }
+
+    /** A publisher of a stored build can be here without its disk. With the disk, the store still serves each host. */
+    @Test
+    void aStoredBuildKeepsItsWidePlaceAndAGuestIsNotNamed() throws SQLException {
+        RunCommand.ExecuteWorkRun build = reported(stored());
+        fixture.runtime.isCheckpointHere = false;
+
+        renamed.names.sweep();
+        assertEquals(List.of(), saidOf(build));
+
+        fixture.runtime.isCheckpointHere = true;
+        renamed.names.sweep();
+        assertEquals(List.of(isAt(renamed.names.host.placeOf(true), build)), saidOf(build));
+    }
+
+    @Test
+    void aDaemonThatDoesNotAnswerNamesNothing() throws SQLException {
+        RunCommand.ExecuteWorkRun build = reported(fixture.waiting());
+        fixture.runtime.listFails = true;
+
+        renamed.names.sweep();
+        assertEquals(List.of(), saidOf(build));
+
+        fixture.runtime.listFails = false;
+        renamed.names.sweep();
+        assertEquals(List.of(isAt(NEW_NAME, build)), saidOf(build));
     }
 
     /** Else the command is dead-lettered, and its check never gets an answer. */
