@@ -160,6 +160,8 @@ would stop the worker at its start, far from the cause.
 {{- end }}
 - name: SPIRE_RUN_BUILD_LANE
   value: {{ .Values.runWorker.buildLane | quote }}
+- name: SPIRE_RUN_HOST_ID
+  value: {{ .Values.runWorker.hostId | default "" | quote }}
 {{- /* This arm runs no unit whose agent holds the real model credential, specification and plan runs included. */}}
 - name: SPIRE_RUN_CREDENTIAL_PROXY_MODE
   value: ALL

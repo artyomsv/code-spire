@@ -747,6 +747,13 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
     else
         fail "SPIRE_RUN_BUILD_LANE is '$got', expected on"
     fi
+    got="$(run_on --set-string runWorker.hostId=TEST-host)" || fail "a render with runWorker.hostId was refused"
+    got="$(env_value "$got" spire-run-worker SPIRE_RUN_HOST_ID)"
+    if [ "$got" = TEST-host ]; then
+        pass "SPIRE_RUN_HOST_ID is runWorker.hostId"
+    else
+        fail "SPIRE_RUN_HOST_ID is '$got', expected TEST-host: two run namespaces of one name would count as one host"
+    fi
     got="$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_DISK_SIZE)"
     if [ "$got" = 2Gi ]; then
         pass "SPIRE_RUN_K8S_DISK_SIZE is 2Gi by default"
@@ -1993,6 +2000,8 @@ self_test() {
         's/^  value: ALL$/  value: REVIEWS/' || broken=1
     breaks "a build lane that ignores its value" check_run_worker_pod 'SPIRE_RUN_BUILD_LANE is' "$rw" \
         's/value: {{ \.Values\.runWorker\.buildLane | quote }}/value: "off"/' || broken=1
+    breaks "a host name that is not passed on" check_run_worker_pod 'SPIRE_RUN_HOST_ID is' "$rw" \
+        's/value: {{ \.Values\.runWorker\.hostId | default "" | quote }}/value: ""/' || broken=1
     breaks "a chart that skips the self-check" check_run_worker_pod 'sets SPIRE_RUN_K8S_SELF_CHECK' "$rw" \
         's/^- name: SPIRE_RUN_K8S_SEAL_NODE_CANARY$/- name: SPIRE_RUN_K8S_SELF_CHECK\n  value: skip\n&/' || broken=1
     breaks "worker labels that differ from the pod's" check_run_worker_pod 'differs from the run worker pod' "$rw" \

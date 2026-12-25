@@ -407,7 +407,8 @@ run worker finishes its work beside a new one, the new one takes work at once. F
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
   has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
   `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
-  the build lane off, and one that does not find a build on its own host records it as removed. Its volumes then stay on the host that built it, and nothing removes them later. An ended run is no proof
+  the build lane off, and each one cleans up only the builds of its own host ("The name of the host", below).
+- **Before that, a run worker of another host could record a build as removed that was still there.** Those volumes stay on the host that built it, and nothing removes them later. An ended run is no proof
   that its volumes can go: a later plan step or a retry can still start from them. Remove only what the system has recorded as removed and no build at work reads. This names those runs:
   `SELECT r.run_id FROM runworker.work_run r WHERE r.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runworker.work_run s WHERE s.start_from_run_id = r.run_id AND s.state = 'building')`.
   List the volumes of one of them with `docker volume ls --filter label=dev.codespire.runId=<run_id>`.
@@ -608,6 +609,33 @@ kubectl -n <namespace> rollout restart deployment spire-run-worker
 ```
 
 The old run worker finishes its runs first, but it may not hear a cancel or a delivery any more. On Docker let the run worker drain before you restart it.
+
+### The name of the host
+
+Each finished build is kept on the host that made it, and its row in the database has the name of that host. Only a run worker of the same host removes the build. You need to do something here in four cases only.
+
+| Runtime | Name of the host |
+|---|---|
+| Docker | the id of the Docker daemon (`docker info --format '{{.ID}}'`) |
+| Kubernetes | the name of the run namespace |
+
+`SPIRE_RUN_HOST_ID` (chart: `runWorker.hostId`) replaces that name. It takes 1 to 128 letters, digits, colons, dots, underscores or hyphens, and starts with a letter or a digit. **No other host may have the same name.** Set it:
+
+- **with Podman,** also when you have one host only. Podman gives a new id for each question, so it has no name, and the run worker refuses to start.
+- **with a proxy in front of the Docker socket that refuses `/info`.** The run worker then refuses to start too.
+- **for cloned machines.** A copy of a machine has the same Docker id as the first one. The run worker cannot see that, and one of the two would record the builds of the other one as removed.
+- **for two clusters on one database whose run namespaces have the same name.** The run worker cannot see that either.
+
+**When the name of a host changes,** nothing cleans up the builds that it made before. The name changes when you set or change `SPIRE_RUN_HOST_ID`, and when Docker loses its id
+(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the statement to run. You can also run it yourself, with the two names from the log
+("this worker makes its run units on the host ..."):
+
+```sql
+UPDATE runworker.work_run SET held_on='<new>' WHERE held_on='<old>';
+UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
+```
+
+The second one changes nothing yet: no version writes that column. Do not run them for a host that is new.
 
 ### Several run workers
 
@@ -874,6 +902,7 @@ A cluster must have:
 |---|---|---|---|
 | `runWorker.sealNodeCanary` | `SPIRE_RUN_K8S_SEAL_NODE_CANARY` | `kubelet` | `kubelet` or `none`. Anything else fails the render. |
 | `runWorker.buildLane` | `SPIRE_RUN_BUILD_LANE` | `"on"` | `"on"` or `"off"`, quoted; see the table above. Anything else fails the render. |
+| `runWorker.hostId` | `SPIRE_RUN_HOST_ID` | `""` | what the rows of the builds call this run namespace; empty is its name. See "The name of the host" |
 | not a chart value | `SPIRE_RUN_CREDENTIAL_PROXY_MODE` | `ALL` | set by the chart: this arm runs no agent that holds a model credential. The render fails if `runWorker.extraEnv` names it. |
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
 | `runWorker.replicas` | (the Deployment) | 1 | how many run workers; a whole number from 1 to 12, or the render fails. Not set: 1. Raise the quota with it. See "Several run workers" |

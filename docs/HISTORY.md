@@ -5146,7 +5146,7 @@ If you come from v0.5.0 or older, follow the sections above before these.
 start. A topic that has more keeps them. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry can go to another worker than the build before it, and a
   build that is kept on the disk of another host is not found there. With more hosts, set `SPIRE_RUN_BUILD_LANE=off` on all but one.
-  Volumes of finished builds can then stay behind on that one: see deploy/README.md, "Several builds at a time".
+  Volumes of finished builds can have stayed behind on that one before this update: see deploy/README.md, "Several builds at a time".
 - **`SPIRE_FACTORY_SLOT_HOLD_LIMIT` means less now, on Docker too.** A run that a working run worker reports keeps its slot without a limit, and the bell does not name it. A run that left its worker gives its
   slot back after 2 minutes. The limit is left for a run that no working worker reports.
 - **If you come from v0.5.0 or older,** step 3 of "Upgrading from v0.5.0" has a second reason: that worker starts a new partition at its end, so beside a new worker it can skip the first command on it. The worker of v0.6.0 reads from the start.
@@ -5155,13 +5155,21 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
 - **The orchestrator asks the broker for the partitions of `cs.run-commands` before it sends work.** The right to describe the topic comes with its right to write to it. Without an answer in 2 seconds the work goes by its key, to any run worker, and the log says so.
 - **Partitions can never be lowered.** To go back does not take them away.
 - **A new partition is read from its start.** A run worker group that is new reads all that the topics still hold. The claims, the cancels and the end of each check refuse what ran or is too old.
-- **V183 only adds** (the orchestrator logs it; the run worker has no new migration): a table and six columns. An older orchestrator works beside it and counts one total, as before. Roll the orchestrator first: beside an older one the new worker's lists are ignored.
+- **V183 only adds** (the orchestrator logs it; the run worker's own is V12, below): a table and six columns. An older orchestrator works beside it and counts one total, as before. Roll the orchestrator first: beside an older one the new worker's lists are ignored.
 - **To go back to v0.6.0,** the partitions need nothing: its worker reads a partition without a saved place from the start. This was not tried.
 - **To go back to v0.5.0 or older on Kubernetes,** and on Docker when you raised the number, the older worker needs a saved place on each partition, or it can skip the first `/fix` on one after any restart. **This was not tried.**
   1. Let the queue and the `/fix` runs end. Stop the orchestrator, then every run worker.
   2. In the broker's pod: `rpk group seek spire-run-worker --to start --topics cs.run-commands`. Then `rpk group describe spire-run-worker` must show a place for every partition that `rpk topic describe cs.run-commands -p` names. That can be more than the 12 of the chart.
      From the start and not from the end: the claims refuse what ran, and nothing is lost.
   3. Start the older versions, with one run worker.
+
+**A build has the name of its host** (artyomsv/code-spire#680). A run worker now cleans up only the builds of its own host. Before, one on another host could record a build as removed that was still there. You still need one host for all builds (above).
+- **With Podman, set `SPIRE_RUN_HOST_ID` before this update,** also with one host. Podman gives no fixed id, and without a name the run worker refuses to start. A proxy in front of the Docker socket that refuses `/info` needs the setting too.
+  deploy/README.md, "The name of the host", has the two other cases: cloned machines, and two clusters with one namespace name.
+- **V12 of the run worker only adds** one column (`work_run.held_on`). The first start gives the builds that are there the name of its host, when its build lane is on and no other host has a build.
+- **When you already have two hosts of one runtime,** first update a run worker of the one that builds, and let it start. The other ones have their build lane off, so they name only what they have themselves.
+- **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. Its builds get their name from the host that has them, at the next cleanup (each 10 minutes).
+- **To go back** needs nothing here: an older run worker ignores the column. It then cleans up as before, so do not have a second host at that time.
 
 **Several run workers** (artyomsv/code-spire#679). The number of run workers does not change until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Two things are new with one run worker too: the last two points below. Nobody ran this live yet. To have two or more on Kubernetes, do two deploys:
 1. **Deploy the new version with one run worker, while nothing runs.** This is the update of the steps above. The worker of v0.6.0 does not know other workers: its watchdog and its recovery can end what another one does.

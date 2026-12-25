@@ -524,6 +524,9 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
 A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
 
+**Run worker V12** (artyomsv/code-spire#680) adds `held_on` to `work_run`: the host that made the unit, as `<arm>:<name>` (the id of the Docker daemon or the run namespace, or `SPIRE_RUN_HOST_ID`). Null in the row of an older worker, until a
+worker names it at its start or in a cleanup. A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
+
 **Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
 (`publisher_not_ready`). A report that is sent again says the same.
 

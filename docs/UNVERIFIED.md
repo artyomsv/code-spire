@@ -33,6 +33,20 @@ evidence would settle it**.
 
 ---
 
+## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
+
+**The claim.** Each row of a build names the host that made it. A run worker of another host never records that build as removed, never drops its disk and ends it only after two hours of silence.
+
+**What tests show.** `TwoHostsRowsTest` and `HeldHostsTest` have two hosts on one real database, with stand-in runtimes. `DockerRunRuntimeIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
+
+**What is open.**
+- **Nothing ran live.** No two hosts shared a database, and no database of v0.6.0 was updated to V12.
+- **You still need one host for all builds.** A check, a plan step or a retry still goes to any run worker with room. This change only stops the wrong records.
+- **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
+- **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
+- **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statement.
+- **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them.
+
 ## Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679)
 
 **The claim.** `runWorker.replicas` run workers work side by side in one run namespace. They share the work of one item, and when one dies another one reports its builds and ends its publication.

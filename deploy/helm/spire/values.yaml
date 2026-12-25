@@ -212,6 +212,10 @@ runWorker:
   # kept where it ran, so beside a Docker run worker set "off" here: a later step that the other arm takes
   # cannot read the build before it.
   buildLane: "on"
+  # What the rows of the builds call this run namespace. Empty: its name. Set one only when another cluster on the same
+  # database has a run namespace of the same name; it may be any name that no other one has. A change needs a statement on
+  # the database: deploy/README.md, "The name of the host".
+  hostId: ""
   # How many run workers there are: a whole number from 1 to 12. Each one has all the slots below, and runs.quota must hold
   # them for every one: raise both together. deploy/README.md, "Several run workers", has what to add for one more, and says
   # which deploy comes first. A missing value is 1.
