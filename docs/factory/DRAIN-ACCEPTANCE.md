@@ -49,7 +49,8 @@ Closing a ticket or taking its label off does not stop a build that runs, with a
 |---|---|---|
 | `helm upgrade` with a run at work | Passed | The new worker was ready, the old one finished its run (one pull request) and then stopped in 8.6 s. |
 | The stop by hand, the broker away, a result owed | Passed | 35.9 s, and the pod was gone after 37.3 s. Before the repair: 63.2 s and 67 s. The owed result is lost, as the guide says. |
-| The same, with a specification run at work too | Too long for 60 s | 75.3 s, and the pod was gone after 77.8 s. The pods of the specification run were gone after 8 s. The waits of the reports came first, for about 45 s, and then the closes. Nothing was killed, because the drain of that pod was not over. |
+| The same, with a specification run at work too | Too long for 60 s | 75.3 s, and the pod was gone after 77.8 s. The pods of the specification run were gone after 8 s. The waits of the reports came first, for about 45 s, and then the closes. Nothing was killed, because the drain of that pod was not over. The next worker reported the specification run 10.7 minutes later (`SANDBOX_LOST`). |
+| The stop by hand, the broker away, a run that pushes and a specification run at work | Passed, one part not seen | The pods of both runs began to end after 2.4 s and were gone 8.0 s after the command. With the broker away only the next worker can report such runs. For the run that pushes that report was not seen: its row was closed by hand in the clean-up. The stop took more than 74 s; its exact end was not recorded. |
 
 After this a stop got 90 s in place of 60: after a drain, at a restart by a probe, and on Docker.
 
