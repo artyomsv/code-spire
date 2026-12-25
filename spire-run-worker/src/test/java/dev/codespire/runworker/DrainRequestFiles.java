@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /** What the script does with the files of one call, played by a test. */
 record DrainRequestFiles(Path directory) {
@@ -23,6 +24,14 @@ record DrainRequestFiles(Path directory) {
 
     String answer() throws IOException {
         return Files.readString(directory.resolve(DrainRequests.ANSWER)).strip();
+    }
+
+    /** As the script does at its end, whatever the end is. */
+    void end() throws IOException {
+        for (String file : List.of(DrainRequests.TAKEN, DrainRequests.ANSWER)) {
+            Files.deleteIfExists(directory.resolve(file));
+        }
+        Files.delete(directory);
     }
 
     /** As the script does when nobody answered. @return whether the worker had not taken it */

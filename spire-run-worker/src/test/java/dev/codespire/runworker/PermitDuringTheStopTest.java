@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
 import io.quarkus.test.junit.QuarkusTest;
@@ -123,6 +124,48 @@ class PermitDuringTheStopTest extends PermitCase {
         controlOf(fixture).onControl(permit);
 
         assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+
+    /** The last moment: every look before it said that this worker goes on. */
+    @Test
+    void aStopJustBeforeTheArmIsAskedStillGivesThePermitBack() {
+        fixture.builds.registry = stopsJustBeforeTheArmIsAsked();
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+
+    private void theClaimFailsInTheStop(boolean isCommitted) {
+        fixture.builds.publications = new WorkPublicationClaims() {
+            @Override
+            public boolean claim(RunCommand.PublishWorkRun request) {
+                assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
+                stops();
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+    }
+
+    /** The row says "publishing", and nobody else would look at it before the lease is stale. */
+    @Test
+    void aClaimWhoseAnswerWasLostInTheStopGoesBackToo() {
+        theClaimFailsInTheStop(true);
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+
+    @Test
+    void aClaimThatFailedInTheStopLeavesNoPermitWithoutAnAnswer() {
+        theClaimFailsInTheStop(false);
+
+        controlOf(fixture).onControl(permit);
+
         assertGivenBack();
     }
 }

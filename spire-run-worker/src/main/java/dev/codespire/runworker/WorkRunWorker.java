@@ -164,16 +164,15 @@ public class WorkRunWorker {
 
     private boolean claimed(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
         if(!held.clearsTheLastPermit(request,unit) || registry.isStopping())return false; // That may have taken half a minute.
-        if(!publications.claim(request)) {
-            publications.logRefusal(request);
-            return false;
-        }
         try {
+            if(!publications.claim(request)) {publications.logRefusal(request);return false;}
             if(handBacks.gaveBack(request))return false; // The claim may have waited minutes, and a link to the build can take the time of the stop.
             held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
         } catch(RuntimeException failure) {
             if(!handBacks.mayGoBack(held))throw failure;
-            LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its claimed permit",request.runId());
+            LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its permit",request.runId());
+            handBacks.gaveBack(request); // Also when only the answer of the claim was lost.
+            return false; // A build that waits still is declined next, and one of another worker is left alone.
         }
         return !handBacks.mayGoBack(held) || !handBacks.gaveBack(request);
     }
@@ -243,7 +242,7 @@ public class WorkRunWorker {
      * Another worker may send it before: the rows of a check and a permit protect them, whoever has the build in its registry.
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
-    public void flushResults() {answers.send(id->true);}
+    public void flushResults() {answers.send(UnsentRows.SOME);}
 
     /**
      * Removes a retired build's workspace, then records it removed: a failure leaves the removal owed. The daemon

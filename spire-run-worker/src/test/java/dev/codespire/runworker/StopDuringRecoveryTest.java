@@ -1,0 +1,167 @@
+package dev.codespire.runworker;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.RunUnitSpec;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A worker that takes over the publication of a dead one, and stops (artyomsv/code-spire#679). As long as it asked for no
+ * publisher a third worker must be able to go on at once: the lease of the takeover is fresh, and counts for minutes.
+ */
+@QuarkusTest
+class StopDuringRecoveryTest extends TwoWorkersPublicationCase {
+
+    @Inject
+    HeldObjects objects;
+
+    private RunCommand.ExecuteWorkRun left;
+
+    @BeforeEach
+    void aPublicationOfADeadWorker() {
+        left = waiting();
+        assertTrue(publications.claim(permitOf(left)));
+        leases.preserve(left.runId());
+    }
+
+    private void stops() {
+        fixture.builds.registry.stop();
+    }
+
+    private void assertAThirdWorkerGoesOnAtOnce() {
+        assertEquals("publishing", rowOf(left).state());
+        assertEquals(List.of(), owners, "this worker asked for no publisher");
+        assertTrue(leases.find(left.runId()).orElseThrow().preserved(), "it would keep every living worker away");
+        assertFalse(fixture.builds.registry.isExecuting(left.runId()));
+
+        other.worker.builds.recover();
+
+        assertEquals(List.of(other.leases.ownerId()), owners);
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(left).terminal());
+    }
+
+    /** What the store does once it committed the takeover. */
+    private void onceTheTakeoverIsThere(Runnable step) {
+        uses(new WorkRunStore() {
+            @Override
+            public boolean claimPublicationRecovery(String runId, Instant staleBefore) {
+                assertTrue(super.claimPublicationRecovery(runId, staleBefore), "the case this test is for");
+                step.run();
+                return true;
+            }
+        });
+    }
+
+    private void uses(WorkRunStore store) {
+        store.dataSource = dataSource;
+        store.mapper = mapper;
+        store.encryption = encryption;
+        store.leases = leases;
+        store.runtime = fixture.runtime;
+        store.objects = objects;
+        fixture.builds.store = store;
+    }
+
+    private void whileThePublisherIsPrepared(Runnable step) {
+        fixture.builds.successors = new HeldUnitSuccessors() {
+            @Override
+            public RunUnitSpec publication(RunUnitSpec unit, RunCommand.ExecuteWorkRun original,
+                    RunCommand.PublishWorkRun request) {
+                step.run();
+                return unit;
+            }
+        };
+    }
+
+    /** At once: to prepare a publisher asks the build store for its link, and that can take what is left of the stop. */
+    @Test
+    void aStopWhileTheTakeoverIsClaimedGivesItsLeaseBack() {
+        boolean[] isPrepared = {false};
+        whileThePublisherIsPrepared(() -> isPrepared[0] = true);
+        onceTheTakeoverIsThere(this::stops);
+
+        fixture.builds.recover();
+
+        assertFalse(isPrepared[0]);
+        assertAThirdWorkerGoesOnAtOnce();
+    }
+
+    @Test
+    void aTakeoverWhoseAnswerWasLostInTheStopGivesItsLeaseBack() {
+        onceTheTakeoverIsThere(() -> {
+            stops();
+            throw new IllegalStateException("TEST database away");
+        });
+
+        fixture.builds.recover();
+
+        assertAThirdWorkerGoesOnAtOnce();
+    }
+
+    @Test
+    void aTakeoverWhoseRowCannotBeReadInTheStopGivesItsLeaseBack() {
+        uses(new WorkRunStore() {
+            @Override
+            public Optional<Held> find(String runId) {
+                stops();
+                throw new IllegalStateException("TEST database away");
+            }
+        });
+
+        fixture.builds.recover();
+
+        assertAThirdWorkerGoesOnAtOnce();
+    }
+
+    @Test
+    void aStopWhileThePublisherIsPreparedGivesItsLeaseBack() {
+        whileThePublisherIsPrepared(this::stops);
+
+        fixture.builds.recover();
+
+        assertAThirdWorkerGoesOnAtOnce();
+    }
+
+    /** The last moment: every look before it said that this worker goes on. */
+    @Test
+    void aStopJustBeforeTheArmIsAskedGivesItsLeaseBack() {
+        fixture.builds.registry = stopsJustBeforeTheArmIsAsked();
+
+        fixture.builds.recover();
+
+        assertAThirdWorkerGoesOnAtOnce();
+    }
+
+    /** The connection pool refuses an interrupted thread, and the end of the process interrupts it. */
+    @Test
+    void anInterruptedTakeoverGivesItsLeaseBackToo() throws Exception {
+        whileThePublisherIsPrepared(() -> {
+            stops();
+            Thread.currentThread().interrupt();
+        });
+
+        Future<?> pass = threads.submit(() -> fixture.builds.recover());
+        try {
+            pass.get(30, TimeUnit.SECONDS);
+        } catch (ExecutionException interrupted) {
+            // What comes after it, the reports for example, may fail in an interrupted thread.
+            assertInstanceOf(RuntimeException.class, interrupted.getCause());
+        }
+
+        assertAThirdWorkerGoesOnAtOnce();
+    }
+}

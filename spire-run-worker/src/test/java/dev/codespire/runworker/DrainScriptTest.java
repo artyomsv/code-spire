@@ -112,7 +112,7 @@ class DrainScriptTest {
         Path request = taken();
         assertTrue(script.isAlive(), "it did not wait for the answer");
 
-        assertTrue(worker.answer(request, WorkerDrain.DRAINED));
+        assertEquals(DrainRequests.Answer.WRITTEN, worker.answer(request, WorkerDrain.DRAINED));
 
         assertEquals(new Ended(0, ""), end(script));
         assertNothingIsLeft();
@@ -122,7 +122,7 @@ class DrainScriptTest {
     void aReasonIsShownAndIsNoSuccess() throws Exception {
         Process script = start(LONG);
 
-        assertTrue(worker.answer(taken(), "TEST reason"));
+        assertEquals(DrainRequests.Answer.WRITTEN, worker.answer(taken(), "TEST reason"));
 
         assertEquals(new Ended(1, "TEST reason\n"), end(script));
     }
@@ -132,7 +132,7 @@ class DrainScriptTest {
     void anEmptyAnswerIsNoSuccess() throws Exception {
         Process script = start(LONG);
 
-        assertTrue(worker.answer(taken(), ""));
+        assertEquals(DrainRequests.Answer.WRITTEN, worker.answer(taken(), ""));
 
         assertEquals(1, end(script).code());
     }
@@ -144,11 +144,11 @@ class DrainScriptTest {
         Process second = start(LONG);
         Path ofTheSecond = taken();
 
-        assertTrue(worker.answer(ofTheFirst, "TEST reason"));
+        assertEquals(DrainRequests.Answer.WRITTEN, worker.answer(ofTheFirst, "TEST reason"));
         assertEquals(1, end(first).code());
         assertTrue(second.isAlive(), "it took the answer to another call");
 
-        assertTrue(worker.answer(ofTheSecond, WorkerDrain.DRAINED));
+        assertEquals(DrainRequests.Answer.WRITTEN, worker.answer(ofTheSecond, WorkerDrain.DRAINED));
         assertEquals(0, end(second).code());
     }
 
@@ -184,7 +184,7 @@ class DrainScriptTest {
         assertEquals("1", Files.readString(tried).strip(), "guards the guard: the script lost the rename");
 
         try (Stream<Path> requests = Files.list(directory)) {
-            assertTrue(worker.answer(requests.findFirst().orElseThrow(), WorkerDrain.DRAINED));
+            assertEquals(DrainRequests.Answer.WRITTEN, worker.answer(requests.findFirst().orElseThrow(), WorkerDrain.DRAINED));
         }
 
         assertEquals(new Ended(0, ""), end(script));

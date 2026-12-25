@@ -86,7 +86,7 @@ class DrainRequestRacesTest extends WorkerDrainCase {
         List<Boolean> locked = new ArrayList<>();
         uses(new DrainRequests(directory) {
             @Override
-            boolean answer(Path request, String text) {
+            Answer answer(Path request, String text) {
                 locked.add(Thread.holdsLock(hand));
                 return super.answer(request, text);
             }
@@ -173,7 +173,56 @@ class DrainRequestRacesTest extends WorkerDrainCase {
     void aCallerThatIsGoneIsNotAnsweredForEver() throws IOException {
         DrainRequests files = new DrainRequests(directory);
 
-        assertTrue(files.answer(directory.resolve(DrainRequests.PREFIX + "TEST-gone"), "TEST"));
+        assertEquals(DrainRequests.Answer.NOBODY_WAITS,
+                files.answer(directory.resolve(DrainRequests.PREFIX + "TEST-gone"), "TEST"));
+    }
+
+    private void looksAndNamesTheAnswersIn(List<Path> answered) {
+        uses(new DrainRequests(directory) {
+            @Override
+            Answer answer(Path request, String text) {
+                answered.add(request);
+                return super.answer(request, text);
+            }
+        });
+    }
+
+    /** Its call was ended, or its time was over. Nobody stops this worker now, so it still makes the deliveries that come. */
+    @Test
+    void aCallerThatIsGoneClosesNothing() throws IOException {
+        List<Path> answered = new ArrayList<>();
+        looksAndNamesTheAnswersIn(answered);
+        hand.enter("TEST-run");
+        DrainRequestFiles gone = ask();
+        drain.look();
+        gone.end();
+
+        hand.leave("TEST-run");
+        drain.look();
+        drain.look();
+
+        assertEquals(List.of(gone.directory()), answered, "it is asked for once");
+        assertTrue(hand.during("TEST-publication", () -> { }), "nobody was told, so no stop follows");
+    }
+
+    /** Each of them gets its answer, whatever became of the one before. */
+    @Test
+    void oneCallerThatWaitsIsEnoughBesideOneThatIsGone() throws IOException {
+        hand.enter("TEST-run");
+        DrainRequestFiles first = ask();
+        drain.look();
+        DrainRequestFiles second = ask();
+        drain.look();
+        DrainRequestFiles gone = ask();
+        drain.look();
+        gone.end();
+
+        hand.leave("TEST-run");
+        drain.look();
+
+        assertEquals(WorkerDrain.DRAINED, first.answer());
+        assertEquals(WorkerDrain.DRAINED, second.answer());
+        assertFalse(hand.during("TEST-publication", () -> { }), "its stop would cut the publication");
     }
 
     @Test

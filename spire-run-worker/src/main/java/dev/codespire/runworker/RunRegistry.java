@@ -188,9 +188,24 @@ public class RunRegistry {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    /** The process is stopping: no further run is taken. */
-    void stop() {
+    /** The process is stopping: no further run is taken. It waits for a step of {@link #unlessStopping}. */
+    synchronized void stop() {
         stopping = true;
+    }
+
+    /**
+     * For a step that a stop must see whole or not at all. A look at {@link #isStopping} before it is not enough: the stop
+     * can come between the two.
+     *
+     * @param step short, because a stop waits for it
+     * @return false when the worker stops; then the step was not made
+     */
+    synchronized boolean unlessStopping(Runnable step) {
+        if (stopping) {
+            return false;
+        }
+        step.run();
+        return true;
     }
 
     boolean isStopping() {

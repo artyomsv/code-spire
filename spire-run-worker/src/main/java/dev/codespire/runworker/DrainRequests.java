@@ -171,17 +171,26 @@ class DrainRequests {
         }
     }
 
-    /** @return false when the caller still waits for it, so it must be written again */
-    boolean answer(Path request, String text) {
+    /** What became of one answer. */
+    enum Answer {
+        /** The caller finds it. Whether it still reads it nobody can say. */
+        WRITTEN,
+        /** The caller waits no longer, so nobody was told. */
+        NOBODY_WAITS,
+        /** The caller still waits for it, so it must be written again. */
+        NOT_WRITTEN
+    }
+
+    Answer answer(Path request, String text) {
         try {
             write(request, text);
-            return true;
+            return Answer.WRITTEN;
         } catch (IOException refused) {
             if (Files.notExists(request)) {
-                return true; // The caller waits no longer.
+                return Answer.NOBODY_WAITS;
             }
             complain(request, refused);
-            return false;
+            return Answer.NOT_WRITTEN;
         }
     }
 

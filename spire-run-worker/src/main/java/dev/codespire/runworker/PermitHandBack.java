@@ -51,7 +51,7 @@ final class PermitHandBack {
         open.add(permit);
     }
 
-    /** Also when it ended before. A publication ends here just before it asks the arm for its publisher. */
+    /** Also when it ended before. A publication ends here just before it asks the arm for its publisher, and never in a stop. */
     void ends(Object permit) {
         open.remove(permit);
     }
@@ -123,11 +123,22 @@ final class PermitHandBack {
             String id = request.runId();
             boolean isBack = worker.declined.giveBackOwn(request, worker.leases.ownerId());
             if (isBack) {
-                worker.registry.forget(id);
-                worker.leases.preserve(id);
+                letGo(id);
                 LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
             }
             return isBack;
+        });
+    }
+
+    /**
+     * This worker does nothing more for the run, so another one may take it at once. Also from a thread that the stop
+     * interrupted.
+     */
+    void letGo(String runId) {
+        uninterrupted(() -> {
+            worker.registry.forget(runId);
+            worker.leases.preserve(runId);
+            return true;
         });
     }
 

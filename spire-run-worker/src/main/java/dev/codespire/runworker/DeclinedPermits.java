@@ -268,8 +268,12 @@ public class DeclinedPermits {
 
     /** What the orchestrator was not told yet. */
     List<RunWorkStoreUnavailable> unreported() {
+        return unreported(UnsentRows.SOME);
+    }
+
+    List<RunWorkStoreUnavailable> unreported(UnsentRows chosen) {
         try (Connection c = dataSource.getConnection()) {
-            return DeclinedRows.unreported(c, BATCH);
+            return DeclinedRows.unreported(c, chosen);
         } catch (SQLException failure) {
             throw failed(failure);
         }

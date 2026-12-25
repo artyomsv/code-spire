@@ -29,6 +29,16 @@ abstract class TwoWorkersPublicationCase extends TwoWorkersCase {
         return listener;
     }
 
+    static RunRegistry stopsJustBeforeTheArmIsAsked() {
+        return new RunRegistry() {
+            @Override
+            boolean unlessStopping(Runnable step) {
+                stop();
+                return super.unlessStopping(step);
+            }
+        };
+    }
+
     /** The first worker drained and said so. */
     void isDrained() {
         fixture.builds.hand.drain();
