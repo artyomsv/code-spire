@@ -155,6 +155,7 @@ class PermitDuringTheStopTest extends PermitCase {
     @Test
     void anArmThatFailsInTheStopBeforeThereIsAPublisherGivesThePermitBack() {
         fixture.runtime.beforeTheMark = () -> {
+            fixture.runtime.beforeTheMark = () -> { }; // The sibling has the same arm.
             stops();
             throw new IllegalStateException("TEST the arm was interrupted");
         };
@@ -192,7 +193,7 @@ class PermitDuringTheStopTest extends PermitCase {
                 throw new IllegalStateException("TEST database away");
             }
         };
-        fixture.builds.places.dataSource = places.dataSource;
+        fixture.builds.places.dataSource = dataSource;
 
         controlOf(fixture).onControl(permit);
 
@@ -209,7 +210,7 @@ class PermitDuringTheStopTest extends PermitCase {
                 throw new IllegalStateException("TEST database away");
             }
         };
-        fixture.builds.declined.dataSource = declined.dataSource;
+        fixture.builds.declined.dataSource = dataSource;
         fixture.builds.declined.runtime = fixture.runtime;
         theClaimFailsInTheStop(true);
 
