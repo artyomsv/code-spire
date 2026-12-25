@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -87,13 +88,21 @@ public class FactorySlots {
      * @param workers      what each worker that takes factory work has
      * @param hosts        the hosts of the workers that take builds, one that has no partition now included. A worker that does
      *                     not name its host is not in it
+     * @param wanted       the places of the waiting rows that only some of those hosts can read. For {@link #target} only
      */
     public record Usage(boolean isGated, long capacity, int inUse, long unplaced, Map<UUID, Integer> byRepository, Instant now,
-                        List<WorkerLoad> workers, Set<String> hosts) {
+                        List<WorkerLoad> workers, Set<String> hosts, Set<String> wanted) {
 
         /** The totals alone, with no worker known by name. */
         Usage(boolean isGated, long capacity, int inUse, Map<UUID, Integer> byRepository, Instant now) {
-            this(isGated, capacity, inUse, inUse, byRepository, now, List.of(), Set.of());
+            this(isGated, capacity, inUse, inUse, byRepository, now, List.of(), Set.of(), Set.of());
+        }
+
+        /** The same counts, for a choice that leaves room for these rows where it can. */
+        Usage besides(List<FactoryOrder.Pending> waiting) {
+            Set<String> places = waiting.stream().map(FactoryOrder.Pending::place).filter(place -> !isReadByAll(place))
+                    .collect(Collectors.toUnmodifiableSet());
+            return new Usage(isGated, capacity, inUse, unplaced, byRepository, now, workers, hosts, places);
         }
 
         /** The free slots; without a gate there is always one. A worker with too many runs takes nothing from the others. */
@@ -129,13 +138,19 @@ public class FactorySlots {
 
         /**
          * Where a command goes: to the worker with the most room, then the first by id, of those that can read a build of this
-         * place. One with a free slot goes first: a slot that is kept for a check is not free. With no slot free it is the least
-         * loaded one, for the runs that do not wait. By its key when that worker does not say which partitions it reads.
+         * place. One with a free slot goes first: a slot that is kept for a check is not free. Of those, one goes first that no
+         * other waiting row needs which can go to fewer hosts. With no slot free it is the least loaded one, for the runs that do
+         * not wait. By its key when that worker does not say which partitions it reads.
          */
         RunTarget target(String place, String commandId) {
             return readers(place).max(Comparator.<WorkerLoad, Boolean>comparing(worker -> worker.free() > 0)
+                            .thenComparing(worker -> worker.free() == 0 || !isWanted(worker, place))
                             .thenComparing(WorkerLoad.MOST_ROOM))
                     .map(worker -> worker.target(commandId)).orElse(RunTarget.BY_KEY);
+        }
+
+        private boolean isWanted(WorkerLoad worker, String byPlace) {
+            return wanted.stream().anyMatch(place -> !place.equals(byPlace) && HostPlace.admits(place, worker.host()));
         }
 
         /** Workers are known and none of them takes factory work now. */
@@ -187,7 +202,7 @@ public class FactorySlots {
 
     /** Where a run goes that does not wait for a slot ({@link RunPlacement}). */
     RunTarget leastLoaded(Connection c, String runId, KnownPartitions known) throws SQLException {
-        return known.target(usage(c, known), runId);
+        return known.target(usage(c, known).besides(FactoryQueueRows.pending(c)), runId);
     }
 
     /**
@@ -213,7 +228,7 @@ public class FactorySlots {
         if (now.usage().free(turn.place()) == 0) {
             throw new NoRoomOnItsHost();
         }
-        return turn.isStillFirst().test(now) ? Optional.of(now.usage()) : Optional.empty();
+        return turn.isStillFirst().test(now) ? Optional.of(now.usage().besides(now.pending())) : Optional.empty();
     }
 
     /**

@@ -128,7 +128,7 @@ public final class FactoryOrder {
     }
 
     /**
-     * Whether the row that {@link #next()} gave goes before every row that waits now. A row this order had already given
+     * Whether the row that {@link #next()} gave goes before every row that waits now. A row this order had already given and that was tried
      * does not count: it could not be sent, and it must not hold back the ones behind it. Nor does one whose build no host with a
      * free slot can read: it takes none of the slots that are free, however long it waits. Every other one counts, a
      * row that came or whose time came after this order was made included. All of them are ranked with the time of
@@ -143,6 +143,15 @@ public final class FactoryOrder {
         return found.pending().stream().filter(other -> !given.contains(other.attemptId()) && found.usage().free(other.place()) > 0)
                 .map(other -> new Ranked(other, rank(other, now)))
                 .noneMatch(other -> firstToGo.compare(other, taken) < 0);
+    }
+
+    /**
+     * The row that {@link #next()} gave was not tried, because no host with a free slot could read its build. When such a host
+     * has one again, the row counts for {@link #isStillFirst}. Not for a row whose claim was tried: that one can fail while its
+     * host has room, and would hold back every row behind it.
+     */
+    void passedBy(Pending row) {
+        given.remove(row.attemptId());
     }
 
     /** The row took a slot, so its repository has one more in use. */

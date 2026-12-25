@@ -92,7 +92,10 @@ public class FactoryQueue {
                 }
                 FactoryOrder.Pending row = next.get();
                 // Before the tracker and the forge are asked. Of the hosts that this pass filled only a claim knows it.
-                if (usage.free(row.place()) == 0 || full.contains(row.place())) {
+                if (usage.free(row.place()) == 0) {
+                    order.passedBy(row);
+                    passedBy.add(row);
+                } else if (full.contains(row.place())) {
                     passedBy.add(row);
                 } else if (isSent(row, new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now), askedInThisPass, row.place()), full)) {
                     order.holds(row);

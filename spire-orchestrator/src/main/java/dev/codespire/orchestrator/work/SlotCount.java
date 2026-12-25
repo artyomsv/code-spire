@@ -3,13 +3,14 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.store.HostPlace;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
+
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -23,7 +24,8 @@ import java.util.stream.Stream;
  * <li>Listed by a worker at work: that worker's, with no limit of time.
  * <li>Still in the last list of a worker that stopped or went silent, or whose partitions the broker gave to others: the
  *     total's, until the row closes or the hold limit passes. Its containers may still be there. This is so, too, when another worker listed the id later and it left that
- *     list: a worker lists a command before its claim, so also one that comes twice and is refused.
+ *     list: a worker lists a command before its claim, so also one that comes twice and is refused. When another host takes builds,
+ *     those containers take nothing there: the run is one of a worker that gives slots on their host, else nobody's.
  * <li>On its way: that of the worker that reads its partition now. After a rebalance this is not the one it was sent to.
  * <li>Gone from the list of its worker: the total's for {@link FactorySlots#HANDOVER_LIMIT}, because its result travels on
  *     another topic and its check comes after it. Then nobody's.
@@ -100,7 +102,7 @@ final class SlotCount {
     }
 
     /** Whose slot an open command takes. */
-    private enum Place { IN_A_LIST, ON_ITS_WAY, ON_ITS_HOST, IN_THE_TOTAL, NOWHERE }
+    private enum Place { IN_A_LIST, ON_ITS_WAY, ON_ITS_HOST, OF_AN_ABSENT_WORKER, IN_THE_TOTAL, NOWHERE }
 
     /** What a listing says of an open command, the strongest first. */
     private enum Claim { AT_WORK, ORPHAN, LEFT, NEVER_LISTED }
@@ -121,11 +123,17 @@ final class SlotCount {
 
     private final Map<String, Claim> claims = new HashMap<>();
 
+    /** The hosts of the workers that listed an id last and do not work now. */
+    private final Map<String, Set<String>> hostsOfOrphans = new HashMap<>();
+
     /** The hosts of the workers that take builds, one that has no partition now included. */
     private final Set<String> hosts;
 
     /** The place of each finished build that only some of those hosts can read. */
     private final List<String> onTheirHosts = new ArrayList<>();
+
+    /** The host of each open run of a worker that does not work now, when another host takes builds. */
+    private final List<String> ofAbsentWorkers = new ArrayList<>();
 
     /** The finished builds. They are in no worker's list for the count. */
     private final Set<String> finished = new HashSet<>();
@@ -141,13 +149,17 @@ final class SlotCount {
     private SlotCount(Workers workers, Instant now) {
         this.now = now;
         workers.all().stream().filter(worker -> worker.isAtWork(now)).forEach(worker -> atWork.put(worker.id(), worker));
-        this.giving = partitionsOfTheGivers(atWork.values());
+        this.giving = SlotGivers.partitionsOf(atWork.values());
         this.hosts = atWork.values().stream().filter(worker -> worker.slots() > 0).map(Worker::host).filter(Objects::nonNull)
                 .collect(Collectors.toUnmodifiableSet());
         giving.forEach((id, partitions) -> partitions.forEach(partition -> owners.put(partition, id)));
         for (Worker worker : workers.all()) {
             for (Listing listing : worker.listings()) {
-                keep(listing, claimOf(worker, listing));
+                Claim claim = claimOf(worker, listing);
+                keep(listing, claim);
+                if (claim == Claim.ORPHAN) {
+                    hostsOfOrphans.computeIfAbsent(listing.holdId(), id -> new HashSet<>()).add(worker.host());
+                }
             }
         }
     }
@@ -205,6 +217,8 @@ final class SlotCount {
             unplaced++;
         } else if (place == Place.ON_ITS_HOST) {
             onTheirHosts.add(holder.place());
+        } else if (place == Place.OF_AN_ABSENT_WORKER) {
+            ofAbsentWorkers.add(hostOfOrphan(holder.id()));
         } else if (place == Place.ON_ITS_WAY) {
             sent.merge(owners.get(holder.partition()), 1, Integer::sum);
         }
@@ -226,8 +240,17 @@ final class SlotCount {
         if (holder.isPastLimit()) {
             return Place.NOWHERE;
         }
+        if (claim == Claim.ORPHAN && !isReadByAll(hosts, hostOfOrphan(holder.id()))) {
+            return Place.OF_AN_ABSENT_WORKER;
+        }
         return claim == Claim.NEVER_LISTED && holder.partition() != null && owners.containsKey(holder.partition())
                 ? Place.ON_ITS_WAY : Place.IN_THE_TOTAL;
+    }
+
+    /** Null when a worker did not say it, or when two hosts are possible. */
+    private String hostOfOrphan(String id) {
+        Set<String> of = hostsOfOrphans.get(id);
+        return of.size() == 1 ? of.iterator().next() : null;
     }
 
     /** Whether it does not matter to which worker a command for this build goes. A worker without a host is in no such set. */
@@ -240,45 +263,22 @@ final class SlotCount {
         return giving.keySet().stream().filter(id -> HostPlace.admits(place, atWork.get(id).host()));
     }
 
-    /**
-     * The workers that give slots, each with the partitions it owns. A partition belongs to the worker that was seen last of
-     * those that name it: a dead worker's status still counts for a while after the broker gave its partitions away. While
-     * one worker owns a partition, one that owns none gives no slots, because no command can be sent to it. The same is so
-     * beside a worker of an older version: that one does not say which partitions it owns, so it may own them all.
-     */
-    private static Map<String, List<Integer>> partitionsOfTheGivers(Collection<Worker> atWork) {
-        List<Worker> withSlots = atWork.stream().filter(worker -> worker.slots() > 0)
-                .sorted(Comparator.comparing(Worker::seenAt).reversed().thenComparing(Worker::id)).toList();
-        Map<Integer, String> owners = new HashMap<>();
-        for (Worker worker : withSlots) {
-            if (worker.partitions() != null) {
-                worker.partitions().forEach(partition -> owners.putIfAbsent(partition, worker.id()));
-            }
-        }
-        boolean isOneOlder = withSlots.stream().anyMatch(worker -> worker.partitions() == null);
-        Map<String, List<Integer>> givers = new HashMap<>();
-        for (Worker worker : withSlots) {
-            List<Integer> owned = owners.keySet().stream().filter(partition -> worker.id().equals(owners.get(partition))).sorted().toList();
-            boolean mayOwnSome = owners.isEmpty() && (worker.partitions() == null || !isOneOlder);
-            if (mayOwnSome || !owned.isEmpty()) {
-                givers.put(worker.id(), owned);
-            }
-        }
-        return givers;
-    }
 
     private FactorySlots.Usage usage(boolean isGated) {
-        onTheirHosts.stream().sorted().forEach(this::reserve);
+        ofAbsentWorkers.forEach(host -> mostFree(host).ifPresent(id -> sent.merge(id, 1, Integer::sum)));
+        // The name of a host sorts after the arm alone. It has fewer workers to choose from, so it goes first.
+        onTheirHosts.stream().sorted(Comparator.reverseOrder())
+                .forEach(place -> mostFree(place).ifPresent(id -> reserved.merge(id, 1, Integer::sum)));
         List<WorkerLoad> loads = giving.keySet().stream().sorted().map(this::loadOf).toList();
         long capacity = loads.stream().mapToLong(WorkerLoad::slots).sum();
         long inUse = unplaced + loads.stream().mapToLong(WorkerLoad::taken).sum();
-        return new FactorySlots.Usage(isGated, capacity, Math.toIntExact(inUse), unplaced, byRepository, now, loads, hosts);
+        return new FactorySlots.Usage(isGated, capacity, Math.toIntExact(inUse), unplaced, byRepository, now, loads, hosts, Set.of());
     }
 
     /** By the free slots and not by the room: a slot whose thread is about to end is as good for a check that comes later. */
-    private void reserve(String place) {
-        readers(place).map(this::loadOf).max(Comparator.comparingInt(WorkerLoad::free).thenComparing(WorkerLoad.MOST_ROOM))
-                .ifPresent(worker -> reserved.merge(worker.workerId(), 1, Integer::sum));
+    private Optional<String> mostFree(String place) {
+        return readers(place).map(this::loadOf).max(Comparator.comparingInt(WorkerLoad::free).thenComparing(WorkerLoad.MOST_ROOM))
+                .map(WorkerLoad::workerId);
     }
 
     private WorkerLoad loadOf(String id) {

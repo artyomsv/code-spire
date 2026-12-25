@@ -42,6 +42,8 @@ class FactoryQueueHostsTest {
     /** Each row that was sent, with the worker that got it. */
     private final List<String> sent = new ArrayList<>();
     private int made;
+    /** What happens while a claim asks the tracker and the forge. */
+    private Runnable duringTheClaim = () -> { };
 
     private static Worker worker(String id, String host, int slots, int partition, Listing... listings) {
         return new Worker(id, slots, SlotCountTest.NOW.minusSeconds(1), false, List.of(partition), List.of(listings), host);
@@ -61,6 +63,7 @@ class FactoryQueueHostsTest {
     private boolean send(FactoryTurn turn) {
         UUID attempt = turn.attemptId();
         tried.add(attempt);
+        duringTheClaim.run();
         FactoryQueueView.Found now = now();
         if (now.usage().free() == 0) {
             throw new NoFreeSlot();
@@ -71,7 +74,7 @@ class FactoryQueueHostsTest {
         if (!turn.isStillFirst().test(now)) {
             throw new NoFreeSlot();
         }
-        RunTarget target = TOPIC.target(now.usage(), turn.place(), attempt.toString());
+        RunTarget target = TOPIC.target(now.usage().besides(now.pending()), turn.place(), attempt.toString());
         open.add(new Holder(attempt.toString(), REPOSITORY, target.partition(), false, false));
         pending.removeIf(row -> attempt.equals(row.attemptId()));
         sent.add(attempt.getLeastSignificantBits() + " to " + target.workerId());
@@ -144,6 +147,37 @@ class FactoryQueueHostsTest {
 
         assertEquals(List.of(first, other), tried, "the pass does not ask for a slot of A again for " + second);
         assertEquals(List.of("3 to TEST-2"), sent);
+    }
+
+    /** The slot of A is for the check that was passed by, and a new build would take it for hours. */
+    @Test
+    void aRowThatWasPassedByGoesFirstWhenItsHostHasASlotAgain() {
+        aIsFullAndBIsFree();
+        waits(Kind.CHECK, A, 9);
+        waits(Kind.FIRST_BUILD, null, 1);
+        duringTheClaim = () -> {
+            workers = List.of(worker("TEST-1", A, 1, 0), worker("TEST-2", B, 1, 1));
+            open.clear();
+        };
+
+        pass();
+        assertEquals(List.of(), sent);
+
+        duringTheClaim = () -> { };
+        pass();
+        assertEquals(List.of("1 to TEST-1", "2 to TEST-2"), sent);
+    }
+
+    /** The draft goes first because it waited so long. The check behind it can go to A only. */
+    @Test
+    void workForAnyHostLeavesTheSlotThatAWaitingRowNeeds() {
+        workers = List.of(worker("TEST-1", A, 1, 0), worker("TEST-2", B, 1, 1));
+        waits(Kind.DRAFT, null, 121);
+        waits(Kind.CHECK, A, 1);
+
+        pass();
+
+        assertEquals(List.of("1 to TEST-2", "2 to TEST-1"), sent);
     }
 
     /** Its claim knew the host and the row did not. Another row without a host can still go. */

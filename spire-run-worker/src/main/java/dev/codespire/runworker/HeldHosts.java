@@ -201,7 +201,8 @@ public class HeldHosts {
 
     /**
      * Every column with the name of a host, or nobody would end and remove what was begun under the old one. A guest row can be
-     * there under both names, and a plain update would then fail and take the others with it.
+     * there under both names, and a plain update would then fail and take the others with it. The last one is for the queue of
+     * the orchestrator, which sends the work that goes on from a build to its host.
      */
     private String renaming(String old) {
         return Stream.of("UPDATE runworker.work_run SET held_on='%1$s' WHERE held_on='%2$s';",
@@ -209,7 +210,8 @@ public class HeldHosts {
                         "UPDATE runworker.work_verify SET ran_on='%1$s' WHERE ran_on='%2$s';",
                         "INSERT INTO runworker.work_guest(host,run_id) SELECT '%1$s',run_id FROM runworker.work_guest"
                                 + " WHERE host='%2$s' ON CONFLICT DO NOTHING;",
-                        "DELETE FROM runworker.work_guest WHERE host='%2$s';")
+                        "DELETE FROM runworker.work_guest WHERE host='%2$s';",
+                        "UPDATE orchestrator.factory_run SET held_host='%1$s' WHERE held_host='%2$s';")
                 .map(statement -> statement.formatted(host.id(), old))
                 .collect(Collectors.joining(" "));
     }

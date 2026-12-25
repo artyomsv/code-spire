@@ -11,7 +11,8 @@ import java.util.List;
  * @param partitions the partitions of {@code cs.run-commands} that it owns, or none when no worker names any
  * @param listed     how many ids its own status lists
  * @param finished   how many of those are finished builds: they are counted apart ({@link SlotCount})
- * @param sent       how many commands are on their way to it, which it did not list yet
+ * @param sent       how many commands are on their way to it, which it did not list yet, with the open runs that an absent
+ *                   worker of its host left there
  * @param host       the host of its run units, or null when it does not say
  * @param reserved   how many finished builds keep a slot here for their check, because not every host can read them
  */

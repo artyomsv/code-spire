@@ -8,12 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.store.HostPlace;
 import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.work.SlotCountStatesTest.Command;
+import dev.codespire.orchestrator.work.SlotCountStatesTest.Kind;
 import dev.codespire.orchestrator.work.SlotCountStatesTest.Listed;
 import dev.codespire.orchestrator.work.SlotCountStatesTest.Row;
+import dev.codespire.orchestrator.work.SlotCountStatesTest.Side;
 import dev.codespire.orchestrator.work.SlotCountStatesTest.State;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.LongStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /** The states of {@link SlotCountStatesTest} with hosts, for the commands where it counts on which host a finished build is. */
@@ -37,11 +40,15 @@ class SlotCountHostStatesTest {
 
     private static List<State> statesOn(String first, String second) {
         List<List<Command>> choices = choices(commands());
-        return SIDES.stream().flatMap(one -> SIDES.stream().flatMap(two -> choices.stream()
+        List<Side> sides = Stream.concat(SIDES.stream(), Stream.of(new Side(Kind.STOPPED, 0))).toList();
+        return sides.stream().flatMap(one -> sides.stream().flatMap(two -> choices.stream()
                 .map(commands -> new State(List.of(one.on(first), two.on(second)), commands)))).filter(State::isPossible).toList();
     }
 
-    /** A slot of the other host is of no use for the check of a build on a disk. */
+    /**
+     * A slot of the other host is of no use for the check of a build on a disk, and a run that an absent worker left there
+     * takes none here: {@code SlotCountStatesTest.check} asks for the exact number of free slots then.
+     */
     @Test
     void everySmallStateOfTwoHostsKeepsThePromisesOnEachHost() {
         List<State> states = statesOn(A, B);

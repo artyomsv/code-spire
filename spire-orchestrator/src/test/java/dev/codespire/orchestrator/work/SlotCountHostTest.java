@@ -42,6 +42,74 @@ class SlotCountHostTest {
         assertEquals("TEST-2", usage.target(NEXT).workerId(), "a new build does not take the slot of the check");
     }
 
+    private static Worker silent(Worker worker) {
+        return new Worker(worker.id(), worker.slots(), SlotCountTest.NOW.minusSeconds(91), false, worker.partitions(), worker.listings(), worker.host());
+    }
+
+    private static Worker stopped(String host, String id, Listing... listings) {
+        return new Worker(id, 0, SlotCountTest.NOW.minusSeconds(1), true, List.of(), List.of(listings), host);
+    }
+
+    /** The containers that it left take nothing of host A. */
+    @Test
+    void theRunsOfAWorkerThatIsAwayTakeNoSlotOfAnotherHost() {
+        for (Worker away : List.of(silent(on(B, "TEST-2", 2, 1, holds("TEST-x"), holds("TEST-y"))), stopped(B, "TEST-2", holds("TEST-x"), holds("TEST-y")))) {
+            FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 2, 0), away), open("TEST-x", 1), open("TEST-y", 1));
+
+            assertEquals(2, usage.free());
+            assertEquals(2, usage.free(A));
+            assertEquals(0, usage.unplaced());
+            assertEquals(2, usage.byRepository().get(REPOSITORY), "the fair order still counts them");
+        }
+    }
+
+    @Test
+    void theyTakeTheSlotsOfTheOtherWorkerOfTheirHost() {
+        FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0), stopped(B, "TEST-2", holds("TEST-x")), on(B, "TEST-3", 1, 1)), open("TEST-x", 0));
+
+        assertEquals(1, load(usage, "TEST-3").sent());
+        assertEquals(1, usage.free());
+        assertEquals(0, usage.free(B));
+    }
+
+    /** With one host all is as before, and so is it for a worker that does not say its host. */
+    @Test
+    void theyCountAgainstTheTotalWhenThereIsOneHost() {
+        assertEquals(1, count(List.of(on(A, "TEST-1", 1, 0), stopped(A, "TEST-2", holds("TEST-x"))), open("TEST-x", 0)).unplaced());
+        assertEquals(1, count(List.of(on(A, "TEST-1", 1, 0), stopped(null, "TEST-2", holds("TEST-x"))), open("TEST-x", 0)).unplaced());
+    }
+
+    /** A run that two absent workers of two hosts name can be on each of them. */
+    @Test
+    void aRunThatTwoHostsNameCountsAgainstTheTotal() {
+        FactorySlots.Usage usage = count(List.of(on("test:TEST-c", "TEST-3", 1, 2), stopped(A, "TEST-1", holds("TEST-x")), stopped(B, "TEST-2", holds("TEST-x"))),
+                open("TEST-x", 0));
+
+        assertEquals(1, usage.unplaced());
+    }
+
+    /** The run and the finished build need two slots there, not one. */
+    @Test
+    void aLeftRunAndTheThreadOfAFinishedBuildAreTwo() {
+        FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 3, 0, holds(RUN)), stopped(A, "TEST-2", holds("TEST-x")), on(B, "TEST-3", 1, 1)),
+                finishedAt(A), open("TEST-x", 0));
+
+        assertEquals(1, load(usage, "TEST-1").room());
+        assertEquals(1, usage.free(A));
+    }
+
+    /** The stored build can go to the other host of its arm, and the one on the disk cannot. */
+    @Test
+    void aBuildOfOneHostGetsItsSlotBeforeABuildOfTheArm() {
+        Holder stored = new Holder("TEST-stored", REPOSITORY, 0, false, true, "test");
+        FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0), on(B, "TEST-2", 1, 1), on("other:TEST-c", "TEST-3", 1, 2)), stored, finishedAt(A));
+
+        assertEquals(1, load(usage, "TEST-1").reserved());
+        assertEquals(1, load(usage, "TEST-2").reserved());
+        assertEquals(1, usage.free());
+        assertEquals("TEST-3", usage.target(NEXT).workerId());
+    }
+
     /** Any host can take its check, so it keeps a slot of no host. */
     @Test
     void aStoredOneKeepsASlotOfTheTotal() {

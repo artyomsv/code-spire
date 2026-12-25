@@ -5144,8 +5144,8 @@ If you come from v0.5.0 or older, follow the sections above before these.
 
 **Work goes to a run worker with a free slot** (artyomsv/code-spire#679). On Kubernetes the run worker gives `cs.run-commands` and `cs.review-runs` 12 partitions at its first
 start. A topic that has more keeps them. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
-- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry can go to another worker than the build before it, and a
-  build that is kept on the disk of another host is not found there. With more hosts, set `SPIRE_RUN_BUILD_LANE=off` on all but one.
+- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry goes to a host that can read the build before it, and
+  waits while that host is full or away. It can still reach a wrong host, after a rebalance for example, and the build is not found there. With more hosts, set `SPIRE_RUN_BUILD_LANE=off` on all but one.
   Volumes of finished builds can have stayed behind on that one before this update: see deploy/README.md, "Several builds at a time".
 - **`SPIRE_FACTORY_SLOT_HOLD_LIMIT` means less now, on Docker too.** A run that a working run worker reports keeps its slot without a limit, and the bell does not name it. A run that left its worker gives its
   slot back after 2 minutes. The limit is left for a run that no working worker reports.
@@ -5175,7 +5175,7 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
   The orchestrator and the run workers can be updated in any order: a worker that does not name its host gets work as before.
 - **An older orchestrator** ignores the columns and sends this work to any host. Do not have a second host when you go back.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. Its builds get their name from the host that has them, at the next cleanup (each 10 minutes).
-- **When you change the name of a host,** run all the statements that the log gives (deploy/README.md, "The name of the host").
+- **When you change the name of a host,** run all six statements that the log gives (deploy/README.md, "The name of the host").
 - **To go back** needs nothing in the database: an older run worker ignores the columns and the table. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names.
   When a host had another name before, run the statements for its name first. Then this query lists the runs whose containers can go:
 

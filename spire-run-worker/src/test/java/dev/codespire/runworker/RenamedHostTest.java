@@ -122,7 +122,10 @@ class RenamedHostTest extends TwoHostsCase {
             execute("INSERT INTO runworker.work_guest(host,run_id) VALUES ('" + HOST_A + "',?)", build.runId());
         }
 
-        List<String> statements = Pattern.compile("(?:UPDATE|INSERT INTO|DELETE FROM) runworker\\.[^;]+;").matcher(warning())
+        String warned = warning();
+        // The tables of the orchestrator are not in this database.
+        assertTrue(warned.contains("UPDATE orchestrator.factory_run SET held_host='" + NEW_NAME + "' WHERE held_host='" + HOST_A + "';"), warned);
+        List<String> statements = Pattern.compile("(?:UPDATE|INSERT INTO|DELETE FROM) runworker\\.[^;]+;").matcher(warned)
                 .results().map(MatchResult::group).toList();
         assertFalse(statements.isEmpty());
         try (Connection c = dataSource.getConnection(); Statement all = c.createStatement()) {

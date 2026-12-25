@@ -20,8 +20,8 @@ import org.junit.jupiter.api.Test;
  */
 class SlotCountStatesTest {
 
-    /** What a worker says. A worker with 0 slots is a draining one. */
-    enum Kind { READS, DRAINS, OLD_VERSION, READS_NOTHING, SILENT }
+    /** What a worker says. A worker with 0 slots is a draining one. A silent one and a stopped one are away. */
+    enum Kind { READS, DRAINS, OLD_VERSION, READS_NOTHING, SILENT, STOPPED }
 
     record Side(Kind kind, int slots, String host) {
 
@@ -32,6 +32,15 @@ class SlotCountStatesTest {
         /** An older version does not say where it is. */
         Side on(String host) {
             return new Side(kind, slots, kind == Kind.OLD_VERSION ? null : host);
+        }
+
+        private boolean isAway() {
+            return kind == Kind.SILENT || kind == Kind.STOPPED;
+        }
+
+        /** A worker of an older version can be on any host. */
+        private boolean isOnAnotherHostThan(Side other) {
+            return host != null && other.host() != null && !host.equals(other.host());
         }
     }
 
@@ -78,7 +87,7 @@ class SlotCountStatesTest {
                 case READS -> true;
                 case OLD_VERSION -> other != Kind.READS;
                 case READS_NOTHING -> other != Kind.READS && other != Kind.OLD_VERSION;
-                case DRAINS, SILENT -> false;
+                case DRAINS, SILENT, STOPPED -> false;
             };
         }
 
@@ -110,12 +119,13 @@ class SlotCountStatesTest {
             return (takesWork(0) ? sides.get(0).slots() : 0) + (takesWork(1) ? sides.get(1).slots() : 0);
         }
 
-        /** Whether a worker at work has it, or will: a command that nobody has counts against the total too. */
+        /** Whether a worker at work has it, or will: a command that nobody has counts against the total too, unless it is on another host. */
         private boolean isAccountedFor(Command command) {
             return switch (command.row()) {
                 case FINISHED, CLOSED -> true;
                 case OPEN, PAST_THE_LIMIT -> Stream.of(0, 1).anyMatch(side ->
-                        command.isListedBy(side) && sides.get(side).kind() != Kind.SILENT || isOnItsWayTo(command, side));
+                        command.isListedBy(side) && (!sides.get(side).isAway() || sides.get(side).isOnAnotherHostThan(sides.get(1 - side)))
+                                || isOnItsWayTo(command, side));
             };
         }
 
@@ -142,11 +152,12 @@ class SlotCountStatesTest {
             }
             List<Integer> partitions = switch (said.kind()) {
                 case READS, SILENT -> List.of(side);
-                case DRAINS, READS_NOTHING -> List.of();
+                case DRAINS, READS_NOTHING, STOPPED -> List.of();
                 case OLD_VERSION -> null;
             };
             int silence = said.kind() == Kind.SILENT ? 91 : 1;
-            return new Worker("" + side, said.slots(), SlotCountTest.NOW.minusSeconds(silence), false, partitions, listings, said.host());
+            return new Worker("" + side, said.slots(), SlotCountTest.NOW.minusSeconds(silence), said.kind() == Kind.STOPPED,
+                    partitions, listings, said.host());
         }
 
         FactorySlots.Usage usage() {

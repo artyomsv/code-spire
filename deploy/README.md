@@ -404,8 +404,8 @@ run worker finishes its work beside a new one, the new one takes work at once. F
 
 - On Kubernetes the chart sets 12 (`SPIRE_RUN_TOPIC_PARTITIONS`), and the run worker makes or raises them when it starts. On Docker the default is 1 and
   the worker asks the broker nothing. One run worker needs no more. How to have more on Kubernetes: "Several run workers", below.
-- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
-  has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
+- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry goes to a host that can
+  read the build, and waits while that host is full or away. It can still reach a wrong host: after a rebalance, by its key, or when the build names no host. There a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
   `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
   the build lane off, and each one cleans up only the builds of its own host ("The name of the host", below).
 - **Before that, a run worker of another host could record a build as removed that was still there.** Those volumes stay on the host that built it, and nothing removes them later. An ended run is no proof
@@ -627,7 +627,7 @@ Each finished build is kept on the host that made it, and its row in the databas
 - **for two clusters on one database whose run namespaces have the same name.** The run worker cannot see that either.
 
 **When the name of a host changes,** nothing cleans up the builds that it made before. The name changes when you set or change `SPIRE_RUN_HOST_ID`, and when Docker loses its id
-(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the first five statements. You can also run them yourself, with the two names from the log
+(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with these statements. You can also run them yourself, with the two names from the log
 ("this worker makes its run units on the host ..."). Run all of them:
 
 ```sql
