@@ -5,4 +5,5 @@ refs: artyomsv/code-spire#727
 - After a review had used all its automatic tries, a Re-run on the same commit got only one. It now starts with the full number. The costs of the two runs stay separate.
 - When GitHub saves a review but its answer is lost, the reviewer now looks for the review for up to a minute before it reports a failure, also on the last try. A review that is found is kept, and no second one is posted. A review that GitHub shows later than that is still reported as failed when no try is left.
 - The post of a review may now take 60 seconds instead of 10.
-- The review worker now needs `SPIRE_KAFKA_ACK_MAX_AGE_MS` above 780000. The default, 1800000, is fine.
+- The review worker now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 780000 or less, also when you made the time limit of a model call short. The default, 1800000, is fine.
+- Upgrading: stop the old review worker before the new one starts. The old one can report a wrong comment thread when it takes over a half-finished post.
