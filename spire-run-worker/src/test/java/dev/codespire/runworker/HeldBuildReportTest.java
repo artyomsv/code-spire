@@ -87,9 +87,9 @@ class HeldBuildReportTest extends HeldBuildCase {
     void aPermitThatComesDuringTheRemovalGoesBack() throws Exception {
         CountDownLatch declining = new CountDownLatch(1);
         DeclinedPermits impatient = new DeclinedPermits() {
-            @Override boolean decline(RunCommand.PublishWorkRun request) {
+            @Override boolean decline(RunCommand.PublishWorkRun request, String cause) {
                 declining.countDown();
-                return super.decline(request);
+                return super.decline(request, cause);
             }
         };
         impatient.dataSource = dataSource;
@@ -111,7 +111,8 @@ class HeldBuildReportTest extends HeldBuildCase {
 
         assertEquals(1, publications(), "the second permit reached no publisher");
         assertEquals("ready", rowOf(held).state());
-        assertEquals(List.of(FakeDeclinedPermits.reportOf(permit), FakeDeclinedPermits.reportOf(next)), reports());
+        assertEquals(List.of(FakeDeclinedPermits.reportOf(permit),
+                FakeDeclinedPermits.reportOf(next, RunWorkStoreUnavailable.PUBLISHER_NOT_READY)), reports());
 
         fixture.runtime.publisher = mayStart -> HeldBuildFixture.PUSHED;
         fixture.builds.publish(later(next));

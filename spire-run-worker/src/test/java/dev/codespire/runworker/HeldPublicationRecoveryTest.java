@@ -213,7 +213,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     void theNextPermitChoosesAgain() {
         cutAfter(Place.STORE);
         assertTrue(places.starts(permit));
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
         assertThrows(IllegalStateException.class, () -> places.once(fixture.waiting().runId(), () -> Place.STORE),
                 "nobody publishes this one");
 
@@ -228,7 +228,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     void thePublisherOfAPermitThatWasGivenBackIsRemovedByALaterPass() {
         List<UUID> removed = new ArrayList<>();
         fixture.runtime.takesBack = removed::add;
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
 
         fixture.builds.recover();
 
@@ -245,10 +245,10 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
             asked.add(attempt);
             throw new IllegalStateException("TEST daemon refused");
         };
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
         RunCommand.PublishWorkRun other = permitOf(fixture.waiting());
         assertTrue(publications.claim(other));
-        assertTrue(declined.giveBack(other));
+        assertTrue(declined.giveBack(other, null));
 
         new LeftPublishers(fixture.builds, fixture.runtime).remove();
 
@@ -269,10 +269,10 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     /** A thread of the permit that was given back must not take the next one of the same delivery back too. */
     @Test
     void aLateGiveBackDoesNotTakeTheNextPermit() {
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
         assertTrue(publications.claim(later(permit)));
 
-        assertFalse(declined.giveBack(permit));
+        assertFalse(declined.giveBack(permit, null));
 
         assertEquals("publishing", rowOf(held).state());
     }

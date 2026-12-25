@@ -45,7 +45,7 @@ class HeldBuildNextPermitTest extends HeldBuildCase {
     /** As a worker leaves it that dies before it asks the arm. */
     private void givenBack(RunCommand.PublishWorkRun claimed) {
         assertTrue(publications.claim(claimed));
-        assertTrue(declined.giveBack(claimed));
+        assertTrue(declined.giveBack(claimed, null));
     }
 
     /** Its publisher may have pushed. What a recovery observes is such a row too. */
@@ -185,7 +185,7 @@ class HeldBuildNextPermitTest extends HeldBuildCase {
         assertTrue(publications.claim(permit));
         Future<Boolean> returned;
         try (LockHolder holder = new LockHolder(held)) {
-            returned = threads.submit(() -> declined.giveBack(permit));
+            returned = threads.submit(() -> declined.giveBack(permit, null));
             until(() -> holder.waiting() == 1);
             assertEquals("publishing", rowOf(held).state());
         }

@@ -17,18 +17,18 @@ class FakeDeclinedPermits extends DeclinedPermits {
     /** Given back, and still kept by the arm: the last permit of each run. */
     private final Map<String, RunCommand.PublishWorkRun> uncleared = new HashMap<>();
 
-    @Override boolean decline(RunCommand.PublishWorkRun request) {
+    @Override boolean decline(RunCommand.PublishWorkRun request, String cause) {
         known.add(reportOf(request));
-        return owed.add(reportOf(request));
+        return owed.add(reportOf(request, cause));
     }
 
-    @Override boolean giveBack(RunCommand.PublishWorkRun request) {
+    @Override boolean giveBack(RunCommand.PublishWorkRun request, String cause) {
         uncleared.put(request.runId(), request);
-        return decline(request);
+        return decline(request, cause);
     }
 
     @Override boolean giveBackUnstarted(RunCommand.PublishWorkRun request) {
-        return giveBack(request);
+        return giveBack(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
     }
 
     @Override void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
@@ -56,7 +56,12 @@ class FakeDeclinedPermits extends DeclinedPermits {
         owed.remove(report);
     }
 
+    /** The store gave no answer. */
     static RunWorkStoreUnavailable reportOf(RunCommand.PublishWorkRun request) {
-        return new RunWorkStoreUnavailable(request.runId(), request.permit().deliveryAttemptId(), request.permit().issuedAt());
+        return reportOf(request, null);
+    }
+
+    static RunWorkStoreUnavailable reportOf(RunCommand.PublishWorkRun request, String cause) {
+        return new RunWorkStoreUnavailable(request.runId(), request.permit().deliveryAttemptId(), request.permit().issuedAt(), cause);
     }
 }

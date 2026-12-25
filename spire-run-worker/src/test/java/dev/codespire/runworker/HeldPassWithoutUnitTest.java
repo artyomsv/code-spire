@@ -42,7 +42,7 @@ class HeldPassWithoutUnitTest extends HeldBuildCase {
 
     private void isGivenBack() {
         assertTrue(publications.claim(permit));
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
     }
 
     private void passOverTheLeft() {
@@ -158,7 +158,7 @@ class HeldPassWithoutUnitTest extends HeldBuildCase {
         for (int build = 0; build < 5; build++) {
             RunCommand.PublishWorkRun other = permitOf(fixture.waiting());
             assertTrue(publications.claim(other));
-            assertTrue(declined.giveBack(other));
+            assertTrue(declined.giveBack(other, null));
         }
         Set<List<DeclinedPermits.Left>> orders = new HashSet<>();
         for (int pass = 0; pass < 20; pass++) {

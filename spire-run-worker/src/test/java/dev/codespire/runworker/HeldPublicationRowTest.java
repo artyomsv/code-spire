@@ -58,7 +58,7 @@ class HeldPublicationRowTest extends HeldBuildCase {
     @Test
     void aBuildThatWaitsAgainHasNoPlaceToReadAndCannotBeMarked() {
         places.once(held.runId(), () -> Place.STORE);
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
 
         assertThrows(IllegalStateException.class, () -> places.once(held.runId(), () -> Place.STORE));
         assertFalse(places.starts(permit));
@@ -93,7 +93,7 @@ class HeldPublicationRowTest extends HeldBuildCase {
     void theClaimOfAnOlderWorkerCanBeGivenBack() throws SQLException {
         execute("UPDATE runworker.work_run SET permit_issued_at=NULL WHERE run_id=?", held.runId());
 
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
 
         assertEquals("ready", rowOf(held).state());
     }

@@ -6,7 +6,6 @@ import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
-import java.net.HttpURLConnection;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +35,7 @@ final class LatePod {
     private final UnitStart start;
     private final UnitTeardown teardown;
     private final HandoffStore handoff;
+    private final LatePolicy policy;
 
     LatePod(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
         this.client = client;
@@ -43,13 +43,29 @@ final class LatePod {
         this.start = new UnitStart(client, config);
         this.teardown = new UnitTeardown(client, config.namespace());
         this.handoff = handoff;
+        this.policy = new LatePolicy(client, config.namespace(), LatePolicy.RENEW_WAIT);
+    }
+
+    /** The policy of a push or a gate, before {@link #create}. */
+    void openNetwork(UnitContext unit, LatePublisher kind) {
+        policy.open(unit, kind);
     }
 
     /**
-     * A permitted publication may be tried again after a pod that never started, and a gate may be made a second time: the
-     * policy is still there then. It is the same one and holds no credential, so it stays. A permit's Secret may be there
-     * too, and it is made again, because the credential may be newer. The arm may not read a Secret, so it deletes by name
-     * first.
+     * The policy of a permitted publication, in a step of its own before {@link #create}: it can wait for an older one to
+     * go, and a permit is marked only after that. A worker that stops during the wait would leave a mark with no pod, and
+     * that reads as "may have pushed".
+     *
+     * @return why the policy is not there in time; then no publisher may be made. Empty when it is there
+     */
+    Optional<String> renewNetwork(UnitContext unit) {
+        return policy.renewed(unit);
+    }
+
+    /**
+     * Only after {@link #openNetwork} or {@link #renewNetwork}. A permitted publication may be tried again after a pod
+     * that never started or that could not read its build store. Its Secret may be there then, and it is made again,
+     * because the credential may be newer. The arm may not read a Secret, so it deletes by name first.
      */
     void create(UnitContext unit, LatePublisher kind) {
         create(unit, kind, Map.of());
@@ -65,14 +81,6 @@ final class LatePod {
         }
         String namespace = config.namespace();
         Target target = new Target(unit.runId(), kind);
-        try {
-            client.network().v1().networkPolicies().inNamespace(namespace)
-                    .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
-        } catch (KubernetesClientException exists) {
-            if (kind == LatePublisher.PUSH || exists.getCode() != HttpURLConnection.HTTP_CONFLICT) {
-                throw exists;
-            }
-        }
         if (kind == LatePublisher.PERMITTED) {
             teardown.deleteSecret(target.secretName());
         }

@@ -21,9 +21,10 @@ import java.util.function.BiConsumer;
 import javax.sql.DataSource;
 
 /**
- * The permits that this worker did not take, because the build store gave no answer, and those that it took and gave back,
- * because their publisher could not read the store. The orchestrator takes such a permit back and sends another one, so a
- * second copy of it must never publish: {@link WorkPublicationClaims} reads this table. It is an outbox too: the report is sent until the broker has it.
+ * The permits that this worker did not take, and those that it took and gave back: the build store gave no answer, or the
+ * publisher could not be made ready. The orchestrator takes such a permit back and sends another one, so a second copy of it
+ * must never publish: {@link WorkPublicationClaims} reads this table. It is an outbox too: the report is sent until the
+ * broker has it.
  */
 @ApplicationScoped
 public class DeclinedPermits {
@@ -36,6 +37,10 @@ public class DeclinedPermits {
 
     /** A build that waits after a give-back, and the permit whose publisher the arm may still have. */
     record Left(String runId, UUID permit) {
+    }
+
+    /** What changes the row of a build that waits again, and the cause that its report names. */
+    private record Return(String waitAgain, String cause) {
     }
 
     /** A claim of an older worker wrote no time of the permit. */
@@ -59,15 +64,21 @@ public class DeclinedPermits {
      */
     Duration clearWait = Duration.ofSeconds(30);
 
+    /** {@link #decline(RunCommand.PublishWorkRun, String)}, because the build store gave no answer. */
+    boolean decline(RunCommand.PublishWorkRun request) {
+        return decline(request, null);
+    }
+
     /**
      * Written under the build's lock, like the claim of a permit, so of one permit only one of the two happens.
      *
+     * @param cause as {@link RunWorkStoreUnavailable#cause}
      * @return false when the build does not wait any more, so another copy of the permit was claimed
      */
-    boolean decline(RunCommand.PublishWorkRun request) {
+    boolean decline(RunCommand.PublishWorkRun request, String cause) {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            boolean isDeclined = declinedOrRolledBack(c, request);
+            boolean isDeclined = declinedOrRolledBack(c, request, cause);
             c.commit();
             return isDeclined;
         } catch (SQLException failure) {
@@ -75,7 +86,8 @@ public class DeclinedPermits {
         }
     }
 
-    private boolean declinedOrRolledBack(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+    private boolean declinedOrRolledBack(Connection c, RunCommand.PublishWorkRun request, String cause)
+            throws SQLException {
         try {
             // Nobody waits for a permit that has expired.
             HeldBuildRows.limitLockWaits(c, Duration.between(Instant.now(), request.permit().expiresAt()));
@@ -83,7 +95,7 @@ public class DeclinedPermits {
             if (!HeldBuildRows.isReady(c, request.runId())) {
                 return false;
             }
-            insert(c, request);
+            DeclinedRows.insert(c, request, cause);
             return true;
         } catch (SQLException failure) {
             c.rollback();
@@ -96,24 +108,25 @@ public class DeclinedPermits {
      * permit is declined, in one commit. After it the next permit may publish, so call this only when it is certain that
      * nothing was pushed.
      *
+     * @param cause as {@link RunWorkStoreUnavailable#cause}: null means that the build store gave no answer
      * @return false when the build is no longer being published with this permit; then nothing was changed
      */
-    boolean giveBack(RunCommand.PublishWorkRun request) {
-        return isGivenBack(request, WAIT_AGAIN);
+    boolean giveBack(RunCommand.PublishWorkRun request, String cause) {
+        return isGivenBack(request, new Return(WAIT_AGAIN, cause));
     }
 
     /**
      * {@link #giveBack} for a caller that knows only from a missing mark that nothing was pushed. The mark is looked at in
-     * the same statement, because the publisher may be started meanwhile.
+     * the same statement, because the publisher may be started meanwhile. The store was not asked, so it is not to blame.
      */
     boolean giveBackUnstarted(RunCommand.PublishWorkRun request) {
-        return isGivenBack(request, WAIT_AGAIN_UNSTARTED);
+        return isGivenBack(request, new Return(WAIT_AGAIN_UNSTARTED, RunWorkStoreUnavailable.PUBLISHER_NOT_READY));
     }
 
-    private boolean isGivenBack(RunCommand.PublishWorkRun request, String waitAgain) {
+    private boolean isGivenBack(RunCommand.PublishWorkRun request, Return back) {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            boolean isGivenBack = givenBackOrRolledBack(c, request, waitAgain);
+            boolean isGivenBack = givenBackOrRolledBack(c, request, back);
             c.commit();
             return isGivenBack;
         } catch (SQLException failure) {
@@ -121,16 +134,16 @@ public class DeclinedPermits {
         }
     }
 
-    private boolean givenBackOrRolledBack(Connection c, RunCommand.PublishWorkRun request, String waitAgain)
+    private boolean givenBackOrRolledBack(Connection c, RunCommand.PublishWorkRun request, Return back)
             throws SQLException {
         try {
             // Not by the permit, which may have expired: a wait that is over throws, and the recovery tries again.
             HeldBuildRows.limitLockWaits(c, HeldBuildUsers.LIMIT);
             HeldBuildRows.lock(c, request.runId());
-            if (!waitsAgain(c, request, waitAgain)) {
+            if (!waitsAgain(c, request, back.waitAgain())) {
                 return false;
             }
-            insert(c, request);
+            DeclinedRows.insert(c, request, back.cause());
             return true;
         } catch (SQLException failure) {
             c.rollback();
@@ -223,28 +236,6 @@ public class DeclinedPermits {
         }
     }
 
-    /** A permit lives for minutes. After a day neither its copy nor its report can change anything. */
-    private static void deleteOld(Connection c) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "DELETE FROM runworker.work_publication_declined WHERE expires_at < now() - interval '1 day'")) {
-            ps.executeUpdate();
-        }
-    }
-
-    private static void insert(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
-        deleteOld(c);
-        try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO runworker.work_publication_declined(attempt_id,issued_at,expires_at,run_id) VALUES (?,?,?,?)
-                ON CONFLICT DO NOTHING
-                """)) {
-            ps.setObject(1, request.permit().deliveryAttemptId());
-            ps.setTimestamp(2, Timestamp.from(request.permit().issuedAt()));
-            ps.setTimestamp(3, Timestamp.from(request.permit().expiresAt()));
-            ps.setString(4, request.runId());
-            ps.executeUpdate();
-        }
-    }
-
     boolean isDeclined(RunCommand.PublishWorkRun request) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM runworker.work_publication_declined WHERE attempt_id=? AND issued_at=?")) {
@@ -260,19 +251,8 @@ public class DeclinedPermits {
 
     /** What the orchestrator was not told yet. */
     List<RunWorkStoreUnavailable> unreported() {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,attempt_id,issued_at FROM runworker.work_publication_declined
-                WHERE reported_at IS NULL ORDER BY random() LIMIT ?
-                """)) {
-            ps.setInt(1, BATCH);
-            List<RunWorkStoreUnavailable> reports = new ArrayList<>();
-            try (ResultSet rows = ps.executeQuery()) {
-                while (rows.next()) {
-                    reports.add(new RunWorkStoreUnavailable(rows.getString(1), rows.getObject(2, UUID.class),
-                            rows.getTimestamp(3).toInstant()));
-                }
-            }
-            return List.copyOf(reports);
+        try (Connection c = dataSource.getConnection()) {
+            return DeclinedRows.unreported(c, BATCH);
         } catch (SQLException failure) {
             throw failed(failure);
         }

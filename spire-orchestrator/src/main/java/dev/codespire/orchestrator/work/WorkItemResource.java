@@ -81,7 +81,8 @@ public class WorkItemResource {
     public record Milestone(long sequence, String type, String reason, Instant occurredAt,String phase,String workflowStatus,
                             UUID attemptId,UUID gateId,String gateState,String resolver,long generation,
                             String gateArtifact,String gateChannel,String operator,String note) {}
-    public record Build(UUID attemptId,String state,String runId,String reason,long generation) {}
+    /** @param deliveryReason why the last permit of this build came back, while its delivery is open ({@link WorkDeliveryStores}), or null */
+    public record Build(UUID attemptId,String state,String runId,String reason,long generation,String deliveryReason) {}
     public record View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl,
                        long generation, String phase, String workflowStatus, String reason, Profile profile, long revision,
                        Instant updatedAt, List<WorkPolicy.IgnoredLabel> ignoredLabels, List<Milestone> events,

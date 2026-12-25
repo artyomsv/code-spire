@@ -8,8 +8,8 @@ Architecture decision records for Code Spire. Newest first.
 
 **Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
 and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is put in
-the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683, built, not
-live-proven). Docker does the same since artyomsv/code-spire#675 (built, not live-proven).
+the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683).
+Docker does the same since artyomsv/code-spire#675. Both live-proven 2026-12-24 with a local MinIO (docs/factory/S3-STORAGE-ACCEPTANCE.md).
 
 **Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
 time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
@@ -59,7 +59,7 @@ is moved yet).**
 - **Only an admin deletes a store,** and not while an open work item needs it. A list that does not name a store removes
   nothing: only its id among the deleted ones does. The keys are in the setting and in the run worker's copy, and in no other row, so a delete removes them. Time alone deletes nothing, because a ready build waits with no limit.
 
-**Amended 2026-12-23 (artyomsv/code-spire#682, step 2: the write side on Kubernetes; built, tested in CI on kind, not live-proven).**
+**Amended 2026-12-23 (artyomsv/code-spire#682, step 2: the write side on Kubernetes; live-proven 2026-12-24).**
 - **The gate of a held build sends it.** It has the clone that proves the bundle, it runs after the agent has ended, and it is the
   last pod of the build. It prints its checkpoint first, then uploads, and ends with the exit code that the check gave. So an
   upload that fails, hangs or runs out of time changes nothing about the build: it is ready on its disk, and says why.
@@ -84,7 +84,7 @@ is moved yet).**
   - No delivery waits for a store in this step. The orchestrator sends the permit without a question, and the run worker publishes from the
     disk without one. A build whose disk is lost is lost, whatever the store says, until something reads the object.
 
-**Amended 2026-12-24 (artyomsv/code-spire#683, step 3: the read side on Kubernetes; built, not live-proven).** This replaces "The disk stays, and
+**Amended 2026-12-24 (artyomsv/code-spire#683, step 3: the read side on Kubernetes; live-proven the same day).** This replaces "The disk stays, and
 everything reads it" above.
 - **The store first, then the disk, then the store again.** Each reader asks in this order: the store when it says that it has the
   build; else the disk when it can be read; else the store, whose container then says whether the build is gone (404) or the store is
@@ -111,6 +111,11 @@ everything reads it" above.
   permit lives. A next permit that comes during the removal waits up to 30 s for the lock, and is then not taken and asked for again. When the arm could not
   forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it, and the row forgets that permit when the arm has cleared it. A publisher
   whose end nobody could read may have pushed. Its permit is never given back, and it is never made twice.
+- **A corrected store rule replaces the policy of the publisher** (added with artyomsv/code-spire#676). On a next try, a publisher that reads the store compares the network policy that is
+  there with the rule of its run worker. An equal one stays. A different one is deleted and made again, before the permit is marked. When the old one does not go within
+  20 seconds, or the API server did not make the policy in time, no publisher is started and the permit is given back with the cause `publisher_not_ready`: the store does not count as silent for other items, and the item and the bell do not blame it.
+  A publisher that reads the disk keeps a policy that is there, and its whole step ends after 5 seconds, because its permit may live for 30. The delete names the version that was compared, so a repeated one cannot remove a policy that was corrected meanwhile. Rejected: to go on with the old policy (it can go during the push, and then the end is not known),
+  a patch (the Role of the chart gets no new right), and to let the permit end (the item would stop).
 - **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
   leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
   the disk. Rejected: to open the gate again when the run has failed, which needs more state.
@@ -118,7 +123,7 @@ everything reads it" above.
   one without permission to start another.
 - Rejected: a claim that is filled from the store before each reader. It needs the disk space that this change frees, and one more pod.
 
-**Amended 2026-12-24 (artyomsv/code-spire#675, step 4: Docker; built, not live-proven).** The rules above hold for Docker too. These points are different:
+**Amended 2026-12-24 (artyomsv/code-spire#675, step 4: Docker; live-proven the same day).** The rules above hold for Docker too. These points are different:
 - **The upload has a container of its own.** On Docker the gate runs beside the agent, so it may not get a link. After the agent and the gate have ended,
   a container with `spire-handoff-store` mounts the handoff read-only and sends the one file that the gate proved. It gets the link and the data key, and
   nothing of the first publisher's environment, which holds the forge credential. The worker removes it when it has ended, also after a failure. A daemon can refuse that: then the worker logs it, and

@@ -8,6 +8,7 @@ import { JOURNEY, itemReason, journeyCells, landNote, landProgress, type Cell, t
 import { queueHint, queuePlace, queueText } from './workQueue';
 import { workReason } from './workReasons';
 import VerifyResult from './VerifyResult';
+import DeliveryEvidence from './DeliveryEvidence';
 import DraftArtifact from './DraftArtifact';
 import StepRows from './StepRows';
 import ReviewFindings from './ReviewFindings';
@@ -16,7 +17,6 @@ import ReviewFixRounds from './ReviewFixRounds';
 import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
 import { deliveredPullRequest } from './workReviewApi';
-import { safeHttpUrl } from '../../render';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
   | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest'>;
@@ -154,15 +154,6 @@ function Verification({ item }: { item: Item }) {
     : <p className="factory-note">{execution.verificationAttempt ? 'Verification recorded without a result' : 'Verification not recorded'}</p>;
 }
 
-/** The pull request of this attempt, also while a later build of it runs. */
-function Delivery({ item }: { item: Item }) {
-  const pr = deliveredPullRequest(item);
-  if (!pr) return null;
-  const name = pr.draft === true ? 'Draft pull request' : pr.draft === false ? 'Pull request' : 'Pull request · draft state unknown';
-  const url = safeHttpUrl(pr.url);
-  return <p className="factory-note">{name} #{pr.number}{url && <> · <a href={url} target="_blank" rel="noreferrer">Open pull request</a></>}</p>;
-}
-
 /** Whether the review that let this build go on is recorded; {@link ReviewFindings} links the review itself. */
 function ReviewRecorded({ item }: { item: Item }) {
   const execution = item.progress?.execution;
@@ -213,7 +204,7 @@ function Evidence({ item, phase }: { item: Item; phase: JourneyPhase }) {
     case 'land': return <><Land item={item} /><LandCommands item={item} /><Decisions item={item} phase="land" /></>;
     case 'verify': return <><Verification item={item} /><AcceptedUnverified item={item} /></>;
     case 'review': return <><ReviewRecorded item={item} /><ReviewFindings item={item} /><ReviewFixRounds item={item} /></>;
-    default: return <Delivery item={item} />;
+    default: return <DeliveryEvidence item={item} />;
   }
 }
 

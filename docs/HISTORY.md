@@ -4876,7 +4876,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V181 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626, artyomsv/code-spire#678). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V182 and run worker V11. **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4885,18 +4885,24 @@ reading the code of both versions.
    - Builds that wait for a decision may stay, also a land fix. They stay on their disk, and V8 and V9 only add empty columns to their rows.
    - No check may run either. An older run worker does not say which worker runs a check, and within 5 seconds it ends each check that it does
      not know. The query counts them (`checks`).
-2. **Make a backup of the database,** as in step 2 of "Upgrading from v0.4.0".
+   - What is lost when you do not wait: each build, `/fix` and check that runs at that moment. A person must resume each item and ask for each `/fix`
+     again. A harness review that runs is stopped; the automatic restart runs it again when that is on.
+2. **Make a backup of the database,** as in step 2 of "Upgrading from v0.4.0". That command is for the Postgres of the chart. With your own Postgres, use its
+   own backup and wait until it is complete. Keep the encryption keyset of that moment too: without it the encrypted fields in the backup cannot be read.
 3. **On Kubernetes, stop the old run worker:** `kubectl -n <namespace> scale deployment/spire-run-worker --replicas=0`. Wait until
    `kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker` shows no pod. A normal update runs the old and the new worker
    together for a moment, and the old one takes a build without a disk for a lost one. On Docker, stop the old run worker too before the new one starts.
    The checks are a second reason for this step, and this is the last update that needs it **for that reason**: from now on a check names its worker. A later version can have
    a reason of its own.
-4. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** With Helm all of
+   **Stop the old review worker too:** `kubectl -n <namespace> scale deployment/spire-worker --replicas=0`, and wait until
+   `kubectl -n <namespace> get pods -l app.kubernetes.io/component=worker` shows no pod. With Compose, stop the service `worker`. The old one does not know how the new
+   one marks a half-finished post, and can report that mark as a comment thread (artyomsv/code-spire#727). Reviews wait meanwhile.
+4. **Update the orchestrator, then the dashboard, the gateway and the review worker, then the run worker with its publisher image, all to one version.** With Helm all of
    this is one `helm upgrade`, which does not keep the order. Each side ignores a field that it does not know. An older orchestrator gives a permit of 30 seconds
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
-   the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
+   the older one, the dashboard cannot delete an earlier place. Then look that the run worker and the review worker have one pod each again. If not, scale them to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V181 and the run worker V10. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V182 and the run worker V11. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker. With defaults, a check becomes eligible for
@@ -4914,6 +4920,10 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
   stop an old `/fix` or manual run, cancel it, also before the worker is up: the updated orchestrator stores the cancel and sends it again. A cancel that was asked for before this update is not stored, so ask once more.
 - **V181 only adds:** the table `run_cancel` and two columns. An older orchestrator beside the new one sends a cancel once and stores nothing, and a check that it sends has no end of its own.
   Then the time of its message counts, as before. A run worker of an older version works with it too.
+- **V182 only adds:** a trigger and an index.
+- **Run worker V11 only adds:** an empty column. A run worker names in it why it gave a permit back when the store is not to blame. An orchestrator between the two versions ignores that
+  field and calls the store silent for a minute. The orchestrator of v0.5.0 does not know the whole message, as step 4 says. After you go back, it ignores the new reason
+  `publisher_not_ready` on a delivery and sends the next permit.
 - **A cancelled `/fix` counts for the two caps,** unless its run worker says that it never began. Older workers do not say it, and the runs from before the update stay counted.
 - **To go back to an older orchestrator,** nothing must be undone. A cancel that is still stored is then not sent again.
 - **A rule for later releases:** each migration and each change of a topic of the run worker must work with the worker of the release before, because the
@@ -4922,13 +4932,14 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
 the repository's build setup: harness, model, thinking level, agent image and payment, a subscription seat included.
 - **If you set `SPIRE_FACTORY_FIX_HARNESS` and `SPIRE_FACTORY_FIX_MODEL`,** keep both for the first start. It switches `/fix` on for every
-  repository that exists, one time only, and logs a warning with the number. Then remove both: every start logs a
-  warning while one of them is set, and the next release does not read them.
+  repository that exists, one time only, and logs a warning with the number. Remove both later, before the next release, which does not read them. Every start logs a
+  warning while one of them is set.
 - **Their values are not taken over.** A repository with no build setup refuses every `/fix` until one is made (step 5 of the same tab), and one
   with a build setup now uses that one's model and payment. The bell names each repository where `/fix` is on and cannot run
   (`FIX_CANNOT_RUN`). To be ready, make the build setups before the update.
 - **If you did not set both,** `/fix` was off and stays off.
-- **To go back,** keep the two variables: an older orchestrator reads them and not the switches.
+- **To go back,** the older orchestrator needs the two variables and does not read the switches. So remove them only when you are sure that you stay, or set them again before you go back.
+- **Do not skip this version when `/fix` was on.** The next release does not set the switches any more. If you skip it, turn `/fix` on by hand for each repository.
 
 **Agent images with a toolchain (artyomsv/code-spire#634).** On Kubernetes the chart now lists `codex/java25`, the image
 `spire-agent-codex-java25` at the chart's tag. Nothing uses it until a build setup chooses it.
@@ -4959,6 +4970,9 @@ times and of `SPIRE_RUN_K8S_SEAL_DEADLINE` four times.
 **If you set these record ages yourself on Docker:** the build lane needs 660,000 ms more than before, for the upload after a build. The control lane
 (`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`) needs 1,680,000 or more. The run worker refuses to start with less, also with
 Disk selected. The defaults are enough: the one of the control lane is 1,800,000 now, on Kubernetes too.
+
+**If you set `SPIRE_KAFKA_ACK_MAX_AGE_MS` of the review worker yourself,** it must be above 780000 now, or the review worker refuses to start. That is new only when
+`SPIRE_LLM_TIMEOUT_SECONDS` is below 240: with a longer limit it already needed more, 1500000 at the default of 600 seconds. The default, 1800000, is fine.
 
 **On Docker, let open deliveries end before you stop the old run worker,** also with Disk selected. The old one did not write down that it had started a publisher. When it is stopped during a delivery and
 the publisher's container is gone after that, the new one cannot know whether it pushed. It then ends the delivery as `PUBLICATION_UNKNOWN` and does not push again.
@@ -5026,9 +5040,11 @@ needs no change here: the run worker of v0.5.0 reports its slots. The older one 
 On Docker, let open deliveries end before you stop the new run worker, also with Disk selected.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
-an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup. With S3 selected, first select Disk, let the new
+an older one cannot read. One reason is new, `review_fix_head_moved`: the older one loads the item, but does not show that it was handed to you. Stop such an item. A deleted place has no keys, and the older setting page cannot read it. Then use the backup. With S3 selected, first select Disk, let the new
 versions run on, and finish or stop the items whose builds are in the bucket, until the query above gives 0. The orchestrator of v0.5.0 stops the delivery of such a build
 when its permit ends.
+
+**To go back with the review worker,** stop the new one before the older one starts, as in step 3.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
@@ -5255,3 +5271,32 @@ repository, a ticket shows its number until a list names it, which is the next f
 No migration on master has the number V176 or V177.
 
 Not live-proven: [UNVERIFIED.md](UNVERIFIED.md), "Search on the Work items list".
+
+## 2026-12-24 — The live proof of the build store (artyomsv/code-spire#676)
+
+Finished builds in an S3 store ran live on a local kind cluster and on Docker, with a local MinIO and a stand-in agent: 34 test tickets, with the store
+switched off, slowed down, moved and given new keys while builds waited (docs/factory/S3-STORAGE-ACCEPTANCE.md). No cloud store was tested.
+
+Two faults were found and repaired:
+
+- **The item page did not name a silent store.** `WorkItemSnapshot` now reads the reason from `work_delivery_effect`, and `V182` makes a change of it send a
+  notice, so an open page follows it.
+- **A corrected store rule did not reach a waiting delivery.** `LatePod` kept a network policy that was already there. For a publisher that reads the store, a policy that differs is now deleted and
+  made again (`LatePolicy`). It is not patched, because the chart's Role has no such right. An equal one stays, and so does that of a publisher that reads the disk: its permit
+  may live for 30 seconds only. A plugin can hold the old one with a finalizer, so the create is tried for 20 seconds, requests and pauses included. After that nothing is started: the
+  permit is given back (`PUBLISHER_NOT_READY`), and the orchestrator sends another. This happens before the permit is marked: a worker that stops in the wait must not leave a mark
+  with no pod. The worker asks after the wait whether the build may still be published. A second gate keeps the policy of the first.
+
+The first form of the second repair ran live. The code review found that it started a publisher with a policy that was being removed: the policy can go during the
+push, and then nobody knows the end. It also found that it made the policy again for each publisher. The form above came after the live run.
+
+The second review round found three more. The permit went back as for a silent store, so other items waited for a store that answered: the message now has a cause (run worker V11), and
+the item and the bell name the publisher and no store. A publisher that reads the disk could lose 20 seconds of a permit of 30: its whole step now ends after 5 seconds. And the
+delete of the old policy went by name, so a repeated one could remove a policy that somebody had corrected: it now names the version that was compared.
+
+The trap: an object that is "already there" was taken for the same object. That holds while one worker with one configuration makes it, and an upgrade
+between two tries breaks it.
+
+**Upgrade:** roll the run worker for the second repair. `V182` and the run worker's `V11` run by themselves.
+
+**Merge order.** V181 is on master with artyomsv/code-spire#744. V182 comes after it, and Flyway runs without out-of-order: a change that merges after this one takes a number above V182.

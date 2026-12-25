@@ -139,6 +139,16 @@ class HeldBuildStoreTest extends HeldBuildCase {
         assertTrue(declined.isDeclined(permit), "it is still refused");
     }
 
+    /** A report that the broker did not take is made again from the row. */
+    @Test
+    void aReportThatIsSentAgainKeepsItsCause() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        declined.decline(permitOf(held), RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
+
+        assertEquals(List.of(RunWorkStoreUnavailable.PUBLISHER_NOT_READY),
+                reportsOf(held).stream().map(RunWorkStoreUnavailable::cause).toList());
+    }
+
     private List<RunWorkStoreUnavailable> reportsOf(RunCommand.ExecuteWorkRun held) {
         return declined.unreported().stream().filter(report -> report.runId().equals(held.runId())).toList();
     }

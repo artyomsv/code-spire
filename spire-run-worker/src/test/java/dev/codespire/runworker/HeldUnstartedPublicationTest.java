@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runworker.PublicationPlaces.Place;
 import io.quarkus.test.junit.QuarkusTest;
@@ -50,6 +51,8 @@ class HeldUnstartedPublicationTest extends HeldBuildCase {
         assertNoPublisherWasAskedFor();
         assertEquals("ready", rowOf(held).state());
         assertTrue(declined.isDeclined(permit));
+        assertTrue(declined.unreported().contains(
+                FakeDeclinedPermits.reportOf(permit, RunWorkStoreUnavailable.PUBLISHER_NOT_READY)), "nobody asked the store");
         assertTrue(publications.claim(later(permit)));
     }
 

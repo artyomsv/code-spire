@@ -133,7 +133,7 @@ class UnstartedPublicationTest extends HeldBuildCase {
     @Test
     void aBuildThatWaitsAgainIsNotEnded() {
         WorkRunStore.Held read = rowOf(held);
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
 
         isOver(read);
 
@@ -144,7 +144,7 @@ class UnstartedPublicationTest extends HeldBuildCase {
     @Test
     void theNextPermitIsNotEndedForTheLastOne() {
         WorkRunStore.Held read = rowOf(held);
-        assertTrue(declined.giveBack(permit));
+        assertTrue(declined.giveBack(permit, null));
         assertTrue(publications.claim(later(permit)));
 
         isOver(read);

@@ -48,8 +48,12 @@ class HeldBuildGiveBackTest extends HeldBuildCase {
     }
 
     private void assertWaitsAgain(RunCommand.PublishWorkRun returned) {
+        assertWaitsAgain(returned, null);
+    }
+
+    private void assertWaitsAgain(RunCommand.PublishWorkRun returned, String cause) {
         assertEquals("ready", rowOf(held).state());
-        assertEquals(FakeDeclinedPermits.reportOf(returned), reports().getLast());
+        assertEquals(FakeDeclinedPermits.reportOf(returned, cause), reports().getLast());
         assertTrue(declined.isDeclined(returned));
     }
 
@@ -68,6 +72,17 @@ class HeldBuildGiveBackTest extends HeldBuildCase {
         fixture.builds.publish(later(permit));
         assertEquals(2, publications());
         assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+    }
+
+    /** The arm could not open the network of the publisher. Other builds in that store must not wait for this one. */
+    @Test
+    void aPublisherThatWasNotReadyGivesThePermitBackAndDoesNotBlameTheStore() {
+        fixture.runtime.publisher = mayStart -> failed("PUBLISHER_NOT_READY");
+
+        fixture.builds.publish(permit);
+
+        assertWaitsAgain(permit, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
+        assertEquals(1, reports().size());
     }
 
     /** A crash between the two must leave a build that the next permit can publish. */
@@ -111,7 +126,7 @@ class HeldBuildGiveBackTest extends HeldBuildCase {
 
         fixture.builds.publish(later(permit));
 
-        assertWaitsAgain(later(permit));
+        assertWaitsAgain(later(permit), RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
         assertEquals(2, reports().size());
         assertEquals(1, publications(), "the second permit reached no publisher");
     }
@@ -208,11 +223,11 @@ class HeldBuildGiveBackTest extends HeldBuildCase {
 
     @Test
     void aPermitThatIsNotBeingPublishedIsNotGivenBack() {
-        assertFalse(declined.giveBack(permit), "nobody claimed it");
+        assertFalse(declined.giveBack(permit, null), "nobody claimed it");
         assertTrue(publications.claim(permit));
         RunCommand.PublishWorkRun other = permitOf(held);
 
-        assertFalse(declined.giveBack(other), "another delivery has the build");
+        assertFalse(declined.giveBack(other, null), "another delivery has the build");
 
         assertEquals("publishing", rowOf(held).state());
         assertFalse(declined.isDeclined(other));

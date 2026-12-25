@@ -11,6 +11,8 @@ import java.util.List;
 
 /** Current workflow conditions; a superseded policy observation cannot keep an attention row alive. */
 public final class WorkAttentionRows {
+    static final String PUBLISHER_NOT_READY = "WORK_PUBLISHER_NOT_READY";
+
     private WorkAttentionRows() {}
 
     public static void collect(Connection c, List<AttentionView> rows) throws SQLException {
@@ -37,6 +39,18 @@ public final class WorkAttentionRows {
                 rows.add(new AttentionView(open?"WORK_APPROVAL_OPEN":"WORK_APPROVAL_EXPIRED",AttentionView.Severity.WARNING,
                         rs.getString(2),open?"A workflow phase is waiting for an operator decision.":"An approval expired; explicit re-admission is required.",
                         open?"/approvals":"/work-items/"+rs.getString(1)).withSince(StoredTime.of(rs,"since")));
+            }
+        }
+        // Only a reason that is no fault of a build store: BuildStoreAttentionRows has one row for a silent store.
+        try(var ps=c.prepareStatement("""
+                SELECT w.id,w.issue_key FROM work_item w WHERE EXISTS (SELECT 1 FROM work_delivery_effect d
+                WHERE d.work_item_id=w.id AND d.state IN ('pending','publishing') AND d.reason=?) ORDER BY w.id
+                """)) {
+            ps.setString(1,WorkDeliveryStores.NOT_READY);
+            try(var rs=ps.executeQuery()) {
+                while(rs.next())rows.add(new AttentionView(PUBLISHER_NOT_READY,AttentionView.Severity.WARNING,rs.getString(2),
+                        "A finished build is not delivered, because the run worker could not make its publisher ready. It is tried again each minute."
+                                +" The log of the run worker names the cause.","/work-items/"+rs.getString(1)));
             }
         }
         // Land handed these to the operator (spec §7.6): no gate is open, so the approval rows above do not list them.
