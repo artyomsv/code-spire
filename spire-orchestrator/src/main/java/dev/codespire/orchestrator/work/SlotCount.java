@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,7 +23,9 @@ import java.util.stream.Collectors;
  * <li>On its way: that of the worker that reads its partition now. After a rebalance this is not the one it was sent to.
  * <li>Gone from the list of its worker: the total's for {@link FactorySlots#HANDOVER_LIMIT}, because its result travels on
  *     another topic and its check comes after it. Then nobody's.
- * <li>A build whose item did not go on yet, and everything else: the total's.
+ * <li>A finished build whose item did not go on yet: that of the worker that still lists it, when that one gives slots. Else
+ *     the total's: its check needs a slot of a worker that takes work, and the slot of a draining one is no such slot.
+ * <li>Everything else: the total's.
  * </ul>
  *
  * <p>With workers of an older version nothing is ever listed, so each command counts against the total.
@@ -99,6 +102,9 @@ final class SlotCount {
 
     private final Map<String, Claim> claims = new HashMap<>();
 
+    /** The ids that a worker which gives slots lists: only these are in the load of a worker. */
+    private final Set<String> onAGiver = new HashSet<>();
+
     private final Map<String, Integer> sent = new HashMap<>();
 
     private final Map<UUID, Integer> byRepository = new HashMap<>();
@@ -113,6 +119,9 @@ final class SlotCount {
         for (Worker worker : workers.all()) {
             for (Listing listing : worker.listings()) {
                 keep(listing, claimOf(worker, listing));
+                if (listing.isHeld() && giving.containsKey(worker.id())) {
+                    onAGiver.add(listing.holdId());
+                }
             }
         }
     }
@@ -172,11 +181,11 @@ final class SlotCount {
 
     private Place placeOf(Holder holder) {
         Claim claim = claims.getOrDefault(holder.id(), Claim.NEVER_LISTED);
+        if (holder.isHandover()) {
+            return onAGiver.contains(holder.id()) ? Place.IN_A_LIST : Place.IN_THE_TOTAL;
+        }
         if (claim == Claim.AT_WORK) {
             return Place.IN_A_LIST;
-        }
-        if (holder.isHandover()) {
-            return Place.IN_THE_TOTAL;
         }
         if (claim == Claim.LEFT) {
             Instant left = strongest.get(holder.id()).seenAt();
@@ -192,7 +201,8 @@ final class SlotCount {
     /**
      * The workers that give slots, each with the partitions it owns. A partition belongs to the worker that was seen last of
      * those that name it: a dead worker's status still counts for a while after the broker gave its partitions away. While
-     * one worker owns a partition, one that owns none gives no slots, because no command can be sent to it.
+     * one worker owns a partition, one that owns none gives no slots, because no command can be sent to it. The same is so
+     * beside a worker of an older version: that one does not say which partitions it owns, so it may own them all.
      */
     private static Map<String, List<Integer>> partitionsOfTheGivers(Collection<Worker> atWork) {
         List<Worker> withSlots = atWork.stream().filter(worker -> worker.slots() > 0)
@@ -203,10 +213,12 @@ final class SlotCount {
                 worker.partitions().forEach(partition -> owners.putIfAbsent(partition, worker.id()));
             }
         }
+        boolean isOneOlder = withSlots.stream().anyMatch(worker -> worker.partitions() == null);
         Map<String, List<Integer>> givers = new HashMap<>();
         for (Worker worker : withSlots) {
             List<Integer> owned = owners.keySet().stream().filter(partition -> worker.id().equals(owners.get(partition))).sorted().toList();
-            if (owners.isEmpty() || !owned.isEmpty()) {
+            boolean mayOwnSome = owners.isEmpty() && (worker.partitions() == null || !isOneOlder);
+            if (mayOwnSome || !owned.isEmpty()) {
                 givers.put(worker.id(), owned);
             }
         }
