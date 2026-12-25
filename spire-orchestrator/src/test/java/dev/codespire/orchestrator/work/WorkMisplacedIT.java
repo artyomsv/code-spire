@@ -97,15 +97,20 @@ class WorkMisplacedIT extends WorkStepsFixture {
     void aCheckWaitsAgainWithItsOldAge() throws Exception {
         RunCommand.VerifyWork check = sentCheck(331);
         UUID attempt = check.attemptId();
-        executeWith("UPDATE work_verify_effect SET created_at=now()-interval '1 hour',sent_at=now()-interval '1 hour'"
-                + " WHERE attempt_id=?", attempt);
+        // As after a send that nobody confirmed: only then every column has a value that must go.
+        executeWith("UPDATE work_verify_effect SET created_at=now()-interval '1 hour',sent_at=now()-interval '1 hour',state='uncertain',"
+                + "reason='dispatch_uncertain',dispatched_to='TEST-gone',dispatched_partition=0 WHERE attempt_id=?", attempt);
         String made = effect(CHECK, "created_at", attempt);
         int sent = verifies.size();
+        String[] ofTheSend = {"reason", "sent_at", "sent_limit_seconds", "expires_at", "dispatched_to", "dispatched_partition"};
+        for (String column : ofTheSend) {
+            assertNotNull(effect(CHECK, column, attempt), column);
+        }
 
         saga.on(answerTo(check, HOST_A));
 
         assertEquals("pending", effect(CHECK, "state", attempt));
-        for (String column : new String[] {"reason", "sent_at", "sent_limit_seconds", "expires_at", "dispatched_to", "dispatched_partition"}) {
+        for (String column : ofTheSend) {
             assertNull(effect(CHECK, column, attempt), column);
         }
         assertEquals(made, effect(CHECK, "created_at", attempt), "it keeps its turn");
