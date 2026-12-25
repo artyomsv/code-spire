@@ -28,11 +28,26 @@ public final class WorkPolicy {
     }
     public record IgnoredLabel(String label, String reason, String actorId, LabelEvent.Origin origin) {}
     public record AppliedLabel(String label, String actorId, LabelEvent.Origin origin, String eventId, UUID profileId, long profileVersion) {}
-    public record Selection(Profile selected, Map<Phase, String> effective, List<IgnoredLabel> ignored, String reason, List<AppliedLabel> applied, Profile ceiling, WorkPolicyLimits limits) {
+    /** @param extraRuns the granted runs that are inside {@code limits} (artyomsv/code-spire#755); 0 on every event written before them */
+    public record Selection(Profile selected, Map<Phase, String> effective, List<IgnoredLabel> ignored, String reason, List<AppliedLabel> applied, Profile ceiling, WorkPolicyLimits limits, long extraRuns) {
+        public Selection(Profile selected, Map<Phase, String> effective, List<IgnoredLabel> ignored, String reason, List<AppliedLabel> applied, Profile ceiling, WorkPolicyLimits limits) {
+            this(selected, effective, ignored, reason, applied, ceiling, limits, 0);
+        }
         public Selection(Profile selected, Map<Phase, String> effective, List<IgnoredLabel> ignored, String reason, List<AppliedLabel> applied, Profile ceiling) {
             this(selected, effective, ignored, reason, applied, ceiling, WorkPolicyLimits.inactive());
         }
         public Selection { effective = Map.copyOf(effective); ignored = List.copyOf(ignored); applied = List.copyOf(applied); limits = limits == null ? WorkPolicyLimits.inactive() : limits; }
+
+        /** The limits without the grant: what the profiles, the ceiling and the admission allow. */
+        public WorkPolicyLimits baseLimits() { return limits.withRuns(limits.maxRunsPerItem() - extraRuns); }
+
+        /** The same selection with {@code total} granted runs on top of its base. A base of 0 runs stops the item whatever was granted. */
+        public Selection withExtraRuns(long total) {
+            WorkPolicyLimits base = baseLimits();
+            long granted = base.maxRunsPerItem() == 0 ? 0 : total;
+            return new Selection(selected, effective, ignored, reason, applied, ceiling,
+                    base.withRuns(Math.addExact(base.maxRunsPerItem(), granted)), granted);
+        }
     }
 
     public static Selection select(List<CurrentLabel> current, Set<String> allowedActors,
@@ -43,6 +58,13 @@ public final class WorkPolicy {
     public static Selection select(List<CurrentLabel> current, Set<String> allowedActors,
                                    Map<String, Profile> mappings, Profile ceiling, Map<Phase, String> admitted,
                                    WorkPolicyLimits admittedLimits) {
+        return select(current, allowedActors, mappings, ceiling, admitted, admittedLimits, 0);
+    }
+
+    /** @param extraRuns added after the meet, so a grant may exceed every bound and is never a clamp by itself */
+    public static Selection select(List<CurrentLabel> current, Set<String> allowedActors,
+                                   Map<String, Profile> mappings, Profile ceiling, Map<Phase, String> admitted,
+                                   WorkPolicyLimits admittedLimits, long extraRuns) {
         List<IgnoredLabel> ignored = new ArrayList<>();
         List<Profile> eligible = new ArrayList<>();
         List<AppliedLabel> applied = new ArrayList<>();
@@ -75,7 +97,7 @@ public final class WorkPolicy {
         if (admittedLimits != null) limits.add(admittedLimits);
         WorkPolicyLimits effectiveLimits = WorkPolicyLimits.meet(limits, Set.of());
         boolean clamped = selected.precedence() > ceiling.precedence() || !effective.equals(selected.modes()) || !effectiveLimits.equals(selected.limits());
-        return new Selection(selected, effective, ignored, clamped ? "policy_clamped" : "policy_selected", applied, ceiling, effectiveLimits);
+        return new Selection(selected, effective, ignored, clamped ? "policy_clamped" : "policy_selected", applied, ceiling, effectiveLimits).withExtraRuns(extraRuns);
     }
 
     private static List<String> vocabulary(Phase phase) {
