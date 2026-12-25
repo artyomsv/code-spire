@@ -407,8 +407,10 @@ run worker finishes its work beside a new one, the new one takes work at once. F
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
   has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
   `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
-  the build lane off, and one that does not find a build on its own host records it as removed. Its volumes then stay on the host that built it, and nothing removes them later. List them there with
-  `docker volume ls --filter label=dev.codespire.runId`. Volumes of a build that still waits have the same label, so remove only those of a run that has ended.
+  the build lane off, and one that does not find a build on its own host records it as removed. Its volumes then stay on the host that built it, and nothing removes them later. An ended run is no proof
+  that its volumes can go: a later plan step or a retry can still start from them. Remove only what the system has recorded as removed and no build at work reads. This names those runs:
+  `SELECT r.run_id FROM runworker.work_run r WHERE r.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runworker.work_run s WHERE s.start_from_run_id = r.run_id AND s.state = 'building')`.
+  List the volumes of one of them with `docker volume ls --filter label=dev.codespire.runId=<run_id>`.
 - With a broker of your own, the run worker's user needs the right to describe, create and alter `cs.run-commands` and `cs.review-runs`. If the broker refuses, or gives no answer in 10
   seconds, the log has one warning for each topic with the commands to do it by hand, and the worker starts all the same. When the broker is only away,
   the worker tries again each minute, not in a drain. With `rpk topic add-partitions` the number is what is added, not
