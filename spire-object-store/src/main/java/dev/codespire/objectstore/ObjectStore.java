@@ -27,6 +27,9 @@ import java.util.function.Supplier;
  */
 public final class ObjectStore implements AutoCloseable {
 
+    /** The longest that a call may last, but for {@link #read}, which is told its own limit. */
+    public static final Duration CALL_LIMIT = S3Clients.CALL_LIMIT;
+
     private static final int NOT_FOUND = 404;
 
     private static final int FORBIDDEN = 403;

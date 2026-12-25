@@ -231,6 +231,21 @@ runWorker:
   # when either of those two is raised through extraEnv; tests/render.sh reads both from the rendered
   # extraEnv (not from extraEnvFrom, which it cannot see) and checks the rendered probe against them.
   startupSeconds: 480
+  # How long the old pod of the run worker may finish its running builds, checks, fixes and reviews when a deploy replaces
+  # it, in seconds. It takes no new work meanwhile, and ends as soon as it has none left. The rule, which the run worker
+  # checks at its start (a worker that refuses is never ready, so the old one goes on):
+  #   drainSeconds >= SPIRE_RUN_MAX_WALL_CLOCK_SECONDS (1800) + 5 x SPIRE_RUN_K8S_UNIT_START_TIMEOUT (300)
+  #     + 4 x SPIRE_RUN_K8S_SEAL_DEADLINE (60) + 2 x SPIRE_RUN_K8S_INIT_TIMEOUT (300)
+  #     + 2 x SPIRE_RUN_K8S_PUBLISH_TIMEOUT (600) + 300 (the last log lines, and the checks of an earlier build)
+  #     + 303 (143 for the questions to a build store, 90 for the look at an image in its registry, 70 for removals)
+  #     + SPIRE_RUN_RESULT_ACK_SECONDS (30) = 5973
+  # and at least each of these, which are smaller at the defaults (A is SPIRE_RUN_RESULT_ACK_SECONDS):
+  #   a /fix or a manual run: 4660 + 3 x A; a review, a specification or a plan: 3690 + 2 x A
+  #   a seat sign-in: 840 for its person + 75 for its end + 3 x A = 1005
+  # The pod gets 90 seconds more for its stop. The old and the new run worker are at work together, so the quota below
+  # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once. A
+  # missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
+  drainSeconds: 6000
   extraEnv: []
   extraEnvFrom: []
   runs:
@@ -266,30 +281,36 @@ runWorker:
     # quota below with it: every slot counts one agent.
     limits: {cpu: "2", memory: 4Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
-    # render. Sized for reviewConcurrency 2 and buildConcurrency 1: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # render. Sized for reviewConcurrency 2 and buildConcurrency 1, two times, because a deploy lets the old run worker finish
+    # beside the new one (drainSeconds): one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
     # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more
     # pod (0.5 CPU / 256 MiB at its limits). Raise the quota with reviewConcurrency and buildConcurrency: the render
-    # fails when a key is too small for the slots and one sign-in. It reads only these forms: pods
+    # fails when a key is too small for these slots, the self-check and one sign-in. It reads only these forms: pods
     # and claims as 14, CPU as 2 or 500m, memory and storage as 5Gi or 512Mi. A key in another form (0.5, 1.5Gi, 18G) is
     # not checked. Nor are requests.cpu and requests.memory when that value of runs.requests is in another form, or
     # requests.storage when runs.disk.size is. A pod the quota has no room for fails its start with 403, named in the
     # run worker's log.
-    # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
+    # The chart knows only the new values. So to lower the slots, runs.limits, runs.requests, runs.disk.size or
+    # drainSeconds, or to set buildLane: "off", together with a smaller quota, deploy two times: first those values with the
+    # old quota, then, when the old pod is gone, the smaller quota. Builds that wait or failed keep their claims at the old size.
+    # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=41'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:
-      pods: "14"
-      requests.cpu: "2"
-      requests.memory: 5Gi
-      limits.cpu: "17"
-      limits.memory: 18Gi
+      pods: "27"
+      requests.cpu: "4"
+      requests.memory: 10Gi
+      limits.cpu: "32"
+      limits.memory: 35Gi
       # One claim per run that pushes, for as long as it runs; its publisher pod starts after the agent's pod has ended
       # and is smaller, so the numbers above stay. One claim too per work item's build, for longer: while the build
       # waits for a decision, and for heldRetention after a build that failed or was stopped. A full quota refuses
       # /fix and new builds. One more claim for the minutes that a build is checked (verify): the checks run on a
       # disk of their own. A check's disk is always 2Gi, and every other one
       # is disk.size. So requests.storage is the number of claims times the larger of the two.
+      # A deploy with a drain has two workers, and each of their build slots needs two claims. So with one build slot 13
+      # claims leave room for 9 builds that wait, and for 11 when drainSeconds is 0.
       persistentvolumeclaims: "13"
       requests.storage: 26Gi
     # The disk a run that pushes (/fix, a manual run) keeps its work on between the agent's pod and the publisher's.

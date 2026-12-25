@@ -4739,9 +4739,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: follow "Upgrading from v0.5.0". The first pass after the update is a full one and leaves the old items out.
 
-- **A run worker can drain (2026-12-24, artyomsv/code-spire#678).** Second task of part 4 of artyomsv/code-spire#666, first pull request: the worker and Docker. Not live-proven.
+- **A run worker can drain (2026-12-24, artyomsv/code-spire#678).** Second task of part 4 of artyomsv/code-spire#666, first pull request: the worker and Docker. Live-proven 2026-12-25 (docs/factory/DRAIN-ACCEPTANCE.md).
   `spire-drain <seconds>` in the container asks the worker to finish. It refuses new work before the claim, reports 0 slots, leaves the
-  consumer groups, and answers when no run, check, review, sign-in or publication is in hand. The chart does not use it yet.
+  consumer groups, and answers when no run, check, review, sign-in or publication is in hand. The chart uses it since the next entry.
   - **Leaving a group is not in the library's public interface.** A pause would keep the partition, and the record that waits in it would fail
     the channel by its age. So the worker closes the consumer, and `LeaveGroupTest` holds what that does against a real broker.
   - **One set of files for all callers was too small.** The review found that a second caller could hear an old answer, that one caller could take back the question of
@@ -4761,6 +4761,24 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A run that a stop cut now says that nothing was pushed,** and so does a build that was abandoned before it was ready. Before, both said that it was not known.
 
   Upgrading: nothing to set. See "Upgrading from v0.5.0".
+
+- **A deploy on Kubernetes waits for running work (2026-12-24, artyomsv/code-spire#678).** Second pull request of the task: the chart. Live-proven 2026-12-25 on local kind with a stand-in agent (docs/factory/DRAIN-ACCEPTANCE.md).
+  The run worker's pod drains in its `preStop` hook for up to `runWorker.drainSeconds` (6000), while the new pod takes the new work.
+  - **The longest run was longer than the plan said.** A retry can wait for the checks of the build before it, so that wait is in the sum now
+    (`RunAckBudget.longestRun`), and a test holds that the chart's number covers it. The removal of the pods, the questions to a build store and the waits for the broker are in it too.
+  - **Two workers fill two workers' room.** The quota counted each slot once. It counts each twice now, and the four pods of a self-check, which start
+    while the old worker is still full.
+  - **The token of a pod that is ending is not renewed.** The default one can end in the middle of a drain, and the worker could then neither
+    watch nor remove its pods. The chart asks for a longer one.
+  - **An older chart's values have no drain.** `helm upgrade --reuse-values` brings the old quota without the new key, so a missing key is 0.
+  - **The live proof found a stop that was longer than its time.** With the broker away the stop took 63 s, and a pod had 60 s after its drain. The most likely cause, from reading the library:
+    it closes the Kafka connections last, and waited 10 s for each producer. Now it waits 2 s (`close-timeout`), and 10 s only for the results of runs.
+    The same stop then took 36 s live, but 75 s with a specification run at work. So a stop has 90 s now, on Docker and at a restart by a probe too. The builds are interrupted
+    before the connections close. A kill in that moment can still lose a result that was being sent again.
+  - **A stopped sign-in waited up to 30 s for the broker, outside the time of the stop.** Now all sign-ins are reported first, and they share one deadline with the reviews (`StopDeadline`).
+  - **It also found a fault that is older than the drain:** after a restart of the broker some channels read nothing more, and their health says UP (artyomsv/code-spire#749).
+
+  Upgrading: see "Upgrading from v0.6.0". A quota of your own must grow, or set `drainSeconds: 0`.
 
 ## Upgrading from v0.4.0
 
@@ -5046,6 +5064,41 @@ when its permit ends.
 
 **To go back with the review worker,** stop the new one before the older one starts, as in step 3.
 
+## Upgrading from v0.6.0
+
+After this update, each deploy on Kubernetes lets the old run worker finish (artyomsv/code-spire#678): deploy/README.md, "A deploy waits for running work". On Docker the time of a stop changes, and the
+checks at the start of the run worker. There you can let the worker of v0.6.0 finish before this update: call `spire-drain` first (deploy/README.md, "Several builds at a time").
+
+**On Kubernetes, do these two first:**
+
+1. **Look at the quota of your run namespace.** The default is larger now (27 pods, 32 CPUs and 35Gi at the limits), because the old and the new worker work together, so each slot counts twice. If
+   you set `runWorker.runs.quota` yourself, the render refuses one that is too small and names each key. Raise it, or set `runWorker.drainSeconds: 0`,
+   which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
+2. **Update when nothing runs: this update itself still stops running work.** The pod that it replaces was made by the chart of v0.6.0, which asks for no drain and gives it 60 seconds. The worker of v0.6.0
+   has `spire-drain`, so you can also call it by hand in the old pod before the update. Nobody tried that on Kubernetes.
+
+If you come from v0.5.0 or older, follow the sections above before these.
+
+**Then look at what you changed yourself:**
+
+- **A stop of the run worker has 90 seconds now, not 60,** on Docker and on Kubernetes. If you use a Compose file of your own, set `stop_grace_period: 90s`.
+- **If you raised `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`** to 405 seconds or more, lower it. The run worker refuses to start with it at the other defaults (the limit was 435).
+- **If you lowered `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`** to 495 or less, raise it to 496 or more, or lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`. The run worker refuses to
+  start with it at the other defaults (the least was 466).
+- **If you raised a time limit of the run worker** (the run time, or a start, seal, init or publish timeout), raise `runWorker.drainSeconds` too, or set it to 0. The
+  worker refuses to start with a drain that is shorter than its longest run, and its log names both numbers.
+- **If you raised `SPIRE_RUN_RESULT_ACK_SECONDS`** above 57, raise `runWorker.drainSeconds` too, or set it to 0. At the other defaults it must be 5943 plus your number.
+- **The run worker checks the record ages of its two lanes against more now,** on Docker too: against the longest run of the lane, with its wait for a check, the
+  questions to a build store, the removal of its pods and the waits for the message broker. It refuses to start with an age that is too short, and its log names the variable
+  and the least number, in milliseconds. The defaults pass. It can refuse you in two cases:
+  - You raised a time limit of the run worker, and the record age only as far as the old rule asked. On Kubernetes the build lane now needs 5,973,000 at the default limits, and it was 5,700,000. Raise
+    `MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS` (6,300,000).
+  - You raised `SPIRE_RUN_RESULT_ACK_SECONDS`. On Kubernetes, above 105 raise `MP_MESSAGING_INCOMING_REVIEW_RUNS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS` (3,900,000), and above 357 the one of
+    the build lane too.
+- **On Docker that check leaves out** the clone and the pull of images, because nothing bounds them there. With slow ones, give both record ages more than the log asks for.
+- **If you raised `SPIRE_RUN_SHUTDOWN_BUDGET`** to 49.5 seconds or more, lower it, or set `runWorker.drainSeconds: 0`. With a drain the worker refuses to start with it.
+- **`helm upgrade --reuse-values` gives no drain,** because the older values do not have the key. Set `runWorker.drainSeconds` and the quota to have it.
+
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
 Until now two variables of the orchestrator named the harness and the model of every `/fix`, and only an API key could pay. A repository
@@ -5288,7 +5341,8 @@ Two faults were found and repaired:
   with no pod. The worker asks after the wait whether the build may still be published. A second gate keeps the policy of the first.
 
 The first form of the second repair ran live. The code review found that it started a publisher with a policy that was being removed: the policy can go during the
-push, and then nobody knows the end. It also found that it made the policy again for each publisher. The form above came after the live run.
+push, and then nobody knows the end. It also found that it made the policy again for each publisher. The form above came after that run.
+It ran live on 2026-12-25 on the local kind cluster: a corrected rule reached a waiting delivery, an old policy with a finalizer gave each permit back, and no other item was refused.
 
 The second review round found three more. The permit went back as for a silent store, so other items waited for a store that answered: the message now has a cause (run worker V11), and
 the item and the bell name the publisher and no store. A publisher that reads the disk could lose 20 seconds of a permit of 30: its whole step now ends after 5 seconds. And the

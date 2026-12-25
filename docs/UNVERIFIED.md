@@ -43,8 +43,27 @@ more drain a whole worker on a real broker and a real database with a stand-in r
 the files, `DrainRequestRacesTest` has one test for each race between callers and worker, and `PrivateDrainDirectoryTest` one for each way in which another user
 could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored cancels, against a stand-in for the broker.
 
+**What ran live** (2026-12-24 to 2026-12-25, docs/factory/DRAIN-ACCEPTANCE.md, a stand-in agent, local kind and Docker): a `helm upgrade` with a build, a check, a delivery and waiting work; a drain that is too short; a stop
+past the time limit; a cancel; a stop by hand with the broker away, alone and with a specification run at work; a broker that went away and came back; the delete of a pod; a scale to 0; a heartbeat that could not be written; the end by hand; and `spire-drain` on Docker.
+
 **What is open.**
-- **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a whole worker, and no CI job runs the worker as a container or a pod.
+- **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 100 minutes (the longest took about 9.5), `kubectl drain` of a
+  node, `docker compose`, and the full update of a release. No CI job runs the worker as a container or a pod.
+- **Changed after the live run:** the 90 seconds of a stop (it was 60), and the token that lives at least 600 seconds. With the broker away a stop took 35.9 seconds, and 75.3 with a specification run at work: one measurement each, and
+  no pod was killed in them, because their drains were not over. Stopped sign-ins share the deadline of the reviews, and no sign-in was stopped live. A run that pushes was cut 8 seconds after such a stop began, but the report of it by the next worker was not seen. By the sum of all limits a stop can still use more than 90, and the kill then comes while the connections close. A result that was being sent again, the result of a
+  refused run and the end of a transcript can then be lost. A broker that answers after more than 2 seconds can lose the last lines of a transcript also without a kill.
+- **After a broker restart a channel can read nothing more, with health UP** (artyomsv/code-spire#749). Seen after 3 of 3 restarts of a one-node Redpanda v26.1.12, in the orchestrator and in the run worker, not always on
+  the same channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
+  `FENCED_LEADER_EPOCH`, and the later ones came back empty. Not proven, and not tried on master alone or with another broker.
+- **On Kubernetes, CI checks only the rendered chart** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). `helm --wait` returned after 54 seconds in the live run: it does not wait for the old pod.
+- **The token's life.** The API server of kind gave the 34200 seconds that the chart asked for then (36540 now). No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
+  that gives tokens a shorter life than the chart asks for was not tried.
+- **A restart by a probe in a drain-enabled pod.** Each probe has 90 seconds of its own for the whole ending, and the hook runs in that time too. That
+  comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds, because the worker does not tell such a restart from a deploy.
+  Its runs are then cut and reported about 10 minutes later, and results that only its memory holds are lost. A probe that counts its own failures could tell the two apart; it was
+  not chosen (docs/DECISIONS.md, ADR-050).
+- **The least time of a drain is a sum of limits, read from the code** (`LongestWork`). No run came near it. Two things are not in it. Nothing bounds a call to Docker or to the database that does not answer. Each call to the API server has a time limit and is tried again; the sum leaves these out, so the removal of a unit can take longer by its last round of calls. The default has 27 seconds more than the sum. That a removal counts its time from before the first delete has no test.
+- **The limit numbers of a run can still arrive behind its failure,** when the wait for the broker's answer to them ends with no answer. The seat then rests for the default 15 minutes, and not until the vendor's reset. Not seen.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
 - **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record
@@ -53,6 +72,8 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
 - **A commit in that same second can be lost.** The next worker then gets a command again that was acked, and its claim refuses it.
 - **The cancel of a seat sign-in in a drain is not read** until the next worker starts. The drain waits for that sign-in: a person has 14 minutes at most to
   approve it, and the result and the clean-up come after that.
+  On Kubernetes the new worker is there already and reads it. It stops the sign-in's pod when there is one. A cancel that comes before the pod exists does not reach the old worker
+  ("Two run workers and one held build", below).
 - **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
   after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
 - **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled and reported as failed, and only when that review fix really starts. A worker that drains keeps that cancel for the next one.
@@ -71,9 +92,10 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
   The orchestrator and the worker each compare it with their own clock, so clocks that are far apart still move it. An older orchestrator sends no end, and the worker then
   counts from the time of the message. A run worker of an older version still runs the check.
 - **A drain while the broker is away** waits for each result that this worker still has to send, until the time of the caller is over. The stop then comes. The next worker sends the stored
-  results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again every 5 seconds, so the stop loses it, and the
+  results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again, one try every 5 seconds until the broker takes one, so the stop loses it, and the
   worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
-  result back, but it keeps a drain open until the time of the caller is over. No test runs this with a real broker that goes away.
+  result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 100 minutes. Live, a broker that came back after 7 minutes got the result, and the drain ended by itself.
+  A lost result leaves its run "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`; a cancel does not free it.
 - **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
@@ -90,7 +112,7 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
 - **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
   a worker topic must allow it. No test holds this rule.
 
-**What would settle it.** A drain on Docker with a build, a check and a review at work, then the update.
+**What would settle it.** The update of a real release with a review, a `/fix` and a seat sign-in at work, a stop with the broker away on this version, and a drain of more than an hour.
 
 ---
 
@@ -148,8 +170,8 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
 - **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md, a stand-in agent, local kind, a MinIO in the same cluster over `https` and `http`): checks, deliveries and Retry build from the store, a silent store, new keys, another bucket and another place. Still open: a public or cloud store.
 - **An old network policy that does not go.** A next try of a delivery that reads the store replaces a policy that differs, and waits 20 seconds at most for the old one to go. After that, or when the API server did not make the policy in time, nothing is started, and the
   permit is given back with the cause `publisher_not_ready`. The item and the bell then say that the publisher could not be made ready, also for a build on its disk, and only the log of the run worker names the policy or the answer of the API server.
-  The store does not count as silent, so no other item waits. A delivery that reads the disk waits 5 seconds at most, because its permit may live for 30: that the rest is enough for the pod, the clone and the push was not measured. Some network plugins hold a policy with a finalizer (the one of AWS is said to; not checked). A finalizer that went after about 8 seconds ran live on kind. This form, and the reuse of an equal policy, came after the live run: they are tested on a stand-in for the Kubernetes
-  API, and the reuse on kind too. A policy that never goes holds the delivery until somebody removes the finalizer.
+  The store does not count as silent, so no other item waits. A delivery that reads the disk waits 5 seconds at most, because its permit may live for 30: that the rest is enough for the pod, the clone and the push was not measured. Some network plugins hold a policy with a finalizer (the one of AWS is said to; not checked). This form ran live on kind on 2026-12-25: a rule that was corrected, an equal policy that stayed, and a finalizer that held the old one for more than 5 minutes (docs/factory/S3-STORAGE-ACCEPTANCE.md).
+  Not live: the 5 seconds of a delivery that reads the disk, an API server that fails (both are tested on a stand-in for the Kubernetes API). An open page of the item changed from the store to the publisher with no reload. A policy that never goes holds the delivery until somebody removes the finalizer.
   A delete names the version of the policy that was compared. That the API server refuses it for another version is Kubernetes' own rule: the tests only show that the version is sent and that a conflict leads to a new look.
 - **A restart of the run worker during a delivery.** Seen live: the next worker takes a publication over only after 10 minutes, and the permit lives 5. The item stopped with `publication_permit_expired`. The rule is older than the store. Not repaired.
 - **A known fault: a store that goes silent just after a retry was sent.** The orchestrator refuses Retry build and sends no waiting build while the store is silent, and
@@ -724,8 +746,8 @@ fake runtime, and by two held builds at once on kind. **Live-proven 2026-12-22 w
 guide gives, and on the home cluster. A build waited for a slot, a cancel freed one, and a review started beside three builds.
 
 **What is open.**
-- **No stop under a live build.** No worker was stopped or restarted while a build ran. A drain (artyomsv/code-spire#678) lets the builds end first, and
-  is not live-proven either. More than three slots were not
+- **No stop under a live build.** No worker was stopped or restarted while a build ran. Since then a live run of the drain (docs/factory/DRAIN-ACCEPTANCE.md) stopped a worker with
+  one build and one manual run at work, on Kubernetes. More than three slots were not
   tried.
 - **What a real arm does with the interrupt.** The fake runtime answers as a kill does. A real one acts inside its own
   wait before the worker's guard is asked: Docker stops an agent whose wait was interrupted and removes the container of an
@@ -1335,12 +1357,13 @@ API, a missing image, a push during a review and three reviews at once.
   the report fails, the unit and its lease stay, and the watchdog reports the run later.
 - **A review still being created when the worker stops, with the broker away, is lost.** Its unit is removed and its report
   is not taken, so nothing names the run. Without a stop, a refused result is kept and sent again every 5 seconds (artyomsv/code-spire#678).
-- **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) is proven against fakes only
+- **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) was first proven against fakes
   (ShutdownBudgetTest, RunWorkerStopGraceTest). The whole stop now ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (45 s): it
   sends every report before it waits for any, and each wait, the wait for a run's own report too, gets only the time
   left. Before, with the broker away, N open runs took N times 30 s plus 20 s. Both Compose files now give the run
-  worker `stop_grace_period: 60s` (Docker's default was 10 s), as the chart does. The units' stops are not bounded: each
-  is one call to the runtime. No live stop has run with the broker away.
+  worker `stop_grace_period: 90s` (Docker's default is 10 s), as the chart does. The units' stops are not bounded: each
+  is one call to the runtime. Stops with the broker away ran live on
+  Kubernetes on 2026-12-25 (docs/factory/DRAIN-ACCEPTANCE.md), before the stop got 90 s. None ran under Compose.
 - **A second run worker.** A worker that cannot write its heartbeat for 600 s would have its running reviews stopped by the
   other one's sweep. Now (branch `fix/run-worker-heartbeat-liveness`, artyomsv/code-spire#555) a worker that has not
   written its heartbeat for `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` (5 min) is not live: Kubernetes restarts it on its
@@ -1635,7 +1658,7 @@ local kind cluster with a stand-in agent** (docs/factory/M5-K8S-INTERNET-ACCEPTA
   so a Sites list holds names that the task did not need.
 - **`agentCidrs`** with a real internal registry. On Cilium a CIDR never matches a pod of the same cluster.
 - **An old run worker** beside a new orchestrator ignores the setting and runs as installed, so roll the run workers first.
-- **The quota** of 14 pods, 17 CPUs and 18 GiB is arithmetic from the manifests.
+- **The quota** of 27 pods, 32 CPUs and 35 GiB is arithmetic from the manifests.
 
 **What would settle it.** One look at the three screens, one run on Docker, and a build of a work item in step 4.
 
@@ -1697,8 +1720,8 @@ in the request the mock server received; no kind case makes a second start's pod
   as the `reason` field (`SignInStartFailureTest`); no deliberately failed start on a cluster has been read in the log.
 - **Seat renewal by an orchestrator in a cluster.** The orchestrator renews a seat's file; a renewal on Kubernetes ran
   against nothing.
-- **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one;
-  no test starts two.
+- **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one, and
+  two while a deploy waits for the old one; no test starts two.
 - **A log follower that fails to open its watch** fails the start with a named reason (a one-byte log read comes
   first, because the watch does not check the HTTP status); proven against the mock server only.
 - **The same pod name after a worker restart.** A start for a sign-in whose pod an earlier worker made is

@@ -84,6 +84,16 @@ public class RunResultReporter {
         }
     }
 
+    /** Sends and waits for nothing: for a message on the way, which nobody sends again. A refusal is only logged. */
+    public void post(RunResult result) {
+        send(result).whenComplete((done, refused) -> {
+            if (refused != null) {
+                LOG.warnf("run %s: the broker did not take its %s (%s)", result.runId(), result.getClass().getSimpleName(),
+                        refused.getClass().getSimpleName());
+            }
+        });
+    }
+
     /** Waits at most {@code wait} for a {@link #send}'s answer: true when the broker took the result. Never throws. */
     public boolean await(String runId, CompletableFuture<?> sent, Duration wait) {
         try {

@@ -51,7 +51,7 @@ public class KeptWorkUploads {
     EnterpriseEnvironmentConfig enterprise;
 
     /** How long a second and a third question wait. Not final: a test does not wait. */
-    Duration pause = Duration.ofSeconds(2);
+    Duration pause = StoredBuilds.QUESTION_PAUSE;
 
     /**
      * A finished build that has work to keep.

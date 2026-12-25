@@ -126,7 +126,7 @@ final class LatePod {
     private void withdraw(Target target) {
         try {
             client.pods().inNamespace(config.namespace()).withName(target.podName())
-                    .withGracePeriod(KubernetesRunRuntime.STOP_GRACE.toSeconds()).delete();
+                    .withGracePeriod(UnitTeardown.STOP_GRACE.toSeconds()).delete();
         } finally {
             teardown.deleteSecret(target.secretName());
         }

@@ -3,7 +3,9 @@ package dev.codespire.runworker;
 import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.SignInRuntime;
 import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
@@ -53,6 +55,12 @@ public class RunAckBudget {
 
     @Inject
     BuildLane buildLane;
+
+    @Inject
+    SignInRuntime signIns;
+
+    @ConfigProperty(name = "spire.run.result-ack-seconds")
+    long resultAckSeconds;
 
     @ConfigProperty(name = "spire.run.max-wall-clock-seconds")
     long maxWallClockSeconds;
@@ -105,27 +113,22 @@ public class RunAckBudget {
             defaultValue = "" + DEFAULT_QUEUE_FACTOR)
     int signInQueueSizeFactor;
 
-    void check(@Observes StartupEvent event) {
-        Duration wallClock = Duration.ofSeconds(maxWallClockSeconds);
-        Duration drain = runtime.drainWindow();
-        // What the arm adds to a run beyond its wall clock: on the cluster arm, the waits for both pods and the init
-        // timeout salvage adds to the pod deadline. Zero on Docker, so its budget is unchanged.
-        Duration hold = runtime.unitHoldWindow();
-        // An arm that refuses every kind of build lane work does so before any unit exists, so no record there waits
-        // out a unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
-        boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
-        boolean isHolding = runtime instanceof PublicationRuntime && runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty();
-        Duration workHold = refusesTheLane ? Duration.ZERO : hold;
+    /** Before the messaging channels start, so a worker that is refused takes no run from the one that goes on. */
+    void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
+        LongestWork longest = new LongestWork(this);
         if (buildLane.isOn()) {
-            verifyLane(new Budget(wallClock, workHold.plus(afterTheAgent(isHolding)), drain), new LaneSettings(WORK_CHANNEL,
-                    Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));
+            LaneSettings builds = new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor);
+            verifyLane(buildBudget(), builds);
+            LongestWork.verify(longest.onTheBuildLane(), builds);
         }
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the
         // run's wall clock, and a record polled while every thread is busy ages behind them.
-        verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
-                Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
+        LaneSettings reviews = new LaneSettings(REVIEW_CHANNEL,
+                Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor);
+        verifyLane(reviewBudget(), reviews);
+        LongestWork.verify(longest.readOnlyRun(), reviews);
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
-        if (isHolding && runtime instanceof PublicationRuntime publication) {
+        if (isHolding() && runtime instanceof PublicationRuntime publication) {
             verifyPublication(permitWindow(publication), Duration.ofMillis(controlMaxAgeMs));
         }
         // The sign-in handler acks on receipt and runs the sign-in on a thread of its own, so its record waits out one
@@ -135,12 +138,39 @@ public class RunAckBudget {
                 signInQueueSizeFactor));
     }
 
+    /** What a drain must wait for. */
+    Duration longestRun() {
+        return new LongestWork(this).length();
+    }
+
+    /**
+     * An arm that refuses every kind of build lane work does so before any unit exists, so no record there waits out a
+     * unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
+     */
+    Budget buildBudget() {
+        boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
+        Duration hold = refusesTheLane ? Duration.ZERO : runtime.unitHoldWindow();
+        return new Budget(Duration.ofSeconds(maxWallClockSeconds), hold.plus(afterTheAgent()), runtime.drainWindow());
+    }
+
+    /**
+     * The hold is what the arm adds to a run beyond its wall clock: on the cluster arm, the waits for both pods and the
+     * init timeout salvage adds to the pod deadline. Zero on Docker.
+     */
+    Budget reviewBudget() {
+        return new Budget(Duration.ofSeconds(maxWallClockSeconds), runtime.unitHoldWindow(), runtime.drainWindow());
+    }
+
+    boolean isHolding() {
+        return runtime instanceof PublicationRuntime && runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty();
+    }
+
     /**
      * What runs after the agent on this lane, and only here: the publisher of a run that pushes, or the gate of a held
      * build, which may be made a second time ({@link PublicationRuntime#gateAgain}), and the upload to a build store.
      */
-    private Duration afterTheAgent(boolean isHolding) {
-        if (isHolding && runtime instanceof PublicationRuntime publication) {
+    private Duration afterTheAgent() {
+        if (isHolding() && runtime instanceof PublicationRuntime publication) {
             return runtime.publishWindow().multipliedBy(2).plus(publication.keepWindow());
         }
         return runtime.refusalOf(LaneWork.PUSHING_RUN).isPresent() ? Duration.ZERO : runtime.publishWindow();
@@ -168,6 +198,10 @@ public class RunAckBudget {
      * the time its create, its salvage and a late publication may take beyond the wall clock) and the publisher's drain.
      */
     record Budget(Duration wallClock, Duration hold, Duration drain) {
+
+        Duration whole() {
+            return wallClock.plus(hold).plus(drain);
+        }
     }
 
     /**
@@ -249,7 +283,7 @@ public class RunAckBudget {
         // allowance for the ack to land, and a record polled while every slot is taken waits that
         // long for the first free one, however many slots there are. The drain is part of the
         // budget: it went from 30s to 300s once and the guard did not notice.
-        Duration needed = wallClock.plus(hold).plus(drain).plus(ACK_ALLOWANCE);
+        Duration needed = budget.whole().plus(ACK_ALLOWANCE);
         if (maxAge.compareTo(needed) < 0) {
             throw new IllegalStateException(lane.channel() + " throttled.unprocessed-record-max-age.ms is "
                     + maxAge.toMillis() + " but a run may take " + wallClock.toSeconds() + "s plus "

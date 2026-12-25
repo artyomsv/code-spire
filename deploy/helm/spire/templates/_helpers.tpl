@@ -169,13 +169,16 @@ Secret that also holds the master keyset cannot be policed here, and deploy/READ
 {{- end -}}
 {{- end -}}
 
-{{- define "spire.probes" -}}
+{{- define "spire.livenessProbe" -}}
 livenessProbe:
   httpGet:
     path: /q/health/live
     port: http
   initialDelaySeconds: 30
   periodSeconds: 15
+{{- end -}}
+
+{{- define "spire.readinessProbe" -}}
 readinessProbe:
   httpGet:
     path: /q/health/ready
@@ -183,6 +186,12 @@ readinessProbe:
   initialDelaySeconds: 15
   periodSeconds: 10
   failureThreshold: 12
+{{- end -}}
+
+{{- /* The run worker takes the two parts, because it adds to its liveness probe. */ -}}
+{{- define "spire.probes" -}}
+{{ include "spire.livenessProbe" . }}
+{{ include "spire.readinessProbe" . }}
 {{- end -}}
 
 {{- define "spire.securityContext" -}}

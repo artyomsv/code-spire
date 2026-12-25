@@ -399,7 +399,9 @@ gives those commands to the next worker. Runs, checks and sign-ins end in their 
 Only the cancel of a sign-in waits for the next worker, because it comes on the topic that starts one.
 The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. The worker makes `/tmp/spire-drain` at its start for its own user alone, and uses no link and no directory of
 another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again and waits for a publication that began meanwhile. A channel that the worker left does not count in its
-liveness. The operator runs the drain on Docker; the chart does not call it yet.
+liveness. The operator runs the drain on Docker. On
+Kubernetes the pod's `preStop` hook runs it, so a deploy waits for the old worker's runs while the new worker takes new work. The chart gives it
+`runWorker.drainSeconds` (6000), the worker refuses to start when that is shorter than its longest run (`DrainTime`), and 0 switches it off.
 
 What a worker can still owe when a run is over, and whether the drain waits for it:
 
@@ -416,26 +418,26 @@ What a worker can still owe when a run is over, and whether the drain waits for 
 | the release of kept work, its disk, its object in the store, and what a dead worker left | does not wait | rows: any worker does it later |
 
 When the broker does not take an answer, that pass ends. In `OwedResults` this answer then goes to the end of the line, and stored answers come in a random order in each pass. So one that is always refused, too large for example, holds no other back. It keeps the drain open
-until the time given to `spire-drain` is over. The script then ends with 1, the operator decides, and a stop names what is left in the log.
+until the time given to `spire-drain` is over. The script then ends with 1. On Docker the operator decides what comes next. On Kubernetes the stop follows at once. A stop names what is left in the log.
 Only a result that can never be sent as it is, too large for example, is replaced by the short `RESULT_UNPUBLISHABLE`. After any other failure the full result is kept.
 
 **A command that waited while no worker took it** is read by the next one, also when the group never saved a place. The worker does not begin a check past its end,
 its own limit plus 15 minutes after the claim, because the orchestrator has reported it by then (`VerifyWork.expiresAt`, one moment for both). The cancel of a run on this lane is stored in `run_cancel` and sent again
 until the run ends, for one day at most, because a worker reads `cs.run-control` only from its own start on (`RunCancels`).
 
-**When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
-`SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
+**When the worker stops,** it first claims nothing more, then ends and reports the sign-ins and the read-only runs (both within
+one `SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
 `/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,
 and it reports nothing. The next worker reports a check on its first recovery sweep, and a build or a `/fix` when its
 lease is old. One case is different: a `/fix` whose result is decided is waited for like a finished review, because its
 unit is removed next and nothing else names the run. The worker refuses to start when the budget and that wait do not
-fit in the 60 s before the kill: with the shipped pool settings the budget must be below 53 seconds.
+fit in the 90 s before the kill, with 30 s kept for the close of the Kafka clients: with the shipped pool settings the budget must be below 52.5 seconds, and below 49.5 with a drain.
 
 The review lane takes the same `execute` and `cancel` claims as the build lane, so a redelivered command
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,
 so a command sent before the group's first assignment, or onto a new partition, is still run; the claims make that
 replay safe. Its ack budget follows
-the build lane's rule (wall clock + drain + 300 s, one record per poll). The concurrency is **per instance**: with
+the build lane's rule (wall clock + drain + 300 s, or the longest run of the lane when that is more; one record per poll). The concurrency is **per instance**: with
 replicas the total multiplies, and `cs.review-runs` needs at least as many partitions as replicas for the extra
 instances to receive any. Nothing creates the topic with a partition count today; Kafka auto-creates it with the
 broker default.
@@ -1003,7 +1005,7 @@ reports nothing. A review or draft unit that is lost after its answer reached th
 the publisher's log) delivers that answer, as a run whose agent exited 0, unless the agent ended with its own non-zero
 exit (not a kill by signal, 137 or 143): that exit decides, disrupted pod or not. A review whose agent has already
 ended keeps its own result: the stop waits for that report with the time left of its budget (`SPIRE_RUN_SHUTDOWN_BUDGET`,
-default 45 s, below the 60 s stop grace), and its unit is stopped and left for the next worker.
+default 45 s, below the 90 s stop grace), and its unit is stopped and left for the next worker.
 
 The unit was first live-proven on a local kind cluster with the run worker on the host (2026-11-29,
 docs/factory/M5-SLICE1-ACCEPTANCE.md). Slice 2's node canary was measured by a probe pod on the homelab and on DOKS

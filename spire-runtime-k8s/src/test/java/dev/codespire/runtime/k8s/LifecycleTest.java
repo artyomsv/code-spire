@@ -98,7 +98,7 @@ class LifecycleTest {
         units.seedAnchor(runId);
         client.configMaps().inNamespace(NAMESPACE).resource(new ConfigMapBuilder()
                 .withNewMetadata().withName("unit-0000000000000000").withNamespace(NAMESPACE)
-                .withLabels(UnitNames.labels("TEST-run-foreign", KubernetesRunRuntime.ANCHOR_ROLE))
+                .withLabels(UnitNames.labels("TEST-run-foreign", UnitAnchor.ROLE))
                 .withAnnotations(Map.of(UnitNames.RUN_ID_ANNOTATION, "TEST-run-foreign"))
                 .endMetadata().build()).create();
 

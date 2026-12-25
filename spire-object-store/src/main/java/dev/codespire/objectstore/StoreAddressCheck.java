@@ -6,6 +6,7 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.time.Duration;
 
 /**
  * An early answer for the person who types an address that no call would accept. It looks at the host that is really called,
@@ -16,8 +17,16 @@ public final class StoreAddressCheck {
 
     private final HostLookup lookup;
 
+    private final Duration limit;
+
     public StoreAddressCheck(HostLookup lookup) {
+        this(lookup, S3Clients.CALL_LIMIT);
+    }
+
+    /** @param limit how long {@link #addressFor} may wait for the lookup */
+    StoreAddressCheck(HostLookup lookup, Duration limit) {
         this.lookup = lookup;
+        this.limit = limit;
     }
 
     /** @throws InvalidStoreException when the address leads to a place that no call would accept */
@@ -42,7 +51,7 @@ public final class StoreAddressCheck {
 
     /**
      * An address of the store that a signed link leads to, by the rules of every other call. It is for a container that
-     * can look up no name: it gets this one checked address.
+     * can look up no name: it gets this one checked address. It takes no longer than a call to the store may.
      *
      * @return an IPv4 address when there is one, and nothing else for {@code http://}
      * @throws ObjectStoreException when the name has no address that may be called; it names neither
@@ -51,7 +60,7 @@ public final class StoreAddressCheck {
         boolean isPlain = "http".equalsIgnoreCase(link.getScheme());
         InetAddress[] allowed;
         try {
-            allowed = new AddressGuard(isPlain, lookup).resolve(link.getHost());
+            allowed = new AddressGuard(isPlain, new LimitedLookup(lookup, limit)).resolve(link.getHost());
         } catch (ForbiddenAddressException refused) {
             throw new ObjectStoreException(StoreFault.ADDRESS_REFUSED);
         } catch (UnknownHostException unknown) {

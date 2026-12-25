@@ -90,7 +90,7 @@ class WorkRunWorkerTest {
             if(lateCancel)cancelled=true;return buildResult;}};
         worker.successors=new HeldUnitSuccessors(){@Override public RunUnitSpec publication(RunUnitSpec original,RunCommand.ExecuteWorkRun execution,RunCommand.PublishWorkRun request){return HeldBuildFixture.unit(request.runId()); /* The TEST runtime reads nothing of it. */}};
         worker.failures=new FakeRunFailures(); // The focused publication tests below decrypt credentials.
-        worker.results=new RunResultReporter(){@Override public boolean report(RunResult result){reported.add(result);return reportAccepted;}};
+        worker.results=new RunResultReporter(){@Override public boolean report(RunResult result){reported.add(result);return reportAccepted;}@Override public void post(RunResult result){report(result);}};
     }
     // LiveSecrets is static and every case uses one run id: a leftover entry would let a case pass for another.
     @BeforeEach void noHeldSecrets(){LiveSecrets.forget(command.runId());}

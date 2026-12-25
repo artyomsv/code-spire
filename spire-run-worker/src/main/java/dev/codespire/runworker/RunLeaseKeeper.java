@@ -76,15 +76,18 @@ final class RunLeaseKeeper implements RunObserver {
         // the unit an operator would then be looking for.
         lane.leases().recordUnit(runId, unitId);
         // RunStarted is emitted HERE rather than before the launch, because only here does a
-        // unit id exist.
-        results.emit(new RunResult.RunStarted(runId, unitId, payer));
+        // unit id exist. No wait for the broker: a drain would have to count it (LongestWork).
+        results.post(new RunResult.RunStarted(runId, unitId, payer));
         stopIfCancelledWhileCreating(unitId, notes);
     }
 
     @Override
     public void credentialObserved(RunCredentialObserved observed) {
         try {
-            results.emit(observed);
+            // It waits: the failure that needs these numbers must not come before them.
+            if (!results.emit(observed)) {
+                LOG.warnf("run %s: the broker did not confirm the limit numbers of its credential; they may be lost", runId);
+            }
         } catch (RuntimeException e) {
             LOG.warnf("run %s: its credential observation could not be published (%s)", runId,
                     e.getClass().getSimpleName());

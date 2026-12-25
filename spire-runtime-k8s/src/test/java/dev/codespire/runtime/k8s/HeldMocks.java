@@ -36,12 +36,12 @@ final class HeldMocks {
     void seedAnchor(String runId, Map<String, String> more) {
         Map<String, String> annotations = new LinkedHashMap<>();
         annotations.put(UnitNames.RUN_ID_ANNOTATION, runId);
-        annotations.put(KubernetesRunRuntime.WALL_CLOCK_ANNOTATION, "600");
+        annotations.put(UnitAnchor.WALL_CLOCK_ANNOTATION, "600");
         annotations.put(UnitNames.HOLD_KEY, BINDING.value());
         annotations.putAll(more);
         client.configMaps().inNamespace(NAMESPACE).resource(new ConfigMapBuilder()
                 .withNewMetadata().withName(UnitNames.anchor(runId)).withNamespace(NAMESPACE)
-                .withLabels(UnitNames.labels(runId, KubernetesRunRuntime.ANCHOR_ROLE))
+                .withLabels(UnitNames.labels(runId, UnitAnchor.ROLE))
                 .withAnnotations(annotations).endMetadata().build()).create();
     }
 

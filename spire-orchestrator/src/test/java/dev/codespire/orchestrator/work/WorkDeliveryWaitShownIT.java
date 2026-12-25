@@ -90,6 +90,23 @@ class WorkDeliveryWaitShownIT extends WorkBuildStoreCase {
         assertEquals(List.of(), notReadyRows());
     }
 
+    /**
+     * From no reason at all. In the test above the row leaves the wait for the store, and that alone is a notice, so it
+     * does not show that the trigger knows this reason too.
+     */
+    @Test
+    void anOpenPageIsToldOfAPublisherThatWasNotReadyAlsoWithNoReasonBefore() throws Exception {
+        execute("UPDATE work_delivery_effect SET reason = NULL WHERE attempt_id = ?", attempt);
+        try (NoticeTap tap = NoticeTap.listen()) {
+            tap.drain(QUIET);
+
+            execute("UPDATE work_delivery_effect SET reason = 'publisher_not_ready' WHERE attempt_id = ?", attempt);
+
+            assertTrue(tap.drain(QUIET).contains(itemOf(command)), "the trigger does not know publisher_not_ready");
+        }
+        assertEquals(1, effects(attempt, "state = 'pending'"));
+    }
+
     private List<String> notReadyRows() {
         return bell.collect().stream().filter(row -> WorkAttentionRows.PUBLISHER_NOT_READY.equals(row.code()))
                 .map(AttentionView::action).toList();

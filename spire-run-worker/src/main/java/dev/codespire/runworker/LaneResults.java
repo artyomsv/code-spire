@@ -44,6 +44,23 @@ final class LaneResults {
         this.ackSeconds = ackSeconds;
     }
 
+    /** Publishes and waits for nothing: for a message on the way, which nobody sends again. A refusal is only logged. */
+    void post(RunResult result) {
+        try {
+            results.send(Record.of(result.runId(), result)).whenComplete((done, refused) -> {
+                if (refused != null) {
+                    notPosted(result, refused);
+                }
+            });
+        } catch (RuntimeException refused) {
+            notPosted(result, refused);
+        }
+    }
+
+    private static void notPosted(RunResult result, Throwable refused) {
+        LOG.warnf("the broker did not take %s (%s)", describe(result), refused.getClass().getSimpleName());
+    }
+
     /** @return true when the broker took the result, in full or compacted */
     boolean emit(RunResult result) {
         Answer answer = publish(result);
@@ -51,7 +68,7 @@ final class LaneResults {
             answer = publish(compact(finished));
         }
         if (answer != Answer.TAKEN) {
-            LOG.errorf("run %s: the broker did not take this result, so it is not reported yet", result.runId());
+            LOG.errorf("run %s: the broker did not take this result", result.runId());
         }
         return answer == Answer.TAKEN;
     }

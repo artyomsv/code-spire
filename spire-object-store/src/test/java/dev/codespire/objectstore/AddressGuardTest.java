@@ -10,7 +10,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.time.Duration;
 import java.util.HexFormat;
+import java.util.concurrent.CountDownLatch;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -18,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AddressGuardTest {
@@ -122,6 +125,40 @@ class AddressGuardTest {
         assertEquals(StoreFault.UNREACHABLE, failed.fault());
         assertFalse(failed.getMessage().contains("example"));
         assertNull(failed.getCause());
+    }
+
+    /** Without the limit it would never answer, and a drain would have to wait for it. */
+    @Test
+    void aLookupThatHangsEndsAsAStoreThatIsNotReached() {
+        StoreAddressCheck hanging = new StoreAddressCheck(AddressGuardTest::hangs, Duration.ofMillis(50));
+
+        ObjectStoreException failed = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            return assertThrows(ObjectStoreException.class,
+                    () -> hanging.addressFor(URI.create("https://s3.example.com/TEST")));
+        });
+        assertEquals(StoreFault.UNREACHABLE, failed.fault());
+    }
+
+    /** A stop of the worker interrupts it, and what comes next must still see that. */
+    @Test
+    void anInterruptedLookupKeepsTheInterrupt() {
+        StoreAddressCheck hanging = new StoreAddressCheck(AddressGuardTest::hangs, Duration.ofSeconds(20));
+
+        Thread.currentThread().interrupt();
+        ObjectStoreException failed = assertThrows(ObjectStoreException.class,
+                () -> hanging.addressFor(URI.create("https://s3.example.com/TEST")));
+
+        assertTrue(Thread.interrupted());
+        assertEquals(StoreFault.UNREACHABLE, failed.fault());
+    }
+
+    private static InetAddress[] hangs(String host) {
+        try {
+            new CountDownLatch(1).await();
+        } catch (InterruptedException cancelled) {
+            Thread.currentThread().interrupt();
+        }
+        return new InetAddress[0];
     }
 
     private static InetAddress addressFor(String scheme, String... answers) {

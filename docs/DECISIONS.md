@@ -115,7 +115,7 @@ everything reads it" above.
   there with the rule of its run worker. An equal one stays. A different one is deleted and made again, before the permit is marked. When the old one does not go within
   20 seconds, or the API server did not make the policy in time, no publisher is started and the permit is given back with the cause `publisher_not_ready`: the store does not count as silent for other items, and the item and the bell do not blame it.
   A publisher that reads the disk keeps a policy that is there, and its whole step ends after 5 seconds, because its permit may live for 30. The delete names the version that was compared, so a repeated one cannot remove a policy that was corrected meanwhile. Rejected: to go on with the old policy (it can go during the push, and then the end is not known),
-  a patch (the Role of the chart gets no new right), and to let the permit end (the item would stop).
+  a patch (the Role of the chart gets no new right), and to let the permit end (the item would stop). Live-proven 2026-12-25 on kind for a publisher that reads the store; the 5 seconds for the disk and an API server that fails were not run live.
 - **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
   leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
   the disk. Rejected: to open the gate again when the run has failed, which needs more state.
@@ -434,15 +434,29 @@ the pod that prepares a check. It is never on the unit pod, a web proxy or the c
 private range, or that is loopback or link-local. The gate's `/tmp` limit grew by the size of four of the largest bundles, because a pod over its limit
 is evicted: two for each of its two phases (the proof, whose files go first, and the upload), and two more because a proof can need more.
 
-**Amended 2026-12-24 (artyomsv/code-spire#678, a worker that drains; built, not live-proven).** A run worker can be asked to finish before it is stopped, on both arms;
-the chart does not ask yet. The question and the answer are files in `/tmp/spire-drain` of its container, a directory
+**Amended 2026-12-24 (artyomsv/code-spire#678, a worker that drains; live-proven 2026-12-25, docs/factory/DRAIN-ACCEPTANCE.md).** A run worker can be asked to finish before it is stopped, on both arms;
+the chart asks since the next amendment. The question and the answer are files in `/tmp/spire-drain` of its container, a directory
 that only the worker's own user can enter, and each call has one of its own in there. So there is no port and no credential for it. A drain is not a stop: runs end
 in their own time, and only new work is refused, before its claim and without an ack. The worker leaves its consumer groups, because a paused channel keeps its partition
 and a record that waits there fails it. A permit is still used, because it ends in minutes and there may be no other worker. What is in hand is counted in memory, and so is a run or a check that
 this worker finished and whose result the broker has not taken, and a publication whose end this worker has not settled. The other rows of the outbox tables are not asked: they belong to every
-worker. When the broker stays away, the time of the caller ends the drain. The next worker sends a stored result; the result of a `/fix`, a draft or a review is not stored, and is lost. The cancel
+worker. When the broker stays away, the time of the caller ends the drain. The next worker sends a stored result; the result of a `/fix`, a manual run, a draft or a review is not stored, and is lost. The cancel
 of a run on the build lane is stored at the orchestrator and sent until that run ends, for one day at most, because no worker may be up to read it. A review run's cancel is sent once. The other way, a
 control topic that a new worker reads from its start, would give it every old permit and hold too.
+
+**Amended 2026-12-24 (artyomsv/code-spire#678, a deploy on Kubernetes drains; live-proven 2026-12-25 on local kind, docs/factory/DRAIN-ACCEPTANCE.md).** The chart's `preStop` hook asks for the drain, and the new pod is
+ready before the old one gets its stop. The time covers the longest run by its time limits (5973 s at the defaults, and the chart gives 6000), so a deploy does not cut a run that stays inside them, and the worker
+refuses to start with less, because a drain that is too short looks as if it worked. The price is the quota: two workers are at work together, so the chart counts every slot
+twice, and the pods of the new worker's self-check. A missing value is no drain, because `helm upgrade --reuse-values` brings a quota that has no room for two.
+The kubelet renews no token in a pod that is ending, so the pod has a projected token that lives six times as long as its whole ending.
+A restart by a probe has 90 seconds of its own: it must not wait as long as a deploy. The hook runs there too, and Kubernetes does not tell it why. A worker whose own liveness is down does not drain.
+One that is live again by then does, and can use the whole time, so its runs are cut. The cost: those runs are reported about 10 minutes later, and each result that only the worker's memory holds (a `/fix`, a manual
+run, a draft or a review) is lost. Rejected: a right to read its own pod (a new Role in the release namespace, for a rare case); to guess from the times of the last probes (a wrong guess would cut every
+build of a real deploy); and an `exec` probe that counts its own failures in a file which the hook reads. That one can tell the two apart, but it replaces the probe that decides whether running builds die, for a rare case.
+A stop has 90 seconds everywhere: after a drain, at a restart by a probe, and on Docker. It had 60. Measured on 2026-12-25 with the broker away: 36 seconds, and 75 with a read-only run at work. A Kafka producer
+has 2 seconds for its close (twice that at most), and only the one for the results of runs has 10. Sign-ins and reviews share one deadline. The builds are interrupted after 52.5 seconds at the latest (55.5
+when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can
+still come there. It can lose a result that was being sent again, the result of a refused run and the end of a transcript. More time was not chosen for that, because a dead worker would hold its leases longer.
 
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
@@ -536,7 +550,7 @@ slots in the orchestrator's own settings, because it would drift from the worker
 a `/fix` and a check each take one slot, whatever their kind. The lane is unordered: each run has one execute command, and
 a check is sent after the result of its build, so no two commands need an order. The two lanes never share a slot, and
 control stays on the default executor, so it waits for neither. **A stop.** The library interrupts the threads of a named pool after `shutdown-timeout`
-(5000 ms here; its default of 60 s is the whole stop grace). An interrupted wait looks like a run that failed, so a build,
+(5000 ms here; its default of 60 s was the whole stop grace then). An interrupted wait looks like a run that failed, so a build,
 a `/fix` or a check that a stop interrupts is left as a killed process would leave it (`WorkerStopped`): no result, no
 removal, no change of a row or a lease. The next worker reports it, as before. A `/fix` whose result is decided is not
 left: its unit is removed next and nothing else names the run, so the stop waits for its report, as for a review's. Rejected: a stop that lets running builds

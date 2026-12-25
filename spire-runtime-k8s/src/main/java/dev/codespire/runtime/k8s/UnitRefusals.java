@@ -4,6 +4,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.StoreLink;
 import dev.codespire.runtime.UnitInputs;
+import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.secrets.NetworkAddresses;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -22,6 +23,8 @@ final class UnitRefusals {
     static final String IMAGE_NOT_PINNED = "image_not_pinned";
 
     static final String ENVIRONMENT_TOO_LARGE = "environment_too_large_for_kubernetes";
+
+    static final String CANNOT_BUILD = "kubernetes_cannot_build";
 
     static final String INIT_SETS_A_PROXY_VARIABLE = "init_sets_a_proxy_variable";
 
@@ -88,6 +91,12 @@ final class UnitRefusals {
         return Optional.empty();
     }
 
+    static void require(RunUnitSpec spec) {
+        of(spec).ifPresent(reason -> {
+            throw new UnitRefusedException(spec.runId(), reason);
+        });
+    }
+
     private static Optional<String> credentialProxyRefusal(RunUnitSpec spec) {
         boolean proxied = spec.modelProxy() != null && spec.egress().proxiesTheAgent();
         return proxied ? Optional.empty() : Optional.of(CREDENTIAL_PROXY_REQUIRED);
@@ -118,7 +127,7 @@ final class UnitRefusals {
     private static Optional<String> buildRefusal(RunUnitSpec spec) {
         boolean known = runs(spec, READ_ONLY_PUBLISHER) || writesToTheClaim(spec);
         return known && CheckpointClaim.isTheOnlyForeignMount(spec) ? Optional.empty()
-                : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
+                : Optional.of(CANNOT_BUILD);
     }
 
     /**

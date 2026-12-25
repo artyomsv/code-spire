@@ -85,7 +85,7 @@ One machine, a store on the same machine, few samples. They are no promise for a
    an old policy with a finalizer. The changed form ran live on the same day with one more ticket: a finalizer held the old policy for about 8 s.
    Meanwhile there was no publisher and no mark of the permit. After it the new policy was made and the build was delivered, with no click.
 
-**Both repairs were changed after this run, and the changed forms did not run live.** The code review of artyomsv/code-spire#748 found more:
+**Both repairs were changed after this run.** The network rule in its last form ran live on 2026-12-25 (below). The code review of artyomsv/code-spire#748 found more:
 
 - In the run, a publisher went on with the old policy when that was still there after 20 seconds. Now it is not started. The permit is given back, and the delivery is tried again.
 - In the run, the policy was made again for each publisher. Now only a publisher that reads the store does it, and only when the policy differs.
@@ -93,6 +93,24 @@ One machine, a store on the same machine, few samples. They are no promise for a
 - The delete of an old policy names the version that was compared.
 - The question whether the build may still be published is now asked again after the wait, before the permit is marked.
 - An open page of an item now gets a notice only when the wait begins or ends, not at each try.
+
+## The last form of the network rule, live on 2026-12-25
+
+02:36 to 04:56 UTC, commit `ae7ddff2e`, which has the same code as master at `aa30adaa0`: the local kind cluster, MinIO over `https` with the test authority, a new database, the stand-in agent, and seven new tickets
+of artyomsv/spire-test-2. The orchestrator, the run worker and the dashboard were built from that commit. The other images were older; the publisher's module had no change since then.
+
+| Check | Result | What was seen |
+|---|---|---|
+| One ticket to a pull request | Passed | Stored, the disk gone 2 s later, checked, one pull request, and the object deleted after it. |
+| The store rule is corrected while a delivery waits | Passed | Three tries under a wrong port pushed nothing. The next try after the correction made the policy again and delivered about 2 minutes after the correction: one pull request, no click. |
+| An old policy that a finalizer holds | Passed | Four tries ended after about 20 s each. There was no publisher pod, no Secret of it and no mark of the permit. Each permit was given back with `publisher_not_ready`. The log named the policy and said to look for a finalizer. The bell and the item's data named the publisher. After the finalizer was removed, one publisher delivered in 41 s: one pull request, one commit. |
+| Another item meanwhile | Passed | Retry build of a build in the same store was not refused, and its run started. |
+| The item's page in the dashboard | Passed | A later ticket, with its page open and never loaded again. It named the store, then the publisher one second after the permit was given back, and then nothing. The pull request followed. No click. |
+| A next try with an equal policy | Passed | Two items, three tries each, a new pod each time. The policy stayed the same object. |
+
+**Seen beside it:** the bell went on to say that the store gives no answer after the rule was right, until the next try of that delivery.
+
+**Not run:** the limit of 5 seconds for a publisher that reads the disk, and an API server that fails.
 
 ## Limits that were seen, not repaired
 

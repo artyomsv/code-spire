@@ -52,7 +52,8 @@ class ReadOnlyRunShutdownTest {
         bean.results = reporter;
         bean.leases = leases;
         bean.claims = claims;
-        bean.budget = Duration.ZERO;
+        bean.deadline = new StopDeadline();
+        bean.deadline.budget = Duration.ZERO;
         return bean;
     }
 
