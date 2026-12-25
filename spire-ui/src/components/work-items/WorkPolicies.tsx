@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SlidersHorizontal } from 'lucide-react';
 import { repositoriesKey } from '../repositories/repositoriesApi';
-import { invalidateLive, updateLive, upsertBy, writeLive } from '../../liveCache';
+import { invalidateLive, updateLive, upsertBy } from '../../liveCache';
 import * as api from './workPolicyApi';
 import { PhaseLegend } from './PhaseStrip';
 import { ProfileEditor } from './WorkPolicyEditors';
@@ -42,14 +42,16 @@ export default function WorkPolicies() {
   }
   function open(next: OpenPanel) { setPanel(next); setNotice(''); }
   /**
-   * Puts the answer in the cache, where the Factory tab and the repositories list read it too. The policies it does not
-   * hold are read again: a repository that began to use the profile meanwhile was not moved, and must show as behind.
+   * Puts the answer in the cache, where the Factory tab and the repositories list read it too, unless a newer policy is
+   * there already: the answer may be late. Every policy is then read again. A repository that began to use the profile
+   * meanwhile was not moved and must show as behind, and writing the answer cancelled any read that was out.
    */
   function applied(result: api.VersionResult, text: string) {
     updateLive<api.Profile[] | undefined>(client, policyKeys.profiles(), current => current && upsertBy(current, result.profile, key));
-    for (const { repositoryId, policy } of result.moved) writeLive(client, policyKeys.policy(repositoryId), policy);
-    const moved = new Set(result.moved.map(({ repositoryId }) => repositoryId));
-    for (const { id } of usage.repositories ?? []) if (!moved.has(id)) void invalidateLive(client, policyKeys.policy(id));
+    for (const { repositoryId, policy } of result.moved) {
+      updateLive<api.Policy>(client, policyKeys.policy(repositoryId), current => current && current.revision > policy.revision ? current : policy);
+    }
+    for (const { id } of usage.repositories ?? []) void invalidateLive(client, policyKeys.policy(id));
     setNotice(text); setPanel(null);
   }
 

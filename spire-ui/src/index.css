@@ -1120,7 +1120,7 @@
   .move-list ul { align-self: stretch; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
   .move-list li { display: flex; align-items: baseline; gap: 10px; overflow-wrap: anywhere; }
   .move-where { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
-  .move-list li .nowrap { white-space: nowrap; }
+  .move-change { max-width: 50%; text-align: right; overflow-wrap: normal; }
 
   .btn-danger { background: var(--crit); }
   .btn-ghost.danger:hover:not(:disabled) { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 40%, transparent); }

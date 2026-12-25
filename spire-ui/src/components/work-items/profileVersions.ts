@@ -14,7 +14,11 @@ export interface ProfileUser { repositoryId: string; repository: string; revisio
 /** Each profile once, in the server's order: the lowest precedence first. */
 export function groupProfiles(profiles: Profile[]): ProfileGroup[] {
   const versions = new Map<string, Profile[]>();
-  for (const profile of profiles) versions.set(profile.id, [...(versions.get(profile.id) ?? []), profile]);
+  for (const profile of profiles) {
+    const group = versions.get(profile.id);
+    if (group) group.push(profile);
+    else versions.set(profile.id, [profile]);
+  }
   return [...versions.values()]
     .map(all => {
       const [current, ...older] = [...all].sort((a, b) => b.version - a.version);
@@ -23,13 +27,26 @@ export function groupProfiles(profiles: Profile[]): ProfileGroup[] {
     .sort((a, b) => a.current.precedence - b.current.precedence);
 }
 
+/**
+ * What to call each repository, by id: its path, and its forge too when another registration has the same path. Two
+ * forges may hold the same `team/service`, and a move must say which one it changes.
+ */
+export function repositoryNames(repositories: Repository[]): Record<string, string> {
+  const pathOf = ({ workspace, slug }: Repository) => `${workspace}/${slug}`;
+  const paths = new Map<string, number>();
+  for (const repository of repositories) paths.set(pathOf(repository), (paths.get(pathOf(repository)) ?? 0) + 1);
+  return Object.fromEntries(repositories.map(repository => [repository.id,
+    paths.get(pathOf(repository))! > 1 ? `${pathOf(repository)} · ${repository.forgeOrigin}` : pathOf(repository)]));
+}
+
 /** The repositories that use the profile in any version. One whose policy is not in `policies` is not counted. */
 export function usersOf(profileId: string, repositories: Repository[], policies: Record<string, Policy>): ProfileUser[] {
+  const names = repositoryNames(repositories);
   return repositories.flatMap(repository => {
     const policy = policies[repository.id];
     if (!policy) return [];
     const uses = pinnedUses(profileId, policy);
-    return uses.length ? [{ repositoryId: repository.id, repository: `${repository.workspace}/${repository.slug}`,
+    return uses.length ? [{ repositoryId: repository.id, repository: names[repository.id],
       revision: policy.revision, uses }] : [];
   });
 }

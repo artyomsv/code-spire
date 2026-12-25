@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { fetchRepositories, repositoriesKey, type Repository } from '../repositories/repositoriesApi';
 import * as api from './workPolicyApi';
+import { repositoryNames } from './profileVersions';
 import { policyKeys } from './workQueries';
 
 export interface ProfileUsage {
@@ -8,7 +9,7 @@ export interface ProfileUsage {
   repositories: Repository[] | undefined;
   /** By repository id. A repository whose policy was never read has no entry. */
   policies: Record<string, api.Policy>;
-  /** A read is out, a re-read included: what is shown may be older than what the server holds. */
+  /** A read is out or waits for the network, a re-read included: what is shown may be older than what the server holds. */
   pending: boolean;
   /** The names of the repositories whose last policy read failed. */
   failed: string[];
@@ -23,6 +24,7 @@ export interface ProfileUsage {
 export function useProfileUsers(): ProfileUsage {
   const read = useQuery({ queryKey: repositoriesKey, queryFn: () => fetchRepositories() });
   const repositories = read.data ?? [];
+  const names = repositoryNames(repositories);
   const policyReads = useQueries({ queries: repositories.map(repository =>
     ({ queryKey: policyKeys.policy(repository.id), queryFn: () => api.policy(repository.id) })) });
   return {
@@ -31,8 +33,8 @@ export function useProfileUsers(): ProfileUsage {
       const policy = policyReads[index]?.data;
       return policy ? [[repository.id, policy]] : [];
     })),
-    pending: read.isFetching || policyReads.some(policy => policy.isFetching),
-    failed: repositories.filter((_, index) => policyReads[index]?.isError).map(repository => `${repository.workspace}/${repository.slug}`),
+    pending: read.fetchStatus !== 'idle' || policyReads.some(policy => policy.fetchStatus !== 'idle'),
+    failed: repositories.filter((_, index) => policyReads[index]?.isError).map(repository => names[repository.id]),
     error: read.error,
   };
 }

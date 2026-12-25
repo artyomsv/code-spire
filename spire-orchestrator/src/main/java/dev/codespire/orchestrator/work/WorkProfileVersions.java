@@ -116,13 +116,13 @@ public class WorkProfileVersions {
             }
         }
         // A statement of its own: one that waited for the lock would still read the versions from before the wait.
-        try (PreparedStatement ps = c.prepareStatement("SELECT max(version) FROM autonomy_profile_version WHERE profile_id=?")) {
-            ps.setObject(1, pin.id());
+        try (PreparedStatement ps = c.prepareStatement("SELECT max(version),bool_or(version=?) FROM autonomy_profile_version WHERE profile_id=?")) {
+            ps.setLong(1, pin.version()); ps.setObject(2, pin.id());
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                long newest = rs.getLong(1);
-                if (pin.version() > newest) throw new IllegalArgumentException(MISSING);
-                if (pin.version() < newest) throw new IllegalArgumentException(NOT_NEWEST);
+                // Numbers may have gaps, so a lower number than the newest is not yet a version that exists.
+                if (!rs.getBoolean(2)) throw new IllegalArgumentException(MISSING);
+                if (pin.version() < rs.getLong(1)) throw new IllegalArgumentException(NOT_NEWEST);
             }
         }
     }

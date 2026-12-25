@@ -167,6 +167,10 @@ class WorkProfileVersionsTest extends WorkFixture {
         assertRefused("Profile version is missing or deleted", () -> versions.move(UUID.randomUUID(),
                 new WorkProfileVersions.Move(1, List.of(target(repository, 1)))));
         create(2);
+        create(4);
+        // Below the newest, and still no version: there is nothing to reload.
+        assertRefused("Profile version is missing or deleted", () -> move(3, target(repository, 1)));
+        assertRefused("Profile version is missing or deleted", () -> move(0, target(repository, 1)));
         execute("UPDATE autonomy_profile SET deleted=true WHERE id=?", profile);
         assertThrows(IllegalArgumentException.class, () -> move(2, target(repository, 1)));
         execute("UPDATE autonomy_profile SET deleted=false WHERE id=?", profile);
@@ -183,13 +187,16 @@ class WorkProfileVersionsTest extends WorkFixture {
         assertEquals(2, policies.get(repository).revision());
     }
 
-    @Test void aRepositoryWithNothingToMoveIsRefused() throws Exception {
+    @Test void aRepositoryWithNothingToMoveIsRefusedAndTheOneBeforeItRollsBack() throws Exception {
         String refusal = "A repository does not use an older version of this profile; reload it";
-        UUID other = bareRepository();
+        // PostgreSQL orders a UUID by its bytes, as its text sorts. The refusal must come second, after an update was made.
+        List<UUID> inOrder = java.util.stream.Stream.of(bareRepository(), bareRepository()).sorted(Comparator.comparing(UUID::toString)).toList();
+        UUID movedFirst = inOrder.get(0), refusedSecond = inOrder.get(1);
+        policies.save(movedFirst, new WorkPolicyRegistry.Input(0, pin(profile, 1), Map.of(LABEL, pin(profile, 1))));
 
-        assertRefused(refusal, () -> create(2, target(repository, 1), target(other, 0)));
+        assertRefused(refusal, () -> create(2, target(movedFirst, 1), target(refusedSecond, 0)));
         assertEquals(1, storedVersions());
-        assertUnchanged(repository);
+        assertUnchanged(movedFirst);
 
         create(2, target(repository, 1));
         assertRefused(refusal, () -> move(2, target(repository, 2)));
@@ -209,6 +216,18 @@ class WorkProfileVersionsTest extends WorkFixture {
         assertRefused("A profile is required", () -> versions.create(new WorkProfileVersions.Creation(null, List.of())));
         assertEquals(2, storedVersions());
         assertUnchanged(repository);
+    }
+
+    @Test void anInvalidProtectedPathIsRefusedWithoutItsValue() {
+        dev.codespire.contract.work.WorkPolicyLimits was = first.limits();
+        dev.codespire.contract.work.WorkPolicyLimits invalid = new dev.codespire.contract.work.WorkPolicyLimits(was.gateTtlSeconds(), was.maxRunsPerItem(),
+                was.maxStepsPerPlan(), was.maxWallClockSeconds(), was.maxCostMillicents(), was.maxCallsPerItem(), Set.of("TEST-private{value}"));
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> versions.create(new WorkProfileVersions.Creation(
+                new WorkPolicy.Profile(profile, first.name(), 2, first.precedence(), first.modes(), invalid), List.of())));
+
+        assertTrue(refused.getMessage().startsWith("A protected path is not valid"), refused.getMessage());
+        assertFalse(refused.getMessage().contains("TEST-private"), refused.getMessage());
     }
 
     String json(Object body) throws Exception { return mapper.writeValueAsString(body); }

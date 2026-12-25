@@ -16,7 +16,7 @@ transaction, on top of `WorkPolicyRegistry`. The dashboard groups versions by pr
 
 - Never run a build, test, lint or type check on this host (no gradle, npm test, vitest, tsc, eslint). CI runs them. Read code with care instead.
 - Do not commit, push or stash. The main session does that.
-- No migration. `POST /api/work-policy/profiles` and `PUT /repositories/{id}` keep their contract.
+- No migration. `POST /api/work-policy/profiles` and `PUT /api/work-policy/repositories/{id}` keep their contract.
 - Test data is self-labelled: `TEST-` names and ids.
 - UI: lucide icons, never emoji; controls in `SettingField`; create and edit in `SidePanel`; no new `<form>`; cache writes through `liveCache.ts`.
 - Do not write the product name in new user-visible text. Java uses 4 spaces, everything else 2.

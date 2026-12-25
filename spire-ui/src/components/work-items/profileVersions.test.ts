@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Repository } from '../repositories/repositoriesApi';
 import type { Policy, Profile } from './workPolicyApi';
 import { policyInput, rowsOf } from './policyInput';
-import { behind, groupProfiles, pickable, usersOf } from './profileVersions';
+import { behind, groupProfiles, pickable, repositoryNames, usersOf } from './profileVersions';
 
 const profile = (id: string, version: number, precedence = 10): Profile => ({ id, name: `${id}-name`, version, precedence,
   modes: { INTAKE: 'auto', SPEC: 'off', PLAN: 'off', BUILD: 'off', VERIFY: 'off', DELIVER: 'off', REVIEW: 'off', LAND: 'off' },
@@ -19,6 +19,20 @@ describe('groupProfiles', () => {
       .toEqual([['TEST-a', 10, [9, 1]], ['TEST-late', 1, []]]);
   });
   it('is empty without profiles', () => expect(groupProfiles([])).toEqual([]));
+});
+
+describe('repositoryNames', () => {
+  it('adds the forge only to repositories that share a path', () => {
+    const one = repository('TEST-one'), twin = { ...one, id: 'TEST-twin', forgeOrigin: 'https://second.example.test' };
+    expect(repositoryNames([one, twin, repository('TEST-two')])).toEqual({
+      'TEST-one': 'TEST-owner/TEST-one · https://github.example.test', 'TEST-twin': 'TEST-owner/TEST-one · https://second.example.test',
+      'TEST-two': 'TEST-owner/TEST-two' });
+  });
+  it('names a user of a profile with its forge when only the other registration uses another profile', () => {
+    const one = repository('TEST-one'), twin = { ...one, id: 'TEST-twin', forgeOrigin: 'https://second.example.test' };
+    expect(usersOf('TEST-a', [one, twin], { 'TEST-one': policy(1, profile('TEST-a', 1)) }).map(user => user.repository))
+      .toEqual(['TEST-owner/TEST-one · https://github.example.test']);
+  });
 });
 
 describe('usersOf', () => {
