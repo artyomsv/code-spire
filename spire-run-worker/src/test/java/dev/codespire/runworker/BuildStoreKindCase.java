@@ -16,6 +16,7 @@ import dev.codespire.objectstore.StoreConnection;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.k8s.KindRuntime;
 import dev.codespire.runtime.RuntimeType;
@@ -55,6 +56,7 @@ abstract class BuildStoreKindCase {
 
     String namespace;
     private RunLauncher launcher;
+    private StorePeer reachable;
     TestOrigin origin;
     S3TestServer server;
     KubernetesRunRuntime arm;
@@ -66,14 +68,19 @@ abstract class BuildStoreKindCase {
         server = S3TestServer.start(NETWORK);
         namespace = KindRuntime.newNamespace("test-store");
         URI store = URI.create(server.endpoint());
-        arm = KindRuntime.reaching(namespace, origin.address() + "/32",
-                StorePeer.block(store.getHost() + "/32", store.getPort()));
+        reachable = StorePeer.block(store.getHost() + "/32", store.getPort());
+        arm = anotherArm();
         StoreConnection connection = server.connection(S3TestServer.BUCKET, S3TestServer.BUILDS_KEYS);
         calls.stores = new BuildStores() {
             @Override Optional<StoreConnection> find(UUID id) {
                 return Optional.of(connection);
             }
         };
+    }
+
+    /** One more arm on the same namespace, as each run worker has one. */
+    KubernetesRunRuntime anotherArm() {
+        return KindRuntime.reaching(namespace, origin.address() + "/32", reachable);
     }
 
     /** The two containers go also when the cluster does not answer. Either is null when the setup stopped before it. */
@@ -114,13 +121,19 @@ abstract class BuildStoreKindCase {
     }
 
     RunResult.RunWorkReady launched(RunCommand.ExecuteWorkRun command, String script) {
-        launcher = RunLauncherTest.launcher(new RunLauncherTest.FakeRuntime(), TestHarnessAdapter.running(script));
-        launcher.runtime = KindLaunchFixture.holdingItsImages(arm);
-        launcher.builder = builder();
+        launcher = launcherOn(arm, script);
         RunResult result = launcher.launchHeld(command, new HeldBuildObserver(worker(), command),
                 unit -> saved.put(command.runId(), unit));
         launcher.stopStreams();
         return assertInstanceOf(RunResult.RunWorkReady.class, result, result.toString());
+    }
+
+    /** The real launcher, whose agent is this script. Its caller stops its streams. */
+    RunLauncher launcherOn(RunRuntime on, String script) {
+        RunLauncher real = RunLauncherTest.launcher(new RunLauncherTest.FakeRuntime(), TestHarnessAdapter.running(script));
+        real.runtime = KindLaunchFixture.holdingItsImages(on);
+        real.builder = builder();
+        return real;
     }
 
     RunCommand.ExecuteWorkRun command(String runId) {
