@@ -223,11 +223,11 @@ class HeldBuildGiveBackTest extends HeldBuildCase {
 
     @Test
     void aPermitThatIsNotBeingPublishedIsNotGivenBack() {
-        assertFalse(declined.giveBack(permit), "nobody claimed it");
+        assertFalse(declined.giveBack(permit, null), "nobody claimed it");
         assertTrue(publications.claim(permit));
         RunCommand.PublishWorkRun other = permitOf(held);
 
-        assertFalse(declined.giveBack(other), "another delivery has the build");
+        assertFalse(declined.giveBack(other, null), "another delivery has the build");
 
         assertEquals("publishing", rowOf(held).state());
         assertFalse(declined.isDeclined(other));

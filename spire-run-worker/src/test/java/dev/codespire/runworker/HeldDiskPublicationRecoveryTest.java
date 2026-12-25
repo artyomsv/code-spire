@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runworker.PublicationPlaces.Chosen;
 import dev.codespire.runworker.PublicationPlaces.Place;
@@ -148,6 +149,21 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
         assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
         assertEquals(List.of(true), fixture.runtime.marks);
         assertEquals(List.of(false), fixture.runtime.mayBeMade);
+    }
+
+    /** Its container was made and never started, and its disk is cut since. No link to the store was needed for this answer. */
+    @Test
+    void aPublisherThatIsOnlyReadAndNeverStartedDoesNotBlameTheStore() {
+        assertEquals(Place.DISK, places.once(held.runId(), () -> Place.DISK));
+        fixture.runtime.isWhole = false;
+        fixture.runtime.publisher = mayStart -> "{\"event\":\"failed\",\"cause\":\"PUBLICATION_CANCELLED\",\"detail\":\"TEST\"}";
+
+        recover();
+
+        assertEquals("ready", rowOf(held).state());
+        assertEquals(List.of(), fixture.runtime.marks, "nothing may start it");
+        assertTrue(declined.unreported().contains(
+                FakeDeclinedPermits.reportOf(permit, RunWorkStoreUnavailable.PUBLISHER_NOT_READY)));
     }
 
     @Test

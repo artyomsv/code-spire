@@ -108,9 +108,9 @@ run worker asked the store before it claimed the permit and got no answer, or it
 store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). `cause` is then null, as in every message of an older run worker. Or the
 run worker could not make the publisher ready, and `cause` is `publisher_not_ready` (artyomsv/code-spire#676): on Kubernetes an old network policy did not go in
 time, or the API server did not make the policy in time; on both arms the publisher of the last permit could not be removed, or one was made and never started. A cause, also one that the
-orchestrator does not know, says nothing about the store: it does not count as silent, the reason of the delivery is `publisher_not_ready`, and the next permit goes out after a minute
+orchestrator does not know, says nothing about the store: it does not count as silent, and the next permit goes out after a minute
 without a question to the store. The orchestrator takes back that one permit, found by its
-`issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The first permit of
+`issuedAt`, and the delivery is `pending` again, with the reason `build_store_unavailable` when there is no cause and `publisher_not_ready` when there is one. It never cancels the run. The first permit of
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
 a message without a cause the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it; both arms do. The run worker
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was

@@ -103,17 +103,12 @@ public class DeclinedPermits {
         }
     }
 
-    /** {@link #giveBack(RunCommand.PublishWorkRun, String)}, because the build store gave no answer. */
-    boolean giveBack(RunCommand.PublishWorkRun request) {
-        return giveBack(request, null);
-    }
-
     /**
      * Takes back a permit that was claimed and whose publisher could not get the build: the build waits again, and the
      * permit is declined, in one commit. After it the next permit may publish, so call this only when it is certain that
      * nothing was pushed.
      *
-     * @param cause as {@link RunWorkStoreUnavailable#cause}
+     * @param cause as {@link RunWorkStoreUnavailable#cause}: null means that the build store gave no answer
      * @return false when the build is no longer being published with this permit; then nothing was changed
      */
     boolean giveBack(RunCommand.PublishWorkRun request, String cause) {
