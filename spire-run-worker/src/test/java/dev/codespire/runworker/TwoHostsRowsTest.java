@@ -20,7 +20,6 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -128,7 +127,7 @@ class TwoHostsRowsTest extends HeldBuildCase {
         assertTrue(runs.retire(retired.runId(), superseded(retired)));
         RunCommand.ExecuteWorkRun published = fixture.waiting();
         runs.terminal(new RunResult.RunFinished(published.runId(), "refs/heads/spire/TEST-build", List.of(), List.of(),
-                Map.of(), false, List.of()));
+                null, false, List.of()));
         assertTrue(leases.take(retired.runId()));
         assertTrue(leases.take(published.runId()));
 
