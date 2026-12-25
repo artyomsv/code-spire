@@ -41,7 +41,7 @@ class HeldPublicationRowTest extends HeldBuildCase {
         places.once(held.runId(), () -> Place.STORE);
 
         assertEquals(Optional.empty(), places.of(ofAnotherDelivery()));
-        assertFalse(places.starts(ofAnotherDelivery()));
+        assertFalse(places.starts(ofAnotherDelivery(), () -> true));
     }
 
     /** Two workers can observe one permit. The second one must read where the first one reads. */
@@ -62,13 +62,13 @@ class HeldPublicationRowTest extends HeldBuildCase {
         assertTrue(declined.giveBack(permit, null));
 
         assertThrows(IllegalStateException.class, () -> places.once(held.runId(), () -> Place.STORE));
-        assertFalse(places.starts(permit));
+        assertFalse(places.starts(permit, () -> true));
     }
 
     /** The publisher can be started between the look at the row and the give-back. */
     @Test
     void aPermitIsNotGivenBackAsUnstartedOnceItHasItsMark() {
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
 
         assertFalse(declined.giveBackUnstarted(permit));
 

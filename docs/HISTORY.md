@@ -4822,7 +4822,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     The script renames its directory before it ends and looks once more after its time, so an answer of the last moment is heard or not given. A call that is ended with Ctrl+C says so when the worker had just drained.
   - **The results of a dead worker's builds could be left out** behind a broker that was away, because the 20 rows of a pass were chosen before the runs. The runs are in the query now, also for a build that just ended.
   - **The stop looked for a publisher too early.** The step after which a permit stays with its worker was the call of the runtime, and that can wait long before there
-    is a publisher. It is now right before the mark of the permit on Kubernetes and the start of the container on Docker. A lease that the database does not take back in a stop is tried again.
+    is a publisher. It is now right before the mark of the permit on Kubernetes and the start of the container on Docker. A lease that the database does not take back in a stop is tried again,
+    also while a permit is still in hand. On Docker the stop is looked at once more when the mark is in the row and before it is committed, because the row can be locked for long.
   - **The quota without a drain forgot the new worker of a deploy.** And a worker that stops leaves its pods for about ten minutes, for which no deploy waits. With more than one run worker it counts each one twice now, as with a drain.
 
   Upgrading: see "Upgrading from v0.6.0", "Several run workers".

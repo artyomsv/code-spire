@@ -170,6 +170,15 @@ final class PermitHandBack {
         return owed.isEmpty();
     }
 
+    /**
+     * The leases also while a permit is open: that one can take all the time of the stop. The permits are looked at first,
+     * because a lease is owed before its permit or its takeover ends.
+     */
+    private boolean isAllBack(StopDeadline deadline) {
+        boolean isNoneOpen = open.isEmpty();
+        return areLeasesBack(deadline) && isNoneOpen;
+    }
+
     private static boolean uninterrupted(BooleanSupplier step) {
         boolean isInterrupted = Thread.interrupted();
         try {
@@ -186,7 +195,7 @@ final class PermitHandBack {
      * that is reported, or before the lease of a takeover is back.
      */
     void awaitAll(StopDeadline deadline) {
-        while ((!open.isEmpty() || !areLeasesBack(deadline)) && deadline.timeLeft().isPositive()) {
+        while (!isAllBack(deadline) && deadline.timeLeft().isPositive()) {
             try {
                 TimeUnit.NANOSECONDS.sleep(Math.min(POLL.toNanos(), deadline.timeLeft().toNanos()));
             } catch (InterruptedException stopped) {

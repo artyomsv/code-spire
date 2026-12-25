@@ -95,14 +95,14 @@ class UnstartedPublicationTest extends HeldBuildCase {
     void noPublisherStartsAfterIt() {
         isOver(rowOf(held));
 
-        assertFalse(places.starts(permit));
+        assertFalse(places.starts(permit, () -> true));
     }
 
     /** A late thread of its worker marked it after the pass had read the row. */
     @Test
     void aPublisherThatMayHaveStartedIsNotEnded() {
         WorkRunStore.Held read = rowOf(held);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
 
         isOver(read);
 

@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -165,12 +166,6 @@ class PermitDuringTheStopTest extends PermitCase {
         assertGivenBack();
     }
 
-    /** As Docker: the row has the mark of a started publisher, and the arm keeps nothing. */
-    private void theMarkIsInTheRow() {
-        fixture.runtime.isUnitKept = false;
-        fixture.runtime.takesBack = attempt -> { };
-    }
-
     @Test
     void aStopBeforeTheMarkInTheRowGivesThePermitBack() {
         theMarkIsInTheRow();
@@ -188,7 +183,7 @@ class PermitDuringTheStopTest extends PermitCase {
         theMarkIsInTheRow();
         fixture.builds.places = new PublicationPlaces() {
             @Override
-            boolean starts(RunCommand.PublishWorkRun request) {
+            boolean starts(RunCommand.PublishWorkRun request, BooleanSupplier mayStart) {
                 stops();
                 throw new IllegalStateException("TEST database away");
             }

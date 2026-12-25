@@ -284,12 +284,12 @@ final class HeldPublication {
                 + outcome.failureDetail(), outcome.pushed()));
     }
 
-    // A stop finds a permit that may still go back, or a publisher that may push. A mark in the row comes first: when it fails,
-    // nothing was started, and a give-back looks at it. The mark of an arm nobody can look at, so there the claim stays before it.
+    // A stop finds a permit that may still go back, or a publisher that may push. A mark in the row comes first: until it is
+    // committed the stop waits, and when it fails nothing was started. Nobody can look at an arm's mark: there the claim stays.
     private HeldStart startOf(WorkRunStore.Held held, Publisher publisher, Earlier earlier) {
         return new HeldStart(() -> publisher.mayStart() && worker.publicationAllowed(held.execution()),
                 () -> publication.unitOutlivesItsWork() ? worker.registry.unlessStopping(this::asks)
-                        : !worker.registry.isStopping() && worker.places.starts(held.permit()) && asks(),
+                        : worker.places.starts(held.permit(), () -> !worker.registry.isStopping()) && asks(),
                 () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK, this::asks);
     }
 

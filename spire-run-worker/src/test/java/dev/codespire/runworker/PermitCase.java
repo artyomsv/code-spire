@@ -26,6 +26,12 @@ abstract class PermitCase extends TwoWorkersPublicationCase {
         fixture.builds.registry.stop();
     }
 
+    /** As Docker: the row has the mark of a started publisher, and the arm keeps nothing. */
+    void theMarkIsInTheRow() {
+        fixture.runtime.isUnitKept = false;
+        fixture.runtime.takesBack = attempt -> { };
+    }
+
     /** The build waits, nothing was published, and the sibling publishes with the next permit. */
     void assertGivenBack() {
         assertEquals("ready", rowOf(held).state());

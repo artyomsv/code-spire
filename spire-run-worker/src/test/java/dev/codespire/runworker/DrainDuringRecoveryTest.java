@@ -190,7 +190,7 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         RunCommand.ExecuteWorkRun held = failedAfterItsClaim();
         fixture.runtime.isUnitKept = false;
         fixture.runtime.isPublisherGone = true;
-        assertTrue(places.starts(rowOf(held).permit()));
+        assertTrue(places.starts(rowOf(held).permit(), () -> true));
         fixture.builds.registry.stop();
 
         fixture.builds.recover();

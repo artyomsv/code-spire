@@ -80,6 +80,24 @@ class LeaseHandBackTest extends TwoWorkersPublicationCase {
         assertEquals(List.of(other.leases.ownerId()), owners);
     }
 
+    /** A permit can be in the runtime for the whole time of the stop, and says nothing of the lease of another run. */
+    @Test
+    void aStopTriesALeaseAlsoWhileAPermitIsOpen() {
+        boolean[] isBack = {false};
+        givesLeasesBackWhen(() -> isBack[0]);
+        theArmFailsBeforeAPublisher();
+        fixture.builds.recover();
+        assertFalse(isLeaseBack(), "the case this test is for");
+        isBack[0] = true;
+        fixture.builds.handBacks.begins(new Object());
+        fixture.builds.deadline.budget = Duration.ofSeconds(1);
+        fixture.builds.registry.stop();
+
+        fixture.builds.awaitHandBacks(null);
+
+        assertTrue(isLeaseBack());
+    }
+
     /** A database that hangs holds up each try for seconds, and the process has only so many. */
     @Test
     void aStopWhoseTimeIsOverTriesNoLeaseMore() {
