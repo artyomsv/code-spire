@@ -218,6 +218,29 @@ class RunWorkersTest {
         }
     }
 
+    /** A worker that was killed never says that it let go, so its rows stay held; they must not keep it for ever. */
+    @Test
+    void aSilentWorkerThatStillHeldARunGoesWhenTheRunIsClosed() throws SQLException {
+        String run = "run::github:TEST-WS/TEST-REPO:TEST-silent:1";
+        assertTrue(runs.queued(new QueuedRun(run, "codex", "TEST-MODEL", "main", "a".repeat(40), "TEST-branch", "TEST-bot", null), null, null));
+        try {
+            says(1, List.of(run));
+            execute("UPDATE run_worker_hold SET seen_at=now()-interval '25 hours'");
+            execute("UPDATE run_worker SET seen_at=now()-interval '25 hours'");
+
+            statuses.keep(new RunWorkerStatus("TEST-two", "DOCKER", 2, 1, Instant.EPOCH, List.of(), List.of(), false));
+            assertEquals(1, rows("run_worker_hold WHERE is_held"), "the run is open");
+            assertEquals(2, rows("run_worker"));
+
+            execute("UPDATE factory_run SET status='succeeded',ended_at=now() WHERE run_id='" + run + "'");
+            statuses.keep(new RunWorkerStatus("TEST-two", "DOCKER", 2, 2, Instant.EPOCH, List.of(), List.of(), false));
+            assertEquals(0, rows("run_worker_hold"));
+            assertEquals(1, rows("run_worker"));
+        } finally {
+            execute("DELETE FROM factory_run WHERE run_id='" + run + "'");
+        }
+    }
+
     private long rows(String table) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM " + table);
              ResultSet rs = ps.executeQuery()) {

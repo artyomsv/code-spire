@@ -98,7 +98,8 @@ public class RunWorkers {
     /**
      * With a worker goes its list. A row that is still held stays with its worker: it may show a lost run. A row that left stays,
      * and its worker with it, for as long as its command is open: without it the command would look like one that no
-     * worker took yet, and take a slot again.
+     * worker took yet, and take a slot again. A silent worker goes, with the rows that it still held, when no
+     * command that it listed is open.
      */
     private static void forget(Connection c) throws SQLException {
         for (String old : List.of(
