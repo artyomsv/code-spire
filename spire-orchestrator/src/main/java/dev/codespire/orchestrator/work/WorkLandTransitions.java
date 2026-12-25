@@ -105,14 +105,25 @@ public class WorkLandTransitions {
                 WorkPolicy.Selection selection=transitions.select(observed,item);
                 // Land approval is the only land mode that merges; a policy that no longer asks for it has nothing to retry.
                 if(selection.selected()==null || !"approve".equals(selection.effective().get(WorkPolicy.Phase.LAND)))return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
-                WorkItemEvent observedItem=item.decision(observed.policy().revision(),WorkItemTransitions.authority(observed.source()),selection,item.phase(),item.workflowStatus(),item.reason(),
-                        item.milestone(),item.gate(),item.progress()).controlled(recorded(item).action(request.subject(),request.note(),head));
-                WorkItemEvent next=WorkItemLifecycle.retryLandGate(observedItem,item,new WorkItemLifecycle.GateOpening(history.size(),clock.now(),UUID.randomUUID()));
-                store.appendDecision(c,history,next,"retry-land:"+UUID.randomUUID());
-                return new WorkItemTransitions.Outcome(200,next.reason(),next);
+                WorkItemEvent selected=item.decision(observed.policy().revision(),WorkItemTransitions.authority(observed.source()),selection,item.phase(),item.workflowStatus(),item.reason(),
+                        item.milestone(),item.gate(),item.progress());
+                return retried(c,history,selected,request,head);
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(IOException failure){throw new IllegalStateException("Cannot persist retry land",failure);}
         });
+    }
+    /**
+     * Opens the new land gate and records this command's operator, note and head on it, never those of an earlier command.
+     * The caller holds the item lock and has checked the revision, the head and the land mode.
+     *
+     * @param selected the item under the policy and the authority observed now
+     */
+    WorkItemTransitions.Outcome retried(Connection c,List<EventEnvelope> history,WorkItemEvent selected,WorkItemControl.LandRequest request,String head) throws SQLException,IOException {
+        WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
+        WorkItemEvent observedItem=selected.controlled(recorded(item).action(request.subject(),request.note(),head));
+        WorkItemEvent next=WorkItemLifecycle.retryLandGate(observedItem,item,new WorkItemLifecycle.GateOpening(history.size(),clock.now(),UUID.randomUUID()));
+        store.appendDecision(c,history,next,"retry-land:"+UUID.randomUUID());
+        return new WorkItemTransitions.Outcome(200,next.reason(),next);
     }
     /**
      * Stop land (spec §7.6): on an item land handed over, on one waiting at land where land cannot merge or is off,

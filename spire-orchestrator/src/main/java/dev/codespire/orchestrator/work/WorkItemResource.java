@@ -75,12 +75,25 @@ public class WorkItemResource {
      *     decision from an earlier attempt must not read as approval of the current one.
      * @param gateArtifact what the gate binds: the head for land, so two approvals of one phase read apart
      * @param gateChannel where the resolver answered; a dashboard resolver is an OIDC subject, see {@link View#operators}
-     * @param operator the operator of a land command (Stop land, Retry land), null on any other entry
-     * @param note the note that land command carried
+     * @param operator the operator of a land command (Stop land, Retry land) or of a raise of the limits, null on any other entry
+     * @param note the note that command carried
+     * @param raise what a raise of the limits changed, null on any other entry
      */
     public record Milestone(long sequence, String type, String reason, Instant occurredAt,String phase,String workflowStatus,
                             UUID attemptId,UUID gateId,String gateState,String resolver,long generation,
-                            String gateArtifact,String gateChannel,String operator,String note) {}
+                            String gateArtifact,String gateChannel,String operator,String note,Raise raise) {}
+    /**
+     * @param extraRuns all builds granted to the item so far
+     * @param profile the profile that applied then
+     */
+    public record Raise(WorkLimitRaise.Numbers from,WorkLimitRaise.Numbers to,boolean adopted,long extraRuns,
+                        WorkLimitRaises.Ref profile,WorkLimitRaises.Ref ceiling) {}
+    /**
+     * @param limit the limit reached, null when the limits allow the item to go on again
+     * @param buildKeptUntil when the finished build of an item that stopped at verify or deliver is given up at the latest,
+     *     else null; {@link WorkLimitRaises#preview} says whether it was ended already
+     */
+    public record LimitStop(String limit,Instant buildKeptUntil) {}
     /** @param deliveryReason why the last permit of this build came back, while its delivery is open ({@link WorkDeliveryStores}), or null */
     public record Build(UUID attemptId,String state,String runId,String reason,long generation,String deliveryReason) {}
     public record View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl,
@@ -120,7 +133,9 @@ public class WorkItemResource {
                        /** The newest pull request of this attempt, also while a later build runs; null before the first. */
                        dev.codespire.contract.scm.PullRequestRef pullRequest,
                        /** The ticket's title when it was last observed; null when there is none to show (docs/CONTRACT.md). */
-                       String title) {}
+                       String title,
+                       /** Set while the item is stopped at a limit that an admin can raise (artyomsv/code-spire#755). */
+                       LimitStop limitStop) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -223,7 +238,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title());
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events));
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {

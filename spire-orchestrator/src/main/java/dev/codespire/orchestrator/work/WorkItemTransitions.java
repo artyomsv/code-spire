@@ -541,7 +541,7 @@ public class WorkItemTransitions {
                                        WorkEvidence evidence, WorkItemEvent item) {
         return WorkPolicy.select(evidence.labels(),source.allowedActors(),policy.mappings(),policy.ceiling(),
                 item==null || item.admittedProfile()==null?null:item.admittedModes(),
-                item==null || item.admittedProfile()==null?null:item.admittedLimits());
+                item==null || item.admittedProfile()==null?null:item.admittedLimits(),item==null?0:item.extraRuns());
     }
 
     /** Same lock order as registration and intake: repository/account/source, policy, item. */

@@ -43,7 +43,7 @@ class WorkItemChangeCoverageTest {
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
             "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
-            "WorkItemReviewResource");
+            "WorkItemReviewResource", "WorkLimitRaiseResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     /** A call or a method reference: the class at the start of {@code SlotRows.open(}, {@code A.Nested.of(} and {@code A::read}. */
@@ -190,6 +190,8 @@ class WorkItemChangeCoverageTest {
         exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"
                 + " AttentionBroadcaster; no work-item screen shows the switch");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
+        exempt.put("work_run_hold_outbox", "accepted staleness: the Raise limits preview reads it once when its panel opens, no notice"
+                + " repeats that read, and the raise checks the row again under the item lock; else only a gate answer reads it");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
                     + " screen shows an account's requests");
@@ -200,8 +202,6 @@ class WorkItemChangeCoverageTest {
                 "work_phase_attempt", "build_store", "build_store_selection",
                 // Explicit Recheck checks the skipped review under lock before starting another review attempt.
                 "review_checks_wait",
-                // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
-                "work_run_hold_outbox",
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
