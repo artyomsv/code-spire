@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 /** Whose slot is it: one case for each rule of {@link SlotCount}. */
 class SlotCountTest {
 
-    private static final Instant NOW = Instant.parse("1970-01-02T00:00:00Z");
+    static final Instant NOW = Instant.parse("1970-01-02T00:00:00Z");
 
     static final UUID REPOSITORY = new UUID(0, 1);
 
