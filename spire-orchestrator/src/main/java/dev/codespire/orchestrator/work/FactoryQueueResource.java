@@ -23,7 +23,7 @@ public class FactoryQueueResource {
 
     /**
      * @param slots   null when no run worker ever reported; {@code waiting} is then the work that the next pass sends
-     * @param workers the ones {@code slots} is the sum of; empty when none was seen lately
+     * @param workers the ones {@code slots} is the sum of; empty when none takes factory work now
      */
     public record View(Long slots, int inUse, int waiting, List<RunWorkers.Seen> workers) {
     }
@@ -33,7 +33,10 @@ public class FactoryQueueResource {
 
     @GET
     public View get() {
-        Raw raw = snapshots.read(c -> new Raw(queue.findIn(c), RunWorkers.seenLately(c)));
+        Raw raw = snapshots.read(c -> {
+            FactoryQueueView.Found found = queue.findIn(c);
+            return new Raw(found, RunWorkers.seen(c, found.usage().workers()));
+        });
         FactoryQueueView.Shown shown = raw.queue().shown();
         return new View(shown.slots(), shown.inUse(), shown.waiting(), raw.workers());
     }
