@@ -2,15 +2,19 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.ActorDirectory;
 import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
+import dev.codespire.orchestrator.work.WorkLandDecision.Next;
+import dev.codespire.orchestrator.work.WorkLandEffects.Effect;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.NotFoundException;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.jboss.logging.Logger;
 
@@ -23,6 +27,7 @@ import org.jboss.logging.Logger;
 public class WorkLandReads {
     private static final Logger LOG = Logger.getLogger(WorkLandReads.class);
 
+    @Inject WorkItemStore store;
     @Inject WorkPreparationSweep branches;
     @Inject WorkReviewStatusReader statuses;
     @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings findings;
@@ -51,6 +56,34 @@ public class WorkLandReads {
                 && (execution.reviewId() == null || review.equals(execution.reviewId()));
     }
 
+    Next checking(Effect effect, LandState pr, WorkLandDecision.Methods methods) {
+        return recheck(effect, WorkLandDecision.checking(pr, effect.approvedHead(), methods), pr);
+    }
+
+    /** After a definite refusal only a closure or a verified repair supersedes the forge refusal. */
+    Next afterRefusal(Effect effect, LandState pr, PullRequestLander.MergeMethod method) {
+        // The method was checked before the merge call (A5).
+        var unchecked = new WorkLandDecision.Methods(new PullRequestLander.AllowedMethods(false, Set.of()), method);
+        Next next = WorkLandDecision.checking(pr, effect.approvedHead(), unchecked);
+        if (next instanceof Next.Fix || next instanceof Next.Closed) return recheck(effect, next, pr);
+        return new Next.Hand("land_merge_refused");
+    }
+
+    /** Continued land binds both merge and repair to the approved branches. Only merge needs green checks.
+     * An unreadable branch returns null so the sweep retries the read before acting. */
+    private Next recheck(Effect effect, Next next, LandState pr) {
+        if (!(next instanceof Next.Merge || next instanceof Next.Fix)) return next;
+        var history = store.history(effect.item());
+        if (!WorkContinuedLand.continued(history)) return next;
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (!WorkLandSweep.atAttempt(item, effect)) return new Next.Hand(WorkLandSweep.WORK_ITEM_CHANGED);
+        String failure = next instanceof Next.Merge ? approvalFailure(item, pr) : targetFailure(item, pr);
+        if (failure == null) return next;
+        if ("land_read_failed".equals(failure)) return null;
+        if ("land_checks_required".equals(failure)) return new Next.Wait();
+        return new Next.Hand("land_head_moved");
+    }
+
     /** A published human head has no held workspace. An empty check list cannot replace its missing verification. */
     String approvalFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
         String failure = targetFailure(item, pr);
@@ -61,7 +94,7 @@ public class WorkLandReads {
         return null;
     }
 
-    String targetFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
+    private String targetFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
         var execution = item.progress().execution();
         if (pr == null) return "land_read_failed";
         if (!execution.head().equals(pr.headSha())) return "land_head_moved";

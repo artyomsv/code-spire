@@ -17,7 +17,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Set;
 import java.util.UUID;
 import org.jboss.logging.Logger;
 
@@ -51,6 +50,7 @@ public class WorkLandSweep {
     @Inject WorkLandObservations observations;
     @Inject WorkLandFixes fixes;
     @Inject WorkLandApproval approval;
+    @Inject WorkLandReads reads;
     @Inject WorkLandCleanup cleanup;
     @Inject WorkLandThreadStep threads;
 
@@ -94,8 +94,7 @@ public class WorkLandSweep {
             failed(effect, "land_read_failed");
             return;
         }
-        Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
-        next = approval.recheck(effect, next, pr);
+        Next next = reads.checking(effect, pr, new WorkLandDecision.Methods(allowed, target.method()));
         if (next == null) { failed(effect, "land_read_failed"); return; }
         boolean blocked = next instanceof Next.Hand hand && BLOCKED.equals(hand.reason());
         if (effect.threads().unsettled() && (blocked || next instanceof Next.Merge)) answerThreads(effect, item);
@@ -212,13 +211,10 @@ public class WorkLandSweep {
         LandState pr = target.read(effect);
         if (pr != null && pr.merged()) { found(effect, pr, pr.mergedBy()); return; }
         if (pr != null && (refused.status() == 405 || refused.status() == 422)) {
-            // The method was checked before the call, so it is not read again here (A5).
-            WorkLandDecision.Methods unchecked = new WorkLandDecision.Methods(new PullRequestLander.AllowedMethods(false, Set.of()), target.method());
-            Next next = WorkLandDecision.checking(pr, effect.approvedHead(), unchecked);
-            if (next instanceof Next.Fix || next instanceof Next.Closed) {
-                Next checked = approval.recheck(effect, next, pr);
-                if (checked == null) effects.move(effect, "checking", "land_read_failed");
-                else settle(effect, checked, new Seen(pr, refused.message()));
+            Next next = reads.afterRefusal(effect, pr, target.method());
+            if (next == null) { effects.move(effect, "checking", "land_read_failed"); return; }
+            if (!(next instanceof Next.Hand hand && "land_merge_refused".equals(hand.reason()))) {
+                settle(effect, next, new Seen(pr, refused.message()));
                 return;
             }
         }

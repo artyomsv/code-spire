@@ -1,9 +1,11 @@
 package dev.codespire.orchestrator.work;
 
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import dev.codespire.contract.work.WorkItemEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
@@ -72,6 +74,26 @@ class WorkContinuedLandIT extends WorkContinuedLandFixture {
         assertEquals(resumed.progress().runs(), store.load(id).progress().runs());
         assertEquals(0, fixes(id));
         assertEquals(0, merges());
+    }
+
+    @Test void retargetingDuringARefusedMergeCannotSupplyARepairBase() throws Exception {
+        String id = atLandGate();
+        var resumed = continueLand(id, HEAD);
+        approve(id);
+        String changed = pullJson("open", false, HEAD, "dirty", null)
+                .replace("TEST-head", resumed.control().branch()).replace("\"main\"", "\"TEST-other-base\"");
+        forge.stubFor(put(urlPathEqualTo(pulls() + "/merge")).inScenario("TEST-retarget")
+                .whenScenarioStateIs(Scenario.STARTED).willSetStateTo("TEST-changed")
+                .willReturn(aResponse().withStatus(405).withBody("{\"message\":\"TEST-conflict\"}")));
+        forge.stubFor(get(urlPathEqualTo(pulls())).inScenario("TEST-retarget")
+                .whenScenarioStateIs("TEST-changed").willReturn(okJson(changed)));
+
+        land.drain();
+
+        assertEquals(1, merges());
+        assertEquals("land_head_moved", store.load(id).reason());
+        assertEquals(resumed.progress().runs(), store.load(id).progress().runs());
+        assertEquals(0, fixes(id));
     }
 
     @Test void continuedAutomaticLandCanRetryAfterHandOff() throws Exception {
