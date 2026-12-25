@@ -151,7 +151,7 @@ public class FactorySlots {
      * The slots, when the claim on {@code c} may take one for its row now. The answer is good until that transaction ends,
      * because it then holds the lock. The lock is tried and never waited for: a claim holds row locks already and takes more after
      * this, so two orchestrators that wait here could wait for each other. A claim that did not get it stays pending
-     * for the next pass.
+     * for the next pass. {@link RunPlacement} holds the lock for a moment too.
      */
     private Optional<Usage> withFree(Connection c, FactoryTurn turn) throws SQLException {
         // Counted before the lock too: with no gate no claim may miss its turn because another one holds the lock.
@@ -159,15 +159,24 @@ public class FactorySlots {
         if (!before.isGated()) {
             return Optional.of(before);
         }
-        try (PreparedStatement ps = c.prepareStatement(TRY_LOCK); ResultSet rs = ps.executeQuery()) {
-            rs.next();
-            if (!rs.getBoolean(1)) {
-                return Optional.empty();
-            }
+        if (!takesTheQueue(c)) {
+            return Optional.empty();
         }
         // The counts before the rows: a check whose row is made in between is then in the rows, or its build still in the counts.
         FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c), FactoryQueueRows.pending(c));
         return now.usage().free() > 0 && turn.isStillFirst().test(now) ? Optional.of(now.usage()) : Optional.empty();
+    }
+
+    /**
+     * Tries the lock of the queue once, and does not wait.
+     *
+     * @return whether the transaction on {@code c} has it now, and keeps it to its end
+     */
+    boolean takesTheQueue(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(TRY_LOCK); ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getBoolean(1);
+        }
     }
 
     /**
