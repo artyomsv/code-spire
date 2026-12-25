@@ -452,7 +452,7 @@ tries again each minute, but not in a drain.
 |---|---|
 | listed by a worker at work (seen in the last 90 s, not stopped), and not a finished build | that worker only, with no limit of time |
 | still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes |
-| a finished build whose item did not go on yet, also when a worker still lists it | the total, for at most 2 minutes from the moment its result was stored |
+| a finished build whose item did not go on yet, also when a worker still lists it | the total, for at most 2 minutes from the moment its result was stored. When only some hosts can read the build: the worker there with the most free slots, for the same time |
 | never listed, and a worker at work reads the partition it was sent to | that worker, also when another one was chosen: a run until the hold limit passes, a check until its deadline ends it |
 | never listed, and sent by key or to a partition that no worker at work reads | the total, with the same two ends |
 | gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
@@ -461,6 +461,10 @@ tries again each minute, but not in a drain.
 **Several run workers** (artyomsv/code-spire#679; built, not live-proven). The chart runs `runWorker.replicas` of them, at most one for each of the 12 partitions. Each has all the slots, and the quota must hold them for every one, twice
 with a drain. What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
 pushed is only read, never made a second time.
+
+**On which host a build can be read** (artyomsv/code-spire#680; built, not live-proven, and all builds still need one host). The result of a build names the place (`HeldIn.host`, `HostPlace`): one host, or each host of an arm when a build store has it. A check goes to a worker
+that can read its build. So does a next step or a retry (`WorkStarts` finds the build that it starts from; the claim asks again). A land fix, a review fix, a first build and a draft go to any host. A row with no free slot on its hosts
+waits, and the rows behind it go on (`NoRoomOnItsHost`). While another host takes builds too, such a command never goes by its key.
 
 A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
 stronger.

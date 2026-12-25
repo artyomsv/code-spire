@@ -42,7 +42,8 @@ public class WorkVerifyDispatcher {
     private record Claimed(RunCommand.VerifyWork command, RunTarget target) {}
 
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
-     *  @throws NoFreeSlot when the check may go and no slot is free for it */
+     *  @throws NoFreeSlot when the check may go and no slot is free for it
+     *  @throws NoRoomOnItsHost when the free slots are on hosts that cannot read its build */
     public boolean dispatch(FactoryTurn turn) {
         UUID attempt = turn.attemptId();
         KnownPartitions known = turn.topic().get();

@@ -70,8 +70,7 @@ class FactoryQueueTest {
             throw new NoFreeSlot();
         }
         sent.add(attempt);
-        pending.stream().filter(row -> attempt.equals(row.attemptId()))
-                .forEach(row -> countsOfTheClaim.merge(row.repositoryId(), 1, Integer::sum));
+        pending.stream().filter(row -> attempt.equals(row.attemptId())).forEach(row -> countsOfTheClaim.merge(row.repositoryId(), 1, Integer::sum));
         return true;
     }
 
@@ -95,6 +94,7 @@ class FactoryQueueTest {
             }
             @Override List<UUID> checksWithoutCommands() { return withoutCommands; }
         };
+        queue.starts = new WorkStarts() { @Override void fill() { } };
         queue.view = new FactoryQueueView() {
             @Override public Found find() { return new Found(new FactorySlots.Usage(true, capacity, 0, Map.of(), NOW), pending); }
         };

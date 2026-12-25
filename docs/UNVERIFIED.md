@@ -42,7 +42,10 @@ On Docker another host may check and publish a build that a build store has. Eac
 
 **What is open.**
 - **Nothing ran live.** No two hosts shared a database, no real daemon had a container for a build of another host, and no database of v0.6.0 was updated to V13.
-- **You still need one host for all builds.** A check, a plan step or a retry still goes to any run worker with room. This change only stops the wrong records.
+- **You still need one host for all builds.** The queue now sends a check, a plan step and a retry to a host that can read the build (`FactoryTwoHostsIT`, `WorkStepHostIT`: one real database, no run worker and no broker). A command can still reach a wrong host: after the broker
+  gives the partitions to other workers, by its key, and for a build that names no host, from an older run worker for example. The run worker there does not refuse it yet.
+- **A build whose host is away or has a new name waits without a limit,** and no screen says why. The other work goes on. The statement for `factory_run` in deploy/README.md, "The name of the host", ends the wait after a change of the name.
+- **Which slot a finished build keeps** was compared for all small states of two workers (`SlotCountStatesTest`, `SlotCountHostStatesTest`), never under load.
 - **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
 - **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statements. A delivery that was open under the old name ends as `PUBLICATION_UNKNOWN` after two hours, although its publisher may be on this host.

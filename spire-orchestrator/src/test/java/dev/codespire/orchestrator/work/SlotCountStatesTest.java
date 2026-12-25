@@ -16,25 +16,44 @@ import org.junit.jupiter.api.Test;
 /**
  * Every state of two workers and up to three commands, against what {@link SlotCount} promises. The expected numbers come from
  * a count of its own: the slots of the workers that take work, less the threads that stay busy, less one for each finished build.
+ * {@link SlotCountHostStatesTest} has the same with the two workers on two hosts.
  */
 class SlotCountStatesTest {
 
     /** What a worker says. A worker with 0 slots is a draining one. */
-    private enum Kind { READS, DRAINS, OLD_VERSION, READS_NOTHING, SILENT }
+    enum Kind { READS, DRAINS, OLD_VERSION, READS_NOTHING, SILENT }
 
-    private record Side(Kind kind, int slots) {
+    record Side(Kind kind, int slots, String host) {
+
+        Side(Kind kind, int slots) {
+            this(kind, slots, null);
+        }
+
+        /** An older version does not say where it is. */
+        Side on(String host) {
+            return new Side(kind, slots, kind == Kind.OLD_VERSION ? null : host);
+        }
     }
 
-    private static final List<Side> SIDES = List.of(new Side(Kind.READS, 1), new Side(Kind.READS, 2), new Side(Kind.DRAINS, 0),
+    static final List<Side> SIDES = List.of(new Side(Kind.READS, 1), new Side(Kind.READS, 2), new Side(Kind.DRAINS, 0),
             new Side(Kind.OLD_VERSION, 1), new Side(Kind.OLD_VERSION, 2), new Side(Kind.READS_NOTHING, 1), new Side(Kind.SILENT, 1));
 
     /** CLOSED has no row any more, but a worker may still list it. */
-    private enum Row { OPEN, PAST_THE_LIMIT, FINISHED, CLOSED }
+    enum Row { OPEN, PAST_THE_LIMIT, FINISHED, CLOSED }
 
     /** Which of the two workers list it, and which one did. */
-    private enum Listed { BY_NOBODY, BY_0, BY_1, BY_BOTH, LEFT_0, LEFT_1 }
+    enum Listed { BY_NOBODY, BY_0, BY_1, BY_BOTH, LEFT_0, LEFT_1 }
 
-    private record Command(Row row, Listed listed, Integer partition) {
+    /** The place counts for a finished build only: the host that can read it, or null for any. */
+    record Command(Row row, Listed listed, Integer partition, String place) {
+
+        Command(Row row, Listed listed, Integer partition) {
+            this(row, listed, partition, null);
+        }
+
+        boolean isFinishedOn(String host) {
+            return row == Row.FINISHED && host != null && host.equals(place);
+        }
 
         private boolean isListedBy(int side) {
             return listed == Listed.BY_BOTH || listed == (side == 0 ? Listed.BY_0 : Listed.BY_1);
@@ -46,9 +65,9 @@ class SlotCountStatesTest {
     }
 
     /** Worker 0 reads partition 0, and worker 1 reads partition 1. */
-    private record State(List<Side> sides, List<Command> commands) {
+    record State(List<Side> sides, List<Command> commands) {
 
-        private boolean isPossible() {
+        boolean isPossible() {
             return Stream.of(0, 1).noneMatch(side -> sides.get(side).kind() == Kind.OLD_VERSION
                     && commands.stream().anyMatch(command -> command.everListedBy(side)));
         }
@@ -75,9 +94,16 @@ class SlotCountStatesTest {
             return takesWork(side) ? Math.max(0, sides.get(side).slots() - Math.toIntExact(busy)) : 0;
         }
 
+        /** What a new command may take on this worker when each finished build that only its host can read gets a slot there. */
+        long roomForNewWork(int side) {
+            return Math.max(0, room(side) - commands.stream().filter(command -> command.isFinishedOn(sides.get(side).host())).count());
+        }
+
         /** What a new command may take when every finished build gets the slot for its check. */
         private long roomForNewWork() {
-            return Math.max(0, room(0) + room(1) - commands.stream().filter(command -> command.row() == Row.FINISHED).count());
+            long anywhere = commands.stream().filter(command -> command.row() == Row.FINISHED && Stream.of(0, 1)
+                    .noneMatch(side -> takesWork(side) && command.isFinishedOn(sides.get(side).host()))).count();
+            return Math.max(0, roomForNewWork(0) + roomForNewWork(1) - anywhere);
         }
 
         private int capacity() {
@@ -102,7 +128,7 @@ class SlotCountStatesTest {
             return new State(sides, commands.stream().filter(command -> !gone.contains(command)).toList());
         }
 
-        private State with(Command command) {
+        State with(Command command) {
             return new State(sides, Stream.concat(commands.stream(), Stream.of(command)).toList());
         }
 
@@ -120,16 +146,16 @@ class SlotCountStatesTest {
                 case OLD_VERSION -> null;
             };
             int silence = said.kind() == Kind.SILENT ? 91 : 1;
-            return new Worker("" + side, said.slots(), SlotCountTest.NOW.minusSeconds(silence), false, partitions, listings);
+            return new Worker("" + side, said.slots(), SlotCountTest.NOW.minusSeconds(silence), false, partitions, listings, said.host());
         }
 
-        private FactorySlots.Usage usage() {
+        FactorySlots.Usage usage() {
             List<Holder> open = new ArrayList<>();
             for (int index = 0; index < commands.size(); index++) {
                 Command command = commands.get(index);
                 if (command.row() != Row.CLOSED) {
                     open.add(new Holder("TEST-" + index, SlotCountTest.REPOSITORY, command.partition(),
-                            command.row() == Row.PAST_THE_LIMIT, command.row() == Row.FINISHED));
+                            command.row() == Row.PAST_THE_LIMIT, command.row() == Row.FINISHED, command.place()));
                 }
             }
             return SlotCount.of(new Workers(List.of(worker(0), worker(1))), open, SlotCountTest.NOW);
@@ -153,8 +179,7 @@ class SlotCountStatesTest {
     }
 
     /** Each choice of up to three, in one order only. */
-    private static List<List<Command>> choices() {
-        List<Command> all = commands();
+    static List<List<Command>> choices(List<Command> all) {
         List<List<Command>> choices = new ArrayList<>();
         choices.add(List.of());
         for (int one = 0; one < all.size(); one++) {
@@ -169,13 +194,13 @@ class SlotCountStatesTest {
         return choices;
     }
 
-    private static void require(boolean isKept, String promise, State state) {
+    static void require(boolean isKept, String promise, State state) {
         if (!isKept) {
             fail(promise + ": " + state + " gives " + state.usage());
         }
     }
 
-    private static void check(State state) {
+    static void check(State state) {
         FactorySlots.Usage usage = state.usage();
         require(usage.capacity() == state.capacity() && usage.free() >= 0 && usage.free() <= usage.capacity(),
                 "the free slots are some of those that the workers give", state);
@@ -202,7 +227,7 @@ class SlotCountStatesTest {
 
     @Test
     void everySmallStateKeepsThePromises() {
-        List<List<Command>> choices = choices();
+        List<List<Command>> choices = choices(commands());
         int seen = 0;
         for (Side first : SIDES) {
             for (Side second : SIDES) {

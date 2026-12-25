@@ -1,0 +1,105 @@
+package dev.codespire.orchestrator.work;
+
+import static dev.codespire.orchestrator.work.SlotCountTest.REPOSITORY;
+import static dev.codespire.orchestrator.work.SlotCountTest.RUN;
+import static dev.codespire.orchestrator.work.SlotCountTest.count;
+import static dev.codespire.orchestrator.work.SlotCountTest.holds;
+import static dev.codespire.orchestrator.work.SlotCountTest.load;
+import static dev.codespire.orchestrator.work.SlotCountTest.open;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import dev.codespire.orchestrator.work.SlotCount.Holder;
+import dev.codespire.orchestrator.work.SlotCount.Listing;
+import dev.codespire.orchestrator.work.SlotCount.Worker;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** The slots of each host, when a finished build can be read on some hosts only. */
+class SlotCountHostTest {
+
+    private static final String A = "test:TEST-a";
+
+    private static final String B = "test:TEST-b";
+
+    private static final String NEXT = "TEST-next";
+
+    private static Worker on(String host, String id, int slots, int partition, Listing... listings) {
+        return new Worker(id, slots, SlotCountTest.NOW.minusSeconds(1), false, List.of(partition), List.of(listings), host);
+    }
+
+    private static Holder finishedAt(String place) {
+        return new Holder(RUN, REPOSITORY, 0, false, true, place);
+    }
+
+    @Test
+    void aFinishedBuildOnADiskKeepsASlotOfItsOwnHost() {
+        FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0), on(B, "TEST-2", 1, 1)), finishedAt(A));
+
+        assertEquals(1, usage.free());
+        assertEquals(0, usage.free(A));
+        assertEquals(1, usage.free(B));
+        assertEquals(0, usage.unplaced());
+        assertEquals("TEST-2", usage.target(NEXT).workerId(), "a new build does not take the slot of the check");
+    }
+
+    /** Any host can take its check, so it keeps a slot of no host. */
+    @Test
+    void aStoredOneKeepsASlotOfTheTotal() {
+        for (String place : new String[] {"test", null}) {
+            FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0), on(B, "TEST-2", 1, 1)), finishedAt(place));
+
+            assertEquals(1, usage.unplaced());
+            assertEquals(1, usage.free());
+            assertEquals(1, usage.free(A));
+            assertEquals(1, usage.free(B));
+        }
+    }
+
+    @Test
+    void ofABuildWhoseHostIsAwayTheTotalKeepsTheSlot() {
+        FactorySlots.Usage usage = count(List.of(on(B, "TEST-2", 2, 1)), finishedAt(A));
+
+        assertEquals(1, usage.unplaced());
+        assertEquals(1, usage.free());
+        assertEquals(0, usage.free(A));
+    }
+
+    @Test
+    void aHostThatIsFullTakesNothingFromTheOthers() {
+        FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0, holds("TEST-x")), on(B, "TEST-2", 1, 1)), open("TEST-x", 0), finishedAt(A));
+
+        assertEquals(1, usage.free());
+        assertEquals(1, usage.free(B));
+        assertEquals(0, usage.free(A));
+    }
+
+    /** The worker still lists the build whose check it keeps a slot for. Its thread and that slot are one. */
+    @Test
+    void theThreadOfAFinishedBuildAndTheSlotOfItsCheckAreOne() {
+        FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 2, 0, holds(RUN)), on(B, "TEST-2", 1, 1, holds("TEST-x"))),
+                finishedAt(A), open("TEST-x", 1));
+
+        assertEquals(1, load(usage, "TEST-1").room());
+        assertEquals(1, usage.free(A));
+        assertEquals("TEST-1", usage.target(NEXT).workerId());
+    }
+
+    /** Two workers on one host: the check needs a slot of the host, not of one worker. */
+    @Test
+    void theOtherWorkerOfTheHostCanKeepTheSlot() {
+        FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0, holds("TEST-x")), on(A, "TEST-2", 1, 1), on(B, "TEST-3", 1, 2)),
+                open("TEST-x", 0), finishedAt(A));
+
+        assertEquals(1, load(usage, "TEST-2").reserved());
+        assertEquals("TEST-3", usage.target(NEXT).workerId());
+    }
+
+    @Test
+    void aRowForAHostGoesThereAlsoWhenAnotherOneHasMoreRoom() {
+        FactorySlots.Usage usage = count(List.of(on(A, "TEST-1", 1, 0), on(B, "TEST-2", 4, 1)));
+
+        assertEquals("TEST-1", usage.target(A, NEXT).workerId());
+        assertEquals("TEST-2", usage.target("test", NEXT).workerId());
+        assertEquals("TEST-2", usage.target(NEXT).workerId());
+    }
+}

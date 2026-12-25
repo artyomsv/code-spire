@@ -6,6 +6,7 @@ import static dev.codespire.orchestrator.work.SlotCountTest.open;
 import static dev.codespire.orchestrator.work.SlotCountTest.worker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.work.SlotCount.Holder;
@@ -79,6 +80,37 @@ class KnownPartitionsTest {
 
         assertEquals(1, usage.capacity());
         assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(usage, RUN));
+    }
+
+    private static Worker on(String host, String id, int slots, int partition) {
+        return new Worker(id, slots, SlotCountTest.NOW.minusSeconds(1), false, List.of(partition), List.of(), host);
+    }
+
+    /** Its key could give the command to the worker of the other host. */
+    @Test
+    void neverByKeyWhileAnotherHostTakesBuilds() {
+        FactorySlots.Usage both = count(THREE, List.of(on("test:TEST-a", "TEST-1", 1, 0), on("test:TEST-b", "TEST-2", 1, 1)));
+        FactorySlots.Usage withoutPartition = count(THREE, List.of(on("test:TEST-a", "TEST-1", 1, 7), on("test:TEST-b", "TEST-2", 1, 1)));
+
+        assertThrows(NoRoomOnItsHost.class, () -> KnownPartitions.UNKNOWN.target(both, "test:TEST-a", RUN));
+        assertThrows(NoRoomOnItsHost.class, () -> THREE.target(withoutPartition, "test:TEST-a", RUN));
+        assertEquals(new RunTarget("TEST-1", 0), THREE.target(both, "test:TEST-a", RUN));
+        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(both, null, RUN));
+    }
+
+    @Test
+    void byKeyWithOneHost() {
+        FactorySlots.Usage usage = count(THREE, List.of(on("test:TEST-a", "TEST-1", 1, 0), on("test:TEST-a", "TEST-2", 1, 1)));
+
+        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(usage, "test:TEST-a", RUN));
+    }
+
+    /** A run worker with 0 slots reads no builds, so the key cannot give it one. */
+    @Test
+    void byKeyWhenTheOtherWorkerTakesNoBuilds() {
+        FactorySlots.Usage usage = count(THREE, List.of(on("test:TEST-a", "TEST-1", 1, 0), on("test:TEST-b", "TEST-2", 0, 1)));
+
+        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(usage, "test:TEST-a", RUN));
     }
 
     /** B got the partition after the command for A was sent to it. */

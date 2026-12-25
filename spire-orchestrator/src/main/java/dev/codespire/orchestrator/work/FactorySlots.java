@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.store.HostPlace;
 import dev.codespire.orchestrator.factory.FactoryConfig;
 import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.runtime.StartupEvent;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
@@ -83,13 +85,15 @@ public class FactorySlots {
      *                     order only
      * @param now          the database's clock
      * @param workers      what each worker that takes factory work has
+     * @param hosts        the hosts of the workers that take builds, one that has no partition now included. A worker that does
+     *                     not name its host is not in it
      */
     public record Usage(boolean isGated, long capacity, int inUse, long unplaced, Map<UUID, Integer> byRepository, Instant now,
-                        List<WorkerLoad> workers) {
+                        List<WorkerLoad> workers, Set<String> hosts) {
 
         /** The totals alone, with no worker known by name. */
         Usage(boolean isGated, long capacity, int inUse, Map<UUID, Integer> byRepository, Instant now) {
-            this(isGated, capacity, inUse, inUse, byRepository, now, List.of());
+            this(isGated, capacity, inUse, inUse, byRepository, now, List.of(), Set.of());
         }
 
         /** The free slots; without a gate there is always one. A worker with too many runs takes nothing from the others. */
@@ -101,13 +105,36 @@ public class FactorySlots {
                     : workers.stream().mapToLong(WorkerLoad::free).sum() - unplaced);
         }
 
-        /**
-         * Where a command goes: to the worker with the most room, then the first by id. With no slot free it is the least loaded
-         * one, for the runs that do not wait. By its key when no worker says which partitions it reads.
-         */
+        /** The free slots for work that goes on from a build of this place. Never more than {@link #free()}. */
+        public long free(String place) {
+            if (!isGated || workers.isEmpty()) {
+                return free();
+            }
+            return Math.min(free(), readers(place).mapToLong(WorkerLoad::free).sum());
+        }
+
+        private Stream<WorkerLoad> readers(String place) {
+            return workers.stream().filter(worker -> HostPlace.admits(place, worker.host()));
+        }
+
+        /** Whether it does not matter to which worker a command for a build of this place goes. */
+        boolean isReadByAll(String place) {
+            return SlotCount.isReadByAll(hosts, place);
+        }
+
+        /** {@link #target(String, String)} for a command that starts from no other build. */
         RunTarget target(String commandId) {
-            return workers.stream().max(Comparator.comparingInt(WorkerLoad::room)
-                            .thenComparing(WorkerLoad::workerId, Comparator.reverseOrder()))
+            return target(null, commandId);
+        }
+
+        /**
+         * Where a command goes: to the worker with the most room, then the first by id, of those that can read a build of this
+         * place. One with a free slot goes first: a slot that is kept for a check is not free. With no slot free it is the least
+         * loaded one, for the runs that do not wait. By its key when that worker does not say which partitions it reads.
+         */
+        RunTarget target(String place, String commandId) {
+            return readers(place).max(Comparator.<WorkerLoad, Boolean>comparing(worker -> worker.free() > 0)
+                            .thenComparing(WorkerLoad.MOST_ROOM))
                     .map(worker -> worker.target(commandId)).orElse(RunTarget.BY_KEY);
         }
 
@@ -180,7 +207,13 @@ public class FactorySlots {
         }
         // The counts before the rows: a check whose row is made in between is then in the rows, or its build still in the counts.
         FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c, known), FactoryQueueRows.pending(c));
-        return now.usage().free() > 0 && turn.isStillFirst().test(now) ? Optional.of(now.usage()) : Optional.empty();
+        if (now.usage().free() == 0) {
+            return Optional.empty();
+        }
+        if (now.usage().free(turn.place()) == 0) {
+            throw new NoRoomOnItsHost();
+        }
+        return turn.isStillFirst().test(now) ? Optional.of(now.usage()) : Optional.empty();
     }
 
     /**
@@ -200,8 +233,10 @@ public class FactorySlots {
      *
      * @param known what {@link FactoryTurn#topic} said before the transaction
      * @return where the command goes. The claim writes it down, or the next claim would choose the same worker again
+     * @throws NoFreeSlot      when no slot is free for this row now, and none for the rows behind it
+     * @throws NoRoomOnItsHost when slots are free, and none on a host that can read the build of this row
      */
     RunTarget requireFree(Connection c, FactoryTurn turn, KnownPartitions known) throws SQLException {
-        return known.target(withFree(c, turn, known).orElseThrow(NoFreeSlot::new), turn.attemptId().toString());
+        return known.target(withFree(c, turn, known).orElseThrow(NoFreeSlot::new), turn.place(), turn.attemptId().toString());
     }
 }

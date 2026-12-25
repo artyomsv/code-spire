@@ -25,6 +25,7 @@ public class WorkRunDispatcher {
     @Inject WorkLandFixes landFixes;
     @Inject FactorySlots slots;
     @Inject WorkRetryStores retryStores;
+    @Inject WorkStarts starts;
     @Inject StaleManualFixes manualFixes;
 
     /** What a claim works from: the item as it was read before, the authority observed then, and the partitions asked for last. */
@@ -37,7 +38,8 @@ public class WorkRunDispatcher {
     private record Reservation(String itemId,UUID attempt,WorkRunAssembly.Prepared prepared,RunTarget target) {}
 
     /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not
-     *  @throws NoFreeSlot when the build may go and no slot is free for it */
+     *  @throws NoFreeSlot when the build may go and no slot is free for it
+     *  @throws NoRoomOnItsHost when the free slots are on hosts that cannot read the build it starts from */
     public boolean dispatch(FactoryTurn turn) {
         UUID attempt=turn.attemptId();
         String itemId;
@@ -91,7 +93,8 @@ public class WorkRunDispatcher {
         WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
         // Here and no earlier, so that a build which may not run is refused with no slot free. Here and no later, so
         // that the key and the seat are chosen when the build goes out.
-        RunTarget target=slots.requireFree(c,claim.turn(),claim.known());
+        // The host is asked for again: the row may have come after the pass wrote down where the waiting builds start.
+        RunTarget target=slots.requireFree(c,claim.turn().at(starts.placeOf(c,history)),claim.known());
         try { prepared=assembly.assemble(c,claim.observed().source(),item,claim.observed().artifacts(),fix); }
         catch(IllegalStateException | jakarta.ws.rs.BadRequestException unavailable) {
             // The assembly names the rule that refused. Collapsing every cause into one word left an

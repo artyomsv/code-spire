@@ -3,9 +3,14 @@ package dev.codespire.orchestrator.work;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.jboss.logging.Logger;
 
 /**
@@ -16,6 +21,9 @@ import org.jboss.logging.Logger;
  * and decides, so two orchestrators may run a pass at the same time: a claim whose row is no longer the first one by the
  * new counts, or because a row came that goes before it, takes nothing. The first claim that finds no slot ends the sending: every row behind it would go out of
  * order.
+ *
+ * <p>A row whose build can be read on some hosts only waits for a slot there, and the rows behind it go on: those hosts can be
+ * busy or away for hours.
  */
 @ApplicationScoped
 public class FactoryQueue {
@@ -24,6 +32,9 @@ public class FactoryQueue {
 
     @Inject
     FactoryQueueRows rows;
+
+    @Inject
+    WorkStarts starts;
 
     @Inject
     FactoryQueueView view;
@@ -55,20 +66,24 @@ public class FactoryQueue {
     private void sendWaiting() {
         rows.rearmNeverRan();
         rows.checksWithoutCommands().forEach(this::settle);
+        starts.fill();
         FactoryQueueView.Found found = view.find();
         FactorySlots.Usage usage = found.usage();
         notices.found(usage, found.pending());
         FactoryOrder order = new FactoryOrder(found.pending(), usage.byRepository(), usage.now());
-        send(order, usage.free());
+        List<FactoryOrder.Pending> passedBy = new ArrayList<>();
+        send(order, usage, passedBy);
         // These wait for a slot. One that is stale, or that has no commands after all, does not have to. A build and a
         // draft would ask the tracker and the forge first, so they wait for their turn.
-        order.left().stream().filter(row -> row.kind() == FactoryOrder.Kind.CHECK).map(FactoryOrder.Pending::attemptId)
-                .forEach(this::settle);
+        Stream.concat(order.left().stream(), passedBy.stream()).filter(row -> row.kind() == FactoryOrder.Kind.CHECK)
+                .map(FactoryOrder.Pending::attemptId).forEach(this::settle);
     }
 
-    private void send(FactoryOrder order, long freeSlots) {
+    /** @param passedBy gets the rows that no host with a free slot can read */
+    private void send(FactoryOrder order, FactorySlots.Usage usage, List<FactoryOrder.Pending> passedBy) {
         Supplier<KnownPartitions> askedInThisPass = topic.forOnePass();
-        long free = freeSlots;
+        Set<String> full = new HashSet<>();
+        long free = usage.free();
         try {
             while (free > 0) {
                 Optional<FactoryOrder.Pending> next = order.next();
@@ -76,7 +91,10 @@ public class FactoryQueue {
                     return;
                 }
                 FactoryOrder.Pending row = next.get();
-                if (isSent(row, new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now), askedInThisPass))) {
+                // Before the tracker and the forge are asked. Of the hosts that this pass filled only a claim knows it.
+                if (usage.free(row.place()) == 0 || full.contains(row.place())) {
+                    passedBy.add(row);
+                } else if (isSent(row, new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now), askedInThisPass, row.place()), full)) {
                     order.holds(row);
                     free--;
                 }
@@ -86,8 +104,8 @@ public class FactoryQueue {
         }
     }
 
-    /** One row that fails must not hold back the ones behind it. */
-    private boolean isSent(FactoryOrder.Pending row, FactoryTurn turn) {
+    /** One row that fails must not hold back the ones behind it. {@code full} gets the place that its claim found no room on. */
+    private boolean isSent(FactoryOrder.Pending row, FactoryTurn turn, Set<String> full) {
         try {
             return switch (row.kind()) {
                 case CHECK -> checks.dispatch(turn);
@@ -96,6 +114,11 @@ public class FactoryQueue {
             };
         } catch (NoFreeSlot taken) {
             throw taken;
+        } catch (NoRoomOnItsHost waits) {
+            if (row.place() != null) { // Null here: the claim knew more than the row, and other rows without a place can go.
+                full.add(row.place());
+            }
+            return false;
         } catch (RuntimeException failure) {
             LOG.errorf(failure, "%s %s could not be sent; the next pass tries again", row.kind(), row.attemptId());
             return false;

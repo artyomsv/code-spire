@@ -48,8 +48,15 @@ public final class FactoryOrder {
         DRAFT
     }
 
-    /** One waiting row of the item {@code workItemId}. {@code attemptId} is the key of its effect row. */
-    public record Pending(Kind kind, UUID attemptId, String workItemId, UUID repositoryId, Instant createdAt) {
+    /**
+     * One waiting row of the item {@code workItemId}. {@code attemptId} is the key of its effect row. {@code place} says which
+     * hosts can read the build that it checks or goes on from ({@link dev.codespire.contract.store.HostPlace}); null for any.
+     */
+    public record Pending(Kind kind, UUID attemptId, String workItemId, UUID repositoryId, Instant createdAt, String place) {
+
+        Pending(Kind kind, UUID attemptId, String workItemId, UUID repositoryId, Instant createdAt) {
+            this(kind, attemptId, workItemId, repositoryId, createdAt, null);
+        }
     }
 
     /** The rank is computed once: it holds for the whole order, which is made at one moment. */
@@ -122,7 +129,8 @@ public final class FactoryOrder {
 
     /**
      * Whether the row that {@link #next()} gave goes before every row that waits now. A row this order had already given
-     * does not count: it could not be sent, and it must not hold back the ones behind it. Every other one does, a
+     * does not count: it could not be sent, and it must not hold back the ones behind it. Nor does one whose build no host with a
+     * free slot can read: it takes none of the slots that are free, however long it waits. Every other one counts, a
      * row that came or whose time came after this order was made included. All of them are ranked with the time of
      * {@code found}: a row can move up while a pass is sending.
      *
@@ -132,7 +140,7 @@ public final class FactoryOrder {
         Comparator<Ranked> firstToGo = firstToGo(found.usage().byRepository());
         Instant now = found.usage().now();
         Ranked taken = new Ranked(row, rank(row, now));
-        return found.pending().stream().filter(other -> !given.contains(other.attemptId()))
+        return found.pending().stream().filter(other -> !given.contains(other.attemptId()) && found.usage().free(other.place()) > 0)
                 .map(other -> new Ranked(other, rank(other, now)))
                 .noneMatch(other -> firstToGo.compare(other, taken) < 0);
     }
