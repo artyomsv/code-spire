@@ -1,6 +1,6 @@
 # Raise the limits of a stopped work item
 
-Status: design, 2026-12-25. Not built. artyomsv/code-spire#755, part 1 of 3. Amends ADR-045, ADR-033 and ADR-052.
+Status: designed 2026-12-25; built, not live-proven (docs/UNVERIFIED.md, "Raise the limits of a stopped work item"). artyomsv/code-spire#755, part 1 of 3. Amends ADR-045, ADR-033 and ADR-052.
 
 ## Intent
 
@@ -148,7 +148,7 @@ profile, ceiling, mapping or label between the dialog and the click, which the i
 | 409 | `limit_raise_unavailable` | The item is not stopped at a limit (also for `GET`) |
 | 409 | `limit_still_reached`, `detail` names the limit | The new numbers do not free the item: for example +5 builds while the cost is used up, or a maximum of 0 |
 | 409 | `limits_changed` | The computed numbers are not `newLimits` |
-| 409 | `limit_build_ended`; `no_eligible_label` or `ceiling_missing` | `verify` or `deliver`, and the build was already ended; no policy selects the item now |
+| 409 | `limit_build_ended`; `no_eligible_label` or `ceiling_missing` | `verify` or `deliver`, and the build was already ended; no policy selects the item now (all also for `GET`) |
 | 409 | `review_fix_not_auto`, `review_fix_already_made` | From the Recheck of `CHECKS` |
 | 409 | the new reason, for example `deliver_off` | The continuation would leave the item `stopped`, `failed` or `not_eligible` again |
 | 409 / 503 | `land_head_moved`, `retry_land_unavailable` / `retry_land_head_unavailable` | From Retry land |
