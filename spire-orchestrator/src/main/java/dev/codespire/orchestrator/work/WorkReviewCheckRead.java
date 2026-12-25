@@ -18,14 +18,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -77,22 +72,23 @@ final class WorkReviewCheckRead {
 
     private record Identity(String log, String annotation) {
         boolean absent() { return log == null && annotation == null; }
+        String handle() { return log == null ? annotation : log; }
     }
 
     private record Job(String name, Identity id, boolean dependency) {}
-    private record Diagnostics(Future<List<String>> log, Future<List<String>> annotations) {}
+    private record Diagnostics(CheckRead<List<String>> log, CheckRead<List<String>> annotations) {}
 
-    private final Map<String, Future<String>> logs = new HashMap<>();
-    private final Map<String, Future<List<String>>> annotations = new HashMap<>();
+    private final Map<String, CheckRead<String>> logs = new HashMap<>();
+    private final Map<String, CheckRead<List<String>>> annotations = new HashMap<>();
     private final Set<Identity> jobs = new HashSet<>();
     private final View direct = new View();
     private final View related = new View();
-    private final Map<Identity, Future<List<Job>>> expansions = new HashMap<>();
+    private final Map<Identity, CheckRead<List<Job>>> expansions = new HashMap<>();
     private int anonymous;
     private boolean overflow;
     private boolean complete = true;
     private boolean logsKnown = true;
-    private Future<RelatedCheckFacts> checkout;
+    private CheckRead<RelatedCheckFacts> checkout;
 
     private static String handle(String value) { return value == null || value.isBlank() ? null : value; }
 
@@ -109,13 +105,14 @@ final class WorkReviewCheckRead {
             else reserved.add(id);
         }
         if (reserved.size() + anonymous > MAX_JOBS) return new Evidence(Outcome.INSUFFICIENT);
-        Future<List<String>> files = submit(() -> source.fetchCiDefinitions(ask.repo(), ask.head()));
+        CheckRead<List<String>> files = submit(new CheckRead.Name("CI files", ask.head()),
+                () -> source.fetchCiDefinitions(ask.repo(), ask.head()));
         for (FailedCheck check : failed) {
             Identity id = identity(check);
             if (!id.absent()) schedule(direct, id, new CheckRun(check.name(), check.conclusion(), id.log()));
         }
         if (ask.scope() == CheckScope.REQUIRED || ask.scope() == CheckScope.ALL && reserved.size() > 1) startDiscovery(failed);
-        List<String> definitions = await(files, deadline - ask.budget().toNanos() / 2);
+        List<String> definitions = files.await(deadline - ask.budget().toNanos() / 2);
         return render(failed, definitions);
     }
 
@@ -125,7 +122,7 @@ final class WorkReviewCheckRead {
             Identity id = identity(check);
             String message = id.absent() ? CheckDiagnostics.UNAVAILABLE : message(direct.entries.get(id));
             if (CheckDiagnostics.UNAVAILABLE.equals(message) && expansions.containsKey(id)) {
-                List<Job> found = await(expansions.get(id), deadline);
+                List<Job> found = expansions.get(id).await(deadline);
                 if (found == null) discoveryFailed();
                 else if (ask.scope() == CheckScope.REQUIRED) message = related(found, definitions);
                 else if ("failure".equals(check.conclusion()) && covered(found)) continue;
@@ -142,7 +139,8 @@ final class WorkReviewCheckRead {
             Identity id = identity(check);
             if (ask.scope() == CheckScope.ALL && (id.log() == null || id.annotation() == null
                     || !"failure".equals(check.conclusion()))) continue;
-            if (!id.absent()) expansions.computeIfAbsent(id, key -> submit(() -> expand(check, direct.entries.get(key))));
+            if (!id.absent()) expansions.computeIfAbsent(id, key -> submit(new CheckRead.Name("related jobs", key.handle()),
+                    () -> expand(check, direct.entries.get(key))));
         }
     }
 
@@ -150,17 +148,22 @@ final class WorkReviewCheckRead {
         return CheckDiagnostics.jobName(ask.scrub(), name == null ? "" : name, definitions == null ? List.of() : definitions);
     }
 
-    private <T> Future<T> submit(Callable<T> task) {
-        return reads.submit(() -> {
-            if (deadline - System.nanoTime() <= 0) return null;
+    private <T> CheckRead<T> submit(CheckRead.Name name, Callable<T> task) {
+        return new CheckRead<>(name, reads.submit(inTime(task)), null);
+    }
+
+    private <T> Callable<T> inTime(Callable<T> task) {
+        return () -> {
+            if (deadline - System.nanoTime() <= 0) throw new TimeoutException();
             T answer = task.call();
-            return deadline - System.nanoTime() > 0 ? answer : null;
-        });
+            if (deadline - System.nanoTime() <= 0) throw new TimeoutException();
+            return answer;
+        };
     }
 
     /** A shared handle is fetched once. Direct and related uses can select different facts from the same tail. */
     private static final class View {
-        private final Map<String, Future<List<String>>> scans = new HashMap<>();
+        private final Map<String, CheckRead<List<String>>> scans = new HashMap<>();
         private final Map<Identity, Diagnostics> entries = new ConcurrentHashMap<>();
     }
 
@@ -172,33 +175,36 @@ final class WorkReviewCheckRead {
         }
         jobs.add(id);
         if (view == related && checkout == null)
-            checkout = submit(() -> RelatedCheckFacts.from(source.fetchDiagnosticPaths(ask.repo(), ask.head())));
-        Future<List<String>> log = id.log() == null ? EMPTY : view.scans.computeIfAbsent(id.log(), ref -> scan(job, view));
-        Future<List<String>> places = id.annotation() == null ? EMPTY : annotations.computeIfAbsent(id.annotation(),
-                ref -> submit(() -> CheckDiagnostics.places(ask.scrub(), source.fetchCheckAnnotations(ask.repo(), ref))));
+            checkout = submit(new CheckRead.Name("file list", ask.head()),
+                    () -> RelatedCheckFacts.from(source.fetchDiagnosticPaths(ask.repo(), ask.head())));
+        CheckRead<List<String>> log = id.log() == null ? EMPTY : view.scans.computeIfAbsent(id.log(), ref -> scan(job, view));
+        CheckRead<List<String>> places = id.annotation() == null ? EMPTY : annotations.computeIfAbsent(id.annotation(),
+                ref -> submit(new CheckRead.Name("annotations", ref),
+                        () -> CheckDiagnostics.places(ask.scrub(), source.fetchCheckAnnotations(ask.repo(), ref))));
         view.entries.put(id, new Diagnostics(log, places));
     }
 
-    private Future<List<String>> scan(CheckRun job, View view) {
-        Future<String> text = logs.computeIfAbsent(job.logRef(), ref -> submit(() -> tails.lines(job)));
-        return submit(() -> {
-            String lines = await(text, deadline);
+    private CheckRead<List<String>> scan(CheckRun job, View view) {
+        CheckRead<String> text = logs.computeIfAbsent(job.logRef(), ref -> submit(new CheckRead.Name("log", ref), () -> tails.lines(job)));
+        Callable<List<String>> search = () -> {
+            String lines = text.await(deadline);
             if (lines == null) return null;
             if (view == direct) return CheckDiagnostics.logFacts(ask.scrub(), lines);
-            RelatedCheckFacts files = await(checkout, deadline);
+            RelatedCheckFacts files = checkout.await(deadline);
             if (files != null) return new CheckLogScan(ask.scrub(), lines, files::verify).facts();
             // No tree is needed to establish that a generic exit code names no place.
             return CheckDiagnostics.logFacts(ask.scrub(), lines).isEmpty() ? List.of() : null;
-        });
+        };
+        return new CheckRead<>(new CheckRead.Name("log search", job.logRef()), reads.submit(inTime(search)), text);
     }
 
-    private static final Future<List<String>> EMPTY = CompletableFuture.completedFuture(List.of());
+    private static final CheckRead<List<String>> EMPTY = CheckRead.answered(List.of());
 
     /** Each direct job can start discovery as soon as both its handles answer, independently of slow peers. */
     private List<Job> expand(FailedCheck check, Diagnostics own) throws InterruptedException {
         if (!CheckDiagnostics.UNAVAILABLE.equals(message(own))) return List.of();
         if (ask.scope() == CheckScope.ALL && (tails.truncated(check.logRef())
-                || await(own.log(), deadline) == null || await(own.annotations(), deadline) == null)) return List.of();
+                || own.log().await(deadline) == null || own.annotations().await(deadline) == null)) return List.of();
         if (deadline - System.nanoTime() <= 0) return null;
         DiffSource.RelatedFailures found = source.fetchRelatedFailures(ask.repo(), ask.head(), check);
         if (deadline - System.nanoTime() <= 0) return null;
@@ -250,10 +256,10 @@ final class WorkReviewCheckRead {
     }
 
     private String message(Diagnostics read, View view) throws InterruptedException {
-        List<String> facts = await(read.log(), deadline);
-        List<String> places = await(read.annotations(), deadline);
+        List<String> facts = read.log().await(deadline);
+        List<String> places = read.annotations().await(deadline);
         if (view == related && places != null && !places.isEmpty()) {
-            RelatedCheckFacts files = await(checkout, deadline);
+            RelatedCheckFacts files = checkout.await(deadline);
             places = files == null ? null : files.verified(places);
         }
         if (facts == null || places == null) incomplete();
@@ -285,15 +291,5 @@ final class WorkReviewCheckRead {
         if (targets.stream().allMatch(target -> CheckDiagnostics.UNAVAILABLE.equals(target.message())))
             return new Evidence(complete ? Outcome.UNLOCATED : Outcome.INSUFFICIENT, List.of(), notice);
         return new Evidence(Outcome.READY, List.copyOf(targets), notice);
-    }
-
-    /** The answer, or null when the read failed or its time ran out. */
-    private static <T> T await(Future<T> read, long deadline) throws InterruptedException {
-        try {
-            return read.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-        } catch (CancellationException | ExecutionException | TimeoutException unavailable) {
-            if (unavailable instanceof TimeoutException) read.cancel(true);
-            return null;
-        }
     }
 }
