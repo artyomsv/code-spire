@@ -10,8 +10,9 @@ import java.util.UUID;
  * A run worker got work that needs a finished build which another host has, and gave the work back. Nothing was claimed and
  * nothing was started, so the same command can be sent again, to a host that can read the build. It is not the outcome of a run.
  *
- * <p>For a permit it says only where the build is: the permit itself comes back as {@link RunWorkStoreUnavailable}. A host that got
- * a new name says it unasked, of each finished build on its disk: then {@code attemptId} is that build's own.
+ * <p>For a permit it says only where the build is: the permit itself comes back as {@link RunWorkStoreUnavailable}. A run worker
+ * also says it unasked of a finished build: then {@code runId} is {@code heldRunId}, {@code attemptId} is that build's own, and
+ * nothing goes back.
  *
  * @param runId     the run of the command: for a check and for a permit, the build that it is about
  * @param attemptId the attempt of that build, check or delivery

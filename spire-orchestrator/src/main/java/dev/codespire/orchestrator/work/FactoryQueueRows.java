@@ -82,13 +82,14 @@ public class FactoryQueueRows {
 
     /**
      * Puts a claimed row back in the queue when its run is proven never to have started: an administrator's dispatch
-     * resolution records that as DISPATCH_FAILED. Nothing else may re-arm an uncertain claim.
+     * resolution records that as DISPATCH_FAILED. Nothing else may re-arm an uncertain claim. It waits for a host from now on: a
+     * wait before that dispatch ended with it, and would now be over at once.
      */
     void rearmNeverRan() {
         for (String effect : List.of("work_run_effect", "work_prepare_effect")) {
             try (Connection c = dataSource.getConnection();
                  PreparedStatement ps = c.prepareStatement("UPDATE " + effect + " e SET state='pending',reason='dispatch_resolved_never_ran'"
-                         + ("work_prepare_effect".equals(effect) ? ",updated_at=now()" : "")
+                         + ("work_prepare_effect".equals(effect) ? ",updated_at=now()" : ",waits_for_host_since=NULL,given_back_at=NULL")
                          + " FROM factory_run r WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL"
                          + " AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'")) {
                 ps.executeUpdate();

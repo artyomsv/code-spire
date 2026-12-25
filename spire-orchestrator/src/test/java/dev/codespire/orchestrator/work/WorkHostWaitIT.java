@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -154,6 +155,7 @@ class WorkHostWaitIT extends WorkStepsFixture {
         hosts.takesBuilds(HOST_B);
         pass();
         assertTrue(isWaiting(BUILD, id));
+        assertTrue(isInTheBell());
         twoHoursLater(BUILD, id);
 
         pass();
@@ -171,6 +173,43 @@ class WorkHostWaitIT extends WorkStepsFixture {
         dispatcher.drain();
         assertTrue(last().checkpointRequired());
         assertEquals(verifies.getLast().runId(), last().execution().startFromRunId());
+    }
+
+    /** The policy changed while the step waited. There is no gate to ask at, and the item must not stay at work for ever. */
+    @Test
+    void aLaterStepWithVerifySwitchedOffEndsItsItem() throws Exception {
+        String id = aStepWaits(360);
+        saveCeiling("suggest");
+        WorkSourceRegistry.Source seen = sources.get(source).orElseThrow();
+        store.reconcile(seen, policies.get(repository).revision(),
+                WorkEvidence.collect(() -> sources.client(seen), store.load(id).issue(), null), "TEST-verify-off");
+        assertState(store.load(id), "build", "active", "phase_started");
+        hosts.takesBuilds(HOST_B);
+        pass();
+        twoHoursLater(BUILD, id);
+        pass();
+
+        assertState(store.load(id), "build", "failed", "phase_failed");
+    }
+
+    /** It was sent while the host was there, and an administrator says that it never ran. The old wait ended with that. */
+    @Test
+    void aBuildThatNeverRanStartsANewWait() throws Exception {
+        String id = aRetryWaits(368);
+        hosts.takesBuilds(HOST_A);
+        brokerFailure = BrokerAckFailure.notAcknowledged("TEST-lost-ack", null);
+        dispatcher.drain();
+        brokerFailure = null;
+        executeWith("UPDATE work_run_effect SET waits_for_host_since=now()-interval '2 hours',given_back_at=now()-interval '2 hours'"
+                + " WHERE attempt_id=? AND state='uncertain'", attempt(id));
+        executeWith("UPDATE factory_run SET status='failed',failure_cause='DISPATCH_FAILED' WHERE run_id=?", last().runId());
+        hosts.stops(HOST_A);
+        hosts.takesBuilds(HOST_B);
+        queueRows.rearmNeverRan();
+        pass();
+
+        assertTrue(isWaiting(BUILD, id));
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE attempt_id=? AND given_back_at IS NULL", attempt(id)));
     }
 
     /** The orchestrator stopped after it refused the build and before the item was told. */

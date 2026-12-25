@@ -149,13 +149,14 @@ class RenamedHostTest extends HeldElsewhereCase {
     void itSaysThatTheBuildsOfTheOldNameAreHere() throws SQLException {
         RunCommand.ExecuteWorkRun build = reported(fixture.waiting());
 
-        renamed.names.sweep();
-        a.names.sweep();
-        b.names.sweep();
+        renamed.places.sweep();
+        b.places.sweep();
+        renamed.places.sweep();
 
-        assertEquals(List.of(isAt(NEW_NAME, build)), saidOf(build));
-        assertEquals(List.of(), givenBackBy(a), "it kept its name");
-        assertEquals(List.of(), givenBackBy(b), "the build is not on its disk");
+        assertEquals(List.of(isAt(NEW_NAME, build), isAt(NEW_NAME, build)), saidOf(build),
+                "at each sweep: another host reads the old name in the row and can say it again");
+        assertEquals(List.of(), givenBackBy(b).stream().filter(said -> said.runId().equals(build.runId())).toList(),
+                "the build is not on its disk");
         assertEquals("ready", rowOf(build).state());
     }
 
@@ -165,23 +166,23 @@ class RenamedHostTest extends HeldElsewhereCase {
         RunCommand.ExecuteWorkRun build = fixture.waiting();
         execute("UPDATE runworker.work_run SET ready_sent_at=NULL WHERE run_id=?", build.runId());
 
-        renamed.names.sweep();
+        renamed.places.sweep();
 
         assertEquals(List.of(), saidOf(build));
     }
 
-    /** A publisher of a stored build can be here without its disk. With the disk, the store still serves each host. */
+    /** A publisher of a stored build can be here without its disk. With the disk, this host reads it whatever the store has. */
     @Test
-    void aStoredBuildKeepsItsWidePlaceAndAGuestIsNotNamed() throws SQLException {
+    void aStoredBuildOnThisDiskIsNamedAndAGuestIsNot() throws SQLException {
         RunCommand.ExecuteWorkRun build = reported(stored());
         fixture.runtime.isCheckpointHere = false;
 
-        renamed.names.sweep();
+        renamed.places.sweep();
         assertEquals(List.of(), saidOf(build));
 
         fixture.runtime.isCheckpointHere = true;
-        renamed.names.sweep();
-        assertEquals(List.of(isAt(renamed.names.host.placeOf(true), build)), saidOf(build));
+        renamed.places.sweep();
+        assertEquals(List.of(isAt(NEW_NAME, build)), saidOf(build));
     }
 
     @Test
@@ -189,11 +190,11 @@ class RenamedHostTest extends HeldElsewhereCase {
         RunCommand.ExecuteWorkRun build = reported(fixture.waiting());
         fixture.runtime.listFails = true;
 
-        renamed.names.sweep();
+        renamed.places.sweep();
         assertEquals(List.of(), saidOf(build));
 
         fixture.runtime.listFails = false;
-        renamed.names.sweep();
+        renamed.places.sweep();
         assertEquals(List.of(isAt(NEW_NAME, build)), saidOf(build));
     }
 

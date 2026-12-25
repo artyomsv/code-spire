@@ -46,7 +46,8 @@ class WorkDeliveryHostIT extends WorkBuildStoreCase {
     }
 
     private boolean isInTheBell() {
-        return bell.collect().stream().anyMatch(row -> FactoryQueueAttentionRows.HOST_AWAY_CODE.equals(row.code()));
+        return bell.collect().stream().filter(row -> WorkAttentionRows.DELIVERY_HOST_AWAY.equals(row.code()))
+                .anyMatch(row -> ("/work-items/" + itemOf(build)).equals(row.action()));
     }
 
     private void assertWaits() throws Exception {
@@ -137,9 +138,21 @@ class WorkDeliveryHostIT extends WorkBuildStoreCase {
         assertGoesOut();
     }
 
-    /** The wrong host was first. That says nothing about a store, and nothing about a publisher. */
+    /** The place was narrow, then the disk was dropped and host A left. A worker of host B says that it can read it too. */
     @Test
-    void aPermitThatTheWrongHostGaveBackNamesTheHost() throws Exception {
+    void aBuildThatOnlyTheStoreHasIsDeliveredWithoutItsHost() throws Exception {
+        aDeliveryOf(HeldIn.store(select("a")).at(HOST_A));
+        hosts.takesBuilds(HOST_B);
+        assertWaits();
+
+        saga.on(new RunWorkHeldElsewhere(build.runId(), build.work().buildAttemptId(), build.runId(), HostPlace.anyOf("DOCKER"), null));
+
+        assertGoesOut();
+    }
+
+    /** The wrong host was first. That says nothing about a store or a publisher, and not that the right host is away. */
+    @Test
+    void aPermitThatTheWrongHostGaveBackNamesNoReason() throws Exception {
         aDeliveryOnHostA();
         hosts.takesBuilds(HOST_A);
         assertGoesOut();
@@ -147,7 +160,8 @@ class WorkDeliveryHostIT extends WorkBuildStoreCase {
         saga.on(new RunWorkStoreUnavailable(build.runId(), attempt, permits.getLast().permit().issuedAt(),
                 RunWorkStoreUnavailable.HELD_ELSEWHERE));
 
-        assertEquals(1, effects(attempt, "state = 'pending' AND reason = 'build_host_away' AND not_before > now()"));
+        assertEquals(1, effects(attempt, "state = 'pending' AND reason IS NULL AND not_before > now()"));
+        assertEquals(false, isInTheBell());
         assertTrue(silent.isEmpty());
         delivery.advance(attempt);
         assertEquals(2, permits.size());

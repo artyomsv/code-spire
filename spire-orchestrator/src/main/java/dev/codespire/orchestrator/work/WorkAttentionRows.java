@@ -12,8 +12,23 @@ import java.util.List;
 /** Current workflow conditions; a superseded policy observation cannot keep an attention row alive. */
 public final class WorkAttentionRows {
     static final String PUBLISHER_NOT_READY = "WORK_PUBLISHER_NOT_READY";
+    static final String DELIVERY_HOST_AWAY = "WORK_DELIVERY_HOST_AWAY";
 
     private WorkAttentionRows() {}
+
+    /** One row for each item whose delivery waits for this reason. {@code row} has the code and the text. */
+    private static void deliveriesThatWait(Connection c, List<AttentionView> rows, String reason, AttentionView row) throws SQLException {
+        try (var ps = c.prepareStatement("""
+                SELECT w.id,w.issue_key FROM work_item w WHERE EXISTS (SELECT 1 FROM work_delivery_effect d
+                WHERE d.work_item_id=w.id AND d.state IN ('pending','publishing') AND d.reason=?) ORDER BY w.id
+                """)) {
+            ps.setString(1, reason);
+            try (var rs = ps.executeQuery()) {
+                while (rs.next()) rows.add(new AttentionView(row.code(), row.severity(), rs.getString(2), row.message(),
+                        "/work-items/" + rs.getString(1)));
+            }
+        }
+    }
 
     public static void collect(Connection c, List<AttentionView> rows) throws SQLException {
         try (var ps = c.prepareStatement("""
@@ -42,17 +57,13 @@ public final class WorkAttentionRows {
             }
         }
         // Only a reason that is no fault of a build store: BuildStoreAttentionRows has one row for a silent store.
-        try(var ps=c.prepareStatement("""
-                SELECT w.id,w.issue_key FROM work_item w WHERE EXISTS (SELECT 1 FROM work_delivery_effect d
-                WHERE d.work_item_id=w.id AND d.state IN ('pending','publishing') AND d.reason=?) ORDER BY w.id
-                """)) {
-            ps.setString(1,WorkDeliveryStores.NOT_READY);
-            try(var rs=ps.executeQuery()) {
-                while(rs.next())rows.add(new AttentionView(PUBLISHER_NOT_READY,AttentionView.Severity.WARNING,rs.getString(2),
-                        "A finished build is not delivered, because the run worker could not make its publisher ready. It is tried again each minute."
-                                +" The log of the run worker names the cause.","/work-items/"+rs.getString(1)));
-            }
-        }
+        deliveriesThatWait(c,rows,WorkDeliveryStores.NOT_READY,new AttentionView(PUBLISHER_NOT_READY,AttentionView.Severity.WARNING,null,
+                "A finished build is not delivered, because the run worker could not make its publisher ready. It is tried again each minute."
+                        +" The log of the run worker names the cause.",null));
+        // One for each item: this wait has no end of its own.
+        deliveriesThatWait(c,rows,WorkDeliveryHosts.REASON,new AttentionView(DELIVERY_HOST_AWAY,AttentionView.Severity.WARNING,null,
+                "A finished build is not delivered, because no run worker that can read it is at work. It waits until the run worker of the host"
+                        +" that made it is back. If that host is gone for good, stop the item.",null));
         // Land handed these to the operator (spec §7.6): no gate is open, so the approval rows above do not list them.
         try(var ps=c.prepareStatement("""
                 SELECT w.id,w.issue_key,w.updated_at FROM work_item w WHERE w.phase='land' AND w.workflow_status='awaiting_input' AND w.reason=ANY(?)

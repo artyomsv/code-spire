@@ -1,0 +1,101 @@
+package dev.codespire.runworker;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
+import io.quarkus.test.junit.QuarkusTest;
+import java.sql.SQLException;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** What each worker says of where a finished build can be read. The builds are made on host A. */
+@QuarkusTest
+class HeldPlacesTest extends HeldElsewhereCase {
+
+    private static List<String> placesOf(RunCommand.ExecuteWorkRun build, HostWorker worker) {
+        return givenBackBy(worker).stream().map(RunWorkHeldElsewhere.class::cast)
+                .filter(said -> said.runId().equals(build.runId())).map(RunWorkHeldElsewhere::place).toList();
+    }
+
+    private RunCommand.ExecuteWorkRun onTheDisk() throws SQLException {
+        RunCommand.ExecuteWorkRun build = fixture.waiting();
+        execute("UPDATE runworker.work_run SET ready_sent_at=now() WHERE run_id=?", build.runId());
+        return build;
+    }
+
+    /** A restart of the worker of host A: nothing that it said before is known. */
+    private HostWorker restarted() {
+        return hostOn(fixture.runtime, TestHosts.APPLICATION);
+    }
+
+    private static RunResultReporter broker(List<RunResult> taken, boolean isTaking) {
+        return new RunResultReporter() {
+            @Override public boolean report(RunResult result) {
+                taken.add(result);
+                return isTaking;
+            }
+        };
+    }
+
+    /** Under the other name it said that name, and its rows kept the old one. Nobody else would ever correct it. */
+    @Test
+    void aHostThatGotItsOldNameBackSaysItAgain() throws SQLException {
+        RunCommand.ExecuteWorkRun build = onTheDisk();
+        HostWorker renamed = hostOn(fixture.runtime, "TEST-new-name");
+        renamed.places.sweep();
+        assertEquals(List.of("docker:TEST-new-name"), placesOf(build, renamed));
+
+        HostWorker back = restarted();
+        back.places.sweep();
+        back.places.sweep();
+
+        assertEquals(List.of(HOST_A), placesOf(build, back), "once after a start");
+    }
+
+    @Test
+    void aPlaceThatTheBrokerDidNotTakeIsSaidAgain() throws SQLException {
+        RunCommand.ExecuteWorkRun build = onTheDisk();
+        HostWorker worker = restarted();
+        RunResultReporter taking = worker.places.results;
+        worker.places.results = broker(new java.util.ArrayList<>(), false);
+        worker.places.sweep();
+
+        worker.places.results = taking;
+        worker.places.sweep();
+
+        assertEquals(List.of(HOST_A), placesOf(build, worker));
+    }
+
+    /** The store was silent, so only host A was named. Then its disk was dropped, and host A is gone. */
+    @Test
+    void aDroppedBuildIsReadByEachHostAndAnyWorkerSaysIt() throws SQLException {
+        RunCommand.ExecuteWorkRun build = fixture.waiting();
+        isDropped(build.runId());
+        b.arm.listFails = true; // It has no disk to look for.
+
+        b.places.sweep();
+        b.places.sweep();
+
+        assertEquals(List.of(ARM), placesOf(build, b), "once after a start");
+    }
+
+    /** Else each sweep of one worker would write over what the other one said. */
+    @Test
+    void twoHostsNeverSayTwoThingsAboutOneBuild() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        for (HostWorker worker : List.of(a, b, a, b)) {
+            worker.places.sweep();
+        }
+        assertEquals(List.of(HOST_A), placesOf(build, a), "its disk is here, whatever the store has");
+        assertEquals(List.of(), placesOf(build, b));
+
+        isDropped(build.runId());
+        for (HostWorker worker : List.of(a, b, a, b)) {
+            worker.places.sweep();
+        }
+        assertEquals(List.of(HOST_A, ARM), placesOf(build, a));
+        assertEquals(List.of(ARM), placesOf(build, b));
+    }
+}

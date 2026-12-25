@@ -117,6 +117,31 @@ class WorkGivenBackAgainIT extends WorkStepsFixture {
                 + " AND waits_for_host_since IS NULL", check.attemptId()));
     }
 
+    /** Its run said that it is sent again, and that is not true any more. */
+    @Test
+    void aStepThatEndsAfterTheLimitSaysThatItWasNotStarted() throws Exception {
+        RunCommand.ExecuteWorkRun step = sentStep(366);
+        UUID attempt = isGivenBack(step);
+        hostWait.pass(view.find());
+        executeWith("UPDATE work_run_effect SET waits_for_host_since=waits_for_host_since-interval '2 hours' WHERE attempt_id=?", attempt);
+
+        hostWait.pass(view.find());
+
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND failure_detail=?", step.runId(), WorkHostWait.NOT_STARTED));
+    }
+
+    /** A run worker tells unasked where a build is. A build that is at work must not go back in the line for that. */
+    @Test
+    void aBuildThatNamesItselfDoesNotGoBack() throws Exception {
+        RunCommand.ExecuteWorkRun step = sentStep(367);
+        UUID attempt = step.work().buildAttemptId();
+
+        saga.on(new RunWorkHeldElsewhere(step.runId(), attempt, step.runId(), HostReports.HOST_A, null));
+
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE attempt_id=? AND state='sent'", attempt));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND held_host=?", step.runId(), HostReports.HOST_A));
+    }
+
     /** A cancel would be stored for a run that nobody ever gets. */
     @Test
     void aBuildThatIsNotSentAgainCannotBeCancelled() throws Exception {

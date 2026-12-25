@@ -80,6 +80,21 @@ class FactoryTwoHostsIT extends FactoryQueueFixture {
         assertEquals(A, targetOfTheCheck());
     }
 
+    /** Only the pass of the queue starts the clock. Without it such work waits for ever. */
+    @Test
+    void thePassStartsTheClockOfWorkWhoseHostIsAway() throws Exception {
+        theRestIsElsewhere();
+        RunCommand.ExecuteWorkRun build = builtOnA(HOST_A);
+        says(A, HOST_A, 0);
+        says(B, HOST_B, 1);
+        saga.on(ready(build, HOST_A));
+
+        queue.pass();
+
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE run_id=? AND state='pending' AND waits_for_host_since IS NOT NULL",
+                build.runId()));
+    }
+
     /** The name of the arm alone is what a run worker says when a build store has the build. */
     @Test
     void aStoredBuildIsCheckedByTheOtherHost() throws Exception {

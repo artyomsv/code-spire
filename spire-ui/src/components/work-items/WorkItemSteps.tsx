@@ -7,7 +7,7 @@ import { actorLabel } from '../actorsApi';
 import { JOURNEY, itemReason, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
 import { queueHint, queuePlace, queueText } from './workQueue';
 import { workReason } from './workReasons';
-import VerifyResult from './VerifyResult';
+import VerifyResult, { resultReason } from './VerifyResult';
 import DeliveryEvidence from './DeliveryEvidence';
 import DraftArtifact from './DraftArtifact';
 import StepRows from './StepRows';

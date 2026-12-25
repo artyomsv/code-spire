@@ -10,6 +10,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -61,16 +62,20 @@ public class WorkDeliveryStores {
         if (isBack && unanswered.blamesTheStore()) {
             storeOf(unanswered.runId()).ifPresent(health::notAnswering);
         }
-        LOG.infof("Run %s: the run worker gave a permit back (%s); its delivery %s", unanswered.runId(), reasonOf(unanswered),
+        LOG.infof("Run %s: the run worker gave a permit back (%s); its delivery %s", unanswered.runId(),
+                Objects.requireNonNullElse(reasonOf(unanswered), "another host has the build"),
                 isBack ? "waits" : "is not the one that it asked for, so nothing changed");
     }
 
-    /** Never the text of the message: a cause that this version does not know is no reason that a page has words for. */
+    /**
+     * Never the text of the message: a cause that this version does not know is no reason that a page has words for. None when
+     * another host has the build: that host may be at work, and {@link WorkDeliveryHosts} looks before the next permit.
+     */
     private static String reasonOf(RunWorkStoreUnavailable unanswered) {
         if (unanswered.blamesTheStore()) {
             return REASON;
         }
-        return RunWorkStoreUnavailable.HELD_ELSEWHERE.equals(unanswered.cause()) ? WorkDeliveryHosts.REASON : NOT_READY;
+        return RunWorkStoreUnavailable.HELD_ELSEWHERE.equals(unanswered.cause()) ? null : NOT_READY;
     }
 
     /** The store of a delivery whose permit came back because that store was silent. Empty for every other delivery. */

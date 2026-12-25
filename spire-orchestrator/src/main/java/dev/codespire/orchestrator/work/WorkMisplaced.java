@@ -41,8 +41,8 @@ public class WorkMisplaced {
     /** A message that comes twice, or late, finds work that does not wait for this answer, and leaves it as it is. */
     public void onHeldElsewhere(RunWorkHeldElsewhere given) {
         boolean isBack = QuarkusTransaction.requiringNew().call(() -> takenBack(given));
-        LOG.infof("Run %s: the build %s is on another host than the run worker that got this work; the work %s", given.runId(),
-                given.heldRunId(), isBack ? "waits again" : "stays as it is");
+        LOG.infof("Run %s: a run worker said which hosts can read the build %s; the work %s", given.runId(), given.heldRunId(),
+                isBack ? "waits again, because that worker cannot" : "stays as it is");
     }
 
     private boolean takenBack(RunWorkHeldElsewhere given) {
@@ -55,7 +55,9 @@ public class WorkMisplaced {
                 LOG.warnf("Run %s: the run worker named no valid host for the build %s; its place stays as it was",
                         given.runId(), given.heldRunId());
             }
-            return isCheckBack(c, given) || runs.givenBack(given.runId(), DETAIL) && isBuildBack(c, given);
+            // A build that names itself only says where it is (a sweep of its run worker): no build starts from itself.
+            boolean isAboutItself = given.runId().equals(given.heldRunId());
+            return isCheckBack(c, given) || !isAboutItself && runs.givenBack(given.runId(), DETAIL) && isBuildBack(c, given);
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }

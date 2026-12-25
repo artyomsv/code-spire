@@ -58,7 +58,7 @@ class ScheduledWorkIsDeclaredTest {
     /** Without it no permit goes out for the builds of a host that got a new name. */
     @Test
     void theBuildsOfAnotherNameAreLookedForOnATimer() {
-        Scheduled scheduled = annotationOn(HeldUnderAnotherName.class, "sweep");
+        Scheduled scheduled = annotationOn(HeldPlaces.class, "sweep");
 
         assertNotNull(scheduled);
         assertEquals("${spire.run.held-retention-sweep}", scheduled.every());

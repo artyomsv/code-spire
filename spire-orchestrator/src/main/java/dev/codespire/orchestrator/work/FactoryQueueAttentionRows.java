@@ -28,10 +28,9 @@ public class FactoryQueueAttentionRows {
 
     private static final int MAX_ROWS = 5;
 
-    /** One bind: the reason of a delivery that waits for a host. */
     private static final String WAITS_FOR_A_HOST = "SELECT EXISTS (SELECT 1 FROM work_run_effect WHERE state = 'pending'"
             + " AND waits_for_host_since IS NOT NULL) OR EXISTS (SELECT 1 FROM work_verify_effect WHERE state = 'pending'"
-            + " AND waits_for_host_since IS NOT NULL) OR EXISTS (SELECT 1 FROM work_delivery_effect WHERE state = 'pending' AND reason = ?)";
+            + " AND waits_for_host_since IS NOT NULL)";
 
     /**
      * One bind: the runs whose slot was given back ({@link FactorySlots#pastTheLimit}). Which ones these are is decided there and
@@ -78,18 +77,16 @@ public class FactoryQueueAttentionRows {
         }
     }
 
-    /** One row for all of them. The item says which work waits. */
+    /** One row for all checks and builds. The list says which of them wait; a delivery has a row of its own ({@link WorkAttentionRows}). */
     private static void hostAway(Connection c, List<AttentionView> rows) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(WAITS_FOR_A_HOST)) {
-            ps.setString(1, WorkDeliveryHosts.REASON);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                if (rs.getBoolean(1)) {
-                    rows.add(new AttentionView(HOST_AWAY_CODE, Severity.WARNING, null,
-                            "Factory work waits for the host that has its finished build, and no run worker there takes it."
-                                    + " Start the run worker of that host. A delivery waits until then. Other work ends or starts"
-                                    + " from the base after the limit (" + WorkHostWait.VARIABLE + ").", "/work-items"));
-                }
+        try (PreparedStatement ps = c.prepareStatement(WAITS_FOR_A_HOST); ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            if (rs.getBoolean(1)) {
+                rows.add(new AttentionView(HOST_AWAY_CODE, Severity.WARNING, null,
+                        "A check or a build waits, because no run worker that can read its finished build takes work. Start the run"
+                                + " worker of the host that made it. If it runs already, its build lane is off, or the command topic"
+                                + " has fewer partitions than there are run workers (SPIRE_RUN_TOPIC_PARTITIONS). The wait ends after "
+                                + WorkHostWait.VARIABLE + ".", "/work-items"));
             }
         }
     }

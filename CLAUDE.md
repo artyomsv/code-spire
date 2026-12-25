@@ -443,6 +443,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   not every worker can read it, or one host would count in another way than before. `WorkStarts.startOf` must make the same choice as `WorkRunAssembly`: change both together.
   `WorkHostWait` (V185) ends a wait for a host that takes no work while another one does; the clock is the row's `waits_for_host_since`, never its age. A build that a retry gave up has a `work_run_hold_outbox` row: ask `WorkVerifyHistory.canStartFrom`,
   never `checkpointReadable` alone, before a build starts from it. Make no permit while `WorkDeliveryHosts` finds no worker at work for the place: a permit that nobody takes stops the item.
+  Only `HeldPlaces` says unasked where a build is: its own host when the disk is there, the arm when the disk was dropped for a store, else nothing. Another rule would let two workers write over each other.
   A run worker that gets work of another host gives it back (`HeldElsewhere`, `RunWorkHeldElsewhere`, applied by `WorkMisplaced`): before the list, the claim and the container, never once it is claimed, and the ack only after the broker has
   the answer. Any new command that reads a held build needs its case in `HeldElsewhere.of`. A permit goes to all workers: decline it for the place once for each build, or no host can publish it.
   **Several run workers** (artyomsv/code-spire#679, chart `runWorker.replicas`, 1 to 12; built, not live-proven): the quota counts every one, twice with a drain, and `spire.runWorker.partitions` is the one place of the 12.

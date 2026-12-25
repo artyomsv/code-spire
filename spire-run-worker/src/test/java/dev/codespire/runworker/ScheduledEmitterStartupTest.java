@@ -17,7 +17,7 @@ class ScheduledEmitterStartupTest {
     private static final Map<Class<?>, String> SENDERS = Map.of(
             OrphanWatchdog.class, "sweep",
             RunWorkerStatusReporter.class, "report",
-            HeldUnderAnotherName.class, "sweep",
+            HeldPlaces.class, "sweep",
             WorkRunWorker.class, "recover",
             WorkVerifyWorker.class, "recover");
 

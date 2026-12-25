@@ -269,6 +269,23 @@ it('says a failed plan step builds again from where it started', async () => {
   expect(within(approve).getByText(/builds this step again from where it started/)).toBeInTheDocument();
   expect(screen.queryByText(/starts again from the base/)).toBeNull();
 });
+// artyomsv/code-spire#680: no run was made, so "the run failed" would hide what a person has to do first.
+it('says that a plan step waited for its host, and what to start before a retry', async () => {
+  const build = { attemptId: 'TEST-build', state: 'refused', runId: null, reason: 'host_away', generation: failedItem.generation };
+  const waited = (builds: unknown[]) => ({ ...failedItem, reason: 'verify_unverified', builds, progress: { execution: { verification: {
+    attemptId: 'TEST-attempt', head: 'a'.repeat(40), outcome: 'UNVERIFIED', reason: 'step_run_failed', checks: [] } } } }) as unknown as typeof failedItem;
+  vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
+  vi.mocked(gateway.getWorkItem).mockResolvedValue(waited([build]));
+  show();
+  expect(await screen.findByRole('region', { name: 'If you approve' })).toHaveTextContent('Start the run worker of that host first');
+  expect(screen.getByRole('region', { name: 'What the checks found' })).toHaveTextContent('took no work in time');
+  expect(screen.queryByText(/The step's run failed before it was verified/)).toBeNull();
+  cleanup();
+  // A later build of the step did run, and failed.
+  vi.mocked(gateway.getWorkItem).mockResolvedValue(waited([build, { ...build, state: 'sent', reason: null }]));
+  show();
+  expect(await screen.findByRole('region', { name: 'If you approve' })).toHaveTextContent("The step's run failed before it was verified");
+});
 // Decision 11: a plan step's commits are gone and never rebased on the base, so the way on is Readmit.
 it('says a plan step whose commits are gone needs a readmit', async () => {
   const lost = { ...failedItem, reason: 'verify_unverified', preparation: { ...item.preparation, bindingVersion: 6 },

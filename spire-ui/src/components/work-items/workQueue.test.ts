@@ -19,7 +19,7 @@ it('says what the item waits for and where it stands, for each reason', () => {
 it('says what has to happen, and what to check when no worker takes the work', () => {
   expect(queueHint(place())).toMatch(/^It starts by itself when a build slot is free/);
   expect(queueHint(place('no_run_worker'))).toMatch(/Check that a run worker is running.*SPIRE_RUN_BUILD_LANE/);
-  expect(queueHint(place('held_on_another_host'))).toMatch(/takes no work now\. Start its run worker/);
+  expect(queueHint(place('held_on_another_host'))).toMatch(/can read the finished build takes work now\. .*SPIRE_RUN_TOPIC_PARTITIONS.*new name/);
   expect(queueHint(place('TEST-future'))).toMatch(/does not know the reason/);
 });
 

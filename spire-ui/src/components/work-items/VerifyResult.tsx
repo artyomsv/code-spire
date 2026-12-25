@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronRight, CircleHelp, X } from 'lucide-react';
+import type { WorkItemDetail } from '../../api';
 import type { WorkVerification } from './workPreparationApi';
 import { workReason } from './workReasons';
 
@@ -34,6 +35,17 @@ export function retryCannotChangeResult(verification: WorkVerification | null | 
 }
 
 /**
+ * Why the result is what it is. A step that waited too long for its host had no run, so its own reason says more than
+ * `step_run_failed`. The builds come in the order in which they were made.
+ */
+export function resultReason(item: Pick<WorkItemDetail, 'generation'> & Partial<Pick<WorkItemDetail, 'builds' | 'progress'>>) {
+  const reason = item.progress?.execution?.verification?.reason ?? null;
+  if (reason !== 'step_run_failed') return reason;
+  const newest = item.builds?.filter(build => build.generation === item.generation).at(-1);
+  return newest?.reason === 'host_away' ? newest.reason : reason;
+}
+
+/**
  * What happens to a build with no check commands: verify `auto` goes on with nobody asked, `approve` waits for a
  * person, and `off` (or no mode) ends the item as not eligible before any result.
  */
@@ -54,13 +66,13 @@ export function AcceptUnverifiedNote() {
   </section>;
 }
 
-/** What a verify found: the outcome, why, and each check with its output on demand. */
-export default function VerifyResult({ verification }: { verification: WorkVerification }) {
+/** What a verify found: the outcome, why ({@link resultReason}), and each check with its output on demand. */
+export default function VerifyResult({ verification, reason }: { verification: WorkVerification; reason: string | null }) {
   const look = LOOK[verification.outcome];
   const [open, setOpen] = useState<number | null>(null);
   return <div>
     <p className="factory-note"><span className={`pill ${look.tone}`} aria-label={look.label}>{look.icon} {look.label}</span>
-      {verification.reason && <> {workReason(verification.reason)}</>}</p>
+      {reason && <> {workReason(reason)}</>}</p>
     {verification.checks.length > 0 && <table className="prov-table" aria-label="Checks">
       <thead><tr><th>Command</th><th>Exit</th><th>Time</th></tr></thead>
       <tbody>{verification.checks.map((check, index) => <tr key={index}>
