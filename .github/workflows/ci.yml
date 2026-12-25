@@ -38,7 +38,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # The model catalog every install reads: strict rules, plus "never remove a model" and "a
       # changed price changes observedAt" against the copy on master. No copy on master yet means
       # no base, so only the strict rules apply.
@@ -134,7 +134,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew :spire-orchestrator:test -PtestShard=${{ matrix.shard }}/3 --no-daemon --console=plain
       - name: Keep the test results
         if: always()
@@ -156,7 +156,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew testServicesDocker --no-daemon --console=plain
       - run: ./gradlew assemble --no-daemon --console=plain
       - name: Keep the test results
@@ -179,7 +179,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew testServicesRest --no-daemon --console=plain
       - name: Keep the test results
         if: always()
@@ -222,7 +222,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Build the test images
         run: |
           ./gradlew :spire-publisher:installDist :spire-model-proxy:installDist --no-daemon --console=plain
@@ -272,7 +272,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Build the test images
         run: |
           ./gradlew :spire-publisher:installDist :spire-model-proxy:installDist --no-daemon --console=plain
@@ -324,7 +324,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Build the test images
         run: |
           ./gradlew :spire-publisher:installDist :spire-model-proxy:installDist --no-daemon --console=plain
