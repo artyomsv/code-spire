@@ -12,12 +12,14 @@ it('writes a position as an ordinal, the teens included', () => {
 it('says what the item waits for and where it stands, for each reason', () => {
   expect(queueText(place())).toBe('Waiting for a slot, 3rd of 5');
   expect(queueText(place('no_run_worker'))).toBe('Waiting for a run worker, 3rd of 5');
+  expect(queueText(place('held_on_another_host'))).toBe('Waiting for the host that has its build, 3rd of 5');
   expect(queueText(place('TEST-future'))).toBe('Waiting (TEST-future), 3rd of 5');
 });
 
 it('says what has to happen, and what to check when no worker takes the work', () => {
   expect(queueHint(place())).toMatch(/^It starts by itself when a build slot is free/);
   expect(queueHint(place('no_run_worker'))).toMatch(/Check that a run worker is running.*SPIRE_RUN_BUILD_LANE/);
+  expect(queueHint(place('held_on_another_host'))).toMatch(/takes no work now\. Start its run worker/);
   expect(queueHint(place('TEST-future'))).toMatch(/does not know the reason/);
 });
 

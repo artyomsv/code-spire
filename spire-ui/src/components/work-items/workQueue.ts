@@ -36,6 +36,7 @@ export function queueText(place: QueuePlace): string {
   switch (place.reason) {
     case 'waiting_for_slot': return `Waiting for a slot, ${line}`;
     case 'no_run_worker': return `Waiting for a run worker, ${line}`;
+    case 'held_on_another_host': return `Waiting for the host that has its build, ${line}`;
     default: return `Waiting (${place.reason}), ${line}`;
   }
 }
@@ -46,6 +47,9 @@ export function queueHint(place: QueuePlace): string {
     case 'waiting_for_slot': return 'It starts by itself when a build slot is free and its turn comes. Its place can change.';
     case 'no_run_worker': return 'No run worker takes factory work now. Check that a run worker is running and that its build lane is on'
       + ' (SPIRE_RUN_BUILD_LANE). The work then starts by itself.';
+    case 'held_on_another_host': return "The finished build is on the disk of a run worker's host that takes no work now. Start its run worker,"
+      + ' or switch its build lane on. Without it this wait ends after a time: a check could not run then, a later plan step asks'
+      + ' you, and a retry starts from the base.';
     default: return 'It has not started yet. This dashboard does not know the reason that the server gave.';
   }
 }

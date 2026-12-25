@@ -1624,6 +1624,16 @@ check_run_worker() {
     absent "$(run_on)" spire-orchestrator SPIRE_FACTORY_SLOT_HOLD_LIMIT
     absent "$(run_on --set factory.slotHoldLimit=null)" spire-orchestrator SPIRE_FACTORY_SLOT_HOLD_LIMIT
 
+    # The wait for the host of a build: the same.
+    got="$(env_value "$(run_on --set factory.hostWait=2h)" spire-orchestrator SPIRE_FACTORY_HOST_WAIT)"
+    if [ "$got" = 2h ]; then
+        pass "factory.hostWait reaches the orchestrator"
+    else
+        fail "SPIRE_FACTORY_HOST_WAIT is '$got', expected the 2h that was set"
+    fi
+    absent "$(run_on)" spire-orchestrator SPIRE_FACTORY_HOST_WAIT
+    absent "$(run_on --set factory.hostWait=null)" spire-orchestrator SPIRE_FACTORY_HOST_WAIT
+
     # Agent images are a map rendered generically, on the orchestrator alone.
     out="$(run_on --set factory.agentImages.test-harness=TEST-registry/test-agent:1)"
     cm="$(object "$out" ConfigMap spire-config)"
@@ -1796,6 +1806,15 @@ self_test() {
     refuses "a slot hold limit of nothing" \
         'factory.slotHoldLimit is "0"; give whole seconds, minutes or hours such as 90m' \
         --set factory.slotHoldLimit=0 || broken=1
+    refuses "a host wait with no unit" \
+        'factory.hostWait is "60"; give whole seconds, minutes or hours such as 60m' \
+        --set factory.hostWait=60 || broken=1
+    refuses "a host wait of nothing" \
+        'factory.hostWait is "0"; give whole seconds, minutes or hours such as 60m' \
+        --set factory.hostWait=0 || broken=1
+    refuses "a host wait that is false" \
+        'factory.hostWait is "false"; give whole seconds, minutes or hours such as 60m' \
+        --set factory.hostWait=false || broken=1
     refuses "a slot hold limit that is false" \
         'factory.slotHoldLimit is "false"; give whole seconds, minutes or hours such as 90m' \
         --set factory.slotHoldLimit=false || broken=1

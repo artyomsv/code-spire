@@ -394,6 +394,10 @@ not wait here, but they count.
 - A run that a working run worker reports keeps its slot until it ends. Any other run, for example one of a worker that went silent, no longer counts
   `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent started, or after its own start when no agent did, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
 - An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
+- Work that needs a finished build waits for the host that has it. When that host takes no work while another one does, a check or a build waits
+  `SPIRE_FACTORY_HOST_WAIT` (60m; chart value `factory.hostWait`), counted from the moment that the host went away. Then a check ends as "could not run", a later
+  plan step asks you, and a retry starts from the base. A delivery waits without a limit, because nothing is lost by it. The bell and the item say so. Start the run worker of that host to end the wait.
+  With one host nothing waits for this.
 - To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
   in `docs/HISTORY.md`, "Upgrading from v0.4.0". To go back to v0.5.0 or older when `cs.run-commands` has more than one partition (always on Kubernetes), first give each one a saved
@@ -639,7 +643,7 @@ DELETE FROM runworker.work_guest WHERE host='<old>';
 UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
 ```
 
-The last one is for the queue of the orchestrator. Without it, a check, a plan step or a retry of an older build waits for the old name and never starts. Do not run them for a host that is new. Run them soon: a delivery that was open under the old name ends after two hours with "may have pushed", although its publisher may still be on this host.
+The last one is for the queue of the orchestrator. Without it, a check, a plan step or a retry of an older build waits for the old name until the run worker with the new name has told the orchestrator where the build is, at its next cleanup (each 10 minutes). Do not run them for a host that is new. Run them soon: a delivery that was open under the old name ends after two hours with "may have pushed", although its publisher may still be on this host.
 **Run only statements with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
 
 ### Several run workers

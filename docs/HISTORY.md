@@ -5174,6 +5174,9 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
   A row without a host is handled as before.
 - **V184 of the orchestrator only adds** three columns (`run_worker.host`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
   Roll the orchestrator first (above). A worker that does not name its host gets work as before.
+- **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
+- **`SPIRE_FACTORY_HOST_WAIT` is new** (60m; chart value `factory.hostWait`). It is how long a check or a build waits for the host that has its build, while that host takes no work and another one does. After it a check ends as "could not run", a later
+  plan step asks a person, and a retry starts from the base. A delivery waits without a limit, with its reason on the item. With one host nothing waits for this, so you have nothing to set.
 - **An older orchestrator** ignores the columns and sends this work to any host. Do not have a second host when you go back.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. Its builds get their name from the host that has them, at the next cleanup (each 10 minutes).
 - **When you change the name of a host,** run all six statements that the log gives (deploy/README.md, "The name of the host").

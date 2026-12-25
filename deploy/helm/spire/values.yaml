@@ -345,6 +345,10 @@ factory:
   # (SPIRE_FACTORY_SLOT_HOLD_LIMIT). A run that a working worker reports keeps its slot. Give it as whole
   # seconds, minutes or hours: "90m". Empty: the orchestrator's own default of 90m.
   slotHoldLimit: ""
+  # How long a check or a build waits for the host that has the build it needs, while that host takes no work and another
+  # one does (SPIRE_FACTORY_HOST_WAIT). The run workers of one run namespace are one host. Give it as whole seconds, minutes
+  # or hours: "60m". Empty: the orchestrator's own default of 60m.
+  hostWait: ""
   # Harness name -> agent image, rendered as SPIRE_FACTORY_AGENT_IMAGE_<NAME> on the orchestrator (the
   # name upper-cased, a dash becoming an underscore). A new harness is a value here, never a template.
   # A name with no value: when this chart deploys the run worker, <image.registry>/spire-agent-<name> at the chart's

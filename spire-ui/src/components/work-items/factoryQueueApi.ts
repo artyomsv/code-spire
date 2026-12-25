@@ -1,7 +1,7 @@
 import { throwResponse } from '../../api';
 import { apiFetch } from '../../auth';
 
-/** An item's place in the line for a build slot. `reason` is `waiting_for_slot` or `no_run_worker`; a newer server may send another. */
+/** An item's place in the line for a build slot. `reason` is `waiting_for_slot`, `no_run_worker` or `held_on_another_host`; a newer server may send another. */
 export interface QueuePlace {
   position: number;
   waiting: number;
