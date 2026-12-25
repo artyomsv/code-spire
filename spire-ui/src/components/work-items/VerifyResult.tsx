@@ -41,7 +41,7 @@ export function retryCannotChangeResult(verification: WorkVerification | null | 
 export function resultReason(item: Pick<WorkItemDetail, 'generation'> & Partial<Pick<WorkItemDetail, 'builds' | 'progress'>>) {
   const reason = item.progress?.execution?.verification?.reason ?? null;
   if (reason !== 'step_run_failed') return reason;
-  const newest = item.builds?.filter(build => build.generation === item.generation).at(-1);
+  const newest = item.builds?.filter(build => build.generation === item.generation).slice(-1)[0];
   return newest?.reason === 'host_away' ? newest.reason : reason;
 }
 

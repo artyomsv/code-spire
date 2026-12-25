@@ -202,7 +202,7 @@ class WorkHostWaitIT extends WorkStepsFixture {
         brokerFailure = null;
         executeWith("UPDATE work_run_effect SET waits_for_host_since=now()-interval '2 hours',given_back_at=now()-interval '2 hours'"
                 + " WHERE attempt_id=? AND state='uncertain'", attempt(id));
-        executeWith("UPDATE factory_run SET status='failed',failure_cause='DISPATCH_FAILED' WHERE run_id=?", last().runId());
+        executeWith("UPDATE factory_run SET status='failed',failure_cause='DISPATCH_FAILED',ended_at=now() WHERE run_id=?", last().runId());
         hosts.stops(HOST_A);
         hosts.takesBuilds(HOST_B);
         queueRows.rearmNeverRan();
