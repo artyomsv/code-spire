@@ -44,12 +44,12 @@ the slots of each worker apart and sends a build, a check, a specification or a 
 **What is open.**
 - **Nothing ran live.** No two workers shared work, no deploy moved partitions under a build, and no model was in a run. The chart still runs one worker.
 - **Other brokers.** A broker of another vendor, one with access rules and one over TLS were not tried. The refusal of a broker is a fake in the tests.
-- **A broker that is away for more than 10 seconds when the first run worker starts.** The topics can then be made by the first client with one partition,
-  and stay so until a run worker starts again.
+- **A broker that is away for more than 10 seconds when the first run worker starts.** The topics can then be made by the first client with one partition.
+  The worker tries again each minute. A test does this with a stand-in for the broker that is away, not with a real outage.
 - **A list can be some seconds old during a rebalance.** A command may then wait for a slot of another worker. It runs once.
 - **In the first 45 seconds after a worker was killed,** work can still be sent to it. It waits for the next owner of the partition. A check that waits so behind a full worker
   past its end opens the gate with `verify_could_not_run`, and a person must answer it.
-- **A command that goes by its key can wait behind a full worker:** beside a worker of an older version, or when no worker had a partition for 60 seconds.
+- **A command that goes by its key can wait behind a full worker:** beside a worker of an older version, or when no worker had a partition for about a minute.
 - **A topic that was made again with fewer partitions.** A send can block that channel for up to 60 seconds, and its end is then not known.
 - **The way back to v0.5.0 or older** (docs/HISTORY.md, "Upgrading from v0.5.0") was not tried.
 - **A worker that reads nothing more after a broker restart** (artyomsv/code-spire#749) still reports its partitions and its slots. So work can go to it and wait there, also while another worker is

@@ -441,7 +441,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
   claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
-  wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
+  wait for the `factory-queue` lock (`RunPlacement` tries it for 200 ms and goes on without it), and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
   ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit. A finished build
   keeps its slot until its item completes the attempt, for `HANDOVER_LIMIT` (2 minutes) at most, or a new build goes before its
   check. A new state of an effect table needs a place in the query of docs/HISTORY.md, "Upgrading from v0.4.0" (`FactoryDrainQueryIT`).

@@ -219,7 +219,7 @@ class RunWorkerStatusReporterTest {
     }
 
     @Test
-    void aWorkerThatGetsNoPartitionIsHeardAfterAMinute() {
+    void aWorkerThatGetsNoPartitionIsHeardAtTheFirstTickAfter55Seconds() {
         RunWorkerStatusReporter reporter = withoutPartitions("docker");
         now = -Duration.ofSeconds(10).toNanos();
         reporter.started(new StartupEvent());

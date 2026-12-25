@@ -50,7 +50,8 @@ public class RunWorkerStatusReporter {
 
     /**
      * How long the first status waits for a partition. A worker that never gets one, because there are fewer than
-     * workers, must be heard too. Less than two status intervals, so that the tick after 60 s finds it over.
+     * workers, must be heard too. The next tick after it sends the status, so that is 55 to 85 s after the start. Not
+     * shorter: the partitions of a dead worker move only after about 45 s.
      */
     static final Duration FIRST_PARTITION = Duration.ofSeconds(55);
 

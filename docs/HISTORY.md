@@ -4780,6 +4780,19 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: see "Upgrading to the chart with `runWorker.drainSeconds`". A quota of your own must grow, or set `drainSeconds: 0`.
 
+- **Work goes to a run worker with a free slot (2026-12-25, artyomsv/code-spire#679).** Third task of part 4 of artyomsv/code-spire#666, first pull request. Not live-proven.
+  One total for all workers sent work behind a full worker, and the runs of a draining one kept the new one idle. Now each worker reports the partitions that it reads and the runs that it
+  has (V183), `SlotCount` counts the slots of each worker apart, and the claim chooses the worker and its partition. The run worker gives the two topics their partitions (`RunTopics`).
+  - **A list on each effect was not enough.** When a run leaves the list of its worker, something must still say that it was there, or it counts again as one that nobody took. So the lists are a
+    table of their own.
+  - **A worker lists a command before its claim.** One that comes twice and is refused is listed for a moment by the second worker, and that hid the run of a dead one. Now the list of the dead worker is stronger.
+  - **The broker gives the partitions of a killed worker away after 45 s, and its last status counts for 90 s.** In between the new worker is asked while the old status still counts. The run of the killed one did not count
+    against anybody then. It does now, because its containers are still there.
+  - **A `/fix` chose its worker without the lock of the queue,** so two of them at one moment could take the same worker while another was idle. It tries the lock for 200 ms now, and never waits for it.
+  - **The partitions were raised once, at the start.** A broker that was away for 10 seconds left one partition until the next restart. The worker tries again each minute now.
+
+  Upgrading: see "Upgrading from v0.5.0".
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -4881,7 +4894,9 @@ message of the new worker can come after you emptied it and makes a row again, s
 3. Run `DELETE FROM orchestrator.run_worker;`.
 4. Wait one minute. `SELECT count(*) FROM orchestrator.run_worker;` must give 0, and `GET /api/factory-queue` must give null in
    `slots`. If not, go back to step 2.
-5. Start the older run worker, with the publisher and proxy images of its own version. On Kubernetes, `kubectl set image`,
+5. **When `cs.run-commands` has more than one partition,** give each one a saved place now, while no run worker runs: "Upgrading from v0.5.0", "Work goes to a run worker with a free slot", step 2 of the way back. Else the older worker
+   can skip a `/fix` without a word. The run of 2026-12-23 did not have this step.
+6. Start the older run worker, with the publisher and proxy images of its own version. On Kubernetes, `kubectl set image`,
    `kubectl set env` and `--replicas=1` do this for the one Deployment.
 
 **While the older run worker runs, do not let the factory repair a merge conflict or a branch behind its base.** The new
@@ -4929,7 +4944,8 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
 - The check keeps its place among the build slots for that time. With one slot the line waits.
 - A retry or a next step from that build fails with `RUNTIME_UNAVAILABLE` and the detail `held_build_in_use`, and it is not delivered.
 - After a normal stop, an update for example, it is reported within seconds.
-- **To go back to an older run worker,** do steps 1 and 3 first. It ignores the three new columns, so no migration is undone.
+- **To go back to an older run worker,** do steps 1 and 3 first. It ignores the three new columns, so no migration is undone. When `cs.run-commands` has more than one partition, give each
+  one a saved place before the older worker starts ("Work goes to a run worker with a free slot", below).
 
 **A run worker can finish its work before an update** (artyomsv/code-spire#678), on Docker: deploy/README.md, "Let the run worker finish before you update or restart it".
 - **This update still needs steps 1 and 3.** The worker of v0.5.0 has no `spire-drain`. The first update that can use it is the one after this.
@@ -4948,14 +4964,18 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
   old one may still finish its work. A release that cannot do this must say so here. No test holds the rule.
 
 **Work goes to a run worker with a free slot** (artyomsv/code-spire#679). On Kubernetes the run worker gives `cs.run-commands` and `cs.review-runs` 12 partitions at its first
-start. On Docker it changes nothing, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
+start. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
+- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry can go to another worker than the build before it, and a
+  build that is kept on the disk of another host is not found there. With more hosts, set `SPIRE_RUN_BUILD_LANE=off` on all but one.
+- **`SPIRE_FACTORY_SLOT_HOLD_LIMIT` means less now, on Docker too.** A run that a working run worker reports keeps its slot without a limit, and the bell does not name it. A run that left its worker gives its
+  slot back after 2 minutes. The limit is left for a run that no working worker reports.
 - **This is a second reason for step 3.** The worker of v0.5.0 starts a new partition at its end, so beside a new worker it can skip the first command on it.
 - **Your own broker must allow it.** The run worker's user needs the right to describe, create and alter these two topics. Without it the worker logs one warning for
-  each topic, with the commands that you can run yourself, and starts. With one partition only one run worker gets builds.
+  each topic, with the commands that you can run yourself, and starts. With one partition only one run worker gets builds. When the broker is only away, the worker tries again each minute.
 - **Partitions can never be lowered.** To go back does not take them away.
 - **A new partition is read from its start.** A run worker group that is new reads all that the topics still hold. The claims, the cancels and the end of each check refuse what ran or is too old.
 - **V183 only adds:** a table and four columns. An older orchestrator works beside it and counts one total, as before. Roll the orchestrator first: beside an older one the new worker's lists are ignored.
-- **To go back to v0.5.0 or older on Kubernetes,** the older worker needs a saved place on each partition, or it can skip the first `/fix` on one after any restart. **This was not tried.**
+- **To go back to v0.5.0 or older on Kubernetes,** and on Docker when you raised the number, the older worker needs a saved place on each partition, or it can skip the first `/fix` on one after any restart. **This was not tried.**
   1. Let the queue and the `/fix` runs end. Stop the orchestrator, then every run worker.
   2. In the broker's pod: `rpk group seek spire-run-worker --to start --topics cs.run-commands`. Then `rpk group describe spire-run-worker` must show a place for all 12 partitions.
      From the start and not from the end: the claims refuse what ran, and nothing is lost.
@@ -5062,7 +5082,7 @@ lost.
    WHERE released_at IS NULL AND (handoff_dropped_at IS NOT NULL OR (stored_at IS NOT NULL AND state IN ('ready', 'publishing')));
    ```
 
-5. When it gives 0, start the older run worker. When it gives more, start the new one again, and go on with step 2.
+5. When it gives 0, give each partition of `cs.run-commands` a saved place when it has more than one (below), and start the older run worker. When it gives more, start the new one again, and go on with step 2.
 
 A build that failed or was stopped counts until its retention ends (`SPIRE_RUN_HELD_RETENTION`, 7 days). If you do not need any of
 the builds that are left, you may go back earlier.
@@ -5070,6 +5090,8 @@ the builds that are left, you may go back earlier.
 **To go back with the run worker only,** start the older one with the publisher and proxy images of its own version. The table `run_worker`
 needs no change here: the run worker of v0.5.0 reports its slots. The older one does not delete the objects: the new one does that when it is back, for builds that were released meanwhile too.
 On Docker, let open deliveries end before you stop the new run worker, also with Disk selected.
+When `cs.run-commands` has more than one partition (always on Kubernetes), give each one a saved place while no run worker runs, before the older one starts: "Upgrading from v0.5.0", "Work goes to a run worker with a free slot". Else it can
+skip a `/fix` without a word.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. One reason is new, `review_fix_head_moved`: the older one loads the item, but does not show that it was handed to you. Stop such an item. A deleted place has no keys, and the older setting page cannot read it. Then use the backup. With S3 selected, first select Disk, let the new

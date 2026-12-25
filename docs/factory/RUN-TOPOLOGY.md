@@ -441,7 +441,8 @@ the build lane's rule (wall clock + drain + 300 s, or the longest run of the lan
 replicas the total multiplies, and `cs.review-runs` needs at least as many partitions as replicas for the extra
 instances to receive any. The run worker raises `cs.run-commands` and `cs.review-runs` to `SPIRE_RUN_TOPIC_PARTITIONS` before its
 channels start (`RunTopics`; 1 by default, which asks the broker nothing; 12 from the chart). It never lowers a number. A broker
-that refuses gets one warning in the log with the commands for a person, and the worker starts.
+that refuses gets one warning in the log with the commands for a person, and the worker starts. After a cause that can pass, a broker that is away for example, it
+tries again each minute, but not in a drain.
 
 **Which worker gets a build** (artyomsv/code-spire#679). A worker says which partitions of `cs.run-commands` it reads and which runs hold its build slots
 (`RunWorkerStatus`). `SlotCount` has the rule for whose slot a command takes:
@@ -449,9 +450,10 @@ that refuses gets one warning in the log with the commands for a person, and the
 | A command that is open in the database | Counts against |
 |---|---|
 | listed by a worker at work (seen in the last 90 s, not stopped) | that worker only, with no limit of time |
-| still in the last list of a worker that stopped or went silent, also when it left the list of another worker later | the total, until its row closes or the hold limit passes |
-| never listed, sent to a worker that can still take it | that worker |
-| never listed, and sent by key or to a worker that is gone, drains or lost its partitions | the total |
+| still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes |
+| a finished build whose item did not go on yet, and that no worker at work lists | the total, for at most 2 minutes from the moment its result was stored |
+| never listed, sent to a worker that can still take it | that worker: a run until the hold limit passes, a check until its deadline ends it |
+| never listed, and sent by key or to a worker that is gone, drains or lost its partitions | the total, with the same two ends |
 | gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
 | gone from the list for longer | nothing |
 
@@ -461,7 +463,7 @@ stronger.
 The claim chooses the worker with the most room, writes it to `dispatched_to` in its own transaction, and the record goes to a partition of that
 worker. A partition belongs to the worker that was seen last of those that name it, because the broker gives the partitions of a dead worker
 away after about 45 s and its last status counts for 90 s. When no worker names a partition, the record goes by its key. A `/fix` and a manual run never wait: they
-take the free worker, or the least loaded one (`RunPlacement`). A review still goes by its key.
+take the free worker, or the least loaded one (`RunPlacement`). It tries the claims' lock five times in 200 ms, so it sees where the last one went, and then chooses without it. A review still goes by its key.
 
 The unit is the read-only topology of §4.4: init clones the pull request with the REVIEWER account's token, the
 agent never holds it, and the publisher runs `spire-publish-none` with no write credential. Init clones shallow

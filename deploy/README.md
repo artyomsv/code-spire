@@ -396,15 +396,20 @@ not wait here, but they count.
 - An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
 - To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
-  in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+  in `docs/HISTORY.md`, "Upgrading from v0.4.0". When `cs.run-commands` has more than one partition (always on Kubernetes), first give each one a saved
+  place while no run worker runs. Else the older worker can skip a `/fix` without a word (same file, "Upgrading from v0.5.0", "Work goes to a run worker with a free slot").
 
 **Each run worker gets only what it has room for.** It reports the runs that it has, and the orchestrator sends new work to the one with the most free slots. While an old
 run worker finishes its work beside a new one, the new one takes work at once. For this the topics of the runs need at least one partition for each run worker.
 
 - On Kubernetes the chart sets 12 (`SPIRE_RUN_TOPIC_PARTITIONS`), and the run worker makes or raises them when it starts. On Docker the default is 1 and
   the worker asks the broker nothing. One run worker needs no more.
+- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
+  has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
+  `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews.
 - With a broker of your own, the run worker's user needs the right to describe, create and alter `cs.run-commands` and `cs.review-runs`. If the broker refuses, or gives no answer in 10
-  seconds, the log has one warning for each topic with the commands to do it by hand, and the worker starts all the same. With `rpk topic add-partitions` the number is what is added, not
+  seconds, the log has one warning for each topic with the commands to do it by hand, and the worker starts all the same. When the broker is only away,
+  the worker tries again each minute, not in a drain. With `rpk topic add-partitions` the number is what is added, not
   the new total.
 - Partitions can be added and never taken away. A lower number changes nothing.
 - The log says `reads partitions [...] of cs.run-commands` each time that the broker gives a worker some.
