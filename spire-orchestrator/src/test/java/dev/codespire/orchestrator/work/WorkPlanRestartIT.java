@@ -70,7 +70,9 @@ class WorkPlanRestartIT extends WorkStepsFixture {
         assertEquals(2, draftRuns.size());
         assertEquals(2, heldCommands.size());
         base("d".repeat(40));
-        assertEquals(409, answer(id, true).status());
+        var refused = answer(id, true);
+        assertEquals(409, refused.status());
+        assertEquals("prepared_base_changed", refused.reason());
         assertEquals(waiting, store.load(id));
         base(head);
         assertEquals(200, answer(id, true).status());

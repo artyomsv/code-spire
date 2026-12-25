@@ -28,10 +28,8 @@ public class WorkItemTransitions {
     @Inject WorkItemArtifacts storedArtifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     @Inject WorkGateAnswers answers;
-    @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
     @Inject WorkReviewRecheck recheck;
-    @Inject WorkRetryStores retryStores;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
             this(source,policy,evidence,WorkArtifacts.Evidence.absent(),null);
@@ -383,30 +381,7 @@ public class WorkItemTransitions {
     }
 
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
-        String id = gateItem(command.gateId());
-        // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
-        if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, require(id));
-        WorkItemEvent reference = require(id);
-        Observation observed = observe(reference);
-        var evidence = answers.evidence(command, reference, observed);
-        if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
-            return new Outcome(503, "authority_changed_during_read", require(id));
-        return QuarkusTransaction.requiringNew().call(() -> {
-            try (Connection c = dataSource.getConnection()) {
-                if (!current(c, observed)) return new Outcome(503, "authority_changed_during_read", require(id));
-                // An override saved after the channel's read (a DENY) holds the repository row until it commits.
-                if (measured != null && permissions.overrideRevision(c, observed.source().repositoryId(), command.resolver())
-                        != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", require(id));
-                boolean setupChanged = evidence.restart() && defaults.get(c, reference.repositoryId(), true).revision()
-                        != reference.draft().setupRevision();
-                lockItem(c, id);
-                if (evidence.restart() && (setupChanged || evidence.baseFailure() != null))
-                    return new Outcome(409, setupChanged ? "build_defaults_changed" : evidence.baseFailure(), require(id));
-                if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", require(id));
-                return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed, evidence.landFailure()));
-            } catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate decision",failure);}
-        });
+        return answers.answer(command, measured, interval);
     }
 
     public void expire(UUID gateId) {
