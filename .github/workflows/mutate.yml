@@ -1,0 +1,175 @@
+name: ci
+on:
+  push:
+    branches: ['tmp/mutate-679-ai']
+permissions:
+  contents: read
+jobs:
+  module:
+    name: run worker module
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: bash .github/mutate/run.sh :spire-run-worker:test
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: module
+          path: '**/build/test-results/**/*.xml'
+          if-no-files-found: warn
+
+  breaks-1:
+    name: breaks 1 to 8
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: node .github/mutate/run.mjs one
+
+  breaks-2:
+    name: breaks 9 to 13
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: node .github/mutate/run.mjs two
+
+  config:
+    name: arch, chart, manifests, compose slots, changelog, sheets
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - id: helm-version
+        run: echo "v=v$(sed -n 's/^REQUIRED_HELM=//p' deploy/render-manifests.sh)" >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ steps.helm-version.outputs.v }}
+      # Pinned release archives rather than `curl | bash`. Piping an installer script straight into a
+      # shell means whatever that URL serves at the moment CI runs executes with the job's permissions,
+      # and the version is whatever HEAD happens to be.
+      - name: Install kustomize and kubeconform
+        env:
+          KUSTOMIZE_VERSION: v5.7.1
+          KUBECONFORM_VERSION: v0.7.0
+        run: |
+          curl -sSfL -o /tmp/kustomize.tar.gz \
+            "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+          tar -xzf /tmp/kustomize.tar.gz -C /tmp kustomize
+          curl -sSfL -o /tmp/kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+          sudo install -m 0755 /tmp/kustomize /tmp/kubeconform /usr/local/bin/
+          kustomize version && kubeconform -v
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - name: Architecture tests
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/mutate/run.sh :spire-arch:test
+      - name: Chart invariants
+        if: ${{ !cancelled() }}
+        run: |
+          bash ./deploy/helm/spire/tests/render.sh
+      - name: Chart invariants discriminate
+        if: ${{ !cancelled() }}
+        run: |
+          bash ./deploy/helm/spire/tests/render.sh --self-test
+      - name: Rendered manifests
+        if: ${{ !cancelled() }}
+        run: |
+          if ! bash ./deploy/render-manifests.sh --check; then echo "DRIFT: the wanted diff follows"; bash ./deploy/render-manifests.sh; git --no-pager diff --no-color -- deploy/k8s; exit 1; fi
+      - name: Compose slots
+        if: ${{ !cancelled() }}
+        run: |
+          bash ./deploy/compose-slots.sh
+      - name: Changelog
+        if: ${{ !cancelled() }}
+        run: |
+          node --test tools/changelog/ && node tools/changelog/changelog.mjs validate && node tools/changelog/changelog.mjs gate --base "$(git merge-base origin/master 304d1db20)" --head 304d1db20
+      - name: Architecture sheets
+        if: ${{ !cancelled() }}
+        run: |
+          node docs/architecture/build.mjs
+          git status --porcelain -- docs/architecture
+          git --no-pager diff --no-color --stat -- docs/architecture
+          test -z "$(git status --porcelain -- docs/architecture)" && echo "SHEETS ok"
+
+  kind-new:
+    name: new kind tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build the test images
+        run: |
+          ./gradlew :spire-publisher:installDist :spire-model-proxy:installDist --no-daemon --console=plain
+          docker build -t spire-publisher:TEST spire-publisher
+          docker build -t spire-model-proxy:TEST spire-model-proxy
+          docker build -t spire-egress-proxy:TEST deploy/egress
+          docker build -t spire-test-unit:TEST spire-runtime-k8s/src/test/docker/unit
+          docker build -t spire-test-model-stub:TEST spire-runtime-k8s/src/test/docker/model-stub
+          docker build -t spire-test-stubborn-egress:TEST spire-runtime-k8s/src/test/docker/stubborn-egress
+      # wait: 0s because a cluster with no CNI has no Ready node until the CNI is applied below.
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: spire-test
+          config: .github/kind/policy.yaml
+          wait: 0s
+          # Pinned so a new kind release or node image cannot change the cluster under the tests: kind v0.33.0 and
+          # its published node image for Kubernetes v1.37.0 (digest from the v0.33.0 release notes).
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      - name: Install Calico (policy-enforcing CNI)
+        # Calico v3.31.0, pinned by release tag.
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/calico.yaml
+          kubectl wait --for=condition=Ready nodes --all --timeout=300s
+          kubectl -n kube-system rollout status deployment/coredns --timeout=300s
+      - name: Load the images into the cluster
+        run: |
+          kind load docker-image --name spire-test \
+            spire-publisher:TEST spire-model-proxy:TEST spire-egress-proxy:TEST spire-test-unit:TEST spire-test-stubborn-egress:TEST spire-test-model-stub:TEST
+      - run: bash .github/mutate/run.sh ':spire-run-worker:kindTest' --tests '*TwoWorkersJourneyOnKindIT' ':spire-runtime-k8s:test' --tests '*ClusterSelfCheckIT'
+      - name: Cluster diagnostics
+        if: failure()
+        run: |
+          kubectl get nodes,pods -A -o wide || true
+          kubectl -n kube-system describe pods -l k8s-app=kube-dns || true
+          kubectl -n kube-system logs -l k8s-app=calico-node --tail=50 --all-containers || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kind-new
+          path: '**/build/test-results/**/*.xml'
+          if-no-files-found: warn
