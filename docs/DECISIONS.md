@@ -435,7 +435,7 @@ private range, or that is loopback or link-local. The gate's `/tmp` limit grew b
 is evicted: two for each of its two phases (the proof, whose files go first, and the upload), and two more because a proof can need more.
 
 **Amended 2026-12-24 (artyomsv/code-spire#678, a worker that drains; live-proven 2026-12-25, docs/factory/DRAIN-ACCEPTANCE.md).** A run worker can be asked to finish before it is stopped, on both arms;
-the chart does not ask yet. The question and the answer are files in `/tmp/spire-drain` of its container, a directory
+the chart asks since the next amendment. The question and the answer are files in `/tmp/spire-drain` of its container, a directory
 that only the worker's own user can enter, and each call has one of its own in there. So there is no port and no credential for it. A drain is not a stop: runs end
 in their own time, and only new work is refused, before its claim and without an ack. The worker leaves its consumer groups, because a paused channel keeps its partition
 and a record that waits there fails it. A permit is still used, because it ends in minutes and there may be no other worker. What is in hand is counted in memory, and so is a run or a check that
@@ -450,7 +450,8 @@ refuses to start with less, because a drain that is too short looks as if it wor
 twice, and the pods of the new worker's self-check. A missing value is no drain, because `helm upgrade --reuse-values` brings a quota that has no room for two.
 The kubelet renews no token in a pod that is ending, so the pod has a projected token that lives six times as long as its whole ending.
 A restart by a probe has 60 seconds of its own: it must not wait as long as a deploy.
-The 60 seconds of a stop also hold when the broker is away, because each Kafka producer waits at most 2 seconds for its close. A longer time for the pod was not chosen: a container on Docker and a
+The 60 seconds of a stop should hold when the broker is away too, because a Kafka producer has 2 seconds for its close (twice that at most), and only the one for the results of runs has 10.
+That was not run live, and it does not always hold with reviews in hand. Sign-ins and reviews share one deadline. A longer time for the pod was not chosen: a container on Docker and a
 restart by a probe have 60 seconds too.
 
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,

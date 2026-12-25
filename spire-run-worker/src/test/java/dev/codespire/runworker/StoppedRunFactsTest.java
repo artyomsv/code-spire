@@ -27,7 +27,8 @@ class StoppedRunFactsTest {
         bean.results = new WatchdogFixture.Reporter(reported);
         bean.leases = new RunDispatcherTest.FakeLeases(order);
         bean.claims = new RunDispatcherTest.FakeClaims(order);
-        bean.budget = Duration.ZERO;
+        bean.deadline = new StopDeadline();
+        bean.deadline.budget = Duration.ZERO;
         return bean;
     }
 

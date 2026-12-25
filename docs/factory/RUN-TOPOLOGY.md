@@ -425,8 +425,8 @@ Only a result that can never be sent as it is, too large for example, is replace
 its own limit plus 15 minutes after the claim, because the orchestrator has reported it by then (`VerifyWork.expiresAt`, one moment for both). The cancel of a run on this lane is stored in `run_cancel` and sent again
 until the run ends, for one day at most, because a worker reads `cs.run-control` only from its own start on (`RunCancels`).
 
-**When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
-`SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
+**When the worker stops,** it first claims nothing more, then ends and reports the sign-ins and the read-only runs (both within
+one `SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
 `/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,
 and it reports nothing. The next worker reports a check on its first recovery sweep, and a build or a `/fix` when its
 lease is old. One case is different: a `/fix` whose result is decided is waited for like a finished review, because its

@@ -49,10 +49,11 @@ past the time limit; a cancel; a broker that went away and came back; the delete
 **What is open.**
 - **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 94 minutes (the longest took about 9.5), `kubectl drain` of a
   node, `docker compose`, and the full update of a release. No CI job runs the worker as a container or a pod.
-- **Changed after the live run:** two startup checks run earlier, the token lives at least 600 seconds, and a stop waits 2 seconds for each Kafka producer and not 10. The 63 seconds of a stop with the broker away
-  were measured before. That it is below 60 now comes from reading the library. With reviews in hand too, a stop can still use more than 60, and the kill then comes while the connections close.
-- **After a broker restart a channel can read nothing more, with health UP** (artyomsv/code-spire#749). Seen after 3 of 3 restarts of a one-node Redpanda v26.1.12, in the orchestrator and in the run worker, each time on
-  other channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
+- **Changed after the live run:** two startup checks run earlier, the token lives at least 600 seconds, a stop waits 2 seconds for each Kafka producer and not 10 (the results of runs keep 10), and stopped sign-ins share the deadline of the reviews. The 63 seconds of a stop with the broker away
+  were measured before. That it is below 60 now comes from reading the library. With reviews in hand too, a stop can still use more than 60, and the kill then comes while the connections close. A result that was being sent again, the result of a
+  refused run and the end of a transcript can then be lost. A broker that answers after more than 2 seconds can lose the last lines of a transcript also without a kill.
+- **After a broker restart a channel can read nothing more, with health UP** (artyomsv/code-spire#749). Seen after 3 of 3 restarts of a one-node Redpanda v26.1.12, in the orchestrator and in the run worker, not always on
+  the same channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
   `FENCED_LEADER_EPOCH`, and the later ones came back empty. Not proven, and not tried on master alone or with another broker.
 - **On Kubernetes, CI checks only the rendered chart** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). `helm --wait` returned after 54 seconds in the live run: it does not wait for the old pod.
 - **The token's life.** The API server of kind gave the 34200 seconds. No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server

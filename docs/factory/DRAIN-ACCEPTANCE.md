@@ -29,12 +29,12 @@ too long, one thing that the guide did not say, and one fault that is older than
 ## Faults found
 
 1. **A stop took longer than the pod's time.** With the broker away it took 63.2 s, and a pod has 60 s after its drain. With the broker there it took 8 to 15 s. *Repaired after this run,
-   and not run live again:* the worker waits 2 s for the close of each Kafka producer, and not 10. The library closes its connections last, after the runs are reported or interrupted. So a kill
-   at 60 s would have lost nothing more.
+   and not run live again:* the worker waits 2 s for the close of each Kafka producer, and not 10. Only the results of runs keep 10 s. The most likely cause, from reading the library: it closes its
+   connections last and one after the other. The builds are interrupted before that. A kill at 60 s could still lose a result that was being sent again.
 2. **A lost result leaves its run "running".** The guide said that the result is lost. It did not say that the run also holds a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`, 90 minutes after
    its agent started, and that a cancel does not free it. *The guide says it now.* The behaviour is the same.
-3. **After a restart of the broker, some channels read nothing more, and the health says UP** (artyomsv/code-spire#749). It came after 3 of 3 restarts, in the orchestrator and in the run worker, on other
-   channels each time. The worst effect: a delivery whose check had passed was not heard, and its item stopped with `publication_permit_expired`. A restart of both services cured it. The drain does not
+3. **After a restart of the broker, some channels read nothing more, and the health says UP** (artyomsv/code-spire#749). It came after 3 of 3 restarts, in the orchestrator and in the run worker, not
+   always on the same channels. The worst effect: a delivery whose check had passed was not heard, and its item stopped with `publication_permit_expired`. A restart of both services cured it. The drain does not
    cause it. *Not repaired.*
 
 **Not faults.** The old pod's readiness says 503 in a drain, and its liveness stays up. When two workers live, both hear a permit, one uses it, and the other logs `publication permit was not claimed`.

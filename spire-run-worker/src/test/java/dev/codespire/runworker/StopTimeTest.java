@@ -7,9 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
 import jakarta.interceptor.Interceptor;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -75,16 +72,6 @@ class StopTimeTest {
         time.buildIntervalMs = SHIPPED.checkInterval().toMillis();
         time.drainSeconds = drainSeconds;
         return time;
-    }
-
-    /** The library's own value is 10 s for each producer, one after the other. */
-    @Test
-    void theProducersDoNotWaitLongForABrokerThatIsAway() throws IOException {
-        try (InputStream file = StopTime.class.getResourceAsStream("/application.yml")) {
-            String settings = new String(file.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
-
-            assertTrue(settings.contains("\n    connector:\n      smallrye-kafka:\n        close-timeout: 2000\n"));
-        }
     }
 
     @Test

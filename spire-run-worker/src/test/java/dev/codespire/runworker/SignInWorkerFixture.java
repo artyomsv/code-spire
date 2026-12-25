@@ -37,6 +37,8 @@ final class SignInWorkerFixture {
         worker.hand = new WorkInHand();
         worker.runtime = runtime;
         worker.harnesses = new HarnessRegistry();
+        worker.deadline = new StopDeadline();
+        worker.deadline.budget = Duration.ofSeconds(5);
         worker.ackSeconds = 5;
         worker.results = new Capturing(sent, id -> false);
         return worker;

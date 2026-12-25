@@ -4771,9 +4771,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **The token of a pod that is ending is not renewed.** The default one can end in the middle of a drain, and the worker could then neither
     watch nor remove its pods. The chart asks for a longer one.
   - **An older chart's values have no drain.** `helm upgrade --reuse-values` brings the old quota without the new key, so a missing key is 0.
-  - **The live proof found a stop that was longer than its time.** With the broker away the stop took 63 s, and a pod has 60 s after its drain. The library closes the Kafka
-    connections last, and waited up to 10 s for each producer. Now it waits 2 s (`close-timeout`). A longer time for the pod would not have helped Docker or a restart by a probe. A kill in that
-    moment loses nothing more: the runs are reported or interrupted before the connections close.
+  - **The live proof found a stop that was longer than its time.** With the broker away the stop took 63 s, and a pod has 60 s after its drain. The most likely cause, from reading the library:
+    it closes the Kafka connections last, and waited 10 s for each producer. Now it waits 2 s (`close-timeout`), and 10 s only for the results of runs. A longer time for the pod would not have helped Docker or a restart by a probe. The builds are interrupted
+    before the connections close. A kill in that moment can still lose a result that was being sent again.
+  - **A stopped sign-in waited up to 30 s for the broker, outside the time of the stop.** Now all sign-ins are reported first, and they share one deadline with the reviews (`StopDeadline`).
   - **It also found a fault that is older than the drain:** after a restart of the broker some channels read nothing more, and their health says UP (artyomsv/code-spire#749).
 
   Upgrading: see "Upgrading to the chart with `runWorker.drainSeconds`". A quota of your own must grow, or set `drainSeconds: 0`.

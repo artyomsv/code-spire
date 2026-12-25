@@ -536,8 +536,8 @@ A new worker that refuses to start is never ready, so the old one goes on.
   worker's run ends. Reviews and `/fix` do not wait for it.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
 - **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once. That took 8 to 15 seconds in the live test. It takes longer
-  when the message broker is away: 63 seconds were measured, before each connection to the broker got a limit of 2 seconds for its close. The pod has 60 seconds for its
-  stop. When they are over, Kubernetes kills the worker while it closes those connections. That loses nothing more, because the runs are reported or cut before:
+  when the message broker is away: 63 seconds were measured, before most connections to the broker got a limit of 2 seconds for their close. The pod has 60 seconds for its
+  stop. When they are over, Kubernetes kills the worker while it closes those connections. The builds are cut before. A result that was still being sent again can be lost:
 
   ```bash
   kubectl -n <namespace> exec <old pod> -- pkill -f bin/spire-drain

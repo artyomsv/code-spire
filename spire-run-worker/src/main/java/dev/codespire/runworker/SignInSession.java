@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * One sign-in, from its Start to the destroyed unit, on its own thread (never on the thread that holds the record).
@@ -115,7 +116,7 @@ final class SignInSession {
             parts.units().own(signInId, handle);
             if (parts.units().isStopping()) {
                 // The shutdown began while the unit was being created, so its pass did not see it; owned now.
-                stopOwned(parts, signInId, handle);
+                parts.results().await(signInId, stopOwned(parts, signInId, handle));
                 return Optional.empty();
             }
             return Optional.of(handle);
@@ -246,11 +247,11 @@ final class SignInSession {
     /**
      * Stops and removes an owned unit for a worker that is shutting down, and says {@code worker_stopped}, once per
      * sign-in. Removed, not only stopped: a stopped Docker container keeps what it wrote, which after an approval is
-     * the seat's credential (§2g). No wait for the unit to be gone: the grace period is 30 s. A failed cancel, removal
-     * or send is logged and the caller goes on.
+     * the seat's credential (§2g). No wait for the unit to be gone, or for the broker: the caller waits for the
+     * report. A failed cancel or removal is logged and the caller goes on.
      */
-    static void stopOwned(SignInParts parts, String signInId, SignInRuntime.Handle handle) {
-        if (!parts.units().markStopped(signInId)) return;
+    static CompletableFuture<?> stopOwned(SignInParts parts, String signInId, SignInRuntime.Handle handle) {
+        if (!parts.units().markStopped(signInId)) return CompletableFuture.completedFuture(null);
         try {
             parts.runtime().cancel(handle);
         } catch (RuntimeException failure) {
@@ -262,12 +263,8 @@ final class SignInSession {
             LOG.errorf(failure, "sign-in %s: its unit could not be removed on shutdown; the sweep removes it",
                     signInId);
         }
-        try {
-            parts.results().deliver(new HarnessSignInResult.Failed(signInId,
-                    HarnessSignInResult.Failed.WORKER_STOPPED, STOPPED_DETAIL));
-        } catch (RuntimeException failure) {
-            LOG.errorf(failure, "sign-in %s: worker_stopped could not be sent", signInId);
-        }
+        return parts.results().send(new HarnessSignInResult.Failed(signInId,
+                HarnessSignInResult.Failed.WORKER_STOPPED, STOPPED_DETAIL));
     }
 
     /** A step the runtime saw, reported by its wire name. Called only after the runtime created this start's unit. */

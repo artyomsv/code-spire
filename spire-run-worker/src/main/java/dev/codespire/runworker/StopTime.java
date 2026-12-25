@@ -12,13 +12,15 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
  * Refuses a worker whose stop would not fit in the time it gets before it is killed.
  *
  * <p>A stop has three parts, one after the other. First {@link RunWorkerStatusReporter} says that this worker has no
- * slot, and waits at most {@link RunWorkerStatusReporter#STOP_WAIT} for the broker. Then {@link ReadOnlyRunShutdown} ends the read-only runs, within
- * {@code spire.run.shutdown-budget}. Then the messaging library waits for the threads of the two run pools, and after
+ * slot, and waits at most {@link RunWorkerStatusReporter#STOP_WAIT} for the broker. Then the sign-ins and the read-only runs
+ * end ({@link HarnessSignInWorker}, {@link ReadOnlyRunShutdown}), both within the one {@link StopDeadline}. Then the messaging library waits for the threads of the two run pools, and after
  * {@code shutdown-timeout} interrupts them. The interrupt must come before the kill: it is what lets a build's thread
  * end while the database is still there, and it ends the wait of the whole stop.
  *
  * <p>After these the library closes its Kafka clients ({@code close-timeout} in the configuration). That is not in the
- * sum: every run is reported or interrupted by then, so a kill in that moment loses nothing more.
+ * sum: with the broker away it can take longer than what is left of the 60 s, and the kill then comes in the middle of
+ * it. The builds are interrupted by then. What nobody waited for can be lost: a result that was sent again
+ * ({@link OwedResults}), the result of a run that was refused, and the last lines of a transcript.
  *
  * <p>With a drain set ({@link DrainTime}) a fourth part comes first. A restart by the liveness probe runs the drain's
  * script and the stop in the same time, and the worker needs a moment to answer that it does not drain.
