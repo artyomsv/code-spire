@@ -4778,7 +4778,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A stopped sign-in waited up to 30 s for the broker, outside the time of the stop.** Now all sign-ins are reported first, and they share one deadline with the reviews (`StopDeadline`).
   - **It also found a fault that is older than the drain:** after a restart of the broker some channels read nothing more, and their health says UP (artyomsv/code-spire#749).
 
-  Upgrading: see "Upgrading to the chart with `runWorker.drainSeconds`". A quota of your own must grow, or set `drainSeconds: 0`.
+  Upgrading: see "Upgrading from v0.6.0". A quota of your own must grow, or set `drainSeconds: 0`.
 
 ## Upgrading from v0.4.0
 
@@ -5064,21 +5064,27 @@ when its permit ends.
 
 **To go back with the review worker,** stop the new one before the older one starts, as in step 3.
 
-## Upgrading to the chart with `runWorker.drainSeconds` (artyomsv/code-spire#678)
+## Upgrading from v0.6.0
 
-From this version on, each deploy on Kubernetes lets the old run worker finish: deploy/README.md, "A deploy waits for running work". Docker changes only in the time of a stop.
+After this update, each deploy on Kubernetes lets the old run worker finish (artyomsv/code-spire#678): deploy/README.md, "A deploy waits for running work". On Docker the time of a stop changes, and the
+checks at the start of the run worker. There you can let the worker of v0.6.0 finish before this update: call `spire-drain` first (deploy/README.md, "Several builds at a time").
+
+**On Kubernetes, do these two first:**
+
+1. **Look at the quota of your run namespace.** The default is larger now (27 pods, 32 CPUs and 35Gi at the limits), because the old and the new worker work together, so each slot counts twice. If
+   you set `runWorker.runs.quota` yourself, the render refuses one that is too small and names each key. Raise it, or set `runWorker.drainSeconds: 0`,
+   which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
+2. **Update when nothing runs: this update itself still stops running work.** The pod that it replaces was made by the chart of v0.6.0, which asks for no drain and gives it 60 seconds. The worker of v0.6.0
+   has `spire-drain`, so you can also call it by hand in the old pod before the update. Nobody tried that on Kubernetes.
+
+If you come from v0.5.0 or older, follow the sections above before these.
+
+**Then look at what you changed yourself:**
 
 - **A stop of the run worker has 90 seconds now, not 60,** on Docker and on Kubernetes. If you use a Compose file of your own, set `stop_grace_period: 90s`.
 - **If you raised `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`** to 405 seconds or more, lower it. The run worker refuses to start with it at the other defaults (the limit was 435).
 - **If you lowered `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`** to 495 or less, raise it to 496 or more, or lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`. The run worker refuses to
   start with it at the other defaults (the least was 466).
-
-- **This update itself does not wait.** The pod that it replaces was made by the older chart, which asks for no drain. So update when nothing runs. When the older worker has
-  `spire-drain` (every release after v0.5.0), you can also call it by hand in the old pod before the update. Nobody tried that on Kubernetes.
-- **If you come from v0.5.0 or older,** follow the sections above first.
-- **On Kubernetes, look at your quota first.** The default is larger now (27 pods, 32 CPUs and 35Gi at the limits), because the old and the new worker work together. If
-  you set `runWorker.runs.quota` yourself, the render refuses one that is too small and names each key. Raise it, or set `runWorker.drainSeconds: 0`,
-  which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
 - **If you raised a time limit of the run worker** (the run time, or a start, seal, init or publish timeout), raise `runWorker.drainSeconds` too, or set it to 0. The
   worker refuses to start with a drain that is shorter than its longest run, and its log names both numbers.
 - **If you raised `SPIRE_RUN_RESULT_ACK_SECONDS`** above 57, raise `runWorker.drainSeconds` too, or set it to 0. At the other defaults it must be 5943 plus your number.
