@@ -9,7 +9,8 @@
 # example. There is no default: an empty value stops Compose. Never give 0.0.0.0 or a public address.
 #
 # THE ADDRESS ALONE PROTECTS NOTHING FROM THE CONTAINERS OF THE RUNS. They run code that a model wrote, and without a
-# firewall rule on each host they reach both ports. Make the two rules of the guide (step 2) before you use this file.
+# firewall rule on each host they reach both ports. Make the two rules of the guide (step 2) before you use this file. The
+# rules work for a Docker service that runs as root only: not for rootless Docker, Podman or SPIRE_RUN_DOCKER_HOST.
 services:
   redpanda:
     # Compose replaces a command as a whole, so this is the one of compose.yml and compose.ghcr.yml with a second listener.

@@ -106,6 +106,11 @@ for interface in %i "$BRIDGE"; do
     same "the guide sets and removes the rule for $interface" "1 1" "$(rules PreUp -I "$interface") $(rules PostDown -D "$interface")"
 done
 
+# The container itself must say OPEN or closed: a word of the shell around it would come also when no container ran.
+same "the check of the guide gets its answer from the container, and has a port that must be open" 1 \
+    "$(tr -d '\r' < "$DEPLOY/README.md" | sed 's/^ *//' | grep -cxF -- \
+        "sudo docker run --rm alpine sh -c 'for port in 34767 34792 34732; do if nc -zw3 10.77.0.1 \$port; then echo \"\$port OPEN\"; else echo \"\$port closed\"; fi; done'" || true)"
+
 # --- The first host, with either stack ---
 PUBLISHED='.services | to_entries[] | .key as $service | .value.ports[]? | "\($service) \(.host_ip // "every address"):\(.published) -> \(.target)"'
 LISTENERS='.services.redpanda.command[] | select(test("^--(advertise-)?kafka-addr="))'

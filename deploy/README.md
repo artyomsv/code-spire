@@ -274,7 +274,8 @@ container still runs as user 1001. Do not set `user: root`; the group is enough.
 that path before the first `:` of the command. A remote daemon (`SPIRE_RUN_DOCKER_HOST`) needs no group.
 
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
-remote or rootless one and drop the socket mount.
+remote or rootless one and drop the socket mount. **Not together with a second Docker host:** the firewall rules of that guide do not work
+there ("A second Docker host", below).
 
 ### Builds that compile Java
 
@@ -707,6 +708,8 @@ A second machine with Docker can run a run worker of its own. The two share the 
 
 **This was not tried with two real hosts yet.** The tests have two hosts on one database, with stand-ins for Docker. What is open: docs/UNVERIFIED.md, "The host of a finished build".
 
+**Only for the normal Docker service of each machine, which runs as root.** Do not use this guide with rootless Docker, with Podman, or with a Docker daemon on another machine (`SPIRE_RUN_DOCKER_HOST`). Its firewall rules do not see the containers there, so the code of a run would reach the broker.
+
 Know this before you begin:
 
 - **The second host gets the main keyset and the owner of the database.** Whoever is root there can read each stored token and key. Use a machine that you trust as much as the first one.
@@ -718,6 +721,17 @@ Know this before you begin:
 
 This guide is for two Linux hosts, `deploy/compose.ghcr.yml` and the published images. Docker Desktop was not tried. In the commands `10.77.0.1` is the first host and `10.77.0.2` the second one. Use your own addresses, IPv4 only.
 If you use `deploy/compose.socket.yml`, add it to each command of the first host, as always.
+
+**Before step 1, look at Docker on both hosts.** Install Docker Engine 28.0 or later with the Compose plugin on the second host now. Then run this on each host:
+
+```bash
+sudo docker info --format '{{.ServerVersion}} {{.SecurityOptions}}'
+sudo docker compose version
+ls -l /var/run/docker.sock
+grep -E '^SPIRE_RUN_DOCKER_(HOST|SOCKET)' deploy/.env   # on the first host only
+```
+
+The version must be 28.0 or later: with an older one the run worker starts, and each run fails. The word `rootless` must not be there. The socket must belong to `root`. The last command must print nothing, or only `/var/run/docker.sock` as the value. With another value the runs of the first host may not be on this Docker, and then the guide is not for you.
 
 **Step 1. Bring the first host to one fixed version.** Every run worker and the orchestrator need the version after v0.6.0, before the second host exists.
 
@@ -796,6 +810,8 @@ of the private network (`ip -br address` shows it), on the second one with `spir
 
 ```ini
 [Unit]
+Wants=network-pre.target
+After=network-pre.target
 Before=docker.service
 
 [Service]
@@ -809,6 +825,9 @@ RequiredBy=docker.service
 ```
 
 Then run `sudo systemctl daemon-reload && sudo systemctl enable --now spire-ports`, and do the check of point 5. Docker does not start when the rule cannot be made. Every machine in that network still reaches the ports, so nobody else may be in it.
+The two lines with `network-pre.target` put the rule after the tools that load saved firewall rules at a start. Without them such a tool can remove it.
+
+When a service on the first host makes the private address (Tailscale, OpenVPN or another VPN), do point 6 too, with the name of that service in place of `wg-quick@wg0.service`. Without it Docker can start before the address is there. Then the broker and the database do not start, and the whole installation is down.
 
 **Step 3. Open the first host to the second one.**
 
@@ -841,18 +860,30 @@ Then run `sudo systemctl daemon-reload && sudo systemctl enable --now spire-port
    for port in 34792 34732 34767; do timeout 3 bash -c "</dev/tcp/10.77.0.1/$port" && echo "$port open"; done
    ```
 
-6. Now look from a container, as a run would. Run this **on both hosts**. It must print `closed` two times on each:
+6. Now look from a container, as a run would. Run this **on both hosts**:
 
    ```bash
-   for port in 34792 34732; do docker run --rm alpine nc -zw3 10.77.0.1 $port && echo "$port OPEN" || echo "$port closed"; done
+   sudo docker run --rm alpine sh -c 'for port in 34767 34792 34732; do if nc -zw3 10.77.0.1 $port; then echo "$port OPEN"; else echo "$port closed"; fi; done'
    ```
 
-   **When it says `OPEN`,** go back at once: run the `up -d` of this step without `-f deploy/compose.shared.yml`. Then repair the rule of that host. `closed` proves something only after point 5 said `open`.
-   Do this again after each change of the firewall. A tool that empties all tables takes the rules away without a word.
+   On each host you must see these three lines:
+
+   ```text
+   34767 OPEN
+   34792 closed
+   34732 closed
+   ```
+
+   - **34767 is there to test the check.** It is the bundled Keycloak, which every container may reach. When it says `closed`, the container reaches nothing, and the other two lines prove nothing. With an identity provider of your own it is `closed` always. Then put a port of the first host in its place that a container of this host can open.
+   - **No line, fewer lines or an error is not a pass.** The container did not run. Repair that, and do the check again.
+   - **When 34792 or 34732 says `OPEN`,** go back at once: run the `up -d` of this step without `-f deploy/compose.shared.yml`. Then repair the rule of that host.
+
+   Do step 2, point 5, and this check again after the first restart of each host, and after each change of the firewall. A tool that empties all tables takes the rules away without a word.
 
 **What these rules do not close:**
 
-- **The two hosts themselves.** Root on either host, a person with a shell on the second one, and a container with the network of the host (`--network host`) reach the broker. No run gets that network.
+- **The two hosts themselves.** Each person with a shell and each program on either host reaches the broker, not only root. So does a container with the network of the host (`--network host`). No run gets that network. Let nobody else use these two machines.
+- **Containers of rootless Docker or of Podman.** Their traffic looks like that of a normal program of the host. Do not run them for people you do not trust.
 - **The run worker, and any other container on its network `spire-worker`.** Never put one there.
 - **Each machine that you add to the private network.**
 - **IPv6.** The ports are on an IPv4 address only, so there is nothing to close. Never give an IPv6 address in `SPIRE_SHARED_ADDRESS`: the rules would not see it.
@@ -860,7 +891,7 @@ Then run `sudo systemctl daemon-reload && sudo systemctl enable --now spire-port
 
 `ufw` is no replacement: Docker writes rules of its own, and they come before those of `ufw`. The private address is no replacement either: it says where the ports are, and not who may come.
 
-**Step 4. Prepare the second host.** It needs Docker Engine 28.0 or later with the Compose plugin, and no copy of this repository. `docker version --format '{{.Server.Version}}'` shows the version. With an older one the run worker starts, and each run fails.
+**Step 4. Prepare the second host.** It needs no copy of this repository. You looked at its Docker before step 1.
 
 1. Make a folder on the second host: `sudo mkdir -p /opt/spire-worker && sudo chown "$USER" /opt/spire-worker`.
 2. On the first host, send the file: `scp deploy/compose.worker.yml <user>@10.77.0.2:/opt/spire-worker/`.
@@ -885,7 +916,8 @@ Then run `sudo systemctl daemon-reload && sudo systemctl enable --now spire-port
    | `SPIRE_TRUSTED_PROXIES` | copy |
    | `SPIRE_RUN_CREDENTIAL_PROXY_MODE`, `SPIRE_RUN_EGRESS_MODE`, `SPIRE_RUN_REGISTRY_*` | copy, when the first host has them |
    | `SPIRE_RUN_BUILD_CONCURRENCY`, `SPIRE_RUN_REVIEW_CONCURRENCY`, `SPIRE_RUN_AGENT_*` | what this machine has room for |
-   | `SPIRE_RUN_HOST_ID` | leave it out. Set a name of its own for a cloned machine and for Podman ("The name of the host", above) |
+   | `SPIRE_RUN_HOST_ID` | leave it out. Set a name of its own for a cloned machine ("The name of the host", above) |
+   | `SPIRE_RUN_DOCKER_HOST`, `SPIRE_RUN_DOCKER_SOCKET` | leave them out: the firewall rules are for the Docker of this host only |
 
    Do not copy the webhook keyset, the password of the gateway or the other client secrets. This host does not need them.
    A setting that a Compose file of your own gives to the first run worker, a company proxy for example, belongs in `compose.socket.yml` here too.
@@ -923,7 +955,7 @@ You must see two rows with two names, each with a partition, and a `seen_at` tha
 - **For a short time, do nothing.** New work goes to the other host. Reviews do that too. A check, a plan step or a retry that needs a build on the disk of the host that is off waits for `SPIRE_FACTORY_HOST_WAIT` (60 minutes).
   Then a check ends as "could not run", a plan step asks you, and a retry starts from the base. A delivery waits without a limit. The item and the bell say why. With an S3 store a build that was uploaded does not wait: the other host reads it from the store.
   One case is an exception: the store gave no answer when the other host asked for that build. Then the build waits for its own host.
-- **What the host had in hand is lost.** A work item's build is reported as failed when its run worker is back, or after two hours by the other one. A review, a `/fix`, a specification or a plan is reported only when a run worker starts on that host again.
+- **What the host had in hand is lost.** A work item's build is reported as failed when its run worker is back, or after two hours by the other one. A review, a reply, a `/fix`, a specification or a plan is reported only when a run worker starts on that host again.
 - **When the first host is off, everything stops.** It has the database and the broker.
 
 **A host that will never come back.** Its builds on disk are lost. The rows still name it, so deliveries wait for it, and the files of its builds in a store are never deleted. These statements repair that.
@@ -961,23 +993,33 @@ You must see two rows with two names, each with a partition, and a `seen_at` tha
    ```
 
 6. Look at your work items. A build in the store goes on by itself. For a lost build, a plan step asks you, and a retry starts from the base. A delivery of a lost build ends soon with `publication_permit_expired`, and its item stops: start that ticket again.
-7. Look for runs that nobody will end. A review, a `/fix`, a specification, a plan or a run started by hand is on this list, and also what the other host does now:
+7. Look for runs that nobody will end. This list has only runs that a run worker took, and that worker is gone: it was on the lost host, or it gave no sign for ten minutes:
 
    ```sql
-   SELECT run_id, kind, status, review_id, work_item_id, started_at FROM orchestrator.factory_run
-     WHERE status IN ('queued','running') ORDER BY started_at;
+   SELECT r.run_id, r.kind, r.status, r.review_id, r.work_item_id, r.started_at FROM orchestrator.factory_run r
+     WHERE r.status IN ('queued','running')
+       AND EXISTS (SELECT 1 FROM runworker.run_claim c WHERE c.run_id=r.run_id AND c.slot='execute')
+       AND (EXISTS (SELECT 1 FROM orchestrator.run_worker_hold h JOIN orchestrator.run_worker w USING (worker_id)
+                      WHERE h.hold_id=r.run_id AND h.is_held AND w.host='<lost>')
+         OR EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=r.run_id AND l.heartbeat_at < now() - interval '10 minutes'))
+     ORDER BY r.started_at;
    ```
 
-   Take only those that started before the host went away, and that the log of the other run worker does not name:
+   **Leave each run that is not on the list.** The other host has it, or starts it when it has room. A run on the list is never started again. By its kind:
 
    - `REVIEW`, `RECONCILE`: press Stop on the review, and then Re-run.
+   - `FOLLOWUP`: the answer to a reply on a pull request. It never comes, so write the reply again. Then end the run with the `UPDATE` below. The review can say that the bot is answering until its next round.
    - `SPEC`, `PLAN`: the item waits for ever. Open a new ticket for the work and close the old one.
+   - `BUILD` with a `work_item_id`: do nothing. The other run worker reports it after the two hours of point 2.
    - `FIX`, or a `BUILD` with no `work_item_id`: it can have pushed before the end, so look at the branch first. Then end it. Until you do, a `/fix` also blocks the automatic fixes of its pull request:
 
      ```sql
      UPDATE orchestrator.factory_run SET status='failed',failure_cause='SANDBOX_LOST',failure_detail='The host is gone',ended_at=now()
-       WHERE run_id='<run>' AND status IN ('queued','running');
+       WHERE run_id='<run>' AND status IN ('queued','running')
+         AND EXISTS (SELECT 1 FROM runworker.run_claim c WHERE c.run_id=factory_run.run_id AND c.slot='execute');
      ```
+
+     It must say `UPDATE 1`. `UPDATE 0` means that the run has ended, or that no run worker took it yet.
 
 These statements were read from the code and never run on a real loss.
 
@@ -990,7 +1032,7 @@ These statements were read from the code and never run on a real loss.
 4. When no row is left, stop it: `docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory down`. The build of a stopped item stays for 7 days (`SPIRE_RUN_HELD_RETENTION`).
    If you do not want to wait, stop the host now and run the statements of "A host that will never come back".
 5. On the first host, drain the run worker, and then run `up -d` **without** `-f deploy/compose.shared.yml`. In `ps` the two ports must be gone. Remove `SPIRE_SHARED_ADDRESS` from `deploy/.env`. The partitions stay, and one run worker reads them all.
-6. **After** the two ports are gone, take the network and the rules away, on both hosts: `sudo systemctl disable --now wg-quick@wg0`, or `sudo systemctl disable --now spire-ports` for a network of your own. Take the two lines of step 2, point 6, out again with `sudo systemctl edit docker`.
+6. **After** the two ports are gone, take the network and the rules away, on both hosts: `sudo systemctl disable --now wg-quick@wg0`, or `sudo systemctl disable --now spire-ports` for a network of your own. On the first host, take the two lines of step 2, point 6, out again with `sudo systemctl edit docker`, also when they name another service.
 7. Delete `/opt/spire-worker/.env`: it has the keyset. If somebody else can have read it, change the password of the database and the keys that you stored.
 
 #### A broker, a database or an identity provider of your own

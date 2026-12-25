@@ -44,7 +44,7 @@ services:
       # At least the number of run workers, and the same number on both hosts.
       SPIRE_RUN_TOPIC_PARTITIONS: ${SPIRE_RUN_TOPIC_PARTITIONS:?the same number as on the first host}
       SPIRE_RUN_BUILD_LANE: ${SPIRE_RUN_BUILD_LANE:-on}
-      # Empty: the id of this Docker daemon. Never the name of the first host. A cloned machine and Podman need a name here.
+      # Empty: the id of this Docker daemon. Never the name of the first host. A cloned machine needs a name here.
       SPIRE_RUN_HOST_ID: ${SPIRE_RUN_HOST_ID:-}
       SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
       SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}
@@ -58,6 +58,7 @@ services:
       SPIRE_RUN_REGISTRY_HOST: ${SPIRE_RUN_REGISTRY_HOST:-}
       SPIRE_RUN_REGISTRY_USERNAME: ${SPIRE_RUN_REGISTRY_USERNAME:-}
       SPIRE_RUN_REGISTRY_SECRET: ${SPIRE_RUN_REGISTRY_SECRET:-}
+      # Leave it empty. The firewall rules of the guide do not see the containers of rootless Docker, of Podman or of another machine.
       DOCKER_HOST: ${SPIRE_RUN_DOCKER_HOST:-unix:///var/run/docker.sock}
     volumes:
       # It also needs the socket's group: deploy/README.md, "Give the container the socket's group".
