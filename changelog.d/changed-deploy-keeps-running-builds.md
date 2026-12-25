@@ -8,4 +8,6 @@ refs: artyomsv/code-spire#678
 - If you raised a time limit of the run worker, raise `runWorker.drainSeconds` too. The run worker refuses to start when it is shorter than its longest run.
 - The run worker now gets 90 seconds to stop, not 60, on Docker and on Kubernetes. If you use a Compose file of your own, set `stop_grace_period: 90s` for it. If you raised
   `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`, it must now be below 405 seconds at the other defaults, or the run worker refuses to start.
+- If you lowered `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` to 495 or less, raise it to 496 or more, or lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`. The run worker refuses to start
+  with it at the other defaults. The least was 466.
 - The update to this version does not do it yet, because the pod that it replaces was made by the older chart. Update when no build runs.

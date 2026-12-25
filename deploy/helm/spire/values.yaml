@@ -288,8 +288,9 @@ runWorker:
     # not checked. Nor are requests.cpu and requests.memory when that value of runs.requests is in another form, or
     # requests.storage when runs.disk.size is. A pod the quota has no room for fails its start with 403, named in the
     # run worker's log.
-    # The chart knows only the new values. So to lower the slots, runs.limits, runs.requests or drainSeconds together with the
-    # quota, deploy two times: first the smaller values with the old quota, then, when the old pod is gone, the smaller quota.
+    # The chart knows only the new values. So to lower the slots, runs.limits, runs.requests, runs.disk.size or
+    # drainSeconds, or to set buildLane: "off", together with a smaller quota, deploy two times: first those values with the
+    # old quota, then, when the old pod is gone, the smaller quota. Builds that wait or failed keep their claims at the old size.
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=41'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:

@@ -10,4 +10,4 @@ refs: artyomsv/code-spire#678
   have 2,000 characters at most.
 - A `/fix` that did not start for 30 minutes is cancelled when an automatic fix takes its place. A cancelled `/fix` counts for its two limits, unless
   the run worker says that it never began.
-- This is for Docker. On Kubernetes, update the run worker when no build runs. The update to this version cannot use it yet, because the older run worker does not have the command.
+- On Docker you call it by hand. On Kubernetes a deploy asks for it by itself. The update to this version cannot use it yet, because the older run worker does not have the command.

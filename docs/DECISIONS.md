@@ -450,8 +450,9 @@ refuses to start with less, because a drain that is too short looks as if it wor
 twice, and the pods of the new worker's self-check. A missing value is no drain, because `helm upgrade --reuse-values` brings a quota that has no room for two.
 The kubelet renews no token in a pod that is ending, so the pod has a projected token that lives six times as long as its whole ending.
 A restart by a probe has 90 seconds of its own: it must not wait as long as a deploy. The hook runs there too, and Kubernetes does not tell it why. A worker whose own liveness is down does not drain.
-One that is live again by then does, and can use the whole time, so its runs are cut and reported about 10 minutes later. Rejected: a right to read its own pod (a new Role in the release namespace, for a rare case), and to
-guess from the times of the last probes (a wrong guess would cut every build of a real deploy).
+One that is live again by then does, and can use the whole time, so its runs are cut. The cost: those runs are reported about 10 minutes later, and each result that only the worker's memory holds (a `/fix`, a manual
+run, a draft or a review) is lost. Rejected: a right to read its own pod (a new Role in the release namespace, for a rare case); to guess from the times of the last probes (a wrong guess would cut every
+build of a real deploy); and an `exec` probe that counts its own failures in a file which the hook reads. That one can tell the two apart, but it replaces the probe that decides whether running builds die, for a rare case.
 A stop has 90 seconds everywhere: after a drain, at a restart by a probe, and on Docker. It had 60. Measured on 2026-12-25 with the broker away: 36 seconds, and 75 with a read-only run at work. A Kafka producer
 has 2 seconds for its close (twice that at most), and only the one for the results of runs has 10. Sign-ins and reviews share one deadline. The builds are interrupted after 52.5 seconds at the latest (55.5
 when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can
@@ -549,7 +550,7 @@ slots in the orchestrator's own settings, because it would drift from the worker
 a `/fix` and a check each take one slot, whatever their kind. The lane is unordered: each run has one execute command, and
 a check is sent after the result of its build, so no two commands need an order. The two lanes never share a slot, and
 control stays on the default executor, so it waits for neither. **A stop.** The library interrupts the threads of a named pool after `shutdown-timeout`
-(5000 ms here; its default of 60 s is the whole stop grace). An interrupted wait looks like a run that failed, so a build,
+(5000 ms here; its default of 60 s was the whole stop grace then). An interrupted wait looks like a run that failed, so a build,
 a `/fix` or a check that a stop interrupts is left as a killed process would leave it (`WorkerStopped`): no result, no
 removal, no change of a row or a lease. The next worker reports it, as before. A `/fix` whose result is decided is not
 left: its unit is removed next and nothing else names the run, so the stop waits for its report, as for a review's. Rejected: a stop that lets running builds

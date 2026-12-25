@@ -59,7 +59,9 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
 - **The token's life.** The API server of kind gave the 34200 seconds that the chart asked for then (34380 now). No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
   that gives tokens a shorter life than the chart asks for was not tried.
 - **A restart by a probe in a drain-enabled pod.** Each probe has 90 seconds of its own for the whole ending, and the hook runs in that time too. That
-  comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds, because the worker cannot tell such a restart from a deploy (docs/DECISIONS.md, ADR-050).
+  comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds, because the worker does not tell such a restart from a deploy.
+  Its runs are then cut and reported about 10 minutes later, and results that only its memory holds are lost. A probe that counts its own failures could tell the two apart; it was
+  not chosen (docs/DECISIONS.md, ADR-050).
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
 - **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record
@@ -1353,12 +1355,13 @@ API, a missing image, a push during a review and three reviews at once.
   the report fails, the unit and its lease stay, and the watchdog reports the run later.
 - **A review still being created when the worker stops, with the broker away, is lost.** Its unit is removed and its report
   is not taken, so nothing names the run. Without a stop, a refused result is kept and sent again every 5 seconds (artyomsv/code-spire#678).
-- **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) is proven against fakes only
+- **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) was first proven against fakes
   (ShutdownBudgetTest, RunWorkerStopGraceTest). The whole stop now ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (45 s): it
   sends every report before it waits for any, and each wait, the wait for a run's own report too, gets only the time
   left. Before, with the broker away, N open runs took N times 30 s plus 20 s. Both Compose files now give the run
-  worker `stop_grace_period: 60s` (Docker's default was 10 s), as the chart does. The units' stops are not bounded: each
-  is one call to the runtime. No live stop has run with the broker away.
+  worker `stop_grace_period: 90s` (Docker's default is 10 s), as the chart does. The units' stops are not bounded: each
+  is one call to the runtime. Stops with the broker away ran live on
+  Kubernetes on 2026-12-25 (docs/factory/DRAIN-ACCEPTANCE.md), before the stop got 90 s. None ran under Compose.
 - **A second run worker.** A worker that cannot write its heartbeat for 600 s would have its running reviews stopped by the
   other one's sweep. Now (branch `fix/run-worker-heartbeat-liveness`, artyomsv/code-spire#555) a worker that has not
   written its heartbeat for `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` (5 min) is not live: Kubernetes restarts it on its

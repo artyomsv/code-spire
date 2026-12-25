@@ -5070,6 +5070,8 @@ From this version on, each deploy on Kubernetes lets the old run worker finish: 
 
 - **A stop of the run worker has 90 seconds now, not 60,** on Docker and on Kubernetes. If you use a Compose file of your own, set `stop_grace_period: 90s`.
 - **If you raised `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`** to 405 seconds or more, lower it. The run worker refuses to start with it at the other defaults (the limit was 435).
+- **If you lowered `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`** to 495 or less, raise it to 496 or more, or lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`. The run worker refuses to
+  start with it at the other defaults (the least was 466).
 
 - **This update itself does not wait.** The pod that it replaces was made by the older chart, which asks for no drain. So update when nothing runs. When the older worker has
   `spire-drain` (every release after v0.5.0), you can also call it by hand in the old pod before the update. Nobody tried that on Kubernetes.

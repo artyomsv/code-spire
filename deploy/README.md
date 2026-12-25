@@ -551,8 +551,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
   specification, plan, build or check starts before that. Its branch may be pushed, without a pull request.
   A result that the broker refuses each time, for example because it is too large, does the same for its own run. It holds no other result back.
 - **To lower the quota together with the slots, do it in two deploys.** The chart sees only the new values, and the old worker still has pods for its old ones. A quota that is lowered
-  too early refuses the pods that its runs still need, and the self-check of the new worker. So first deploy the smaller `reviewConcurrency`, `buildConcurrency`, `runs.limits` or `runs.requests` with the old
-  quota written in your values. When the old pod is gone, deploy the smaller quota. The same holds for a smaller quota with `runWorker.drainSeconds: 0`.
+  too early refuses the pods that its runs still need, and the self-check of the new worker. So first deploy the smaller `reviewConcurrency`, `buildConcurrency`, `runs.limits`, `runs.requests` or `runs.disk.size`, or `buildLane: "off"`, with the old
+  quota written in your values. When the old pod is gone, deploy the smaller quota. Builds that wait for a decision, and builds that failed or were stopped, keep their claims, at the old size. So before you lower
+  `persistentvolumeclaims` or `requests.storage`, look at what is in use: `kubectl -n <run namespace> describe resourcequota`. The same holds for a smaller quota with `runWorker.drainSeconds: 0`.
 - **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
   older chart nothing drains.
@@ -565,6 +566,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **A restart by a liveness or startup probe has 90 seconds in all.** When the worker's own liveness is down, or the worker does not answer the hook, it does
   not drain and the stop gets that time (about 10 seconds less when it did not answer). When the probe failed only because answers were slow, the worker
   drains inside those 90 seconds. A run that needs longer is cut about 2 seconds after them, and another check of the leases reports it about 10 minutes later.
+  A result that only the worker's memory holds then (a `/fix`, a run that you started by hand, a specification, a plan or a review) is lost.
 
 **After the message broker was away, restart the orchestrator and the run worker.** This is a known fault and the drain does not cause it
 (artyomsv/code-spire#749). In the live test, after each of three broker restarts, one or more channels of the orchestrator or the run worker read nothing more, and
