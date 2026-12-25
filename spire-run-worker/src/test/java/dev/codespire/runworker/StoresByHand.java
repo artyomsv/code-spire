@@ -27,6 +27,7 @@ final class StoresByHand {
         this.users = users;
         users.dataSource = tables.source();
         users.runtime = arm;
+        elsewhere.runtime = arm;
         leases.dataSource = tables.source();
         leases.liveness = HeartbeatLivenessTest.unstarted();
         leases.checks = new CheckHeartbeat();

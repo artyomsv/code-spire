@@ -505,7 +505,9 @@ public class RunResource {
     @Path("/{runId:.+}/cancel")
     @Consumes(MediaType.APPLICATION_JSON)
     public Response cancel(@PathParam("runId") String runId, Map<String, Object> body) {
-        requireLive(runId, "cancelled");
+        if (!cancels.isSentAgain(runId)) {
+            requireLive(runId, "cancelled");
+        }
         String reason = text(body, "reason", "an operator cancelled this run");
         if (reason.length() > RunCancels.MAX_REASON_CHARS) {
             throw badRequest("the reason has " + reason.length() + " characters; the most is " + RunCancels.MAX_REASON_CHARS);

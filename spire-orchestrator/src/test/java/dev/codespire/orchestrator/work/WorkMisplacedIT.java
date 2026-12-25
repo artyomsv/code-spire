@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -60,7 +61,7 @@ class WorkMisplacedIT extends WorkStepsFixture {
     }
 
     private static RunWorkHeldElsewhere answerTo(RunCommand.VerifyWork check, String place) {
-        return new RunWorkHeldElsewhere(check.runId(), check.attemptId(), check.runId(), place);
+        return new RunWorkHeldElsewhere(check.runId(), check.attemptId(), check.runId(), place, check.expiresAt());
     }
 
     /** The second step is sent. It starts from the first one, which is on the disk of host A. */
@@ -82,15 +83,15 @@ class WorkMisplacedIT extends WorkStepsFixture {
     }
 
     private static RunWorkHeldElsewhere answerTo(RunCommand.ExecuteWorkRun step) {
-        return new RunWorkHeldElsewhere(step.runId(), attemptOf(step), step.execution().startFromRunId(), HOST_A);
+        return new RunWorkHeldElsewhere(step.runId(), attemptOf(step), step.execution().startFromRunId(), HOST_A, null);
     }
 
     @Test
     void aCheckWaitsAgainWithItsOldAge() throws Exception {
         RunCommand.VerifyWork check = sentCheck(331);
         UUID attempt = check.attemptId();
-        executeWith("UPDATE work_verify_effect SET created_at=now()-interval '1 hour',sent_at=now()-interval '1 hour',"
-                + "expires_at=now()-interval '1 minute' WHERE attempt_id=?", attempt);
+        executeWith("UPDATE work_verify_effect SET created_at=now()-interval '1 hour',sent_at=now()-interval '1 hour'"
+                + " WHERE attempt_id=?", attempt);
         String made = effect(CHECK, "created_at", attempt);
         int sent = verifies.size();
 
@@ -168,6 +169,67 @@ class WorkMisplacedIT extends WorkStepsFixture {
         assertEquals(sent, heldCommands.size());
     }
 
+    /** A check says nothing when it starts, so a late copy finds it as it found the first send. */
+    @Test
+    void aSecondMessageDoesNotTouchARunningCheck() throws Exception {
+        RunCommand.VerifyWork check = sentCheck(340);
+        UUID attempt = check.attemptId();
+        assertNotNull(check.expiresAt());
+        saga.on(answerTo(check, HOST_A));
+        verifier.drain();
+        String end = effect(CHECK, "expires_at", attempt);
+        int sent = verifies.size();
+
+        saga.on(answerTo(check, HOST_A));
+
+        assertEquals("sent", effect(CHECK, "state", attempt));
+        assertEquals(end, effect(CHECK, "expires_at", attempt));
+        verifier.drain();
+        assertEquals(sent, verifies.size());
+    }
+
+    /** An older orchestrator sent the command without an end. */
+    @Test
+    void anAnswerWithoutAnEndIsTaken() throws Exception {
+        RunCommand.VerifyWork check = sentCheck(341);
+
+        saga.on(new RunWorkHeldElsewhere(check.runId(), check.attemptId(), check.runId(), HOST_A, null));
+
+        assertEquals("pending", effect(CHECK, "state", check.attemptId()));
+    }
+
+    /** It waited three hours for its host, and then failed at once. */
+    @Test
+    void theWaitIsNoTimeThatTheItemWorked() throws Exception {
+        RunCommand.ExecuteWorkRun step = sentStep(342);
+        String item = step.work().workItemId();
+        executeWith("UPDATE factory_run SET started_at=now()-interval '3 hours' WHERE run_id=?", step.runId());
+        saga.on(answerTo(step));
+
+        dispatcher.drain();
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND started_at>now()-interval '10 minutes'",
+                step.runId()));
+        saga.on(runFailed(last(), "WORKER_FAILED"));
+
+        assertEquals("verify", store.load(item).phase(), "guards the guard: the failed step is counted");
+        long worked = store.load(item).progress().wallSeconds();
+        assertTrue(worked < 3600, "the item worked " + worked + " seconds");
+    }
+
+    /** It is sent again under the same id, so a person must be able to stop it. There is no agent to steer. */
+    @Test
+    void aBuildThatWaitsToBeSentAgainCanBeCancelled() throws Exception {
+        RunCommand.ExecuteWorkRun step = sentStep(343);
+        saga.on(answerTo(step));
+
+        given().contentType("application/json").body("{\"instruction\":\"TEST\"}")
+                .when().post("/api/runs/" + step.runId() + "/steer").then().statusCode(409);
+        given().contentType("application/json").body("{\"reason\":\"TEST-cancel\"}")
+                .when().post("/api/runs/" + step.runId() + "/cancel").then().statusCode(202);
+
+        assertEquals(1, count("SELECT count(*) FROM run_cancel WHERE run_id=?", step.runId()));
+    }
+
     /** A person took the item over while the check was on its way. */
     @Test
     void aStoppedItemIsNotSentAgain() throws Exception {
@@ -201,7 +263,7 @@ class WorkMisplacedIT extends WorkStepsFixture {
         String status = run("status", build.runId());
         String state = effect(BUILD, "state", attemptOf(build));
 
-        saga.on(new RunWorkHeldElsewhere(build.runId(), UUID.randomUUID(), build.runId(), HOST_A));
+        saga.on(new RunWorkHeldElsewhere(build.runId(), UUID.randomUUID(), build.runId(), HOST_A, null));
 
         assertEquals(HOST_A, run("held_host", build.runId()));
         assertEquals(status, run("status", build.runId()));

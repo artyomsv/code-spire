@@ -20,8 +20,10 @@ abstract class HeldElsewhereCase extends TwoHostsCase {
     }
 
     static RunResult answerTo(RunCommand command, RunCommand.ExecuteWorkRun build, String place) {
-        return new RunWorkHeldElsewhere(command.runId(), command instanceof RunCommand.VerifyWork check ? check.attemptId()
-                : ((RunCommand.ExecuteWorkRun) command).work().buildAttemptId(), build.runId(), place);
+        return command instanceof RunCommand.VerifyWork check
+                ? new RunWorkHeldElsewhere(check.runId(), check.attemptId(), build.runId(), place, check.expiresAt())
+                : new RunWorkHeldElsewhere(command.runId(), ((RunCommand.ExecuteWorkRun) command).work().buildAttemptId(),
+                        build.runId(), place, null);
     }
 
     static String slotOf(RunCommand command) {

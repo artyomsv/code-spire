@@ -9,6 +9,7 @@ import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -64,13 +65,20 @@ public class WorkMisplaced {
         }
     }
 
-    /** Its end and its slot begin again when it is sent again. The time that it was made stays, so it keeps its turn. */
+    /**
+     * Its end and its slot begin again when it is sent again. The time that it was made stays, so it keeps its turn. A check says
+     * nothing when it starts, so only its end tells a check that runs now from the send that this answers.
+     */
     private static boolean isCheckBack(Connection c, RunWorkHeldElsewhere given) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state = 'pending', reason = NULL,"
                 + " sent_at = NULL, sent_limit_seconds = NULL, expires_at = NULL, dispatched_to = NULL, dispatched_partition = NULL"
-                + " WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain')")) {
+                + " WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain')"
+                + " AND (CAST(? AS timestamptz) IS NULL OR expires_at = CAST(? AS timestamptz))")) {
+            Timestamp end = given.expiresAt() == null ? null : Timestamp.from(given.expiresAt());
             ps.setObject(1, given.attemptId());
             ps.setString(2, given.runId());
+            ps.setTimestamp(3, end);
+            ps.setTimestamp(4, end);
             return ps.executeUpdate() == 1;
         }
     }

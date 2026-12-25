@@ -5173,7 +5173,7 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
 - **V13 of the run worker only adds** two columns (`work_verify.ran_on`, `work_run.published_on`) and the table `work_guest`: which host ran a check, which one had the last permit, and which ones may have containers of a build that a build store has.
   A row without a host is handled as before.
 - **V184 of the orchestrator only adds** three columns (`run_worker.host`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
-  The orchestrator and the run workers can be updated in any order: a worker that does not name its host gets work as before.
+  Roll the orchestrator first (above). A worker that does not name its host gets work as before.
 - **An older orchestrator** ignores the columns and sends this work to any host. Do not have a second host when you go back.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. Its builds get their name from the host that has them, at the next cleanup (each 10 minutes).
 - **When you change the name of a host,** run all six statements that the log gives (deploy/README.md, "The name of the host").

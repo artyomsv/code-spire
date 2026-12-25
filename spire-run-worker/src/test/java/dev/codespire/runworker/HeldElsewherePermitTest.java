@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class HeldElsewherePermitTest extends HeldElsewhereCase {
 
     private static RunWorkHeldElsewhere placeOf(RunCommand.PublishWorkRun permit) {
-        return new RunWorkHeldElsewhere(permit.runId(), permit.permit().deliveryAttemptId(), permit.runId(), HOST_A);
+        return new RunWorkHeldElsewhere(permit.runId(), permit.permit().deliveryAttemptId(), permit.runId(), HOST_A, null);
     }
 
     private static RunWorkStoreUnavailable declineOf(RunCommand.PublishWorkRun permit) {
@@ -74,6 +74,19 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
 
         assertEquals(List.of(), declinesOf(build.runId()));
         assertEquals("ready", rowOf(build).state());
+    }
+
+    /** The stop cut the question to the store. The other hosts may read the build, so its place must not get smaller. */
+    @Test
+    void aStopDuringTheQuestionToTheStoreNamesNoPlace() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        storeOf(b).whenAsked = b.worker.builds.registry::stop;
+
+        b.worker.builds.publish(permitOf(build));
+
+        assertEquals(List.of(), givenBackBy(b));
+        assertEquals(List.of(RunWorkStoreUnavailable.PUBLISHER_NOT_READY), declinesOf(build.runId()));
     }
 
     /** The store has it again, or host A dropped its disk: then host B can publish it. */

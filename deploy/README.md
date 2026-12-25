@@ -786,9 +786,9 @@ paid for. A build that passes is pushed and gets its pull request. After a faile
 | Kubernetes only | `"on"` (default) | specifications, plans, builds and `/fix` on Kubernetes |
 | Kubernetes and Docker | `"off"` on the Kubernetes one | specifications, plans, builds and `/fix` on Docker; reviews on either |
 
-Left `"on"`, the two share the build lane: a build is kept where it ran, so a later step or a retry that the other arm
-takes cannot read the build before it (a step fails `CHECKPOINT_MISSING`, a retry starts from the base), and a check
-that the other arm takes is answered `checkpoint_missing` and does not run. With `"off"` and no Docker worker, a build waits in the queue and nothing
+Left `"on"`, the two share the build lane: a build is kept where it ran. An arm that gets a later step, a retry or a check
+of a build of the other arm starts nothing and gives it back. It is then sent to the arm that has the build, and waits
+while that arm is full or away. With `"off"` and no Docker worker, a build waits in the queue and nothing
 refuses it. Quote the value: a bare `off` is YAML's `false`, and the render fails. Both workers also need their agent
 images from a registry: the Kubernetes one reads image labels there, and would report one that only the Docker host has
 as missing.

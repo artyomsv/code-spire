@@ -118,14 +118,16 @@ a message without a cause the orchestrator asks the store before it sends anothe
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was
 claimed, the report goes out as soon as the row says so. The publisher's pod and the mark of the permit are removed after it. A next permit that comes
 before that is done waits up to 30 s, and is then declined in the same way.
-`RunWorkHeldElsewhere(runId, attemptId, heldRunId, place)` on `cs.run-results` is no outcome either (artyomsv/code-spire#680). A run worker got work that needs the finished
+`RunWorkHeldElsewhere(runId, attemptId, heldRunId, place, expiresAt)` on `cs.run-results` is no outcome either (artyomsv/code-spire#680). A run worker got work that needs the finished
 build `heldRunId`, and only another host can read that build. `place` says which (`HostPlace`). The work is a check (`runId` is the build, `attemptId` the check) or a build that starts from
 `heldRunId`. The worker claimed nothing, started nothing and never listed the work in its status. It acknowledges the command only after the broker has this answer; when it drains or stops first, the
 command stays for the next worker. A command that was claimed before is never given back. Another arm, another run namespace and another Docker host without the build in a build store give it back. So does a
 Docker host when the disk of the build is still on the other host and the store does not say that it has the whole object. After that disk was dropped, a missing object is a lost build. The orchestrator writes `place` on the run of
 `heldRunId`, unless no host can have that name, and puts the work back in the line with its old age: the check is `pending` again, and so is the build, with the same run id. A message that finds the run at work or
 ended changes only the place. A permit goes to every run worker, so there the message says only where the build is. The worker sends it once for each build, and then the permit back with the cause `held_elsewhere`; later permits of
-that build it leaves to the host that has it. An orchestrator that does not know this message drops it.
+that build it leaves to the host that has it. A host that got a new name gives nothing back that its own runtime still has. A worker that stops while it asks the store sends no place. A step that a person cancelled is not given
+back: the worker that has it answers `CANCELLED`. `expiresAt` is the end that the command of a check had, null for all else. The orchestrator puts a check back only when it still has that end, so a second copy of the message
+does not touch a check that was sent again. While a build waits to be sent again, `POST /api/runs/{runId}/cancel` takes its cancel (202), and `steer` answers 409. An orchestrator that does not know this message drops it.
 
 **Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
 to prove a bundle with and only the other one has the link:

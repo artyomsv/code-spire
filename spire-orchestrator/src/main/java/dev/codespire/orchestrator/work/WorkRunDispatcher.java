@@ -135,10 +135,13 @@ public class WorkRunDispatcher {
         if(refusal==null && !transport.available())refusal="publication_hold_unavailable";
         return refusal;
     }
-    /** In the claim's transaction: ties the run to its item, and the next claim counts it for the worker that reads this partition. */
+    /**
+     * In the claim's transaction: ties the run to its item, and the next claim counts it for the worker that reads this partition.
+     * The run starts now, also one that is sent again: how long it waited is no time that the item worked.
+     */
     private static void reserve(Connection c,Reservation reservation) throws SQLException {
         WorkRunAssembly.Prepared prepared=reservation.prepared();
-        try(PreparedStatement ps=c.prepareStatement("UPDATE factory_run SET work_item_id=?,work_phase_attempt_id=?,asked_store_id=?,held_why=?,dispatched_to=?,dispatched_partition=?"
+        try(PreparedStatement ps=c.prepareStatement("UPDATE factory_run SET started_at=now(),work_item_id=?,work_phase_attempt_id=?,asked_store_id=?,held_why=?,dispatched_to=?,dispatched_partition=?"
                 + " WHERE run_id=? AND (work_item_id IS NULL OR (work_item_id=? AND work_phase_attempt_id=?))")) {
             ps.setString(1,reservation.itemId());ps.setObject(2,reservation.attempt());
             ps.setObject(3,prepared.store()==null?null:prepared.store().id(),Types.OTHER);ps.setString(4,prepared.store()==null?null:prepared.store().why());

@@ -10,6 +10,7 @@ import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntPredicate;
@@ -23,7 +24,7 @@ class HeldElsewhereTest extends HeldElsewhereCase {
     @Test
     void aCheckGoesBackAndRunsOnTheRightHost() throws SQLException {
         RunCommand.ExecuteWorkRun build = fixture.waiting();
-        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(build);
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(build).endingAt(Instant.now().plusSeconds(600));
 
         assertGivenBack(check, build, HOST_A);
         assertDoneOnA(check);
@@ -146,6 +147,19 @@ class HeldElsewhereTest extends HeldElsewhereCase {
         }
     }
 
+    /** It would wait in the line for host A, only to be answered there. */
+    @Test
+    void aCancelledStepIsAnsweredByAnyHost() throws SQLException {
+        RunCommand.ExecuteWorkRun step = stepAfter(fixture.waiting());
+        assertTrue(claims.claim(step.runId(), RunDispatcher.CANCEL_SLOT));
+
+        assertTrue(b.gets(step).acked);
+
+        assertEquals("CANCELLED", failureOf(step).cause());
+        assertEquals(List.of(), givenBackBy(b));
+        assertEquals(List.of(), b.arm.events);
+    }
+
     /** The answers of the broker, by the number of the try; what was acknowledged is looked at in each one. */
     private RunDispatcherTest.Delivery whileTheBrokerSays(IntPredicate isTaken, List<Boolean> ackedBefore) {
         RunDispatcherTest.Delivery delivery = new RunDispatcherTest.Delivery(new ArrayList<>());
@@ -185,6 +199,35 @@ class HeldElsewhereTest extends HeldElsewhereCase {
         assertFalse(delivery.acked);
         assertNull(delivery.nacked);
         assertTrue(b.dispatcher.hand.isEmpty());
+    }
+
+    @Test
+    void aStopLeavesTheCommandToTheNextWorker() {
+        List<Boolean> ackedBefore = new ArrayList<>();
+
+        RunDispatcherTest.Delivery delivery = whileTheBrokerSays(attempt -> {
+            b.worker.builds.registry.stop();
+            return attempt > 1;
+        }, ackedBefore);
+
+        assertEquals(List.of(false), ackedBefore);
+        assertFalse(delivery.acked);
+        assertNull(delivery.nacked);
+    }
+
+    /** The stop cut the question to the store, so the answer would name too few hosts. */
+    @Test
+    void aStopDuringTheQuestionToTheStoreNamesNoPlace() throws SQLException {
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(stored());
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        storeOf(b).whenAsked = b.worker.builds.registry::stop;
+
+        RunDispatcherTest.Delivery delivery = b.gets(check);
+
+        assertEquals(List.of(), b.worker.reported);
+        assertFalse(delivery.acked);
+        assertNull(delivery.nacked);
+        assertFalse(claims.taken(check.runId(), slotOf(check)));
     }
 
     @Test

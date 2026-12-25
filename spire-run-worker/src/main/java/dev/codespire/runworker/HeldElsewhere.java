@@ -5,6 +5,8 @@ import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.HostPlace;
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.runtime.RunRuntime;
+import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -12,6 +14,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -35,6 +38,9 @@ public class HeldElsewhere {
     RunHost host;
 
     @Inject
+    RunRuntime runtime;
+
+    @Inject
     RunClaimStore claims;
 
     @Inject
@@ -55,8 +61,11 @@ public class HeldElsewhere {
     /** Between two tries to tell the orchestrator. Not final: a test does not wait. */
     Duration pause = Duration.ofSeconds(5);
 
-    /** @param store that has the needed build, as the command brought it; null when it named none */
-    private record Need(String runId, UUID attemptId, String heldRunId, SealedBuildStore store) {
+    /**
+     * @param store     that has the needed build, as the command brought it; null when it named none
+     * @param expiresAt as {@link RunWorkHeldElsewhere#expiresAt}
+     */
+    private record Need(String runId, UUID attemptId, String heldRunId, SealedBuildStore store, Instant expiresAt) {
     }
 
     /** @param host null in the row of an older worker */
@@ -76,6 +85,9 @@ public class HeldElsewhere {
         Optional<RunWorkHeldElsewhere> answer = of(command);
         if (answer.isEmpty()) {
             return false;
+        }
+        if (registry.isStopping()) {
+            return true; // The stop may have cut the question to the store, and the answer would then name too few hosts.
         }
         LOG.infof("run %s: it needs the build %s, which is on %s and not on %s; it is given back and nothing is started",
                 command.runId(), answer.orElseThrow().heldRunId(), answer.orElseThrow().place(), host.id());
@@ -100,18 +112,21 @@ public class HeldElsewhere {
     Optional<RunWorkHeldElsewhere> of(RunCommand command) {
         if (command instanceof RunCommand.ExecuteWorkRun build && build.execution().startFromRunId() != null) {
             return unlessClaimed(RunDispatcher.EXECUTE_SLOT, new Need(build.runId(), build.work().buildAttemptId(),
-                    build.execution().startFromRunId(), build.startStore()));
+                    build.execution().startFromRunId(), build.startStore(), null));
         }
         if (command instanceof RunCommand.VerifyWork check && !check.commands().isEmpty()) {
             return unlessClaimed(WorkVerifyStore.slot(check.attemptId()),
-                    new Need(check.runId(), check.attemptId(), check.runId(), check.store()));
+                    new Need(check.runId(), check.attemptId(), check.runId(), check.store(), check.expiresAt()));
         }
         return Optional.empty();
     }
 
-    /** A command that comes a second time while its work runs must not go back in the line. */
+    /**
+     * A command that comes a second time while its work runs must not go back in the line. Nor must a cancelled one, which would
+     * wait there for a slot only to be answered: every worker answers it, and none reads the build for that.
+     */
     private Optional<RunWorkHeldElsewhere> unlessClaimed(String slot, Need need) {
-        return claims.taken(need.runId(), slot) ? Optional.empty()
+        return claims.taken(need.runId(), slot) || claims.taken(need.runId(), RunDispatcher.CANCEL_SLOT) ? Optional.empty()
                 : rowOf(need.heldRunId()).flatMap(row -> answer(need, row));
     }
 
@@ -123,10 +138,13 @@ public class HeldElsewhere {
      * @return whether this worker must not claim the permit
      */
     boolean isLeftToItsHost(RunCommand.PublishWorkRun request) {
-        Need need = new Need(request.runId(), request.permit().deliveryAttemptId(), request.runId(), request.store());
+        Need need = new Need(request.runId(), request.permit().deliveryAttemptId(), request.runId(), request.store(), null);
         Optional<RunWorkHeldElsewhere> answer = rowOf(request.runId()).filter(Row::isReady).flatMap(row -> answer(need, row));
         if (answer.isEmpty()) {
             return false;
+        }
+        if (registry.isStopping()) {
+            return true; // As in isGivenBack. The stop hands the permit back without a place.
         }
         if (!isSaidBefore(request.runId()) && results.report(answer.orElseThrow())
                 && declined.decline(request, RunWorkStoreUnavailable.HELD_ELSEWHERE)) {
@@ -141,13 +159,15 @@ public class HeldElsewhere {
             return Optional.empty();
         }
         String place = row.host() == null ? HostPlace.anyOf(row.arm()) : row.host();
-        return Optional.of(new RunWorkHeldElsewhere(need.runId(), need.attemptId(), need.heldRunId(), place));
+        return Optional.of(new RunWorkHeldElsewhere(need.runId(), need.attemptId(), need.heldRunId(), place, need.expiresAt()));
     }
 
     /**
      * On the disk of this host, or in a build store on an arm that reads it from any host. While the disk of the other host is
      * still there, an object that is gone, cut or not answered for is no lost build: that host reads its disk. After the drop
      * the object is the only copy, and then whoever reads it says what became of it.
+     *
+     * <p>A host with a new name has the builds of its old one. Only its runtime knows that, so it is asked before the store.
      */
     private boolean isReadHere(Need need, Row row) {
         if (!host.arm().equals(row.arm())) {
@@ -156,14 +176,27 @@ public class HeldElsewhere {
         if (row.host() == null || row.host().equals(host.id())) {
             return true;
         }
-        if (!row.isStored() || host.armOfDropped() == null) {
-            return false;
-        }
-        if (row.isDropped()) {
+        boolean isReadFromAnyHost = row.isStored() && host.armOfDropped() != null;
+        if (isReadFromAnyHost && row.isDropped() || isOnThisDisk(need.heldRunId(), row)) {
             return true;
+        }
+        if (!isReadFromAnyHost) {
+            return false;
         }
         stored.learn(need.runId(), need.store()); // This worker may never have heard of the store.
         return stored.isWhole(need.heldRunId());
+    }
+
+    /** A runtime that does not answer has not said it, and must not dead-letter the command. The next command asks again. */
+    private boolean isOnThisDisk(String heldRunId, Row row) {
+        try {
+            return runtime.discoverUnits().stream().filter(unit -> unit.runId().equals(heldRunId))
+                    .anyMatch(unit -> HeldHosts.isMadeHere(runtime, unit, row.isStored()));
+        } catch (RuntimeException unanswered) {
+            LOG.warnf(WithoutText.of(unanswered), "run %s: the runtime did not say whether this build of %s is here", heldRunId,
+                    row.host());
+            return false;
+        }
     }
 
     /** Empty for a build that nobody can use any more: that one is lost on every host. */

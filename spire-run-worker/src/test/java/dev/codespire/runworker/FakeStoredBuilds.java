@@ -24,6 +24,8 @@ class FakeStoredBuilds extends StoredBuilds {
     Runnable whenDropped = () -> { };
     final List<SealedBuildStore> learned = new ArrayList<>();
     int asked;
+    /** Runs when the store is asked for a build. */
+    Runnable whenAsked = () -> { };
     Duration gateLife;
 
     @Override void learn(String runId, SealedBuildStore... sent) {
@@ -44,6 +46,7 @@ class FakeStoredBuilds extends StoredBuilds {
 
     @Override StoreAnswer ask(String runId) {
         asked++;
+        whenAsked.run();
         return answer;
     }
 

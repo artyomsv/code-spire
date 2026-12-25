@@ -2,9 +2,12 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -17,7 +20,7 @@ import org.junit.jupiter.api.Test;
 
 /** Host A has a new name, and nobody ran the statements that its log gives. Its daemon has the builds of the old name. */
 @QuarkusTest
-class RenamedHostTest extends TwoHostsCase {
+class RenamedHostTest extends HeldElsewhereCase {
 
     private static final String NEW_NAME = "docker:TEST-new-name";
 
@@ -96,6 +99,48 @@ class RenamedHostTest extends TwoHostsCase {
         execute("UPDATE runworker.work_verify SET owner_seen_at=now()-interval '2 days' WHERE run_id=?", build.runId());
         removeGuests();
         assertEquals(1, removalsOn(renamed), "a check that nobody runs any more does not keep it for ever");
+    }
+
+    /** No other worker has the disk, so a permit that this one leaves alone stops the item. */
+    @Test
+    void aBuildOfTheOldNameIsStillPublished() throws SQLException {
+        storeOf(renamed).answer = StoreAnswer.MISSING;
+        for (RunCommand.ExecuteWorkRun build : List.of(fixture.waiting(), stored())) {
+            renamed.worker.builds.publish(permitOf(build));
+
+            assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+        }
+        assertEquals(List.of(), givenBackBy(renamed));
+    }
+
+    @Test
+    void aBuildOfTheOldNameIsStillCheckedAndContinued() throws SQLException {
+        storeOf(renamed).answer = StoreAnswer.MISSING;
+        for (RunCommand.ExecuteWorkRun build : List.of(fixture.waiting(), stored())) {
+            RunCommand.VerifyWork check = HeldBuildFixture.checkOf(build);
+            fixture.runtime.passes.add(check.attemptId());
+            renamed.gets(check);
+            assertTrue(renamed.worker.checked.containsKey(check.attemptId()));
+
+            RunCommand.ExecuteWorkRun retry = fixture.retryOf(build);
+            renamed.gets(retry);
+            assertEquals("ready", rowOf(retry).state());
+        }
+        assertEquals(List.of(), givenBackBy(renamed));
+    }
+
+    /** Else the command is dead-lettered, and its check never gets an answer. */
+    @Test
+    void aDaemonThatDoesNotSayWhetherTheBuildIsHereGivesItBack() throws SQLException {
+        RunCommand.ExecuteWorkRun build = fixture.waiting();
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(build);
+        fixture.runtime.listFails = true;
+
+        RunDispatcherTest.Delivery delivery = renamed.gets(check);
+
+        assertEquals(List.of(answerTo(check, build, HOST_A)), renamed.worker.reported);
+        assertTrue(delivery.acked);
+        assertNull(delivery.nacked);
     }
 
     /** The warning is about the whole table. */

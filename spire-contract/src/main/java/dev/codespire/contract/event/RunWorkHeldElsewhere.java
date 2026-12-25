@@ -2,6 +2,7 @@ package dev.codespire.contract.event;
 
 import dev.codespire.contract.work.HarnessPayer;
 
+import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -15,8 +16,11 @@ import java.util.UUID;
  * @param attemptId the attempt of that build, check or delivery
  * @param heldRunId the build that was needed: the same as {@code runId}, but for a build that starts from another one
  * @param place     which hosts can read it, as {@link dev.codespire.contract.store.HostPlace} writes it
+ * @param expiresAt of a check, the end that its command brought. It says which send this answers: a check that was sent again
+ *                  has another end. Null for a build, for a permit and for a command without an end
  */
-public record RunWorkHeldElsewhere(String runId, UUID attemptId, String heldRunId, String place) implements RunResult {
+public record RunWorkHeldElsewhere(String runId, UUID attemptId, String heldRunId, String place, Instant expiresAt)
+        implements RunResult {
 
     public RunWorkHeldElsewhere {
         Objects.requireNonNull(runId, "runId");
