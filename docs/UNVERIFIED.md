@@ -52,6 +52,8 @@ the slots of each worker apart and sends a build, a check, a specification or a 
 - **A command that goes by its key can wait behind a full worker:** beside a worker of an older version, or when no worker had a partition for 60 seconds.
 - **A topic that was made again with fewer partitions.** A send can block that channel for up to 60 seconds, and its end is then not known.
 - **The way back to v0.5.0 or older** (docs/HISTORY.md, "Upgrading from v0.5.0") was not tried.
+- **A worker that reads nothing more after a broker restart** (artyomsv/code-spire#749) still reports its partitions and its slots. So work can go to it and wait there, also while another worker is
+  free, until it is restarted. This comes from reading the code.
 - **More than two workers,** an uneven spread of partitions, and a worker that is frozen and not dead.
 - **A review can wait at one worker while another one is free:** reviews go by their key.
 
@@ -119,7 +121,7 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
   results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again, one try every 5 seconds until the broker takes one, so the stop loses it, and the
   worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
   result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 100 minutes. Live, a broker that came back after 7 minutes got the result, and the drain ended by itself.
-  A lost result leaves its run "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`; a cancel does not free it.
+  A lost result leaves its run "running", and can hold its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`; a cancel does not free it.
 - **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe

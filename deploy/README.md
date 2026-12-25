@@ -512,7 +512,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 - A result that the message broker has not taken counts as work, so the drain waits for it. The worker's log names such a run with "its answer is not sent". When the
   broker stays away, the command ends with 1 at its time limit. The next worker sends the result of a build, a delivery or a check, because it is stored. The result of a
   `/fix`, a run that you started by hand, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it. A run with a lost result keeps
-  saying "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started). A cancel does not end it.
+  saying "running", and can hold its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started). A cancel does not end it.
 - After exit code 0 you can ask again at any time, and each call gets an answer of its own. If a delivery began meanwhile, the new call waits for it.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
   meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.
@@ -563,9 +563,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
   can send a stored one too, and then the old pod ends. When the time is over, the result of a `/fix`, a run that you started by hand, a specification, a plan or a review is lost, because it
   is not stored. The result of a work item's build, a check or a delivery is stored.
 - **A run with a lost result keeps saying "running".** Nothing runs any more, and a cancel does not end it. When it was a `/fix`, a run that you started by hand, a
-  specification or a plan, it also holds a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started; chart value `factory.slotHoldLimit`). With one build slot, no
+  specification or a plan, it can also hold a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started; chart value `factory.slotHoldLimit`). With one build slot, no
   specification, plan, build or check starts before that. Its branch may be pushed, without a pull request.
-  A result that the broker refuses each time, for example because it is too large, does the same for its own run. It holds no other result back.
+  A result that the broker refuses each time, for example because it is too large, leaves its own run "running" too. While its worker still reports, that run gives its build slot back after about 2 minutes. It holds no other result back.
 - **To lower the quota together with the slots, do it in two deploys.** The chart sees only the new values, and the old worker still has pods for its old ones. A quota that is lowered
   too early refuses the pods that its runs still need, and the self-check of the new worker. So first deploy the smaller `reviewConcurrency`, `buildConcurrency`, `runs.limits`, `runs.requests` or `runs.disk.size`, or `buildLane: "off"`, with the old
   quota written in your values. When the old pod is gone, deploy the smaller quota. Builds that wait for a decision, and builds that failed or were stopped, keep their claims, at the old size. So before you lower
