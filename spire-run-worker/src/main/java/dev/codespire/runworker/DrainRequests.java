@@ -36,7 +36,7 @@ import org.jboss.logging.Logger;
  *   <li>The worker renames it to {@link #TAKEN}, or the caller, who waits no longer, to {@code withdrawn}. One of the two
  *       renames wins.</li>
  *   <li>The worker moves {@link #ANSWER} into place, whole, and never takes it back.</li>
- *   <li>The caller deletes the directory.</li>
+ *   <li>The caller renames the directory, so that no answer comes into it any more, and deletes it.</li>
  * </ol>
  *
  * <p>Not safe for threads: {@link WorkerDrain} has one lock around every call.

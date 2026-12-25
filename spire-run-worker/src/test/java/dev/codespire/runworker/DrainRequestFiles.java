@@ -28,10 +28,11 @@ record DrainRequestFiles(Path directory) {
 
     /** As the script does at its end, whatever the end is. */
     void end() throws IOException {
+        Path over = Files.move(directory, directory.resolveSibling(directory.getFileName() + ".over"));
         for (String file : List.of(DrainRequests.TAKEN, DrainRequests.ANSWER)) {
-            Files.deleteIfExists(directory.resolve(file));
+            Files.deleteIfExists(over.resolve(file));
         }
-        Files.delete(directory);
+        Files.delete(over);
     }
 
     /** As the script does when nobody answered. @return whether the worker had not taken it */

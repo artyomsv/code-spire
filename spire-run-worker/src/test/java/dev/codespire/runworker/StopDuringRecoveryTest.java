@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -10,12 +11,15 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunUnitSpec;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -85,6 +89,72 @@ class StopDuringRecoveryTest extends TwoWorkersPublicationCase {
                 return unit;
             }
         };
+    }
+
+    private void hasThirtySecondsForItsStop() {
+        fixture.builds.deadline = new StopDeadline();
+        fixture.builds.deadline.budget = Duration.ofSeconds(30);
+    }
+
+    /** With nothing else in hand the stop would be over first, and the lease could not go back to a closed database. */
+    @Test
+    void theStopWaitsForATakeoverThatAskedForNoPublisher() throws Exception {
+        hasThirtySecondsForItsStop();
+        CountDownLatch prepares = new CountDownLatch(1);
+        CountDownLatch goesOn = new CountDownLatch(1);
+        whileThePublisherIsPrepared(() -> {
+            prepares.countDown();
+            HeldBuildFixture.await(goesOn);
+        });
+        Future<?> pass = threads.submit(() -> fixture.builds.recover());
+        HeldBuildFixture.await(prepares);
+        stops();
+
+        Future<?> stop = threads.submit(() -> fixture.builds.awaitHandBacks(null));
+        try {
+            assertThrows(TimeoutException.class, () -> stop.get(500, TimeUnit.MILLISECONDS));
+        } finally {
+            goesOn.countDown();
+        }
+        stop.get(30, TimeUnit.SECONDS);
+        assertTrue(leases.find(left.runId()).orElseThrow().preserved(), "the stop was over before the lease was back");
+
+        pass.get(30, TimeUnit.SECONDS);
+        assertAThirdWorkerGoesOnAtOnce();
+    }
+
+    /** That one can take many minutes, and the next worker observes it. */
+    @Test
+    void theStopDoesNotWaitForThePublisherOfATakeover() {
+        hasThirtySecondsForItsStop();
+        fixture.runtime.duringPublication = () -> {
+            stops();
+            fixture.builds.awaitHandBacks(null);
+        };
+
+        fixture.builds.recover();
+
+        assertTrue(fixture.builds.deadline.timeLeft().compareTo(Duration.ofSeconds(5)) > 0, "it waited to the end");
+    }
+
+    /** A stop that is over before the takeover begins did not wait for it, so nothing may be claimed then. */
+    @Test
+    void aStopJustBeforeTheTakeoverLetsItClaimNothing() {
+        fixture.builds.leases = new WorkspaceLeases() {
+            @Override
+            public void preserve(String runId) {
+                stops(); // The step before the takeover, after the last look at the stop.
+            }
+        };
+        fixture.builds.leases.dataSource = dataSource;
+        boolean[] isClaimed = {false};
+        onceTheTakeoverIsThere(() -> isClaimed[0] = true);
+
+        fixture.builds.recover();
+
+        assertTrue(fixture.builds.registry.isStopping(), "the case this test is for");
+        assertFalse(isClaimed[0]);
+        assertAThirdWorkerGoesOnAtOnce();
     }
 
     /** At once: to prepare a publisher asks the build store for its link, and that can take what is left of the stop. */

@@ -63,7 +63,7 @@ public class WorkRunWorker {
         if(!claim.isClaimed())LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
         Optional<RunResult.RunWorkReady> built=claim.isClaimed()?build(command,claim):Optional.empty();
         if(registry.isStopping())return RunExecution.DONE; // A stored result waits for the next worker, and so does its disk.
-        try {flushResults();} finally {answers.keep(id);}
+        answers.sendOf(id); // By its name: behind a broker that was away a pass over any run may not read it.
         built.ifPresent(new StoredWork(this)::dropNow); // Only now: a removal may take minutes, and the ready must not wait for it.
         return RunExecution.DONE;
     }
@@ -169,7 +169,7 @@ public class WorkRunWorker {
             if(handBacks.gaveBack(request))return false; // The claim may have waited minutes, and a link to the build can take the time of the stop.
             held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
         } catch(RuntimeException failure) {
-            if(!handBacks.mayGoBack(held))throw failure;
+            if(!handBacks.mayGoBack(held)) {if(!held.isAsked())handBacks.letGo(request.runId());throw failure;} // Here, where no other thread of this worker has the run.
             LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its permit",request.runId());
             handBacks.gaveBack(request); // Also when only the answer of the claim was lost.
             return false; // A build that waits still is declined next, and one of another worker is left alone.

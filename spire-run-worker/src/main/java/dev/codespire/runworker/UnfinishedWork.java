@@ -105,19 +105,23 @@ final class UnfinishedWork {
     }
 
     /**
-     * A stop can come while the claim waits for the database, and at any moment after it. As long as the arm was not asked for
-     * a publisher the lease goes back at once: it is fresh, and would keep every living worker away until it is stale.
+     * As long as the arm was not asked for a publisher the lease goes back at once, whatever ended this: it is fresh, and would
+     * keep every living worker away until it is stale. A stop can come at any moment, and waits for that: with nothing else in
+     * hand it would be over first, and the database closed.
      */
     private void takeOver(String id, RunHandle unit, Instant horizon) {
         HeldPublication taken = new HeldPublication(worker, publication);
+        worker.handBacks.begins(taken); // Before the look at the stop, so one that comes later waits.
         try {
-            if (worker.store.claimPublicationRecovery(id, horizon) && !worker.registry.isStopping()) {
+            if (!worker.registry.isStopping() && worker.store.claimPublicationRecovery(id, horizon)
+                    && !worker.registry.isStopping()) {
                 taken.publish(worker.store.find(id).orElseThrow(), unit);
             }
         } finally {
-            if (worker.registry.isStopping() && !taken.isAsked()) {
+            if (!taken.isAsked()) {
                 worker.handBacks.letGo(id); // Also when only the answer of the claim was lost.
             }
+            worker.handBacks.ends(taken);
         }
     }
 

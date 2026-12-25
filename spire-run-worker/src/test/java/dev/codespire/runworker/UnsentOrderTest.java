@@ -122,6 +122,18 @@ class UnsentOrderTest extends HeldBuildCase {
         assertTrue(isReadyOwed(other));
     }
 
+    /** By its name, and not as one of the few that a pass over any run reads: its item waits for this answer. */
+    @Test
+    void aBuildThatEndedSendsItsOwnAnswer() {
+        fixture.waiting();
+        RunCommand.ExecuteWorkRun build = fixture.command();
+        takes(result -> true);
+
+        fixture.build(build);
+
+        assertEquals(List.of(build.runId()), asked.stream().map(RunResult::runId).toList());
+    }
+
     private Set<String> runsOf(Class<? extends RunResult> kind) {
         return asked.stream().filter(kind::isInstance).map(RunResult::runId).collect(Collectors.toSet());
     }

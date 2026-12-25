@@ -31,19 +31,25 @@ fi
 
 # A directory for this call alone, so no other call can answer it, or take its question back.
 mine=$(mktemp -d "$dir/spire-drain.XXXXXX") || exit 2
-trap 'rm -rf "$mine" 2>/dev/null' EXIT
+over="$mine.over"
+# The rename first: from there on the worker finds no directory, so it knows that this call hears nothing any more. In one
+# that is only being deleted it could still leave an answer that nobody reads, and then it takes no permit any more.
+trap 'mv "$mine" "$over" 2>/dev/null; rm -rf "$mine" "$over" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# One read: the worker puts the whole answer there at once, and never takes it back.
+end_with_the_answer() {
+    answer=$(cat "$mine/answer" 2>/dev/null) || return 0
+    [ "$answer" = drained ] && exit 0
+    echo "$answer" >&2
+    exit 1
+}
 
 start=$(seconds_up)
 touch "$mine/ask" || exit 2
 while :; do
-    # One read: the worker puts the whole answer there at once, and never takes it back.
-    if answer=$(cat "$mine/answer" 2>/dev/null); then
-        [ "$answer" = drained ] && exit 0
-        echo "$answer" >&2
-        exit 1
-    fi
+    end_with_the_answer
     if [ ! -d "$mine" ]; then
         echo "the run worker started again; it does not drain" >&2
         exit 2
@@ -58,6 +64,9 @@ while :; do
         fi
     fi
     if [ "$waited" -ge "$1" ]; then
+        # The worker may have answered after the look above. After the rename it cannot, so this look is the last.
+        mv "$mine" "$over" 2>/dev/null && mine="$over"
+        end_with_the_answer
         echo "the run worker has not finished after $1 s; its log names what is left" >&2
         exit 1
     fi

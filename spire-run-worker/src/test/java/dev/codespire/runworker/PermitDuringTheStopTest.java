@@ -1,6 +1,8 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -139,11 +141,15 @@ class PermitDuringTheStopTest extends PermitCase {
     }
 
     private void theClaimFailsInTheStop(boolean isCommitted) {
+        theClaimFails(isCommitted, this::stops);
+    }
+
+    private void theClaimFails(boolean isCommitted, Runnable then) {
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
             public boolean claim(RunCommand.PublishWorkRun request) {
                 assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
-                stops();
+                then.run();
                 throw new IllegalStateException("TEST database away");
             }
         };
@@ -158,6 +164,48 @@ class PermitDuringTheStopTest extends PermitCase {
 
         assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
         assertGivenBack();
+    }
+
+    /** Its row says "publishing", so only a recovery goes on, and no worker may wait for the stale time before that. */
+    private void assertTheSiblingRecovers() {
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(declined.isDeclined(permit));
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+
+        other.worker.builds.recover();
+
+        assertEquals(List.of(other.leases.ownerId()), owners);
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+    }
+
+    @Test
+    void aClaimWhoseAnswerWasLostWithNoStopGivesItsLeaseBack() {
+        theClaimFails(true, () -> { });
+
+        assertThrows(IllegalStateException.class, () -> fixture.builds.publish(permit));
+
+        assertTheSiblingRecovers();
+    }
+
+    /**
+     * The run is not entered as active any more, so a recovery of this worker may have asked the arm already, under the same
+     * owner. The permit must not go back, or the next one could make a second publisher.
+     */
+    @Test
+    void aStopAfterAClaimWasLetGoGivesNoPermitBack() {
+        theClaimFails(true, () -> { });
+        fixture.builds.registry = new RunRegistry() {
+            @Override
+            public void forget(String runId) {
+                super.forget(runId);
+                stop();
+            }
+        };
+
+        fixture.builds.publish(permit);
+
+        assertTrue(fixture.builds.registry.isStopping(), "the case this test is for");
+        assertTheSiblingRecovers();
     }
 
     @Test

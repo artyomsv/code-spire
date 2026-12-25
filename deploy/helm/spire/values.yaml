@@ -247,8 +247,8 @@ runWorker:
   #   a /fix or a manual run: 4660 + 3 x A; a review, a specification or a plan: 3690 + 2 x A
   #   a seat sign-in: 840 for its person + 75 for its end + 3 x A = 1005
   # The pod gets 90 seconds more for its stop. The old and the new run worker are at work together, so the quota below
-  # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once. A
-  # missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
+  # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once, or
+  # replicas + 1 times with more than one run worker. A missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
   drainSeconds: 6000
   extraEnv: []
   extraEnvFrom: []

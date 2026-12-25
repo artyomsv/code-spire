@@ -4817,8 +4817,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   The review found more:
   - **A stop could come between the look at it and the call of the runtime.** The two are one step now (`RunRegistry.unlessStopping`), for a permit and for a publication that is taken over.
   - **A takeover that a stop ended kept its fresh lease,** and no other worker could go on before that was stale. Now the lease goes back at once, as long as the runtime was not asked for a publisher.
+    The stop waits for that. It goes back without a stop too, after a short fault of the database for example, and also when the claim of a permit fails.
   - **A `spire-drain` call that was ended counted as one that was told,** and the worker made no delivery any more. Only a written answer counts now.
-  - **The results of a dead worker's builds could be left out** behind a broker that was away, because the 20 rows of a pass were chosen before the runs. The runs are in the query now.
+    The script renames its directory before it ends and looks once more after its time, so an answer of the last moment is heard or not given.
+  - **The results of a dead worker's builds could be left out** behind a broker that was away, because the 20 rows of a pass were chosen before the runs. The runs are in the query now, also for a build that just ended.
   - **The quota without a drain forgot the new worker of a deploy.** With more than one run worker it counts one more now.
 
   Upgrading: see "Upgrading from v0.6.0", "Several run workers".

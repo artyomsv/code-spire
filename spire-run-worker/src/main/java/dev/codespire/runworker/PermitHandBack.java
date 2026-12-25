@@ -37,7 +37,7 @@ final class PermitHandBack {
 
     private final WorkRunWorker worker;
 
-    /** One for each permit that can still go back. A stop waits for them. */
+    /** One for each permit that can still go back, and for each takeover that can still give its lease back. A stop waits for them. */
     private final Set<Object> open = ConcurrentHashMap.newKeySet();
 
     Pause pause = wait -> TimeUnit.NANOSECONDS.sleep(wait.toNanos());
@@ -46,7 +46,7 @@ final class PermitHandBack {
         this.worker = worker;
     }
 
-    /** @param permit any object that stands for this one delivery of a permit */
+    /** @param permit any object that stands for this one delivery of a permit, or for this one takeover */
     void begins(Object permit) {
         open.add(permit);
     }
@@ -155,7 +155,7 @@ final class PermitHandBack {
 
     /**
      * With nothing else in hand a stop is over in a moment, and the database would be closed before the permit is declined and
-     * that is reported.
+     * that is reported, or before the lease of a takeover is back.
      */
     void awaitAll(StopDeadline deadline) {
         while (!open.isEmpty() && deadline.timeLeft().isPositive()) {

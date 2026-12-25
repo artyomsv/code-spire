@@ -1193,6 +1193,19 @@ check_run_replicas_no_drain() {   # check_run_replicas_no_drain <helm args...>
     too_small "a quota without a drain that is too small" 'and for the new one that a deploy starts beside them' "${QUOTA_ARGS[@]}" "$@"
 }
 
+# The guide's quota for one run worker without a drain whose deploy comes while work runs: what a drain needs.
+check_run_no_drain_guide() {
+    local pair size=()
+    for pair in "${SMALLEST_QUOTA[@]}"; do size+=("${pair#*=}"); done
+    size[6]="$(($(amount requests.storage "${size[6]}") / 1024))Gi"
+    pair="${size[0]} pods, ${size[1]} and ${size[2]} of requests, ${size[3]} and ${size[4]} of limits, ${size[5]} claims and ${size[6]} of storage."
+    if guide_part | matches -F -- "$pair"; then
+        pass "the guide names the quota for a deploy without a drain while work runs"
+    else
+        fail "the guide does not name the quota for a deploy without a drain while work runs: $pair"
+    fi
+}
+
 # The guide's table for one more run worker, held to the chart: the first number is what one more really needs, and with the
 # chart's default quota it makes the quota of the example.
 check_run_replicas_guide() {
@@ -1568,6 +1581,7 @@ check_run_worker() {
     check_run_replicas
     check_run_replicas_quota
     check_run_replicas_guide
+    check_run_no_drain_guide
     # A raised timeout with a startupSeconds raised to match passes: the check reads both from the render.
     check_run_worker_pod "$(run_on --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT \
         --set-string runWorker.extraEnv[0].value=10m --set runWorker.startupSeconds=780)"
@@ -2280,6 +2294,8 @@ self_test() {
         's/\$reviews \$builds \$each \$twice/$reviews $builds "" $twice/' || broken=1
     breaks "a self-check beside a sibling that is not counted" check_run_replicas_quota 'without a drain for two run workers with pods 31 is not refused' "$rq" \
         's/(or \$drains (gt \$replicas 1))/$drains/' || broken=1
+    misguides "a quota without a drain that is too small under load" 'without a drain while work runs: 23 pods' \
+        's/^  23 pods, 3200m/  20 pods, 3200m/' check_run_no_drain_guide || broken=1
     misguides "a wrong room for one more run worker" "guide's pods for one more run worker \(17 more" \
         's/^| `pods` | 18 | 45 |/| `pods` | 17 | 45 |/' check_run_replicas_guide || broken=1
     misguides "a wrong quota for two run workers" "guide's pods for one more run worker \(18 more, 46" \

@@ -465,7 +465,8 @@ runWorker:
 - This is all for one run worker (`runWorker.replicas: 1`). With more, take each number of the column "Add" once for every run worker.
 - With `runWorker.drainSeconds: 0` a deploy leaves no old run worker at work for long, and with one run worker half of the column "Add" is enough. The render then asks
   for each slot once, and not for the self-check. But a deploy still starts the new worker beside the old one. Its self-check makes four pods, and then it takes work before the old one stops. With a
-  quota of exactly the smallest values, deploy when nothing runs. Or take the full column "Add", and add 4 pods, 200m and 256Mi of requests, and 2 CPUs and 1Gi of limits.
+  quota of exactly the smallest values, deploy when nothing runs. Or give the quota that a drain needs, the smallest values that the render names with `drainSeconds` above 0. For 2 reviews and 1 build at the default sizes these are
+  23 pods, 3200m and 9152Mi of requests, 30500m and 33152Mi of limits, 4 claims and 8Gi of storage.
   With more than one run worker the render counts all this itself ("Several run workers", below).
 - The render refuses a quota that is too small for the slots of the new and the old run workers, one seat sign-in and the four pods of the new
   worker's self-check. It names each key and the smallest value
@@ -490,7 +491,7 @@ runWorker:
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
 `requests.storage` for the builds that may wait, not only for those that run: one claim of
 `runWorker.runs.disk.size` for each of them, on top of the two for each build slot, or the four
-with a drain (`runWorker.drainSeconds` above 0). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
+with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count it once for each of them, and without a drain for one more ("Several run workers"). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
 `quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
 
 **Let the run worker finish before you update or restart it.** A restart loses every running build, `/fix` and check, and with
@@ -1085,7 +1086,7 @@ comes from `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s, set in `runWorker.extraEnv`).
   also land that long after a stop. If that is not enough, stop the item and build it again with **Disk** selected.
 - **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
   of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
-- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works, or four with a drain (`runWorker.drainSeconds` above 0). Leave room for builds whose
+- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works, or four with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count it once for each of them, and without a drain for one more ("Several run workers"). Leave room for builds whose
   upload failed.
 - **A store with `http://` keeps each disk longer.** The disk goes only after the link of the upload has ended, 45 minutes or more after the
   build was stored, and after the run worker has read and opened the whole object. Until then the build counts in the quota. With `https://` the disk goes at once.
