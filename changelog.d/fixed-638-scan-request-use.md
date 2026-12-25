@@ -11,7 +11,7 @@ refs: artyomsv/code-spire#638
 - The scan of one source sends about 100 requests in five minutes at most. On GitHub it also stops while the account has few requests left, so reviews and
   builds keep theirs. It goes on at the ticket where it stopped. A few of these requests are kept for the check that hides a ticket's title when the bot may no longer read the ticket.
 - When the tracker refuses a read because of its rate limit, the preparation of a ticket waits for the reset and does not count it as a failed
-  try. The item stays under **Running** and says what it waits for. After six such waits in a row it is a failure.
+  try. The item stays under **Running** and says what it waits for. It waits like this six times in a row at most; a refusal after that counts as a failure.
   An item whose specification or plan run was already queued then stops, and you must re-admit it.
 - Upgrading: V179 runs at the start of the orchestrator. Do not run an older orchestrator beside the new one. Going back to an older version
   needs one SQL command: docs/HISTORY.md, "Upgrading from v0.5.0".

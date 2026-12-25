@@ -8,7 +8,7 @@ refs: artyomsv/code-spire#682
   once more without an upload. The run page then says why the build is only on a disk. The time of a finished build's upload does not count against the
   ticket's time limit.
 - The active time of a build on Kubernetes no longer includes the check of its result after the agent has ended.
-- On Kubernetes, a store that is not on a public address on port 443 or 80 needs the new chart value `runWorker.runs.egress.store`. The Test button
+- On Kubernetes, set the new chart value `runWorker.runs.egress.store` when the pods of a build cannot reach the store yet. Without it they reach public addresses and your `extraCidrs`, on ports 443 and 80. The Test button
   does not test this: it runs in the orchestrator and not where the builds run.
 - On Kubernetes the run worker now refuses to start when an address block in `runWorker.runs.egress.extraCidrs`, `agentCidrs` or
   `deniedCidrs` is not a plain `address/prefix`, for example with a leading zero. Check these values before the update.

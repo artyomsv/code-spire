@@ -9,5 +9,5 @@ refs: artyomsv/code-spire#621, artyomsv/code-spire#614
 - No comment on a ticket pauses factory work now, and none changes a ticket that the factory never started. A push to the branch or an ordinary comment by a person on the pull request still does.
 - A specification, a plan, a reply or the comment and ticket close after a merge that a tracker outage or a slow tracker stopped before anything was sent is now tried again, on GitHub and GitLab tickets; on Jira this holds for the comments.
 - `/review`, `/finding`, `/approve` and `/reject` on the pull request, from a person with push access, no longer pause work. Neither does `/fix` from a person who may use it.
-- Upgrading: use the short commands only when the gateway and the orchestrator are both updated. With the older orchestrator, any ticket comment except the complete command still pauses the item.
+- Upgrading: use the short commands only when the gateway and the orchestrator are both updated. With the older orchestrator, a person's ticket comment can still pause the item and close its decision. Only the complete command from an allowed person answers it.
 - To stop work from now on, use the dashboard or comment on the pull request. Before you go back to an older version, read docs/HISTORY.md, "Upgrading from v0.5.0".
