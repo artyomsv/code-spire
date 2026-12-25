@@ -5081,9 +5081,15 @@ From this version on, each deploy on Kubernetes lets the old run worker finish: 
   which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
 - **If you raised a time limit of the run worker** (the run time, or a start, seal, init or publish timeout), raise `runWorker.drainSeconds` too, or set it to 0. The
   worker refuses to start with a drain that is shorter than its longest run, and its log names both numbers.
-- **If you raised `SPIRE_RUN_RESULT_ACK_SECONDS`** above 150, raise three numbers, each by three times what you have above 150: `runWorker.drainSeconds` (or set it to 0), and the record ages of the two lanes,
-  which are in milliseconds, on Docker too: `MP_MESSAGING_INCOMING_REVIEW_RUNS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS` (3,900,000) and `MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS` (6,300,000).
-  The run worker checks only the first one against this wait.
+- **If you raised `SPIRE_RUN_RESULT_ACK_SECONDS`** above 57, raise `runWorker.drainSeconds` too, or set it to 0. At the other defaults it must be 5943 plus your number.
+- **The run worker checks the record ages of its two lanes against more now,** on Docker too: against the longest run of the lane, with its wait for a check, the
+  questions to a build store, the removal of its pods and the waits for the message broker. It refuses to start with an age that is too short, and its log names the variable
+  and the least number, in milliseconds. The defaults pass. It can refuse you in two cases:
+  - You raised a time limit of the run worker, and the record age only as far as the old rule asked. On Kubernetes the build lane now needs 5,973,000 at the default limits, and it was 5,700,000. Raise
+    `MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS` (6,300,000).
+  - You raised `SPIRE_RUN_RESULT_ACK_SECONDS`. On Kubernetes, above 105 raise `MP_MESSAGING_INCOMING_REVIEW_RUNS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS` (3,900,000), and above 357 the one of
+    the build lane too.
+- **On Docker that check leaves out** the clone and the pull of images, because nothing bounds them there. With slow ones, give both record ages more than the log asks for.
 - **If you raised `SPIRE_RUN_SHUTDOWN_BUDGET`** to 49.5 seconds or more, lower it, or set `runWorker.drainSeconds: 0`. With a drain the worker refuses to start with it.
 - **`helm upgrade --reuse-values` gives no drain,** because the older values do not have the key. Set `runWorker.drainSeconds` and the quota to have it.
 

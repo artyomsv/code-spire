@@ -483,7 +483,7 @@ docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile facto
 ```
 
 The number is how many seconds to wait at most. 4260 covers one run at the default time limits with one image pull; without a build
-store 3600 is enough. A run can take longer, for example when it waits for a check or pulls several images. The command then ends
+store 3600 is enough. A run can take longer, for example when it waits for a check, pulls several images, or its build store or the message broker is slow. The command then ends
 with 1: call it again before you update. If you raised a time limit of the runs, raise it here too. The command ends with one of these:
 
 | Exit code | Means | Do |
@@ -528,13 +528,13 @@ A new worker that refuses to start is never ready, so the old one goes on.
   kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker
   ```
 
-- **6000 covers one run at the default time limits.** The longest run is 5868 seconds: a work item's build, with its image pulls, its wait for a check, the questions to a build store and the
+- **6000 covers one run at the default time limits.** The longest run is 5973 seconds: a work item's build, with its image pulls, its wait for a check, the questions to a build store and the
   removal of its pods. If you raise a limit, raise this too, or the new run worker refuses to
   start and its log names both numbers. Each second counts once for `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, twice for
   `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` and `SPIRE_RUN_K8S_INIT_TIMEOUT`, four times for `SPIRE_RUN_K8S_SEAL_DEADLINE` and five times for
-  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3660 is enough. It is never less than 1005, because of a seat sign-in: 14 minutes
+  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3750 is enough. It is never less than 1005, because of a seat sign-in: 14 minutes
   for its person, 75 seconds for its end, and three times `SPIRE_RUN_RESULT_ACK_SECONDS` (30). That last one, the wait for the message broker, counts once
-  for a work item's build, two times for a review and three times for a `/fix` too. Up to 150 seconds there need no other change. With more, raise `runWorker.drainSeconds` and two record ages
+  for a work item's build, two times for a review and three times for a `/fix` too. Up to 57 seconds there need no other change. With more, raise `runWorker.drainSeconds`, and above 105 a record age too
   (docs/HISTORY.md, "Upgrading to the chart with `runWorker.drainSeconds`").
 - **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
   worker's run ends. Reviews and `/fix` do not wait for it.
@@ -635,8 +635,9 @@ the start timeout, the seal deadline, `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s) an
 worker refuses to start, and says which number, when a record age is too low for the waits. The record age of the build lane
 (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 6,300,000) needs this sum:
 the longest run (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`), five times the start timeout, four times the seal deadline, twice the publish timeout,
-twice `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s), and 6 minutes. That is 5,700 s at the defaults. The gate of a build is in it two times, because it may be made a second time.
-Raise `runWorker.drainSeconds` with the same limits: it needs the same sum with 528 seconds in place of the 6 minutes, which is 5,868 s. The default is 6,000 s.
+twice `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s), and 633 seconds. That is 5,973 s at the defaults. The gate of a build is in it two times, because it may be made a second time.
+A longer `SPIRE_RUN_RESULT_ACK_SECONDS` than 30 adds to it. Raise `runWorker.drainSeconds` with the same limits: it needs the same sum. The default is 6,000 s.
+The record age of the review lane (`MP_MESSAGING_INCOMING_REVIEW_RUNS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 3,900,000) must cover the longest review, 3,750 s at the defaults.
 
 **Looking after builds on the cluster.** In the run namespace a build is a ConfigMap `unit-<id>` (its anchor) and a
 claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs. A build that is in the bucket has only its ConfigMap.

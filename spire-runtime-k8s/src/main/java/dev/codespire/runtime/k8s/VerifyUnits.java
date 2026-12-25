@@ -268,7 +268,7 @@ final class VerifyUnits {
     private void stop(String pod) {
         try {
             client.pods().inNamespace(config.namespace()).withName(pod)
-                    .withGracePeriod(KubernetesRunRuntime.STOP_GRACE.toSeconds()).delete();
+                    .withGracePeriod(UnitTeardown.STOP_GRACE.toSeconds()).delete();
         } catch (KubernetesClientException kept) {
             LOG.warn("the pod {} could not be stopped: {}", pod, ApiServerFault.describe(kept));
         }

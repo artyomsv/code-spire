@@ -213,7 +213,7 @@ final class VerifyPods {
                 .withShareProcessNamespace(false)
                 .withSecurityContext(PodSupport.podSecurityWithDisk())
                 .withActiveDeadlineSeconds(Math.max(1, deadlineSeconds))
-                .withTerminationGracePeriodSeconds(KubernetesRunRuntime.STOP_GRACE.toSeconds())
+                .withTerminationGracePeriodSeconds(UnitTeardown.STOP_GRACE.toSeconds())
                 .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity();
     }
 

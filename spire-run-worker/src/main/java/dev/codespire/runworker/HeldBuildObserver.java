@@ -85,7 +85,9 @@ final class HeldBuildObserver implements RunObserver {
     @Override
     public void credentialObserved(RunCredentialObserved observed) {
         // It waits: the failure that needs these numbers must not come before them. It never throws: it answers false.
-        worker.results.report(observed);
+        if (!worker.results.report(observed)) {
+            LOG.warnf("run %s: the broker did not confirm the limit numbers of its credential; they may be lost", observed.runId());
+        }
     }
 
     @Override

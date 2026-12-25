@@ -115,14 +115,18 @@ public class RunAckBudget {
 
     /** Before the messaging channels start, so a worker that is refused takes no run from the one that goes on. */
     void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
+        LongestWork longest = new LongestWork(this);
         if (buildLane.isOn()) {
-            verifyLane(buildBudget(), new LaneSettings(WORK_CHANNEL,
-                    Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));
+            LaneSettings builds = new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor);
+            verifyLane(buildBudget(), builds);
+            LongestWork.verify(longest.onTheBuildLane(), builds);
         }
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the
         // run's wall clock, and a record polled while every thread is busy ages behind them.
-        verifyLane(reviewBudget(), new LaneSettings(REVIEW_CHANNEL,
-                Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
+        LaneSettings reviews = new LaneSettings(REVIEW_CHANNEL,
+                Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor);
+        verifyLane(reviewBudget(), reviews);
+        LongestWork.verify(longest.readOnlyRun(), reviews);
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
         if (isHolding() && runtime instanceof PublicationRuntime publication) {
             verifyPublication(permitWindow(publication), Duration.ofMillis(controlMaxAgeMs));
@@ -134,11 +138,7 @@ public class RunAckBudget {
                 signInQueueSizeFactor));
     }
 
-    /**
-     * What a drain must wait for. It has waits that the budgets here leave to {@link #ACK_ALLOWANCE}. For a review these are
-     * the removal of its unit and two waits for the broker, so the allowance covers {@link #resultAckSeconds} up to 90. The
-     * shipped record ages cover it up to 150. With more they must be raised by hand.
-     */
+    /** What a drain must wait for. */
     Duration longestRun() {
         return new LongestWork(this).length();
     }

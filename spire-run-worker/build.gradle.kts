@@ -83,6 +83,10 @@ tasks.test {
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/values.yaml"))
         .withPropertyName("chartValues")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // The same test holds the numbers of the guide.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/README.md"))
+        .withPropertyName("deployGuide")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // DrainTimeTest compares the chart's longest drain with the worker's.
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/templates/run-worker.yaml"))
         .withPropertyName("chartRunWorker")

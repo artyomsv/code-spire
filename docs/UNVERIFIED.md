@@ -62,7 +62,7 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
   comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds, because the worker does not tell such a restart from a deploy.
   Its runs are then cut and reported about 10 minutes later, and results that only its memory holds are lost. A probe that counts its own failures could tell the two apart; it was
   not chosen (docs/DECISIONS.md, ADR-050).
-- **The least time of a drain is a sum of limits, read from the code** (`LongestWork`). No run came near it. A call to Docker, to the API server or to the database that does not answer is not in it, and neither is a slow lookup of a store's name for a clone: nothing bounds them. The default has 132 seconds more than the sum.
+- **The least time of a drain is a sum of limits, read from the code** (`LongestWork`). No run came near it. Two things are not in it. Nothing bounds a call to Docker or to the database that does not answer. Each call to the API server has a time limit and is tried again; the sum leaves these out, so the removal of a unit can take longer by its last round of calls. The default has 27 seconds more than the sum. That a removal counts its time from before the first delete has no test.
 - **The limit numbers of a run can still arrive behind its failure,** when the wait for the broker's answer to them ends with no answer. The seat then rests for the default 15 minutes, and not until the vendor's reset. Not seen.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.

@@ -58,7 +58,7 @@ After this a stop got 90 s in place of 60: after a drain, at a restart by a prob
 
 - A real `/fix`. The stack had no review with a finding, so a run that was started by hand took its place. It uses the same lane, and its result is also kept in memory only.
 - A review, a seat sign-in, a take over or a Stop of a work item during a drain.
-- A drain near its 94 minutes. The longest one took about 9.5 minutes, so no call was made near the end of the token's life.
+- A drain near its full time (94 minutes then, 100 now). The longest one took about 9.5 minutes, so no call was made near the end of the token's life.
 - The drain of a node (`kubectl drain`), and `docker compose`: the containers were started with `docker run` and the settings of the compose file.
 - Fault 3 on master alone, or with another version of the broker.
 - What changed after the runs: the 90 s of a stop, and a token that lives at least 600 s. A refusal of the two startup checks at their new, earlier place did not run live either.

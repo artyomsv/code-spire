@@ -35,9 +35,10 @@ public class StoredBuilds {
     /**
      * The most that one build may wait for the answers of its stores. The store of the build it starts from is asked until it
      * answers ({@link CheckpointStart#isUnanswered}), and once more each by the checkpoint's last look and by
-     * {@link StoredReads#started}. Its own store is asked until it answers, after the upload ({@link KeptWorkUploads#keep}).
+     * {@link StoredReads#started}, which then looks up its name for the clone ({@link #cloneAddress}). Its own store is
+     * asked until it answers, after the upload ({@link KeptWorkUploads#keep}).
      */
-    static final Duration QUESTIONS_OF_A_BUILD = LONGEST_ASK.multipliedBy(2).plus(ObjectStore.CALL_LIMIT.multipliedBy(2));
+    static final Duration QUESTIONS_OF_A_BUILD = LONGEST_ASK.multipliedBy(2).plus(ObjectStore.CALL_LIMIT.multipliedBy(3));
 
     /** For a link that is only looked at. */
     private static final Duration UNUSED_LINK = Duration.ofSeconds(1);

@@ -445,7 +445,7 @@ of a run on the build lane is stored at the orchestrator and sent until that run
 control topic that a new worker reads from its start, would give it every old permit and hold too.
 
 **Amended 2026-12-24 (artyomsv/code-spire#678, a deploy on Kubernetes drains; live-proven 2026-12-25 on local kind, docs/factory/DRAIN-ACCEPTANCE.md).** The chart's `preStop` hook asks for the drain, and the new pod is
-ready before the old one gets its stop. The time covers the longest run by its time limits (5868 s at the defaults, and the chart gives 6000), so a deploy does not cut a run that stays inside them, and the worker
+ready before the old one gets its stop. The time covers the longest run by its time limits (5973 s at the defaults, and the chart gives 6000), so a deploy does not cut a run that stays inside them, and the worker
 refuses to start with less, because a drain that is too short looks as if it worked. The price is the quota: two workers are at work together, so the chart counts every slot
 twice, and the pods of the new worker's self-check. A missing value is no drain, because `helm upgrade --reuse-values` brings a quota that has no room for two.
 The kubelet renews no token in a pod that is ending, so the pod has a projected token that lives six times as long as its whole ending.

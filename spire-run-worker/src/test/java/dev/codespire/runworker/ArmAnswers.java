@@ -16,6 +16,9 @@ abstract class ArmAnswers implements RunRuntime {
     /** How long this arm may wait for removals; none, as on Docker. */
     final Map<LaneWork, Duration> removals = new EnumMap<>(LaneWork.class);
 
+    /** How long this arm may look for an image; no limit to count, as on Docker. */
+    Duration describeWindow = Duration.ZERO;
+
     /** How long this arm may publish after the agent; zero publishes beside it. */
     Duration publishWindow = Duration.ZERO;
 
@@ -35,6 +38,11 @@ abstract class ArmAnswers implements RunRuntime {
     @Override
     public Duration removalWindow(LaneWork work) {
         return removals.getOrDefault(work, Duration.ZERO);
+    }
+
+    @Override
+    public Duration describeWindow() {
+        return describeWindow;
     }
 
     @Override

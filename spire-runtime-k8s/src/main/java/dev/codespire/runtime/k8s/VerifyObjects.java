@@ -151,7 +151,7 @@ final class VerifyObjects {
             String name = object.getMetadata().getName();
             if (object instanceof Pod) {
                 client.pods().inNamespace(namespace).withName(name)
-                        .withGracePeriod(KubernetesRunRuntime.STOP_GRACE.toSeconds()).delete();
+                        .withGracePeriod(UnitTeardown.STOP_GRACE.toSeconds()).delete();
             } else if (object instanceof PersistentVolumeClaim) {
                 client.persistentVolumeClaims().inNamespace(namespace).withName(name).delete();
             } else {

@@ -226,4 +226,12 @@ public interface RunRuntime {
     default ImageDescription describeImage(String image) {
         throw new UnsupportedOperationException(type() + " cannot read image metadata");
     }
+
+    /**
+     * The longest that one {@link #describeImage} may take. A run asks once, before its unit exists, so this is in no other
+     * window. Zero for an arm that sets no limit to it.
+     */
+    default Duration describeWindow() {
+        return Duration.ZERO;
+    }
 }

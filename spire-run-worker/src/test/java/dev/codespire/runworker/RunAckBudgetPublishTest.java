@@ -68,7 +68,10 @@ class RunAckBudgetPublishTest {
         assertTrue(refusal.getMessage().contains(RunAckBudget.CONTROL_CHANNEL), refusal.getMessage());
     }
 
-    /** The gate of a held build may be made twice: 1800 s, the drain of 60, two times 960, and the 300 s allowance. */
+    /**
+     * The gate of a held build may be made twice: 1800 s, the drain of 60 and two times 960. Then what only its longest run
+     * has, which is more than the allowance: 240 s for an earlier build's checks and 143 for the build stores.
+     */
     @Test
     void aBuildThatIsHeldMayBeGatedTwice() {
         HeldRunLauncherTest.HeldRuntime holding = new HeldRunLauncherTest.HeldRuntime();
@@ -76,7 +79,7 @@ class RunAckBudgetPublishTest {
         holding.publishWindow = Duration.ofSeconds(960);
         budget.runtime = holding;
         budget.controlMaxAgeMs = Duration.ofSeconds(1260).toMillis();
-        budget.maxAgeMs = Duration.ofSeconds(4080).toMillis();
+        budget.maxAgeMs = Duration.ofSeconds(3780 + 240 + 143).toMillis();
 
         assertDoesNotThrow(() -> budget.check(null));
 
@@ -85,7 +88,7 @@ class RunAckBudgetPublishTest {
         assertTrue(refusal.getMessage().contains(RunAckBudget.WORK_CHANNEL), refusal.getMessage());
     }
 
-    /** An upload of 660 s after the agent, and a publication of 600 s after the wait of 180 s for a check. */
+    /** An upload of 660 s after the agent, with the 383 s of the longest build, and a publication of 600 s after the wait of 180 s for a check. */
     @Test
     void anArmThatUploadsAndKeepsNoUnitHasTimeForBoth() {
         budget.runtime = new HeldRunLauncherTest.HeldRuntime() {
@@ -105,7 +108,7 @@ class RunAckBudgetPublishTest {
                 return Duration.ofSeconds(60);
             }
         };
-        budget.maxAgeMs = Duration.ofSeconds(2820).toMillis();
+        budget.maxAgeMs = Duration.ofSeconds(2520 + 240 + 143).toMillis();
         budget.controlMaxAgeMs = Duration.ofSeconds(1080).toMillis();
         assertDoesNotThrow(() -> budget.check(null));
 
@@ -161,15 +164,46 @@ class RunAckBudgetPublishTest {
         assertEquals(Duration.ofSeconds(2280 + 120), budget.longestRun());
     }
 
-    /** Two times three tries of 15 s with two pauses of 2 s, before the start and after the upload, and two single questions. */
+    @Test
+    void theLookForAnImageCountsOnceInEachRun() {
+        arm.describeWindow = Duration.ofSeconds(90);
+        assertEquals(Duration.ofSeconds(3240 + 90), budget.longestRun());
+
+        budget.buildLane = BuildLaneTest.lane("off");
+        assertEquals(Duration.ofSeconds(2280 + 90), budget.longestRun());
+    }
+
+    /** The allowance of 300 s covers a review that waits two times 150 s, and a run that pushes three times 100 s. */
+    @Test
+    void eachRecordAgeMustCoverTheWaitsForTheBroker() {
+        budget.resultAckSeconds = 100;
+        assertDoesNotThrow(() -> budget.check(null));
+
+        budget.resultAckSeconds = 101;
+        assertRefusedFor(RunAckBudget.WORK_CHANNEL);
+        budget.maxAgeMs = Duration.ofSeconds(3240 + 3 * 151).toMillis();
+        assertDoesNotThrow(() -> budget.check(null));
+
+        budget.resultAckSeconds = 151;
+        assertRefusedFor(RunAckBudget.REVIEW_CHANNEL);
+        assertRefusedFor("MP_MESSAGING_INCOMING_REVIEW_RUNS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS to 2582000 or more");
+    }
+
+    private void assertRefusedFor(String named) {
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains(named), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("SPIRE_RUN_RESULT_ACK_SECONDS"), refusal.getMessage());
+    }
+
+    /** Two times three tries of 15 s with two pauses of 2 s, before the start and after the upload, two single questions and one lookup of a name. */
     @Test
     void theQuestionsToABuildStoreAreAllTheirTries() {
-        assertEquals(Duration.ofSeconds(2 * (3 * 15 + 2 * 2) + 2 * 15), StoredBuilds.QUESTIONS_OF_A_BUILD);
+        assertEquals(Duration.ofSeconds(2 * (3 * 15 + 2 * 2) + 3 * 15), StoredBuilds.QUESTIONS_OF_A_BUILD);
     }
 
     /**
-     * 1800 + 2 x 960 + 60. Before it the 3 minutes for an earlier build's checks with the minute of a removal. Then the 128
-     * for the build stores, the 70 for its own removals, and the 30 for the limit numbers.
+     * 1800 + 2 x 960 + 60. Before it the 3 minutes for an earlier build's checks with the minute of a removal. Then the 143
+     * for the build stores, the 90 for its image, the 70 for its own removals, and the 30 for the limit numbers.
      */
     @Test
     void theLongestBuildWaitsForChecksStoresRemovalsAndTheLimitNumbers() {
@@ -177,10 +211,11 @@ class RunAckBudgetPublishTest {
         holding.drainWindow = Duration.ofSeconds(60);
         holding.publishWindow = Duration.ofSeconds(960);
         budget.runtime = holding;
+        holding.describeWindow = Duration.ofSeconds(90);
         holding.removals.put(LaneWork.HELD_BUILD, Duration.ofSeconds(70));
         budget.resultAckSeconds = 30;
 
-        assertEquals(Duration.ofSeconds(4020 + 128 + 70 + 30), budget.longestRun(), "its result is stored, so that wait does not count");
+        assertEquals(Duration.ofSeconds(4020 + 143 + 90 + 70 + 30), budget.longestRun(), "its result is stored, so that wait does not count");
     }
 
     @Test

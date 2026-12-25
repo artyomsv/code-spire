@@ -41,9 +41,6 @@ import java.util.function.Consumer;
  * is checked by a verify attempt of two pods and a claim of its own ({@link VerifyUnits}).
  */
 public final class KubernetesRunRuntime implements PublicationRuntime {
-    static final Duration DRAIN_WINDOW = Duration.ofSeconds(60); // The unit pod's grace, and a margin for the last log read.
-    static final Duration STOP_GRACE = Duration.ofSeconds(5); // The Docker arm's.
-
     private final KubernetesClient client;
     private final KubernetesRuntimeConfig config;
     private final RegistryImageReader images;
@@ -65,7 +62,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         this.anchors = new UnitAnchor(client, config.namespace());
         this.creating = new UnitCreate(client, config, handoff);
         this.teardown = new UnitTeardown(client, config.namespace());
-        this.unitSalvage = new UnitSalvage(client, config, DRAIN_WINDOW);
+        this.unitSalvage = new UnitSalvage(client, config, UnitSalvage.DRAIN_WINDOW);
         this.records = new ProxyRecords(client, config.namespace());
         this.publishing = new PublishStep(client, config, handoff);
         this.held = new HeldUnits(client, config, handoff);
@@ -108,9 +105,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
 
     private RunHandle created(RunUnitSpec spec, PublicationKey hold) {
         String runId = spec.runId();
-        UnitRefusals.of(spec).ifPresent(reason -> {
-            throw new UnitRefusedException(runId, reason);
-        });
+        UnitRefusals.require(spec);
         // Once more, before any object: the run worker asked earlier, and the claim can go in between.
         CheckpointClaim.of(spec).map(Mount::run).ifPresent(held::requireCheckpoint);
         OwnerReference anchor = creating.create(spec, hold);
@@ -275,7 +270,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
 
     @Override
     public Duration drainWindow() {
-        return DRAIN_WINDOW;
+        return UnitSalvage.DRAIN_WINDOW;
     }
 
     @Override
@@ -295,5 +290,10 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     @Override
     public ImageDescription describeImage(String image) {
         return images.describe(image);
+    }
+
+    @Override
+    public Duration describeWindow() {
+        return RegistryImageReader.DESCRIBE_DEADLINE;
     }
 }

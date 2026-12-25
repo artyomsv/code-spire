@@ -4,6 +4,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.StoreLink;
 import dev.codespire.runtime.UnitInputs;
+import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.secrets.NetworkAddresses;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -88,6 +89,12 @@ final class UnitRefusals {
             }
         }
         return Optional.empty();
+    }
+
+    static void require(RunUnitSpec spec) {
+        of(spec).ifPresent(reason -> {
+            throw new UnitRefusedException(spec.runId(), reason);
+        });
     }
 
     private static Optional<String> credentialProxyRefusal(RunUnitSpec spec) {

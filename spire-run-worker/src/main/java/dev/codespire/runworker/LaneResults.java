@@ -68,7 +68,7 @@ final class LaneResults {
             answer = publish(compact(finished));
         }
         if (answer != Answer.TAKEN) {
-            LOG.errorf("run %s: the broker did not take this result, so it is not reported yet", result.runId());
+            LOG.errorf("run %s: the broker did not take this result", result.runId());
         }
         return answer == Answer.TAKEN;
     }

@@ -437,7 +437,7 @@ The review lane takes the same `execute` and `cancel` claims as the build lane, 
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,
 so a command sent before the group's first assignment, or onto a new partition, is still run; the claims make that
 replay safe. Its ack budget follows
-the build lane's rule (wall clock + drain + 300 s, one record per poll). The concurrency is **per instance**: with
+the build lane's rule (wall clock + drain + 300 s, or the longest run of the lane when that is more; one record per poll). The concurrency is **per instance**: with
 replicas the total multiplies, and `cs.review-runs` needs at least as many partitions as replicas for the extra
 instances to receive any. Nothing creates the topic with a partition count today; Kafka auto-creates it with the
 broker default.
