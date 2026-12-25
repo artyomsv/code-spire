@@ -160,8 +160,9 @@ public class HeldHosts {
             List<String> others = hostsOfOpenBuilds();
             if (!others.isEmpty() && !others.contains(host.id())) {
                 LOG.warnf("This host is %s, and every open build of its arm is on another host. When it is a new host, do"
-                        + " nothing. When it had another name before, nothing cleans up its builds until you run this on"
-                        + " the database: %s", host.id(),
+                        + " nothing. When it had another name before, nothing cleans up its builds until you change that name"
+                        + " in the database. Run only a statement with a name that THIS host had before. Never run one with the"
+                        + " name of another host: its builds would be recorded as removed while they are still there. %s", host.id(),
                         others.stream().map(this::renaming).collect(Collectors.joining(" ")));
             }
         } catch (SQLException | RuntimeException failure) {

@@ -29,19 +29,24 @@ final class DaemonId {
     /** @param limit for each of the two questions */
     static Optional<String> of(Supplier<String> question, Duration limit) {
         Optional<String> first = answer(question, limit);
-        if (first.isEmpty() || first.equals(answer(question, limit))) {
-            return first;
+        Optional<String> second = first.isEmpty() ? first : answer(question, limit);
+        if (second.isPresent() && !second.equals(first)) {
+            LOG.log(System.Logger.Level.WARNING, "the daemon gave two different ids to two questions, so it has no name");
+            return Optional.empty();
         }
-        LOG.log(System.Logger.Level.WARNING, "the daemon gave two different ids to two questions, so it has no name");
-        return Optional.empty();
+        return second;
     }
 
     private static Optional<String> answer(Supplier<String> question, Duration limit) {
         FutureTask<String> asked = new FutureTask<>(question::get);
         Thread.ofPlatform().daemon().name("daemon-id").start(asked);
         try {
-            return Optional.ofNullable(asked.get(limit.toMillis(), TimeUnit.MILLISECONDS)).map(String::strip)
-                    .filter(id -> !id.isEmpty());
+            Optional<String> id = Optional.ofNullable(asked.get(limit.toMillis(), TimeUnit.MILLISECONDS)).map(String::strip)
+                    .filter(text -> !text.isEmpty());
+            if (id.isEmpty()) {
+                LOG.log(System.Logger.Level.WARNING, "the daemon answered the question for its id with none");
+            }
+            return id;
         } catch (ExecutionException refused) {
             LOG.log(System.Logger.Level.WARNING, "the daemon refused the question for its id", refused.getCause());
         } catch (TimeoutException silent) {

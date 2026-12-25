@@ -5167,7 +5167,8 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
 - **With Podman, set `SPIRE_RUN_HOST_ID` before this update,** also with one host. Podman gives no fixed id, and without a name the run worker refuses to start. A proxy in front of the Docker socket that refuses `/info` needs the setting too.
   deploy/README.md, "The name of the host", has the two other cases: cloned machines, and two clusters with one namespace name.
 - **V12 of the run worker only adds** one column (`work_run.held_on`). The first start gives the builds that are there the name of its host, when its build lane is on and no other host has a build.
-- **When you already have two hosts of one runtime,** first update a run worker of the one that builds, and let it start. The other ones have their build lane off, so they name only what they have themselves.
+- **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has. Update the host that builds last. It gives its name to all
+  builds that have none, when no other host has a name yet, so if it starts first, the builds of the other hosts are recorded as removed and their volumes stay.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. Its builds get their name from the host that has them, at the next cleanup (each 10 minutes).
 - **To go back** needs nothing here: an older run worker ignores the column. It then cleans up as before, so do not have a second host at that time.
 

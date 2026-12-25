@@ -45,6 +45,9 @@ evidence would settle it**.
 - **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
 - **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statement.
+- **A delivery container on another host can stay behind.** When the worker of one host dies while it publishes a build that a build store has, a worker of another Docker host may make the publisher. When that publication fails, or its one cleanup
+  fails, nothing removes the ended container there: only the host of the build may record its removal. The container has the forge credential in its environment. Find it on that host with
+  `docker ps -a --filter label=dev.codespire.runId=<run_id>`, and remove it by hand when the run has ended. The next part of artyomsv/code-spire#680 is to remove it.
 - **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them.
 
 ## Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679)

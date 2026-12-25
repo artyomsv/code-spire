@@ -6,9 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.encryption.EncryptionService;
+import io.quarkus.runtime.StartupEvent;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.annotation.Priority;
 import jakarta.inject.Inject;
+import jakarta.interceptor.Interceptor;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -74,12 +78,16 @@ class HeldHostsTest extends HeldBuildCase {
         String old = buildOn(null);
         String ofAnotherArm = buildOn(null);
         execute("UPDATE runworker.work_run SET held_by='KUBERNETES' WHERE run_id=?", ofAnotherArm);
+        // A host of another arm says nothing about who made the rows of this one.
+        String named = buildOn("kubernetes:TEST-runs");
+        execute("UPDATE runworker.work_run SET held_by='KUBERNETES' WHERE run_id=?", named);
         String changed = text("updated_at", old);
 
         assertEquals(1, here.hosts.nameOldRows());
 
         assertEquals(HERE, text("held_on", old));
         assertNull(text("held_on", ofAnotherArm));
+        assertEquals("kubernetes:TEST-runs", text("held_on", named));
         assertEquals(changed, text("updated_at", old));
     }
 
@@ -158,6 +166,38 @@ class HeldHostsTest extends HeldBuildCase {
         assertNull(text("held_on", old));
     }
 
+    @Test
+    void theStartNamesTheOldRows() throws SQLException {
+        String old = buildOn(null);
+
+        here.hosts.start(null);
+
+        assertEquals(HERE, text("held_on", old));
+    }
+
+    @Test
+    void theStartWarnsAboutAnotherName() throws SQLException {
+        buildOn(ELSEWHERE);
+
+        String said = LoggedText.of(HeldHosts.class, () -> here.hosts.start(null));
+
+        assertTrue(said.contains("WHERE held_on='" + ELSEWHERE + "';"), said);
+        assertTrue(said.contains("Never run one with the name of another host"), said);
+    }
+
+    /** Before it the host has no name yet, and the start would only log that. */
+    @Test
+    void theStartComesAfterTheHostHasItsNameAndBeforeTheChannels() throws NoSuchMethodException {
+        int named = priorityOf(RunHost.class, "check");
+        int started = priorityOf(HeldHosts.class, "start");
+
+        assertTrue(named < started && started < Interceptor.Priority.LIBRARY_BEFORE, named + " and " + started);
+    }
+
+    private static int priorityOf(Class<?> bean, String observer) throws NoSuchMethodException {
+        return bean.getDeclaredMethod(observer, StartupEvent.class).getParameters()[0].getAnnotation(Priority.class).value();
+    }
+
     private String warning(HostWorker worker) {
         return LoggedText.of(HeldHosts.class, worker.hosts::warnAboutAnotherName);
     }
@@ -173,6 +213,25 @@ class HeldHostsTest extends HeldBuildCase {
 
         execute("UPDATE runworker.work_run SET released_at=now() WHERE run_id=?", open);
         assertEquals("", warning(here), "nothing is left there");
+    }
+
+    /** A build that ended before it had a unit is never released, so it would give this warning at each start. */
+    @Test
+    void aBuildThatNeverHadAUnitGivesNoWarning() throws SQLException {
+        String ended = buildOn(ELSEWHERE);
+        runs.terminal(new RunResult.RunFailed(ended, "CANCELLED", "TEST", false, null, List.of()));
+        execute("UPDATE runworker.work_run SET unit_spec=NULL WHERE run_id=?", ended);
+
+        assertEquals("", warning(here));
+    }
+
+    /** Its arm decides for it, so it may be a build of this host. */
+    @Test
+    void anOpenBuildWithoutAHostGivesNoWarning() throws SQLException {
+        buildOn(ELSEWHERE);
+        buildOn(null);
+
+        assertEquals("", warning(here));
     }
 
     @Test

@@ -622,7 +622,7 @@ Each finished build is kept on the host that made it, and its row in the databas
 `SPIRE_RUN_HOST_ID` (chart: `runWorker.hostId`) replaces that name. It takes 1 to 128 letters, digits, colons, dots, underscores or hyphens, and starts with a letter or a digit. **No other host may have the same name.** Set it:
 
 - **with Podman,** also when you have one host only. Podman gives a new id for each question, so it has no name, and the run worker refuses to start.
-- **with a proxy in front of the Docker socket that refuses `/info`.** The run worker then refuses to start too.
+- **with a proxy in front of the Docker socket that refuses `/info`.** The run worker then refuses to start too. It also refuses when Docker is down or slow at that moment. Then set nothing: start the worker again when Docker answers.
 - **for cloned machines.** A copy of a machine has the same Docker id as the first one. The run worker cannot see that, and one of the two would record the builds of the other one as removed.
 - **for two clusters on one database whose run namespaces have the same name.** The run worker cannot see that either.
 
@@ -636,6 +636,7 @@ UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
 ```
 
 The second one changes nothing yet: no version writes that column. Do not run them for a host that is new.
+**Run only a statement with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
 
 ### Several run workers
 

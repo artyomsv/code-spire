@@ -46,6 +46,8 @@ class RunHostTest {
         for (String setting : new String[] {null, "", " "}) {
             String refusal = refusal(host(Optional.empty(), setting));
             assertTrue(refusal.contains("SPIRE_RUN_HOST_ID") && refusal.contains("DOCKER"), refusal);
+            // A new name for a host whose daemon was only away would part it from its builds.
+            assertTrue(refusal.contains("start the worker again when it answers"), refusal);
         }
     }
 

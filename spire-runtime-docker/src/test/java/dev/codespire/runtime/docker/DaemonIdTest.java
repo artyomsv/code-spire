@@ -3,11 +3,15 @@ package dev.codespire.runtime.docker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -27,6 +31,39 @@ class DaemonIdTest {
     @Test
     void anIdThatChangesBetweenTwoQuestionsIsNoId() {
         assertEquals(Optional.empty(), of("TEST-A", "TEST-B"));
+    }
+
+    /** The refusal of the start sends the reader to this line, so it must name the real cause. */
+    @Test
+    void aSecondQuestionThatFailsIsNotCalledAnotherId() {
+        Iterator<String> once = List.of("TEST-A").iterator();
+        List<String> said = new ArrayList<>();
+        Handler listener = listenerTo(said);
+        Logger log = Logger.getLogger(DaemonId.class.getName());
+        log.addHandler(listener);
+        try {
+            assertEquals(Optional.empty(), DaemonId.of(once::next));
+        } finally {
+            log.removeHandler(listener);
+        }
+
+        assertEquals(List.of("the daemon refused the question for its id"), said);
+    }
+
+    private static Handler listenerTo(List<String> said) {
+        return new Handler() {
+            @Override public void publish(LogRecord entry) {
+                said.add(entry.getMessage());
+            }
+
+            @Override public void flush() {
+                // Nothing is buffered.
+            }
+
+            @Override public void close() {
+                // Nothing is open.
+            }
+        };
     }
 
     @Test

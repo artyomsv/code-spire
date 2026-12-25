@@ -47,7 +47,9 @@ public class RunHost {
     private String named() {
         String name = setting.map(String::strip).filter(text -> !text.isEmpty()).or(() -> runtimes.hostId(runtime))
                 .orElseThrow(() -> new IllegalStateException("The runtime of this worker (" + arm() + ") did not name its host."
-                        + " Set " + VARIABLE + " to a name of this host that no other host has."));
+                        + " A log line before this one says why. If the runtime was down or slow, start the worker again when it"
+                        + " answers. Only when it can never give a fixed id, set " + VARIABLE + " to a name of this host that no"
+                        + " other host has."));
         String host = HostPlace.host(arm(), name);
         if (!HostPlace.isValid(host)) {
             throw new IllegalStateException("The name of this host is \"" + name + "\". Set " + VARIABLE + " to 1 to 128 letters,"
