@@ -88,7 +88,7 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         transitions.store.appendDecision(c, history, resumed, cause);
         history = transitions.store.history(resumed.workItemId());
         WorkItemEvent next = "land".equals(resumed.phase())
-                ? WorkLandTransitions.enterContinued(resumed, history, false, transitions.clock.now(), true)
+                ? WorkContinuedLand.enterContinued(resumed, history, false, transitions.clock.now(), true)
                 : WorkItemLifecycle.enter(resumed, resumed, history.size(), false, transitions.clock.now(), true,
                         decision, WorkItemTransitions.entryMode(history));
         transitions.store.appendDecision(c, history, next, cause + ":" + resumed.phase());

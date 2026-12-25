@@ -241,6 +241,17 @@ class WorkResumeStepsIT extends WorkDeliveredPlanFixture {
         forge.verify(0, patchRequestedFor(anyUrl()));
     }
 
+    @Test void historicalRepairDoesNotFenceRestartButAnUnsentMergeDoes() throws Exception {
+        String id = suspended();
+        executeWith("""
+                INSERT INTO work_land_effect(effect_id,work_item_id,generation,item_revision,pr_number,approved_head,state)
+                VALUES (?,?,1,1,901,?,'fixing')
+                """, store.load(id).progress().attemptId(), id, "5".repeat(40));
+        restart(id, ResumeOptions.Choice.START_OVER);
+        execute("UPDATE work_land_effect SET state='checking' WHERE work_item_id=?", id);
+        assertTrue(previews.preview(id).choices().getLast().refusals().contains("restart_effect_pending"));
+    }
+
     @Test void wrongOwnerAndStaleBranchNeverSendAClose() throws Exception {
         String id = suspended();
         var request = restart(id, ResumeOptions.Choice.START_OVER);

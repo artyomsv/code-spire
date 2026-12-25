@@ -134,10 +134,12 @@ class WorkRestartClosure {
         }
     }
 
+    // A fixing row remains forever. WorkPlanRestart.publicationRefusal fences the active
+    // repair from item history at preview, reservation and reconciliation.
     private static String effects(Connection c, WorkItemEvent item, Target target) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT 1 FROM work_land_effect WHERE work_item_id=? AND generation=?
-                  AND state IN ('pending','checking','waiting_checks','merging','uncertain','merged','cleaning','fixing')
+                  AND state IN ('pending','checking','waiting_checks','merging','uncertain','merged','cleaning')
                 UNION ALL SELECT 1 FROM work_restart_close WHERE repository_id=? AND pr_number=?
                   AND (work_item_id<>? OR generation<>?)
                 """)) {

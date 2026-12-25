@@ -53,6 +53,15 @@ public class WorkLandReads {
 
     /** A published human head has no held workspace. An empty check list cannot replace its missing verification. */
     String approvalFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
+        String failure = targetFailure(item, pr);
+        if (failure != null) return failure;
+        var checks = pr.checks();
+        if (checks == null || checks.state() != PullRequestLander.Checks.PASSED || checks.done() != checks.total()
+                || (!item.progress().execution().deliverable() && checks.total() == 0)) return "land_checks_required";
+        return null;
+    }
+
+    String targetFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
         var execution = item.progress().execution();
         if (pr == null) return "land_read_failed";
         if (!execution.head().equals(pr.headSha())) return "land_head_moved";
@@ -64,13 +73,8 @@ public class WorkLandReads {
         }
         if (tip == null || !tip.matches("[0-9a-f]{40}")) return "land_read_failed";
         if (!execution.head().equals(tip)) return "land_head_moved";
-        String refusal = ResumeTargets.refusal(new ResumeTargets.Branch(item.control().branch(), tip),
+        return ResumeTargets.refusal(new ResumeTargets.Branch(item.control().branch(), tip),
                 pr, item.preparation().baseBranch());
-        if (refusal != null) return refusal;
-        var checks = pr.checks();
-        if (checks == null || checks.state() != PullRequestLander.Checks.PASSED || checks.done() != checks.total()
-                || (!execution.deliverable() && checks.total() == 0)) return "land_checks_required";
-        return null;
     }
 
     boolean reviewed(java.sql.Connection c, WorkItemEvent item) throws java.sql.SQLException {

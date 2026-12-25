@@ -111,7 +111,7 @@ public class WorkLandSweep {
             return;
         }
         Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
-        if (next instanceof Next.Merge && WorkLandTransitions.continued(store.history(effect.item()))) {
+        if (next instanceof Next.Merge && WorkContinuedLand.continued(store.history(effect.item()))) {
             String failure = reads.approvalFailure(item, pr);
             if ("land_read_failed".equals(failure)) { failed(effect, failure); return; }
             if ("land_checks_required".equals(failure)) { waitForChecks(effect, pr); return; }
@@ -147,6 +147,14 @@ public class WorkLandSweep {
      * reads what GitHub said either way.
      */
     private void fix(Effect effect, String reason, Seen seen) {
+        // This also covers a conflict discovered on the re-read after a refused merge.
+        if (WorkContinuedLand.continued(store.history(effect.item()))) {
+            WorkItemEvent item = store.load(effect.item());
+            if (!atAttempt(item, effect)) { effects.move(effect, "refused", WORK_ITEM_CHANGED); return; }
+            String failure = reads.targetFailure(item, seen.pr());
+            if ("land_read_failed".equals(failure)) { failed(effect, failure); return; }
+            if (failure != null) { hand(effect, "land_head_moved", seen.detail()); return; }
+        }
         effects.keepDetail(effect, seen.detail());
         byte[] payload = fixes.encode(effect.id(), WorkLandFixes.payload(reason, seen.pr()));
         WorkItemTransitions.Outcome outcome = landTransitions.landFix(effect.item(), new WorkLandTransitions.LandFix(effect.id(), reason, payload));

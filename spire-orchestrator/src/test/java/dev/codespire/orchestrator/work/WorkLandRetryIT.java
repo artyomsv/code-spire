@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
-class WorkLandRetryIT extends WorkLandFixture {
+class WorkLandRetryIT extends WorkContinuedLandFixture {
     static final String FIXED="f".repeat(40);
 
     /** An approved land GitHub refuses for something only a person can give. */

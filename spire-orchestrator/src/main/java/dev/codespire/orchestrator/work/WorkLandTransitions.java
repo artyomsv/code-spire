@@ -40,26 +40,6 @@ public class WorkLandTransitions {
     @Inject WorkLandReads reads;
     @Inject WorkLandTicket ticket;
 
-    /** Keep the explicit decision through review, fixes, retries and restarts in this generation. */
-    static boolean continued(List<EventEnvelope> history) {
-        List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
-        long generation = facts.getLast().generation();
-        boolean resumed = false;
-        for (WorkItemEvent event : facts.reversed()) {
-            if (event.generation() != generation) break;
-            if ("OPERATOR_RESUMED".equals(event.milestone()) && "resume_continue".equals(event.reason())) resumed = true;
-            if (resumed && "HUMAN_TAKEOVER".equals(event.milestone()) && "land".equals(event.phase())) return true;
-        }
-        return false;
-    }
-
-    static WorkItemEvent enterContinued(WorkItemEvent item, List<EventEnvelope> history, boolean approved,
-                                        java.time.Instant now, boolean available) {
-        WorkItemEvent previous = (WorkItemEvent) history.getLast().payload();
-        return WorkItemLifecycle.enter(item, previous, history.size(), approved, now, available, UUID.randomUUID(),
-                WorkItemLifecycle.EntryMode.CONTINUED_LAND);
-    }
-
     /** A merge GitHub reported by webhook: the delivery, the pull request and the merger it named, if any. */
     record HandMerge(String delivery,long pullRequest,String mergedBy) {}
     /** A land fix the land effect requests: its row, the refusal it fixes and the encrypted payload the fix reads. */
@@ -123,8 +103,7 @@ public class WorkLandTransitions {
                 if(!WorkItemLifecycle.landHandedOver(item) || item.progress().execution()==null)return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
                 if(!Objects.equals(head,item.progress().execution().head()))return new WorkItemTransitions.Outcome(409,"land_head_moved",item);
                 WorkPolicy.Selection selection=transitions.select(observed,item);
-                // Land approval is the only land mode that merges; a policy that no longer asks for it has nothing to retry.
-                if(selection.selected()==null || !"approve".equals(selection.effective().get(WorkPolicy.Phase.LAND)))return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
+                if (!WorkContinuedLand.authorized(selection, history)) return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
                 WorkItemEvent observedItem=item.decision(observed.policy().revision(),WorkItemTransitions.authority(observed.source()),selection,item.phase(),item.workflowStatus(),item.reason(),
                         item.milestone(),item.gate(),item.progress()).controlled(recorded(item).action(request.subject(),request.note(),head));
                 WorkItemEvent next=WorkItemLifecycle.retryLandGate(observedItem,item,new WorkItemLifecycle.GateOpening(history.size(),clock.now(),UUID.randomUUID()));

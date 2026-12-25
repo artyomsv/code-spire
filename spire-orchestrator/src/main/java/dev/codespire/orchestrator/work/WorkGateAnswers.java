@@ -28,6 +28,34 @@ public class WorkGateAnswers {
     @Inject WorkVerifyAcceptances acceptances;
     @Inject WorkVerifyHistory verifyHistory;
 
+    @Inject WorkPreparationSweep branches;
+
+    record Evidence(boolean restart, String baseFailure, String landFailure) {}
+
+    /** Read remote evidence before taking the registry and item locks. */
+    Evidence evidence(ResolveGate command, WorkItemEvent reference, WorkItemTransitions.Observation observed) {
+        boolean restart = command.approve() && "plan".equals(reference.phase()) && reference.gate() != null
+                && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
+                && reference.preparation() != null && reference.draft() != null && !reference.draft().planApproved();
+        String baseFailure = restart ? restartBaseFailure(reference) : null;
+        String landFailure = command.approve() && "land".equals(reference.phase()) && reference.gate() != null
+                && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
+                && WorkContinuedLand.continued(store.history(reference.workItemId())) && WorkLandReads.owned(reference, observed.source())
+                ? landReads.approvalFailure(reference,
+                        landReads.readPullRequest(reference, reference.progress().execution().pullRequest().number()))
+                : "land_read_failed";
+        return new Evidence(restart, baseFailure, landFailure);
+    }
+
+    private String restartBaseFailure(WorkItemEvent item) {
+        try {
+            String head = branches.head(item, item.preparation().baseBranch());
+            return item.preparation().baseCommit().equals(head) ? null : "prepared_base_changed";
+        } catch (RuntimeException unavailable) {
+            return "prepared_base_unavailable";
+        }
+    }
+
     record Locked(List<EventEnvelope> history, ResolveGate command, WorkItemTransitions.Observation observed,
                   String landFailure) {
         WorkItemEvent current() {
@@ -61,7 +89,7 @@ public class WorkGateAnswers {
                 return reopen(c, answer, new Reopen(new Checked(checked, now, observed.artifacts()), conflict));
             return supersede(c, answer, conflict);
         }
-        if (answer.command().approve() && "land".equals(gate.phase()) && WorkLandTransitions.continued(answer.history())) {
+        if (answer.command().approve() && "land".equals(gate.phase()) && WorkContinuedLand.continued(answer.history())) {
             // A delayed forge approval names a commit but cannot identify the new gate at that same commit.
             if (answer.command().channel() == ResolveGate.Channel.PR_REVIEW)
                 return new Outcome(409, "explicit_land_answer_required", current);

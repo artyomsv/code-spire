@@ -78,7 +78,7 @@ public class WorkGateResource {
         var history = store.history(itemId);
         var gate = WorkItemTransitions.gateFromHistory(history, gateId);
         boolean continued = "land".equals(gate.phase()) && gate.itemRevision() > 0 && gate.itemRevision() <= history.size()
-                && WorkLandTransitions.continued(history.subList(0, (int) gate.itemRevision()));
+                && WorkContinuedLand.continued(history.subList(0, (int) gate.itemRevision()));
         boolean available = !continued && "land".equals(gate.phase()) && channels.approvalAvailable(store.load(itemId).repositoryId());
         return new View(itemId,issueKey,gate,available,
                 continued ? "Approve this new land decision on the dashboard or with its tracker command after review and checks pass." :

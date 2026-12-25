@@ -42,7 +42,7 @@ public class WorkLandApproval {
                 WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
                 if (!WorkLandSweep.atAttempt(item, effect)) return WorkLandSweep.WORK_ITEM_CHANGED;
                 if (!stands(history, effect, observed)) return WorkLandSweep.LAND_POLICY_CHANGED;
-                if (WorkLandTransitions.continued(history) && (!WorkLandReads.owned(item, observed.source())
+                if (WorkContinuedLand.continued(history) && (!WorkLandReads.owned(item, observed.source())
                         || !reads.reviewed(c, item) || WorkReadmission.mergeUnconfirmed(c, item)
                         || WorkLandReads.pendingMerge(c, item)))
                     return WorkLandSweep.LAND_POLICY_CHANGED;
@@ -66,8 +66,6 @@ public class WorkLandApproval {
                 || !item.gate().authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source()))) return false;
         WorkPolicy.Selection selection = transitions.select(observed, item);
         return selection.equals(admitted.policy()) && observed.policy().revision() == admitted.policyRevision()
-                && ("approve".equals(selection.effective().get(WorkPolicy.Phase.LAND))
-                    || "auto_if_green".equals(selection.effective().get(WorkPolicy.Phase.LAND))
-                        && WorkLandTransitions.continued(history));
+                && WorkContinuedLand.authorized(selection, history);
     }
 }

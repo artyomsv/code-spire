@@ -28,8 +28,6 @@ public class WorkItemTransitions {
     @Inject WorkItemArtifacts storedArtifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     @Inject WorkGateAnswers answers;
-    @Inject WorkPreparationSweep branches;
-    @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
@@ -351,8 +349,8 @@ public class WorkItemTransitions {
     WorkItemEvent enterPrepared(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,
                                         WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode,
                                         WorkArtifacts.Evidence evidence) throws SQLException,java.io.IOException {
-        if ("land".equals(item.phase()) && WorkLandTransitions.continued(history))
-            return WorkLandTransitions.enterContinued(item, history, approved, now, capability.explicitLand(item));
+        if ("land".equals(item.phase()) && WorkContinuedLand.continued(history))
+            return WorkContinuedLand.enterContinued(item, history, approved, now, capability.explicitLand(item));
         boolean planApproved=approved && "plan".equals(item.phase());
         WorkItemEvent next=enter(item,history.size(),approved,now,mode);
         while("ARTIFACT_ACCEPTED".equals(next.milestone())) {
@@ -391,16 +389,7 @@ public class WorkItemTransitions {
         String id = gateItem(command.gateId());
         WorkItemEvent reference = require(id);
         Observation observed = observe(reference);
-        boolean restart = command.approve() && "plan".equals(reference.phase()) && reference.gate() != null
-                && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
-                && reference.preparation() != null && reference.draft() != null && !reference.draft().planApproved();
-        String baseFailure = restart ? restartBaseFailure(reference) : null;
-        String landFailure = command.approve() && "land".equals(reference.phase()) && reference.gate() != null
-                && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
-                && WorkLandTransitions.continued(store.history(id)) && WorkLandReads.owned(reference, observed.source())
-                ? landReads.approvalFailure(reference,
-                        landReads.readPullRequest(reference, reference.progress().execution().pullRequest().number()))
-                : "land_read_failed";
+        var evidence = answers.evidence(command, reference, observed);
         if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
             return new Outcome(503, "authority_changed_during_read", require(id));
         return QuarkusTransaction.requiringNew().call(() -> {
@@ -409,25 +398,16 @@ public class WorkItemTransitions {
                 // An override saved after the channel's read (a DENY) holds the repository row until it commits.
                 if (measured != null && permissions.overrideRevision(c, observed.source().repositoryId(), command.resolver())
                         != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", require(id));
-                boolean setupChanged = restart && defaults.get(c, reference.repositoryId(), true).revision()
+                boolean setupChanged = evidence.restart() && defaults.get(c, reference.repositoryId(), true).revision()
                         != reference.draft().setupRevision();
                 lockItem(c, id);
-                if (restart && (setupChanged || baseFailure != null))
-                    return new Outcome(409, setupChanged ? "build_defaults_changed" : baseFailure, require(id));
+                if (evidence.restart() && (setupChanged || evidence.baseFailure() != null))
+                    return new Outcome(409, setupChanged ? "build_defaults_changed" : evidence.baseFailure(), require(id));
                 if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", require(id));
-                return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed, landFailure));
+                return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed, evidence.landFailure()));
             } catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate decision",failure);}
         });
-    }
-
-    private String restartBaseFailure(WorkItemEvent item) {
-        try {
-            String head = branches.head(item, item.preparation().baseBranch());
-            return item.preparation().baseCommit().equals(head) ? null : "prepared_base_changed";
-        } catch (RuntimeException unavailable) {
-            return "prepared_base_unavailable";
-        }
     }
 
     public void expire(UUID gateId) {

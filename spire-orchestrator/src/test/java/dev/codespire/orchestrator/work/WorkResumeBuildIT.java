@@ -46,16 +46,23 @@ class WorkResumeBuildIT extends WorkStepsFixture {
     @Test void takeoverKeepsVerifiedStepWhileSummaryIsPending() throws Exception {
         String id = building("autonomous", 221, 2);
         var first = last();
-        passStep(id, "1".repeat(40), "TEST-first");
-        var interrupted = last();
+        saga.on(ready(first, "1".repeat(40), "TEST-first"));
+        execute("DELETE FROM work_step_summary WHERE work_item_id=?", id);
         execute("UPDATE work_run_effect SET ready_processed=false WHERE run_id=?", first.runId());
-        resume(id, first, interrupted);
-        dispatcher.drain();
-        assertEquals(interrupted.runId(), last().runId());
-        execute("UPDATE work_run_effect SET ready_processed=true WHERE run_id=?", first.runId());
+        verifier.drain();
+        verifyResults.apply(passed(verifies.getLast()));
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
+        var preview = previews.preview(id);
+        assertEquals(first.runId(), preview.retry().checkpointRun());
+        bridge.recover();
+        var ready = previews.preview(id);
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                ready.revision(), ready.binding(), "TEST-retry");
+        assertEquals(200, control.resume(id, "TEST-admin", request).status());
         dispatcher.drain();
         assertEquals(first.runId(), last().execution().startFromRunId());
-        assertNotEquals(interrupted.runId(), last().runId());
+        assertTrue(last().execution().prompt().contains("TEST-first"));
     }
 
     private WorkItemEvent resume(String id, RunCommand.ExecuteWorkRun first, RunCommand.ExecuteWorkRun interrupted) throws Exception {

@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
-class WorkLandFixIT extends WorkLandFixture {
+class WorkLandFixIT extends WorkContinuedLandFixture {
     static final String FIXED="f".repeat(40),PERSON="900123";
     @Inject WorkGateChannels channels;
     @Inject dev.codespire.encryption.EncryptionService encryption;
