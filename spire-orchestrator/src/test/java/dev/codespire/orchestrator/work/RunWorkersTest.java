@@ -241,6 +241,18 @@ class RunWorkersTest {
         }
     }
 
+    /** The queue's answer goes to every viewer. */
+    @Test
+    void theNameOfARuntimeIsShownOnlyWhenItIsOne() throws SQLException {
+        statuses.keep(new RunWorkerStatus("TEST-one", "KUBERNETES", 1, 1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("TEST-two", "TESTprivate", 1, 1, Instant.EPOCH));
+        List<WorkerLoad> both = List.of(new WorkerLoad("TEST-one", 1, List.of(), 0, 0, 0), new WorkerLoad("TEST-two", 1, List.of(), 0, 0, 0));
+
+        try (Connection c = dataSource.getConnection()) {
+            assertEquals(List.of("KUBERNETES", WorkerStatusText.NO_ARM), RunWorkers.seen(c, both).stream().map(RunWorkers.Seen::arm).toList());
+        }
+    }
+
     private long rows(String table) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM " + table);
              ResultSet rs = ps.executeQuery()) {

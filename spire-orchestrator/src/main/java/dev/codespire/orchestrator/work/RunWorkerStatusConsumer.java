@@ -43,7 +43,8 @@ public class RunWorkerStatusConsumer {
             workers.keep(status);
         } catch (RuntimeException unstored) {
             // The database quotes the refused row.
-            LOG.warnf(WithoutText.of(unstored), "the status of run worker %s was not stored; the next one follows", status.workerId());
+            LOG.warnf(WithoutText.of(unstored), "the status of run worker %s was not stored; the next one follows",
+                    WorkerStatusText.id(status.workerId()));
         }
     }
 

@@ -10,6 +10,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -64,8 +65,7 @@ class RunWorkerStatusLogTest {
         assertFalse(lines.getFirst().contains(PRIVATE), lines.getFirst());
     }
 
-    @Test
-    void aStatusThatCannotBeStoredIsNotQuoted() {
+    private static String lineOfARefusedStatus(String workerId) {
         RunWorkerStatusConsumer consumer = new RunWorkerStatusConsumer();
         consumer.workers = new RunWorkers() {
             @Override
@@ -75,10 +75,22 @@ class RunWorkerStatusLogTest {
         };
 
         List<String> lines = linesOf(RunWorkerStatusConsumer.class,
-                () -> consumer.keep(new RunWorkerStatus("TEST-one", "DOCKER", 1, 1, Instant.EPOCH)));
+                () -> consumer.keep(new RunWorkerStatus(workerId, "DOCKER", 1, 1, Instant.EPOCH)));
 
         assertEquals(1, lines.size());
-        assertTrue(lines.getFirst().contains("TEST-one"), lines.getFirst());
         assertFalse(lines.getFirst().contains(PRIVATE), lines.getFirst());
+        return lines.getFirst();
+    }
+
+    @Test
+    void aStatusThatCannotBeStoredIsNotQuoted() {
+        String id = new UUID(0, 1).toString();
+        assertTrue(lineOfARefusedStatus(id).contains(id), "a real id is shown");
+
+        for (String text : List.of(PRIVATE, id + PRIVATE, PRIVATE + id, id + "\n" + PRIVATE)) {
+            String line = lineOfARefusedStatus(text);
+            assertTrue(line.contains(WorkerStatusText.NO_ID), line);
+            assertFalse(line.contains(id), line);
+        }
     }
 }

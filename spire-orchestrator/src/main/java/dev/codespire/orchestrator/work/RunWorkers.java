@@ -125,7 +125,7 @@ public class RunWorkers {
             ps.setArray(1, c.createArrayOf("text", counted.stream().map(WorkerLoad::workerId).toArray()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    seen.add(new Seen(rs.getString(1), rs.getInt(2), rs.getTimestamp(3).toInstant()));
+                    seen.add(new Seen(WorkerStatusText.arm(rs.getString(1)), rs.getInt(2), rs.getTimestamp(3).toInstant()));
                 }
             }
         }
