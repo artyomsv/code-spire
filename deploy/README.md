@@ -406,7 +406,9 @@ run worker finishes its work beside a new one, the new one takes work at once. F
   the worker asks the broker nothing. One run worker needs no more.
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
   has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
-  `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews.
+  `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
+  the build lane off, and one that does not find a build on its own host records it as removed. Its volumes then stay on the host that built it, and nothing removes them later. List them there with
+  `docker volume ls --filter label=dev.codespire.runId`. Volumes of a build that still waits have the same label, so remove only those of a run that has ended.
 - With a broker of your own, the run worker's user needs the right to describe, create and alter `cs.run-commands` and `cs.review-runs`. If the broker refuses, or gives no answer in 10
   seconds, the log has one warning for each topic with the commands to do it by hand, and the worker starts all the same. When the broker is only away,
   the worker tries again each minute, not in a drain. With `rpk topic add-partitions` the number is what is added, not
@@ -554,7 +556,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
   (docs/HISTORY.md, "Upgrading from v0.6.0").
 - **The old worker's runs do not hold back the new one.** They count against the old worker only, so the new one takes work at once. They take slots of the new
   worker in two cases: the old one is of a version that does not report its runs, or it stopped or went silent with work left. Then they count until
-  each run is closed or `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed.
+  each run is closed or `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed. A build that finished on the old one keeps a slot of the new one free for its check, for 2 minutes at most.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
 - **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once. That took 8 to 15 seconds in the live test. It takes longer
   when the message broker is away: 36 seconds were measured, and 75 with a specification run at work too. The pod has 90 seconds for its

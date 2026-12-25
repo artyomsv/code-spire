@@ -5128,6 +5128,7 @@ If you come from v0.5.0 or older, follow the sections above before these.
 start. A topic that has more keeps them. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry can go to another worker than the build before it, and a
   build that is kept on the disk of another host is not found there. With more hosts, set `SPIRE_RUN_BUILD_LANE=off` on all but one.
+  Volumes of finished builds can then stay behind on that one: see deploy/README.md, "Several builds at a time".
 - **`SPIRE_FACTORY_SLOT_HOLD_LIMIT` means less now, on Docker too.** A run that a working run worker reports keeps its slot without a limit, and the bell does not name it. A run that left its worker gives its
   slot back after 2 minutes. The limit is left for a run that no working worker reports.
 - **If you come from v0.5.0 or older,** step 3 of "Upgrading from v0.5.0" has a second reason: that worker starts a new partition at its end, so beside a new worker it can skip the first command on it. The worker of v0.6.0 reads from the start.

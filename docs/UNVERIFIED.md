@@ -850,6 +850,9 @@ answer of the database is a stand-in.
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
+- **Two Docker hosts on one deployment leave volumes behind.** Every run worker cleans up, also with the build lane off. One that does not find a finished build of its arm records it
+  as removed (`WorkRunStore.releasedWhenGone`, `WorkRunWorker.releasePublished`), and the volumes stay on the other host. The row names the arm and not the host
+  (artyomsv/code-spire#680). That comes from reading the code.
 - **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
 
 **What would settle it.** Two run workers on one cluster and on one Docker host with several partitions (artyomsv/code-spire#679), a check in one of them
