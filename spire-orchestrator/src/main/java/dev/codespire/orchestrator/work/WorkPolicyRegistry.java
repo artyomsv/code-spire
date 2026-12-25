@@ -123,7 +123,7 @@ public class WorkPolicyRegistry {
             return get(c, repository, false);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
-    private WorkPolicy.Profile profile(Connection c, Pin pin) throws SQLException {
+    WorkPolicy.Profile profile(Connection c, Pin pin) throws SQLException {
         if (pin == null) throw new IllegalArgumentException("A profile version is required");
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT v.definition FROM autonomy_profile_version v JOIN autonomy_profile p ON p.id=v.profile_id

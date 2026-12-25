@@ -533,6 +533,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `check-release` on the tag. The dashboard shows `/changelog` from a top-bar icon and `WhatsNewDialog` once per new
   release, against `operator_seen.changelog_seen_version` (V143) (docs/CICD-AND-PACKAGING.md §12; docs/UNVERIFIED.md).
 
+- **Profile versions** (branch `fix/profiles`; built, not live-proven). `WorkProfileVersions` creates a version of an autonomy profile and moves the named repositories to it in one
+  transaction, or moves them to the newest version later. Never move a repository that the request does not name, and lock in this order: repositories by id, their policies, the
+  profile. A repository never follows a new version by itself (docs/factory/AUTONOMY.md, Rule 1; docs/UNVERIFIED.md, "Profile versions").
+
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,
   90d) for the deployment or one repository: reviews, rounds (agents of one run counted once), tokens by type, models, kinds,

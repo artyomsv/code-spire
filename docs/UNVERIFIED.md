@@ -33,6 +33,23 @@ evidence would settle it**.
 
 ---
 
+## Profile versions that move repositories (2026-12-25)
+
+**The claim.** A new version of a profile moves the named repositories to it in one transaction. A second operation moves repositories to the newest version. A policy that
+changed since the operator read it refuses everything.
+
+**What tests show.** `WorkProfileVersionsTest` uses a real database: ceilings, labels, mixed versions, one stale revision among two repositories, a target that is not the newest,
+and both endpoints.
+
+**What is open.**
+- **Nothing ran live.**
+- **Two requests at the same moment.** The locks (repositories in id order, their policies, then the profile) come from reading the code. The tests send one request after the other.
+- **Work in progress.** That an open approval is asked again and a waiting build is refused is shown by the tests of a policy change by hand, not after a move.
+
+**What would settle it.** A move on the dev stack with an open approval in one of the repositories, and a test with two connections.
+
+---
+
 ## Work goes to a run worker with a free slot (2026-12-24, artyomsv/code-spire#679)
 
 **The claim.** The run worker gives the topics of the runs enough partitions. Each worker says which partitions it reads and what it holds. The orchestrator counts
