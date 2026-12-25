@@ -64,7 +64,7 @@ final class TopicPartitions {
             return Optional.empty();
         } catch (RuntimeException failure) {
             return Optional.of(new Failure(passes(failure),
-                    advice(topic, wanted, present, failure.getClass().getSimpleName() + ": " + failure.getMessage())));
+                    advice(topic, wanted, present, RunTopics.kindsOf(failure))));
         }
     }
 
@@ -124,11 +124,17 @@ final class TopicPartitions {
 
     /** {@code rpk} adds to the present number, so it needs that number; {@code kafka-topics.sh} takes the wanted one. */
     private static String commandsOf(String topic, int wanted, int present) {
-        String kafka = "kafka-topics.sh --bootstrap-server <servers> --%s --topic " + topic + " --partitions " + wanted;
+        String raise = "kafka-topics.sh --bootstrap-server <servers> --alter --topic " + topic + " --partitions " + wanted;
         return switch (present) {
-            case UNKNOWN -> kafka.formatted("alter");
-            case 0 -> kafka.formatted("create") + " or rpk topic create " + topic + " -p " + wanted;
-            default -> kafka.formatted("alter") + " or rpk topic add-partitions " + topic + " --num " + (wanted - present);
+            case UNKNOWN -> "look first whether the topic is there: kafka-topics.sh --bootstrap-server <servers> --describe --topic " + topic
+                    + ". If it is not there: " + creationOf(topic, wanted) + ". If it has fewer partitions: " + raise;
+            case 0 -> creationOf(topic, wanted);
+            default -> raise + " or rpk topic add-partitions " + topic + " --num " + (wanted - present);
         };
+    }
+
+    private static String creationOf(String topic, int wanted) {
+        return "kafka-topics.sh --bootstrap-server <servers> --create --topic " + topic + " --partitions " + wanted
+                + " or rpk topic create " + topic + " -p " + wanted;
     }
 }

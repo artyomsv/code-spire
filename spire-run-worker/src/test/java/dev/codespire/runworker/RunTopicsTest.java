@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -66,6 +67,18 @@ class RunTopicsTest {
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> topics.ensure(null));
 
         assertTrue(refused.getMessage().contains(RunTopics.VARIABLE), refused.getMessage());
+        assertTrue(refused.getMessage().contains("is not a whole number from 1 to "), refused.getMessage());
+        assertNull(refused.getCause(), "the parser's own text has the value");
+    }
+
+    /** A secret can be given to the wrong variable, and the log of the container keeps what the start refused. */
+    @Test
+    void aRefusedSettingIsNotRepeated() {
+        RunTopics topics = topics("TEST-secret", "on", Map.of());
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> topics.ensure(null));
+
+        assertFalse(refused.getMessage().contains("TEST-secret"), refused.getMessage());
     }
 
     @Test
@@ -79,7 +92,7 @@ class RunTopicsTest {
         assertTrue(Duration.ofNanos(System.nanoTime() - began).compareTo(Duration.ofSeconds(20)) < 0, "the start waited");
         assertEquals(1, count(logged, WORK + " needs 12 partitions"), logged);
         assertEquals(1, count(logged, REVIEWS + " needs 12 partitions"), logged);
-        assertEquals(2, count(logged, "TimeoutException: Timed out"), "the client's own error: " + logged);
+        assertEquals(2, count(logged, ": TimeoutException"), "the kind of the client's own error: " + logged);
         assertFalse(logged.contains(NOBODY), logged);
     }
 

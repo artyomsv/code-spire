@@ -69,11 +69,15 @@ class WorkPartitionsTest {
         partitions.status = new RunWorkerStatusReporter() {
             @Override
             public synchronized void report() {
-                throw new IllegalStateException("TEST");
+                throw new IllegalStateException("TEST-broker-text");
             }
         };
 
-        assertDoesNotThrow(() -> partitions.onPartitionsAssigned(null, of(1)));
+        String logged = LoggedText.of(WorkPartitions.class,
+                () -> assertDoesNotThrow(() -> partitions.onPartitionsAssigned(null, of(1))));
+
+        assertTrue(logged.contains("IllegalStateException"), logged);
+        assertFalse(logged.contains("TEST-broker-text"), logged);
 
         assertEquals(List.of(1), partitions.now());
     }

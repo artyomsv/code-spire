@@ -51,7 +51,8 @@ public class WorkPartitions implements KafkaConsumerRebalanceListener {
             LOG.infof("run worker %s reads partitions %s of cs.run-commands", leases.ownerId(), now());
             status.report();
         } catch (RuntimeException failure) {
-            LOG.warn("the partitions of cs.run-commands were not told to the orchestrator; the next status names them", failure);
+            LOG.warnf("the partitions of cs.run-commands were not told to the orchestrator (%s); the next status names them",
+                    RunTopics.kindsOf(failure));
         }
     }
 

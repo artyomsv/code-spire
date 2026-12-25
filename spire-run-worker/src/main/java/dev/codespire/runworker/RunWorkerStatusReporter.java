@@ -120,8 +120,8 @@ public class RunWorkerStatusReporter {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException | TimeoutException notTaken) {
-            LOG.warnf(notTaken, "the broker did not take this worker's last status; the orchestrator counts its slots"
-                    + " until it has not heard it for 90 s");
+            LOG.warnf("the broker did not take this worker's last status (%s); the orchestrator counts its slots"
+                    + " until it has not heard it for 90 s", RunTopics.kindsOf(notTaken));
         }
     }
 
@@ -141,7 +141,7 @@ public class RunWorkerStatusReporter {
 
     private static void logUnsent(Void taken, Throwable refused) {
         if (refused != null) {
-            LOG.warnf(refused, "this worker's status was not sent; the next one follows");
+            LOG.warnf("this worker's status was not sent (%s); the next one follows", RunTopics.kindsOf(refused));
         }
     }
 }

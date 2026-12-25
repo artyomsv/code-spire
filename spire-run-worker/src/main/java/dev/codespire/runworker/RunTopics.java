@@ -88,9 +88,12 @@ public class RunTopics {
         Admin admin;
         try {
             admin = client();
-        } catch (RuntimeException wrong) {
+        } catch (RuntimeException unmade) {
+            // An address whose name nobody knows for a moment, or a wrong setting: the client says the same of both. With a wrong
+            // one the channels cannot start either, so another try costs nothing.
             topics.forEach(topic -> LOG.warn(TopicPartitions.advice(topic, wanted, TopicPartitions.UNKNOWN,
-                    "the Kafka client could not be made (" + kindsOf(wrong) + ")")));
+                    "the Kafka client could not be made (" + kindsOf(unmade) + ")") + TRIES_AGAIN));
+            pending = topics;
             return;
         }
         Map<String, TopicPartitions.Failure> failures = failuresOf(admin, topics);
@@ -113,7 +116,6 @@ public class RunTopics {
         try {
             admin = client();
         } catch (RuntimeException unresolved) {
-            // The same settings made a client at the start, so it is the broker's name that nobody knows now.
             LOG.debugf("no Kafka client could be made (%s); the next try follows", kindsOf(unresolved));
             return;
         }
@@ -185,8 +187,8 @@ public class RunTopics {
         return admin;
     }
 
-    /** The kinds only: the text of a refused setting can hold its value. */
-    private static String kindsOf(Throwable wrong) {
+    /** The kinds only: the text of a refused setting can hold its value, and the text of a broker a login. */
+    static String kindsOf(Throwable wrong) {
         Set<String> kinds = new LinkedHashSet<>();
         for (Throwable cause = wrong; cause != null; cause = cause.getCause()) {
             kinds.add(cause.getClass().getSimpleName());
@@ -205,8 +207,9 @@ public class RunTopics {
         } catch (NumberFormatException notANumber) {
             // Refused below, with the same words as a number that is too small.
         }
-        throw new IllegalStateException(VARIABLE + " (spire.run.topic-partitions) is \"" + value
-                + "\"; set it to how many partitions the topics of the runs need, 1 or more. One run worker needs 1;"
+        // Without the value: a secret can be given to the wrong variable, and the container's log would keep it.
+        throw new IllegalStateException(VARIABLE + " (spire.run.topic-partitions) is not a whole number from 1 to " + Integer.MAX_VALUE
+                + ". Set it to how many partitions the topics of the runs need, 1 or more. One run worker needs 1;"
                 + " several need at least one each.");
     }
 }

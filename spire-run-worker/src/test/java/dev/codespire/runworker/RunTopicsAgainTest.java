@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.scheduler.Scheduled;
@@ -47,7 +48,8 @@ class RunTopicsAgainTest {
     void onlyATopicWithAPassingCauseIsAskedAgainAndWarnsOnce() {
         String logged = start();
         assertEquals(1, RunTopicsTest.count(logged, RunTopics.TRIES_AGAIN), logged);
-        assertTrue(logged.contains("TEST-away") && logged.contains("TEST-no-right"), logged);
+        assertTrue(logged.contains(": TimeoutException.") && logged.contains(": TopicAuthorizationException."), logged);
+        assertFalse(logged.contains("TEST-away") || logged.contains("TEST-no-right"), "the broker's own words: " + logged);
 
         for (int minute = 0; minute < 2; minute++) {
             assertEquals("", again());
@@ -62,7 +64,7 @@ class RunTopicsAgainTest {
 
         String logged = again();
 
-        assertEquals(1, RunTopicsTest.count(logged, "TEST-no-right"), logged);
+        assertEquals(1, RunTopicsTest.count(logged, "TopicAuthorizationException"), logged);
         assertEquals(0, RunTopicsTest.count(logged, RunTopics.TRIES_AGAIN), logged);
         again();
         assertEquals(List.of(), broker.asked);
@@ -95,17 +97,19 @@ class RunTopicsAgainTest {
         assertEquals(List.of(RunTopicsTest.WORK), broker.asked);
     }
 
+    /** The channels start without this client, and the first of them makes the topics with one partition. */
     @Test
-    void settingsThatNeverMadeAClientAreNotTriedAgain() {
+    void aNameThatNobodyKnowsAtTheStartIsTriedAgain() {
         topics.clients = settings -> {
-            clients++;
-            throw new ConfigException("TEST-wrong");
+            throw new ConfigException("TEST-unresolved");
         };
-        start();
+        String logged = start();
+        assertEquals(2, RunTopicsTest.count(logged, RunTopics.TRIES_AGAIN), logged);
 
+        topics.clients = settings -> broker.client();
         again();
 
-        assertEquals(1, clients);
+        assertEquals(List.of(RunTopicsTest.WORK, RunTopicsTest.REVIEWS), broker.asked);
     }
 
     /** A real client ends its open calls when it is closed. */

@@ -138,7 +138,8 @@ class TopicPartitionsTest {
 
         String logged = ensure();
 
-        assertTrue(logged.contains("it has 5: TopicAuthorizationException: TEST not allowed"), logged);
+        assertTrue(logged.contains("it has 5: TopicAuthorizationException."), logged);
+        assertFalse(logged.contains("TEST not allowed"), "the broker's own words can name a login: " + logged);
         assertTrue(logged.contains("--alter --topic " + TOPIC + " --partitions 12"), logged);
         assertTrue(logged.contains("rpk topic add-partitions " + TOPIC + " --num 7"), logged);
     }
@@ -153,15 +154,18 @@ class TopicPartitionsTest {
         assertTrue(logged.contains("rpk topic create " + TOPIC + " -p 12"), logged);
     }
 
-    /** rpk adds to a number that nobody knows here. */
+    /** Nobody knows whether the topic is there. Neither command works in the other case, and rpk adds to a number that is not known. */
     @Test
-    void aRefusedLookNamesNoRpkCommand() {
+    void aRefusedLookSaysHowToChooseBetweenTheTwoCommands() {
         broker.refusesTheLook = new TopicAuthorizationException("TEST not allowed");
 
         String logged = ensure();
 
+        assertTrue(logged.contains("--describe --topic " + TOPIC + ". If it is not there: "), logged);
+        assertTrue(logged.contains("--create --topic " + TOPIC + " --partitions 12"), logged);
+        assertTrue(logged.contains("If it has fewer partitions: "), logged);
         assertTrue(logged.contains("--alter --topic " + TOPIC + " --partitions 12"), logged);
-        assertFalse(logged.contains("rpk"), logged);
+        assertFalse(logged.contains("add-partitions"), logged);
     }
 
     /** The broker says each time that it cannot, and the number stays too small. */
@@ -172,7 +176,7 @@ class TopicPartitionsTest {
 
         String logged = ensure();
 
-        assertTrue(logged.contains("InvalidPartitionsException: TEST too many"), logged);
+        assertTrue(logged.contains("InvalidPartitionsException"), logged);
         assertEquals(3, broker.asked.stream().filter("raise 12"::equals).count());
     }
 }
