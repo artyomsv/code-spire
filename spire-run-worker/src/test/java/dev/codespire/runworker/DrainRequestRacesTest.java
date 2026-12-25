@@ -63,7 +63,7 @@ class DrainRequestRacesTest extends WorkerDrainCase {
         assertEquals(2, done.size(), "the drain began twice: " + done);
     }
 
-    /** A delivery that is approved after the drain is still made. */
+    /** A permit that came after the end was given back, say, and the broker has not taken that yet. */
     @Test
     void whoAsksAfterTheEndHearsOfWorkThatCameSince() throws IOException {
         ask();
@@ -71,10 +71,10 @@ class DrainRequestRacesTest extends WorkerDrainCase {
 
         DrainRequestFiles later = ask();
 
-        hand.during("TEST-publication", () -> {
-            drain.look();
-            assertFalse(later.isAnswered(), "it would hear that nothing is left");
-        });
+        hand.owe("TEST-permit");
+        drain.look();
+        assertFalse(later.isAnswered(), "it would hear that nothing is left");
+        hand.paid("TEST-permit");
         drain.look();
 
         assertEquals(WorkerDrain.DRAINED, later.answer());

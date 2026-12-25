@@ -1,0 +1,113 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.RunHandle;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.jboss.logging.Logger;
+
+/**
+ * What a worker that is gone left unfinished. The builds come first and their results are sent, and only then the
+ * publications: one of those can take many minutes, and nothing else may wait for it (artyomsv/code-spire#679).
+ */
+final class UnfinishedWork {
+
+    private static final Logger LOG = Logger.getLogger(WorkRunWorker.class);
+
+    private final WorkRunWorker worker;
+
+    private final PublicationRuntime publication;
+
+    UnfinishedWork(WorkRunWorker worker, PublicationRuntime publication) {
+        this.worker = worker;
+        this.publication = publication;
+    }
+
+    /** @param horizon a sign of life from before it is of a worker that is gone */
+    void settle(Instant horizon) {
+        List<WorkRunStore.Held> unfinished = worker.store.unfinished();
+        List<WorkRunStore.Held> publishing = unfinished.stream().filter(UnfinishedWork::isPublishing).toList();
+        unfinished.stream().filter(held -> !isPublishing(held)).filter(this::isTaken)
+                .forEach(held -> settle(held, horizon));
+        if (publishing.isEmpty()) {
+            return;
+        }
+        worker.flushResults();
+        publishing.stream().filter(this::isTaken).forEach(held -> publish(held, horizon));
+    }
+
+    private static boolean isPublishing(WorkRunStore.Held held) {
+        return "publishing".equals(held.state());
+    }
+
+    /** Asked for one row at a time: what is true enters the row as active, and its settling leaves it. */
+    private boolean isTaken(WorkRunStore.Held held) {
+        String id = held.execution().runId();
+        return !worker.registry.isExecuting(id) && worker.active.enterAlone(id);
+    }
+
+    /** In hand from the claim to the sent answer, for a drain. Only its own answer: a silent broker holds up each send. */
+    private void publish(WorkRunStore.Held held, Instant horizon) {
+        String id = held.execution().runId();
+        boolean isDone = worker.hand.during(id, () -> {
+            settle(held, horizon);
+            worker.answers.sendOf(id);
+        });
+        if (isDone) {
+            new HeldPublication(worker, publication).cleanUp(id);
+        } else {
+            worker.active.leave(id); // This worker is drained. Its stop would cut the publication, so the next one takes it.
+        }
+    }
+
+    /** The caller entered {@code held} as active, and this leaves it. */
+    private void settle(WorkRunStore.Held held, Instant horizon) {
+        String id = held.execution().runId();
+        try {
+            Optional<RunHandle> unit = worker.units().recoverable(held, worker.places);
+            if (isPublishing(held)) {
+                observe(held, unit, horizon);
+            } else if ("ready".equals(held.state())
+                    && (worker.cancelled(id) || worker.store.revoked(held.execution()))) {
+                unit.ifPresent(publication::cancel);
+                worker.store.terminal(worker.cancelledResult(held.execution(), held.ready()));
+            } else if ("building".equals(held.state()) && held.updatedAt().isBefore(horizon)) {
+                abandon(held, unit, horizon);
+            }
+        } catch (RuntimeException failure) {
+            LOG.warnf("run %s: retained work recovery deferred (%s)", id, failure.getClass().getSimpleName());
+        } finally {
+            worker.active.leave(id);
+        }
+    }
+
+    /**
+     * No thread here publishes it: this one entered it alone. A lease of this worker is what a failure left, and it would be
+     * kept fresh for ever. Not in a stop: what it cut may still make a publisher that looks gone now.
+     */
+    private void observe(WorkRunStore.Held held, Optional<RunHandle> unit, Instant horizon) {
+        String id = held.execution().runId();
+        if (!worker.registry.isStopping()) {
+            worker.leases.preserve(id);
+        }
+        if (unit.isEmpty()) {
+            new UnstartedPublication(worker, publication).endWhenOver(held, horizon);
+        } else if (worker.store.claimPublicationRecovery(id, horizon)) {
+            new HeldPublication(worker, publication).publish(worker.store.find(id).orElseThrow(), unit.orElseThrow());
+        }
+    }
+
+    /**
+     * Death before the ready commit is uncertainty, never permission to rebuild. Stops any remaining compute, keeps the held
+     * workspace and reports unknown usage. Not when the build became ready after this pass listed it, or when a worker has it
+     * in hand. Nothing was pushed: only a ready build gets a permit.
+     */
+    private void abandon(WorkRunStore.Held held, Optional<RunHandle> unit, Instant horizon) {
+        worker.store.abandonBuild(PushFacts.of(worker.failures.of(held.execution().execution(),
+                        RunFailureCause.SALVAGE_FAILED.name(),
+                        "The worker stopped before recording build readiness; its unpublished workspace is retained"), false),
+                horizon, () -> unit.ifPresent(found -> HeldUnits.stopForCertain(publication, found)));
+    }
+}

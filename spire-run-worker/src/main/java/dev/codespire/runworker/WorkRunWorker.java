@@ -1,8 +1,8 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.*;
 import dev.codespire.secrets.WithoutText;
 import io.quarkus.scheduler.Scheduled;
@@ -39,8 +39,8 @@ public class WorkRunWorker {
     @Inject StoredReads reads;
     @Inject WorkInHand hand;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
-    private final ActiveWork<String> active=new ActiveWork<>();
-    private final UnsentAnswers answers=new UnsentAnswers(this,active);
+    final ActiveWork<String> active=new ActiveWork<>();
+    final UnsentAnswers answers=new UnsentAnswers(this,active);
     /** Keys a publication's own credential apart from the build's, under the same run id. */
     static final String PUBLICATION_SECRETS=":publication";
 
@@ -130,6 +130,18 @@ public class WorkRunWorker {
         if(isClaimed)new HeldPublication(this,publication).cleanUp(request.runId());
     }
 
+    /**
+     * For a permit that comes after this worker said that it is drained. Not left for the next worker: that one reads no
+     * control command from before its start, and the orchestrator sends a permit once. A declined one it takes back, and it
+     * sends another. Nothing changes when another worker has claimed this one.
+     */
+    void handBack(RunCommand.PublishWorkRun request) {
+        String id=request.runId();
+        if(units().publishable(id).isEmpty() || !declined.decline(request,RunWorkStoreUnavailable.PUBLISHER_NOT_READY))return;
+        LOG.infof("run %s: this worker is drained; the orchestrator is asked for another permit",id);
+        answers.sendOf(id);
+    }
+
     private boolean claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
         HeldPublication held=new HeldPublication(this,publication);
         if(!held.clearsTheLastPermit(request,unit))return false;
@@ -147,14 +159,7 @@ public class WorkRunWorker {
         if(!(runtime instanceof PublicationRuntime publication))return;
         Optional<Instant> horizon=leases.staleBefore(Duration.ofSeconds(staleAfterSeconds));
         if(horizon.isEmpty())return;
-        for(var held:store.unfinished()) {
-            String id=held.execution().runId();
-            if(registry.isExecuting(id) || !active.enterAlone(id))continue;
-            if(!"publishing".equals(held.state())) {settle(held,publication,horizon.orElseThrow());continue;}
-            // In hand from the claim to the sent answer, for a drain. Only its own answer: a silent broker holds up each send.
-            hand.during(id,()->{settle(held,publication,horizon.orElseThrow());answers.sendOf(id);});
-            new HeldPublication(this,publication).cleanUp(id);
-        }
+        new UnfinishedWork(this,publication).settle(horizon.orElseThrow());
         for(var held:store.awaitingRelease()) {
             // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
             try {
@@ -168,35 +173,6 @@ public class WorkRunWorker {
         try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
         catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
         new StoredWork(this).dropFromDisk(publication); // Last: a store that hangs must not hold up a removal or a report.
-    }
-
-    /** The caller entered {@code held} as active, and this leaves it. */
-    private void settle(WorkRunStore.Held held,PublicationRuntime publication,Instant horizon) {
-        String id=held.execution().runId();
-        try {
-            var unit=units().recoverable(held,places);
-            if("publishing".equals(held.state())) {
-                // No thread here publishes it: this one entered it alone. A lease of this worker is what a failure left, and it
-                // would be kept fresh for ever. Not in a stop: what it cut may still make a publisher that looks gone now.
-                if(!registry.isStopping())leases.preserve(id);
-                if(unit.isEmpty())new UnstartedPublication(this,publication).endWhenOver(held,horizon);
-                else if(store.claimPublicationRecovery(id,horizon))
-                    new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
-            } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
-                unit.ifPresent(publication::cancel);
-                store.terminal(cancelledResult(held.execution(),held.ready()));
-            } else if("building".equals(held.state()) && held.updatedAt().isBefore(horizon)) {
-                // Death before the ready commit is uncertainty, never permission to rebuild.
-                // Stop any remaining compute; preserve its held workspace and report unknown usage.
-                // Not when the build became ready after this pass listed it, or when a worker has it in hand.
-                // Nothing was pushed: only a ready build gets a permit.
-                store.abandonBuild(PushFacts.of(failures.of(held.execution().execution(),RunFailureCause.SALVAGE_FAILED.name(),
-                        "The worker stopped before recording build readiness; its unpublished workspace is retained"),false),
-                        horizon,()->unit.ifPresent(found->HeldUnits.stopForCertain(publication,found)));
-            }
-        } catch(RuntimeException failure) {
-            LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
-        } finally {active.leave(id);}
     }
 
     /**
@@ -237,8 +213,9 @@ public class WorkRunWorker {
     }
 
     /**
-     * Sends each stored result, but not one of work in hand: that thread still settles its registry entry and its lease,
-     * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
+     * Sends each stored result, but not one of work in hand here: that thread still settles its registry entry and its lease,
+     * and a check or a permit that the result brings to this worker would lose its own. The thread sends it when it has left.
+     * Another worker may send it before: the rows of a check and a permit protect them, whoever has the build in its registry.
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
     public void flushResults() {answers.send(id->true);}
@@ -274,7 +251,7 @@ public class WorkRunWorker {
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}
 
-    private HeldUnits units() {return new HeldUnits(runtime,stored);}
+    HeldUnits units() {return new HeldUnits(runtime,stored);}
 
     boolean cancelled(String id) {return registry.wasCancelled(id) || claims.taken(id,RunDispatcher.CANCEL_SLOT);}
 
