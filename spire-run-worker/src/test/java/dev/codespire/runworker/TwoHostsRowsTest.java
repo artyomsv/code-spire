@@ -14,7 +14,6 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** What each of two hosts may record about a build of host A ({@link TwoHostsCase}). */
@@ -71,7 +70,7 @@ class TwoHostsRowsTest extends TwoHostsCase {
         assertTrue(runs.retire(retired.runId(), superseded(retired)));
         RunCommand.ExecuteWorkRun published = fixture.waiting();
         runs.terminal(new RunResult.RunFinished(published.runId(), "refs/heads/spire/TEST-build", List.of(), List.of(),
-                Map.of(), false, List.of()));
+                null, false, List.of()));
         assertTrue(leases.take(retired.runId()));
         assertTrue(leases.take(published.runId()));
 
