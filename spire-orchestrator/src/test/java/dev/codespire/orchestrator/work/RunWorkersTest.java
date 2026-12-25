@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -243,13 +244,15 @@ class RunWorkersTest {
 
     /** The queue's answer goes to every viewer. */
     @Test
-    void theNameOfARuntimeIsShownOnlyWhenItIsOne() throws SQLException {
+    void theNameOfARuntimeIsShownOnlyInItsForm() throws SQLException {
         statuses.keep(new RunWorkerStatus("TEST-one", "KUBERNETES", 1, 1, Instant.EPOCH));
         statuses.keep(new RunWorkerStatus("TEST-two", "TESTprivate", 1, 1, Instant.EPOCH));
-        List<WorkerLoad> both = List.of(new WorkerLoad("TEST-one", 1, List.of(), 0, 0, 0), new WorkerLoad("TEST-two", 1, List.of(), 0, 0, 0));
+        statuses.keep(new RunWorkerStatus("TEST-three", "TEST0PRIVATE", 1, 1, Instant.EPOCH));
+        List<WorkerLoad> all = Stream.of("TEST-one", "TEST-two", "TEST-three").map(id -> new WorkerLoad(id, 1, List.of(), 0, 0, 0)).toList();
 
         try (Connection c = dataSource.getConnection()) {
-            assertEquals(List.of("KUBERNETES", WorkerStatusText.NO_ARM), RunWorkers.seen(c, both).stream().map(RunWorkers.Seen::arm).toList());
+            assertEquals(List.of("KUBERNETES", WorkerStatusText.NO_ARM, WorkerStatusText.NO_ARM),
+                    RunWorkers.seen(c, all).stream().map(RunWorkers.Seen::arm).sorted().toList());
         }
     }
 

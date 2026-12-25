@@ -1,6 +1,5 @@
 package dev.codespire.orchestrator.work;
 
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -16,8 +15,11 @@ final class WorkerStatusText {
     /** {@code UUID.toString}, which is how a run worker names itself. */
     private static final Pattern ID = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
 
-    /** The names of {@code RuntimeType}, which this service does not have. A new one is shown as unknown until it is here. */
-    private static final Set<String> ARMS = Set.of("DOCKER", "KUBERNETES");
+    /**
+     * The form of a {@code RuntimeType} name. This service names no runtime, so it knows the form only. No digits, no lower
+     * case and a short limit: an address, a token or a sentence does not fit.
+     */
+    private static final Pattern ARM = Pattern.compile("[A-Z][A-Z_]{1,19}");
 
     private WorkerStatusText() {
     }
@@ -27,6 +29,6 @@ final class WorkerStatusText {
     }
 
     static String arm(String arm) {
-        return arm != null && ARMS.contains(arm) ? arm : NO_ARM;
+        return arm != null && ARM.matcher(arm).matches() ? arm : NO_ARM;
     }
 }
