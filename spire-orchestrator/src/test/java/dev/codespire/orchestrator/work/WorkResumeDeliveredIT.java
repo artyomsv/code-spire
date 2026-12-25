@@ -168,6 +168,12 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         forge.verify(0, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
     }
 
+    @Test void failedNotificationCannotHideTheCompletedForcedRound() throws Exception {
+        String id = postContinue(HEAD);
+        forge.stubFor(post(urlEqualTo(pulls() + "/requested_reviewers")).willReturn(serverError()));
+        finishFreshReview(id, HEAD, false, 2);
+    }
+
     @Test void sameHeadRequiresAFreshCleanRound() throws Exception { continueReview(HEAD); }
     @Test void humanHeadReceivesTheFixForFreshBlockers() throws Exception { continueReview(MOVED); }
 
@@ -240,6 +246,10 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
     }
 
     private void finishFreshReview(String id, String head, boolean blocked) throws Exception {
+        finishFreshReview(id, head, blocked, 1);
+    }
+
+    private void finishFreshReview(String id, String head, boolean blocked, int requests) throws Exception {
         var old = events.load(review).getLast();
         String token = runToken();
         var broker = new dev.codespire.orchestrator.lifecycle.InMemoryReviewLifecycle(state -> {});
@@ -255,7 +265,7 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         assertEquals(1, sent.size());
         assertEquals(head, ((dev.codespire.contract.command.ActionCommand.FetchDiff) sent.getFirst()).commit());
         assertNotEquals(token, runToken());
-        forge.verify(1, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
+        forge.verify(requests, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
         assertEquals("review", store.load(id).phase());
         int sequence = events.load(review).size();
         var completed = dev.codespire.contract.event.EventEnvelope.domain(review, sequence, review, null,

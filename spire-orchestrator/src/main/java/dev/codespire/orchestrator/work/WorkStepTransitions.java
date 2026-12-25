@@ -165,6 +165,12 @@ public class WorkStepTransitions {
             ps.setString(3, item.preparation().binding());
             ps.setString(4, item.preparation().baseBranch());
             ps.setString(5, item.preparation().baseCommit());
+            // The verified prefix commits before the bridge acknowledges its summaries.
+            // Preserve those checkpoints during suspension. Dispatch still requires every acknowledgement.
+            String[] committed = "suspended".equals(item.workflowStatus()) && item.steps() != null
+                    ? item.steps().completed().stream().map(step -> step.execution().runId()).toArray(String[]::new)
+                    : new String[0];
+            ps.setArray(6, c.createArrayOf("text", committed));
             Map<String, Dispatch> runs = new HashMap<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) runs.put(rs.getString(1), new Dispatch(rs.getObject(2, UUID.class),
@@ -187,7 +193,8 @@ public class WorkStepTransitions {
             JOIN work_phase_attempt a ON a.id=b.attempt_id AND a.state='completed' AND a.phase='build'
                 AND a.generation=b.generation AND a.work_item_id=b.work_item_id
             WHERE r.work_item_id=? AND r.kind='BUILD' AND b.generation=? AND b.preparation_binding=?
-              AND b.ready_processed AND b.ready_payload IS NOT NULL AND r.base_branch=? AND r.base_commit=?
+              AND b.ready_payload IS NOT NULL AND r.base_branch=? AND r.base_commit=?
+              AND (b.ready_processed OR r.run_id = ANY(?))
             FOR SHARE OF r,b
             """;
 

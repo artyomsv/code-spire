@@ -107,16 +107,16 @@ public class ReviewRerunService {
         String credential = scmCredentialFor(id);
         boolean untrusted = targets.isUntrustedReview(id);
         dev.codespire.contract.lifecycle.ReviewState state = lifecycle.currentState(id);
+        var admission = new ReviewStartGate.Admission(id, new RecordCommand.RequestReview(head, trigger, true), untrusted);
         ReviewStartGate.AcceptedRun run;
         if (trigger.equals(state.runTrigger())) {
             if (!head.equals(state.currentCommit())) return 0;
             if (!state.isReviewing()) return state.round();
-            run = new ReviewStartGate.AcceptedRun(state.round(), reviewStart.waitingRepository(id).isPresent());
+            run = reviewStart.recoverHolding(admission, state);
         } else {
             projection.clearWorkerIdempotency(id);
             restarts.forget(id);
-            Optional<ReviewStartGate.AcceptedRun> accepted = reviewStart.admitHolding(new ReviewStartGate.Admission(id,
-                    new RecordCommand.RequestReview(head, trigger, true), untrusted));
+            Optional<ReviewStartGate.AcceptedRun> accepted = reviewStart.admitHolding(admission);
             if (accepted.isEmpty()) return 0;
             run = accepted.orElseThrow();
         }

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.secrets.WithoutText;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.pipeline.ReviewRerunService.FetchTarget;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
@@ -119,10 +120,13 @@ public class WorkReview {
                     WorkItemControl.receipt(c, item.workItemId(), REQUEST_CHANNEL, key, Integer.toString(round));
                 }
                 if (!sameAttempt(item, store.load(item.workItemId()))) return 0;
-                return ensureReviewerRequested(item, execution, RequestKind.CONTINUE) ? round : 0;
+                // Retry a missing notification receipt on each pass. The round floor itself
+                // prevents stale results, including while waiting for first registration.
+                ensureReviewerRequested(item, execution, RequestKind.CONTINUE);
+                return round;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
             catch (RuntimeException failure) {
-                LOG.warnf("Fresh review pending for %s (%s)", item.workItemId(), failure.getClass().getSimpleName());
+                LOG.warnf(WithoutText.of(failure), "Fresh review pending for %s", item.workItemId());
                 return 0;
             }
         });
@@ -260,7 +264,7 @@ public class WorkReview {
             LOG.warnf("work item %s: the forge refused to request reviewer %s on pull request %d (%s)",item.workItemId(),login,execution.pullRequest().number(),refusal.getMessage());
             return "reviewer_request_refused:"+refusal.getMessage();
         }catch(RuntimeException fault) {
-            LOG.warnf("work item %s: requesting reviewer %s on pull request %d failed (%s); it is tried again on the next pass",item.workItemId(),login,execution.pullRequest().number(),fault.getClass().getSimpleName());
+            LOG.warnf(WithoutText.of(fault), "work item %s: requesting reviewer %s on pull request %d failed (%s); it is tried again on the next pass",item.workItemId(),login,execution.pullRequest().number(),fault.getClass().getSimpleName());
             return null;
         }
     }

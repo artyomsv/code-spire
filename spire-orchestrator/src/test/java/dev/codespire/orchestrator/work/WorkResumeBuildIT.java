@@ -43,6 +43,21 @@ class WorkResumeBuildIT extends WorkStepsFixture {
         finish(id, retry);
     }
 
+    @Test void takeoverKeepsVerifiedStepWhileSummaryIsPending() throws Exception {
+        String id = building("autonomous", 221, 2);
+        var first = last();
+        passStep(id, "1".repeat(40), "TEST-first");
+        var interrupted = last();
+        execute("UPDATE work_run_effect SET ready_processed=false WHERE run_id=?", first.runId());
+        resume(id, first, interrupted);
+        dispatcher.drain();
+        assertEquals(interrupted.runId(), last().runId());
+        execute("UPDATE work_run_effect SET ready_processed=true WHERE run_id=?", first.runId());
+        dispatcher.drain();
+        assertEquals(first.runId(), last().execution().startFromRunId());
+        assertNotEquals(interrupted.runId(), last().runId());
+    }
+
     private WorkItemEvent resume(String id, RunCommand.ExecuteWorkRun first, RunCommand.ExecuteWorkRun interrupted) throws Exception {
         control.suspend(id, "tracker", "TEST-takeover", "900123", null);
         assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", interrupted.runId()));
