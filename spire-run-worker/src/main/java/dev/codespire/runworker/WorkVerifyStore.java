@@ -36,6 +36,7 @@ public class WorkVerifyStore {
     @Inject EncryptionService encryption;
     /** Its id names this worker, and its heartbeat keeps this worker's checks alive. */
     @Inject WorkspaceLeases leases;
+    @Inject RunHost host;
     @ConfigProperty(name = "spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
 
     static String slot(UUID attempt) {
@@ -53,7 +54,7 @@ public class WorkVerifyStore {
             c.setAutoCommit(false);
             HeldBuildRows.lock(c, command.runId());
             if (!claimed(c, command)) { c.rollback(); return HeldClaim.REDELIVERED; }
-            List<UUID> older = HeldBuildRows.owedChecks(c, command.runId());
+            List<UUID> older = HeldBuildRows.owedChecks(c, host, command.runId());
             boolean mayRun = HeldBuildRows.mayBeChecked(c, command.runId());
             if (mayRun) insertRunning(c, command);
             else insertRefused(c, command);
@@ -74,15 +75,17 @@ public class WorkVerifyStore {
     private void insertRunning(Connection c, RunCommand.VerifyWork command) throws SQLException {
         // Not now(): that is when this transaction began, and the wait for the lock after it has no limit.
         try (PreparedStatement insert = c.prepareStatement("""
-                INSERT INTO runworker.work_verify(attempt_id,run_id,command,state,owner_id,owner_seen_at)
-                VALUES (?,?,?,'running',?,clock_timestamp())
+                INSERT INTO runworker.work_verify(attempt_id,run_id,command,state,owner_id,owner_seen_at,ran_on)
+                VALUES (?,?,?,'running',?,clock_timestamp(),?)
                 """)) {
             insert.setObject(1, command.attemptId());
             insert.setString(2, command.runId());
             insert.setBytes(3, encode(command.attemptId(), "command", command.withStore(null)));
             insert.setString(4, leases.ownerId());
+            insert.setString(5, host.id());
             insert.executeUpdate();
         }
+        GuestRows.expect(c, host, command.runId());
     }
 
     private void insertRefused(Connection c, RunCommand.VerifyWork command) throws SQLException {
@@ -119,32 +122,34 @@ public class WorkVerifyStore {
     }
 
     /**
-     * The running checks that this worker may end: its own, and those whose owner is silent. A silent check of a build that
-     * another arm holds is left to a worker of that arm, because nobody else can remove its containers. The own ones are
-     * listed whatever the arm: while this worker lives no other one may end them, and here they made nothing.
+     * The running checks that this worker may end: its own, and those of its host whose owner is silent. Only a worker of the
+     * host that ran a check can remove its containers. A silent row that names no host is left to a worker of the arm that
+     * holds the build. The own ones are listed whatever the arm: while this worker lives no other one may end them, and here
+     * they made nothing.
      *
      * @param arm the arm of this worker
      * @param inHand the checks that this worker runs now. They are left out here, or they could be all that one list holds
      */
     public List<RunCommand.VerifyWork> endable(RuntimeType arm, Set<UUID> inHand) {
         return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND (owner_id=? OR ("
-                + HeldBuildRows.OWNER_IS_SILENT + " AND COALESCE(" + HeldBuildRows.CHECKED_BUILD_HELD_BY + "=?,true)))"
+                + HeldBuildRows.OWNER_IS_SILENT + " AND COALESCE(ran_on=?," + HeldBuildRows.CHECKED_BUILD_HELD_BY + "=?,true)))"
                 + " AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
-                leases.ownerId(), (double) staleAfterSeconds, arm.name(), arrayOf(inHand)));
+                leases.ownerId(), (double) staleAfterSeconds, host.id(), arm.name(), arrayOf(inHand)));
     }
 
     /**
      * The running checks that nobody ended for {@link HeldBuildRows#NOBODY_ENDS_IT} stale times: what is left to a worker
      * with the build lane off. The watchdog finds a build by its unit, and a build that only a store has can have none. A
-     * check that was given up counts at once ({@link #giveUp}).
+     * check that was given up counts at once ({@link #giveUp}). A check of another host is left to that host.
      *
-     * @param arm the arm of this worker. The check of a build that no arm holds is left to a worker with the lane on
+     * @param arm the arm of this worker, for a row that names no host. The check of a build that no arm holds is then left to
+     *            a worker with the lane on
      */
     List<RunCommand.VerifyWork> leftByAll(RuntimeType arm, Set<UUID> inHand) {
         return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND "
-                + HeldBuildRows.OWNER_IS_SILENT + " AND " + HeldBuildRows.CHECKED_BUILD_HELD_BY + "=?"
+                + HeldBuildRows.OWNER_IS_SILENT + " AND COALESCE(ran_on=?," + HeldBuildRows.CHECKED_BUILD_HELD_BY + "=?)"
                 + " AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
-                (double) staleAfterSeconds * HeldBuildRows.NOBODY_ENDS_IT, arm.name(), arrayOf(inHand)));
+                (double) staleAfterSeconds * HeldBuildRows.NOBODY_ENDS_IT, host.id(), arm.name(), arrayOf(inHand)));
     }
 
     private List<RunCommand.VerifyWork> commands(List<Row> rows) {

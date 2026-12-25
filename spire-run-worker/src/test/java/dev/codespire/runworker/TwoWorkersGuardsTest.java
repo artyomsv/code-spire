@@ -129,6 +129,7 @@ class TwoWorkersGuardsTest extends TwoWorkersCase {
         store.mapper = mapper;
         store.encryption = encryption;
         store.leases = late.leases;
+        store.host = late.verifies.host;
         store.staleAfterSeconds = STALE_AFTER_SECONDS;
         return store;
     }

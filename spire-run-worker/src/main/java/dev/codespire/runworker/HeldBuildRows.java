@@ -46,15 +46,35 @@ final class HeldBuildRows {
             "(SELECT r.held_by FROM runworker.work_run r WHERE r.run_id=work_verify.run_id)";
 
     /**
-     * Whether a worker may call a build abandoned that is still being made. Only a worker of its host can stop what is left of
-     * it, so one of another host waits for {@link #NOBODY_ENDS_IT} stale times. After that nobody comes any more, and its item
-     * waits for an answer. Five parameters: the time before which a worker is silent, the two of {@link HeldHosts#IS_HERE},
-     * and that time twice. For an update of {@code runworker.work_run}.
+     * Nothing of this row changed for {@link #NOBODY_ENDS_IT} stale times, and no worker kept its lease alive in that time.
+     * Then a worker of another host may write its end: its own host does not come any more. Two parameters, both the time
+     * before which a worker is silent. For an update of {@code runworker.work_run}.
      */
-    static final String MAY_BE_ABANDONED = NO_LIVE_OWNER + """
-            AND (held_by IS NULL OR %2$s OR (updated_at < %1$s
-                AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.heartbeat_at >= %1$s)))
-            """.formatted("now() - (now() - CAST(? AS timestamptz)) * " + NOBODY_ENDS_IT, HeldHosts.IS_HERE);
+    static final String LONG_SILENT = """
+            (updated_at < %1$s
+                AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.heartbeat_at >= %1$s))
+            """.formatted("now() - (now() - CAST(? AS timestamptz)) * " + NOBODY_ENDS_IT);
+
+    /**
+     * Whether a worker may call a build abandoned that is still being made. Only a worker of its host can stop what is left of
+     * it, so one of another host waits until it is {@link #LONG_SILENT}. After that nobody comes any more, and its item waits
+     * for an answer. Five parameters: the time before which a worker is silent, the two of {@link HeldHosts#IS_HERE}, and that
+     * time twice. For an update of {@code runworker.work_run}.
+     */
+    static final String MAY_BE_ABANDONED =
+            NO_LIVE_OWNER + " AND (held_by IS NULL OR " + HeldHosts.IS_HERE + " OR " + LONG_SILENT + ")\n";
+
+    /**
+     * A publication that a worker may settle. Only the host that claimed its permit can see the publisher; for a row that names
+     * none the arm of the build decides. One of another host is in it only when it is {@link #LONG_SILENT}, for
+     * {@link LostPublication}, and only on an arm that can publish the builds of every host. Eight parameters: this host, its
+     * arm, the time before which a worker is silent, this worker, this host, {@link RunHost#armOfDropped}, and that time twice.
+     */
+    private static final String MAY_BE_SETTLED =
+            "((COALESCE(published_on=?,held_by=?) AND (" + NO_LIVE_OWNER + """
+                    OR EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?)))
+                OR (published_on<>? AND held_by=? AND
+            """ + LONG_SILENT + "))\n";
 
     /**
      * What a recovery may settle: 20 builds and 20 others, so that neither hides the other. Work that a living worker has in
@@ -65,10 +85,9 @@ final class HeldBuildRows {
             (SELECT * FROM runworker.work_run WHERE state='building' AND updated_at < ? AND
             """ + MAY_BE_ABANDONED + """
              ORDER BY updated_at LIMIT 20) UNION ALL
-            (SELECT * FROM runworker.work_run WHERE (state='publishing' AND held_by=? AND (
-            """ + NO_LIVE_OWNER + """
-                    OR EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?)))
-                OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
+            (SELECT * FROM runworker.work_run WHERE (state='publishing' AND
+            """ + MAY_BE_SETTLED + """
+                ) OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
                     WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
                 OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                     WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
@@ -102,8 +121,8 @@ final class HeldBuildRows {
     static PreparedStatement unfinished(Connection c, WorkRunStore asking, Instant staleBefore) throws SQLException {
         Timestamp stale = Timestamp.from(staleBefore);
         RunHost host = asking.host;
-        Object[] parameters = {stale, stale, host.id(), host.armOfUnnamed(), stale, stale, host.arm(), stale,
-                asking.leases.ownerId()};
+        Object[] parameters = {stale, stale, host.id(), host.armOfUnnamed(), stale, stale,
+                host.id(), host.arm(), stale, asking.leases.ownerId(), host.id(), host.armOfDropped(), stale, stale};
         PreparedStatement query = c.prepareStatement(UNFINISHED);
         for (int i = 0; i < parameters.length; i++) {
             query.setObject(i + 1, parameters[i]);
@@ -111,11 +130,18 @@ final class HeldBuildRows {
         return query;
     }
 
-    /** The checks of this held build that run, or that may have left something in the runtime. */
-    static List<UUID> owedChecks(Connection c, String heldRunId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL ORDER BY created_at")) {
+    /**
+     * The checks of this held build that run, or that may have left something in the runtime. One on another host is not among
+     * them: it reads the build from its store, so it is in nobody's way, and this host could not end it. A check of an older
+     * worker names no host.
+     */
+    static List<UUID> owedChecks(Connection c, RunHost host, String heldRunId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL
+                    AND (ran_on IS NULL OR ran_on=?) ORDER BY created_at
+                """)) {
             ps.setString(1, heldRunId);
+            ps.setString(2, host.id());
             return attempts(ps);
         }
     }

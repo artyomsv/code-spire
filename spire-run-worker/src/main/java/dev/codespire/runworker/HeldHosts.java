@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -161,7 +162,7 @@ public class HeldHosts {
             if (!others.isEmpty() && !others.contains(host.id())) {
                 LOG.warnf("This host is %s, and every open build of its arm is on another host. When it is a new host, do"
                         + " nothing. When it had another name before, nothing cleans up its builds until you change that name"
-                        + " in the database. Run only a statement with a name that THIS host had before. Never run one with the"
+                        + " in the database. Run only the statements with a name that THIS host had before. Never run one with the"
                         + " name of another host: its builds would be recorded as removed while they are still there. %s", host.id(),
                         others.stream().map(this::renaming).collect(Collectors.joining(" ")));
             }
@@ -170,8 +171,12 @@ public class HeldHosts {
         }
     }
 
+    /** Every column with the name of a host, or nobody would end and remove what was begun under the old one. */
     private String renaming(String old) {
-        return "UPDATE runworker.work_run SET held_on='" + host.id() + "' WHERE held_on='" + old + "';";
+        return Stream.of("work_run SET held_on", "work_run SET published_on", "work_verify SET ran_on", "work_guest SET host")
+                .map(target -> "UPDATE runworker." + target + "='" + host.id() + "' WHERE "
+                        + target.substring(target.lastIndexOf(' ') + 1) + "='" + old + "';")
+                .collect(Collectors.joining(" "));
     }
 
     /** A build that ended before it had a unit is never released, and left nothing on any host. */

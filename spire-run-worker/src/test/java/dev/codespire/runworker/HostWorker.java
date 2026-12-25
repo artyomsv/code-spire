@@ -17,12 +17,13 @@ final class HostWorker {
     final HeldHosts hosts = new HeldHosts();
     final HeldRetention retention = new HeldRetention();
     final HeldRemovals removals;
+    final HeldBuildFixture worker;
 
     HostWorker(StoresByHand.Tables tables, HeldBuildArm arm, RunHost host) {
         this.arm = arm;
         stores = new StoresByHand(tables, arm, new HeldBuildUsers());
-        stores.runs.host = host;
-        HeldBuildFixture worker = new HeldBuildFixture(stores.runs, stores.verifies, arm);
+        stores.isOn(host);
+        worker = new HeldBuildFixture(stores.runs, stores.verifies, arm);
         stores.wire(worker.builds, worker.checks);
         removals = new HeldRemovals(worker.builds, arm);
         wire(tables.source(), host);

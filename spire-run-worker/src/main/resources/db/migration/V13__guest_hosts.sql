@@ -1,0 +1,16 @@
+-- A build that a build store has can be checked and published from any Docker host (artyomsv/code-spire#680). What such a
+-- host makes for it stays there, and only a worker of that host can remove it.
+--
+-- work_verify.ran_on: the host whose worker claimed the check. Null: an older worker claimed it, or nothing was started.
+-- work_run.published_on: the host whose worker claimed the permit of the last publication. Null: none, or an older worker.
+-- work_guest: this host may have containers of this build beside the build itself. Written with the claim of a check or a
+--   permit, so it is there before the first container, and deleted once they are removed. A table, because the next permit
+--   overwrites published_on, and what the last host left would then be forgotten.
+ALTER TABLE runworker.work_verify ADD COLUMN ran_on TEXT;
+ALTER TABLE runworker.work_run ADD COLUMN published_on TEXT;
+
+CREATE TABLE runworker.work_guest (
+    host TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    PRIMARY KEY (host, run_id)
+);

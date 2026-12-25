@@ -98,7 +98,7 @@ public class HeldDisks {
     private boolean isUnused(Connection c, String runId) throws SQLException {
         HeldBuildRows.limitLockWaits(c, LOCK_WAIT);
         HeldBuildRows.lock(c, runId);
-        return isOwed(c, runId) && HeldBuildRows.owedChecks(c, runId).isEmpty()
+        return isOwed(c, runId) && HeldBuildRows.owedChecks(c, host, runId).isEmpty()
                 && !HeldBuildRows.hasSuccessor(c, runId);
     }
 

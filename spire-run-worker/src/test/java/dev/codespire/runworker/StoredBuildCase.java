@@ -69,6 +69,7 @@ abstract class StoredBuildCase extends WorkItemRunFixture {
         for (String run : ids) {
             update("DELETE FROM runworker.work_verify WHERE run_id=?", run);
             update("DELETE FROM runworker.work_publication_declined WHERE run_id=?", run);
+            update("DELETE FROM runworker.work_guest WHERE run_id=?", run);
         }
         update("DELETE FROM runworker.build_store WHERE id=CAST(? AS uuid)", storeId.toString());
     }

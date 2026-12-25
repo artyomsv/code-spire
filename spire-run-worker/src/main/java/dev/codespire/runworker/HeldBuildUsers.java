@@ -53,6 +53,9 @@ public class HeldBuildUsers {
     @Inject
     RunRegistry registry;
 
+    @Inject
+    RunHost host;
+
     /** Between two looks at a check that is being ended. */
     Duration pause = Duration.ofSeconds(1);
 
@@ -72,7 +75,7 @@ public class HeldBuildUsers {
         WaitLimit wait = WaitLimit.of(limit);
         List<UUID> attempts;
         try (Connection c = dataSource.getConnection()) {
-            attempts = HeldBuildRows.owedChecks(c, heldRunId);
+            attempts = HeldBuildRows.owedChecks(c, host, heldRunId);
         } catch (SQLException failure) {
             throw unreadable(failure);
         }
@@ -186,17 +189,20 @@ public class HeldBuildUsers {
     /**
      * Records that nothing of a finished check is left. Called only after a removal that succeeded, or for a check that
      * made nothing. A failed write leaves the removal owed, and the next user of the build removes nothing once more. So
-     * does a build that another runtime arm holds: this worker cannot see its objects, and finding none proves nothing.
+     * does a check of another host, or one that names no host of a build that another runtime arm holds: this worker cannot
+     * see its objects, and finding none proves nothing.
      */
     void cleaned(UUID attempt) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_verify v SET cleaned_at=now()
                 WHERE v.attempt_id=? AND v.state='finished' AND v.cleaned_at IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM runworker.work_run r WHERE r.run_id=v.run_id AND r.held_by<>?)
+                    AND COALESCE(v.ran_on=?,NOT EXISTS (
+                        SELECT 1 FROM runworker.work_run r WHERE r.run_id=v.run_id AND r.held_by<>?))
                 """)) {
             ps.setQueryTimeout(STATEMENT_TIMEOUT_SECONDS);
             ps.setObject(1, attempt);
-            ps.setString(2, runtime.type().name());
+            ps.setString(2, host.id());
+            ps.setString(3, runtime.type().name());
             ps.executeUpdate();
         } catch (SQLException unrecorded) {
             LOG.warnf("the check %s was removed and that was not recorded (%s); its removal stays owed", attempt,

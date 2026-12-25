@@ -68,6 +68,11 @@ final class UnfinishedWork {
     private void settle(WorkRunStore.Held held, Instant horizon) {
         String id = held.execution().runId();
         try {
+            LostPublication lost = new LostPublication(worker);
+            if (lost.isOf(held)) {
+                lost.end(held, horizon); // Before any look for a unit: this host has none, and finding none says nothing.
+                return;
+            }
             Optional<RunHandle> unit = worker.units().recoverable(held, worker.places);
             if (isPublishing(held)) {
                 observe(held, unit, horizon);

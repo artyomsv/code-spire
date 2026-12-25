@@ -7,83 +7,26 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/**
- * Two hosts of one arm on one database (artyomsv/code-spire#680). The build is on host A. Host B lists no unit and finds no
- * hold, which is what every host says of a build that is somewhere else.
- */
+/** What each of two hosts may record about a build of host A ({@link TwoHostsCase}). */
 @QuarkusTest
-class TwoHostsRowsTest extends HeldBuildCase {
-
-    @Inject
-    ObjectMapper mapper;
-
-    @Inject
-    EncryptionService encryption;
-
-    private HostWorker a;
-    private HostWorker b;
-
-    @BeforeEach
-    void wireTheHosts() {
-        fixture.runtime.isUnitKept = false;
-        a = hostOn(fixture.runtime, TestHosts.APPLICATION);
-        HeldBuildArm empty = new HeldBuildArm(new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>());
-        empty.isUnitKept = false;
-        empty.isHeld = false;
-        b = hostOn(empty, "TEST-host-b");
-    }
-
-    private HostWorker hostOn(HeldBuildArm arm, String id) {
-        return new HostWorker(HostWorker.tables(dataSource, mapper, encryption), arm, TestHosts.of(arm, id));
-    }
+class TwoHostsRowsTest extends TwoHostsCase {
 
     /** A build of host A that ended, and that is past the retention. */
     private String endedLongAgo() throws SQLException {
         RunCommand.ExecuteWorkRun build = fixture.waiting();
         runs.terminal(superseded(build));
-        execute("UPDATE runworker.work_run SET updated_at=now()-interval '60 days' WHERE run_id=?", build.runId());
+        endedLongAgo(build.runId());
         return build.runId();
-    }
-
-    private void isInAStore(String runId) throws SQLException {
-        execute("""
-                UPDATE runworker.work_run SET store_id=gen_random_uuid(),object_key='TEST-object',data_key='TEST-key'::bytea,
-                    stored_at=now(),stored_bytes=1,ready_sent_at=now() WHERE run_id=?
-                """, runId);
-    }
-
-    private void isDropped(String runId) throws SQLException {
-        isInAStore(runId);
-        execute("UPDATE runworker.work_run SET handoff_dropped_at=now() WHERE run_id=?", runId);
-    }
-
-    private String text(String column, String runId) throws SQLException {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT " + column + "::text FROM runworker.work_run WHERE run_id=?")) {
-            ps.setString(1, runId);
-            try (ResultSet row = ps.executeQuery()) {
-                assertTrue(row.next());
-                return row.getString(1);
-            }
-        }
     }
 
     @Test

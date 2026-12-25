@@ -4,6 +4,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.secrets.WithoutText;
 import org.jboss.logging.Logger;
 
 /**
@@ -37,6 +38,15 @@ final class HeldRemovals {
             } catch (RuntimeException failure) {
                 LOG.warnf("run %s: published workspace cleanup deferred (%s)", id, failure.getClass().getSimpleName());
             }
+        }
+    }
+
+    /** What this host made for builds of a store beside the builds themselves. Call it after the reports. */
+    void guests() {
+        try {
+            new GuestUnits(worker, publication).remove();
+        } catch (RuntimeException failure) {
+            LOG.warn("what this host made for stored builds could not be read", WithoutText.of(failure));
         }
     }
 
