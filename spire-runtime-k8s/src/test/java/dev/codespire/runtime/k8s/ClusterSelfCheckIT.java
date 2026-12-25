@@ -83,7 +83,7 @@ class ClusterSelfCheckIT {
     void twoWorkersCheckOneNamespaceAtOnce() throws Exception {
         ClusterSelfCheck first = asTheChartRole("test-selfcheck-two");
         CyclicBarrier start = new CyclicBarrier(2);
-        try (KubernetesClient client = ChartRoleIT.impersonatingTheChartRole(namespace);
+        try (KubernetesClient client = ChartRoleIT.asTheBoundAccount(namespace);
              ExecutorService threads = Executors.newFixedThreadPool(2)) {
             ClusterSelfCheck second = new ClusterSelfCheck(client, ClusterUnits.config(namespace));
             List<Future<Boolean>> checks = new ArrayList<>();
