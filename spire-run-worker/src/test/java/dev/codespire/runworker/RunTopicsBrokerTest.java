@@ -91,12 +91,34 @@ class RunTopicsBrokerTest {
         RunTopics one = topics("12", "on");
         RunTopics other = topics("12", "on");
 
-        String logged = LoggedText.of(TopicPartitions.class, () -> CompletableFuture.allOf(
+        String logged = LoggedText.of(RunTopics.class, () -> CompletableFuture.allOf(
                 startOf(one), startOf(other)).join());
 
         assertEquals(12, partitionsOf(work), logged);
         assertEquals(12, partitionsOf(reviews), logged);
         assertEquals(0, RunTopicsTest.count(logged, "needs 12 partitions"), logged);
+    }
+
+    /** The channels of another worker may have made the topic with one partition meanwhile. */
+    @Test
+    void aStartWithoutABrokerIsMadeGoodLater() throws Exception {
+        RunTopics topics = topics("12", "on");
+        FakeAdmin away = new FakeAdmin();
+        away.failures.put(work, new TimeoutException("TEST-away"));
+        away.failures.put(reviews, new TimeoutException("TEST-away"));
+        topics.clients = settings -> away.client();
+        topics.ensure(null);
+        create(work, 1);
+
+        topics.clients = Admin::create;
+        topics.tryAgain();
+
+        assertEquals(12, partitionsOf(work));
+        assertEquals(12, partitionsOf(reviews));
+        topics.clients = settings -> {
+            throw new AssertionError("it was asked again after it worked");
+        };
+        topics.tryAgain();
     }
 
     /** With the class loader of this test, as a real start has the one of its application: the Kafka client loads classes by it. */

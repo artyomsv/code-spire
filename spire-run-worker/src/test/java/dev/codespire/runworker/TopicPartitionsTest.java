@@ -6,8 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.IntUnaryOperator;
+import org.apache.kafka.common.errors.DisconnectException;
 import org.apache.kafka.common.errors.InvalidPartitionsException;
+import org.apache.kafka.common.errors.InvalidReplicationFactorException;
+import org.apache.kafka.common.errors.PolicyViolationException;
+import org.apache.kafka.common.errors.SaslAuthenticationException;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.junit.jupiter.api.Test;
@@ -63,7 +69,25 @@ class TopicPartitionsTest {
     }
 
     private String ensure() {
-        return LoggedText.of(TopicPartitions.class, () -> new TopicPartitions(broker, 12).ensure(TOPIC));
+        return failure().map(TopicPartitions.Failure::advice).orElse("");
+    }
+
+    private Optional<TopicPartitions.Failure> failure() {
+        return new TopicPartitions(broker, 12).ensure(TOPIC);
+    }
+
+    @Test
+    void onlyACauseThatCanPassIsWorthAnotherTry() {
+        for (RuntimeException passes : List.of(new TimeoutException("TEST"), new DisconnectException("TEST"),
+                new InvalidReplicationFactorException("TEST"), new TopicExistsException("TEST"))) {
+            broker.refusesTheChange = passes;
+            assertTrue(failure().orElseThrow().passes(), passes.toString());
+        }
+        for (RuntimeException stays : List.of(new TopicAuthorizationException("TEST"), new SaslAuthenticationException("TEST"),
+                new InvalidPartitionsException("TEST"), new PolicyViolationException("TEST"), new IllegalStateException("TEST"))) {
+            broker.refusesTheChange = stays;
+            assertFalse(failure().orElseThrow().passes(), stays.toString());
+        }
     }
 
     @Test

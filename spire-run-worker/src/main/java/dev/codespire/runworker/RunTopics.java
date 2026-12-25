@@ -1,7 +1,9 @@
 package dev.codespire.runworker;
 
 import io.quarkus.kafka.client.runtime.KafkaRuntimeConfigProducer;
+import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
+import io.quarkus.scheduler.Scheduled;
 import io.smallrye.common.annotation.Identifier;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -10,6 +12,7 @@ import jakarta.inject.Inject;
 import jakarta.interceptor.Interceptor;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +31,7 @@ import org.jboss.logging.Logger;
  * partition. With the setting at 1 the broker is asked nothing: a topic always has one.
  *
  * <p>A broker that refuses, or is away, costs a warning and not the start: this worker works with the partitions that
- * are there.
+ * are there. When the cause can pass, it tries again each minute. The running channels see new partitions by themselves.
  */
 @ApplicationScoped
 public class RunTopics {
@@ -37,6 +40,8 @@ public class RunTopics {
 
     /** After the checks that can refuse the start, and before the channels, which start at {@code LIBRARY_BEFORE}. */
     static final int BEFORE_THE_CHANNELS = Interceptor.Priority.LIBRARY_BEFORE - 7;
+
+    static final String TRIES_AGAIN = " This worker tries again each minute, and says no more until it worked or cannot work.";
 
     private static final Logger LOG = Logger.getLogger(RunTopics.class);
 
@@ -56,11 +61,22 @@ public class RunTopics {
     @Inject
     BuildLane buildLane;
 
+    @Inject
+    WorkInHand hand;
+
     /** For both topics together. A test waits less. */
     Duration limit = Duration.ofSeconds(10);
 
     /** A test counts its calls. */
     Function<Map<String, Object>, Admin> clients = Admin::create;
+
+    /** The topics that are worth another try. */
+    private volatile List<String> pending = List.of();
+
+    private volatile boolean isStopping;
+
+    /** The client of the try under way, or null. */
+    private volatile Admin open;
 
     /** @throws IllegalStateException only for a wrong setting, which refuses startup */
     void ensure(@Observes @Priority(BEFORE_THE_CHANNELS) StartupEvent event) {
@@ -71,18 +87,79 @@ public class RunTopics {
         List<String> topics = buildLane.isOn() ? List.of(workTopic, reviewTopic) : List.of(reviewTopic);
         Admin admin;
         try {
-            admin = clients.apply(impatient(adminConfig(broker)));
+            admin = client();
         } catch (RuntimeException wrong) {
             topics.forEach(topic -> LOG.warn(TopicPartitions.advice(topic, wanted, TopicPartitions.UNKNOWN,
                     "the Kafka client could not be made (" + kindsOf(wrong) + ")")));
             return;
         }
+        Map<String, TopicPartitions.Failure> failures = failuresOf(admin, topics);
+        failures.values().forEach(failure -> LOG.warn(failure.advice() + (failure.passes() ? TRIES_AGAIN : "")));
+        pending = passing(failures);
+    }
+
+    /**
+     * Several workers may do this at once, as at a start. A worker in a drain has left its topics, and the next worker does
+     * it for itself.
+     */
+    @Scheduled(every = "60s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = Scheduled.ApplicationNotRunning.class)
+    void tryAgain() {
+        List<String> topics = pending;
+        if (topics.isEmpty() || isStopping || hand.isDraining()) {
+            return;
+        }
+        Admin admin;
         try {
-            TopicPartitions partitions = new TopicPartitions(new BrokerTopics(admin, limit), wanted);
-            topics.forEach(partitions::ensure);
+            admin = client();
+        } catch (RuntimeException unresolved) {
+            // The same settings made a client at the start, so it is the broker's name that nobody knows now.
+            LOG.debugf("no Kafka client could be made (%s); the next try follows", kindsOf(unresolved));
+            return;
+        }
+        open = admin;
+        Map<String, TopicPartitions.Failure> failures = isStopping ? closed(admin) : failuresOf(admin, topics);
+        open = null;
+        if (isStopping) {
+            return; // The stop closed the client, so the failures say nothing of the broker.
+        }
+        failures.values().stream().filter(failure -> !failure.passes()).forEach(failure -> LOG.warn(failure.advice()));
+        topics.stream().filter(topic -> !failures.containsKey(topic))
+                .forEach(topic -> LOG.infof("%s has enough partitions now", topic));
+        pending = passing(failures);
+    }
+
+    /** A try can wait for the broker for 10 seconds, which the stop does not have. */
+    void stop(@Observes @Priority(RunWorkerStatusReporter.BEFORE_THE_RUNS_END) ShutdownEvent event) {
+        isStopping = true;
+        Admin admin = open;
+        if (admin != null) {
+            admin.close(Duration.ZERO);
+        }
+    }
+
+    private Admin client() {
+        return clients.apply(impatient(adminConfig(broker)));
+    }
+
+    private static Map<String, TopicPartitions.Failure> closed(Admin admin) {
+        admin.close(Duration.ZERO);
+        return Map.of();
+    }
+
+    private Map<String, TopicPartitions.Failure> failuresOf(Admin admin, List<String> topics) {
+        try {
+            TopicPartitions partitions = new TopicPartitions(new BrokerTopics(admin, limit), partitionsOf(setting));
+            Map<String, TopicPartitions.Failure> failures = new LinkedHashMap<>();
+            topics.forEach(topic -> partitions.ensure(topic).ifPresent(failure -> failures.put(topic, failure)));
+            return failures;
         } finally {
             admin.close(Duration.ZERO); // The plain close waits for calls that are still open.
         }
+    }
+
+    private static List<String> passing(Map<String, TopicPartitions.Failure> failures) {
+        return failures.entrySet().stream().filter(topic -> topic.getValue().passes()).map(Map.Entry::getKey).toList();
     }
 
     /**

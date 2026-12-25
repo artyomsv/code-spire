@@ -39,14 +39,12 @@ class RunTopicsTest {
         topics.reviewTopic = REVIEWS;
         topics.broker = broker;
         topics.buildLane = BuildLaneTest.lane(lane);
+        topics.hand = new WorkInHand();
         return topics;
     }
 
     private static String logged(RunTopics topics) {
-        String[] own = new String[1];
-        String ofEach = LoggedText.of(TopicPartitions.class,
-                () -> own[0] = LoggedText.of(RunTopics.class, () -> topics.ensure(null)));
-        return own[0] + ofEach;
+        return LoggedText.of(RunTopics.class, () -> topics.ensure(null));
     }
 
     @Test

@@ -1,8 +1,11 @@
 package dev.codespire.runworker;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.locks.LockSupport;
 import org.apache.kafka.common.errors.InvalidPartitionsException;
+import org.apache.kafka.common.errors.InvalidReplicationFactorException;
+import org.apache.kafka.common.errors.RetriableException;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.jboss.logging.Logger;
 
@@ -20,6 +23,15 @@ final class TopicPartitions {
         void create(String topic, int partitions);
 
         void raise(String topic, int partitions);
+    }
+
+    /**
+     * Why a topic has too few partitions.
+     *
+     * @param passes whether the same request can work later, so it is worth another try
+     * @param advice what a person can do
+     */
+    record Failure(boolean passes, String advice) {
     }
 
     static final int UNKNOWN = -1;
@@ -45,13 +57,24 @@ final class TopicPartitions {
     }
 
     /** Never throws: a worker works with the partitions that are there. */
-    void ensure(String topic) {
+    Optional<Failure> ensure(String topic) {
         present = UNKNOWN;
         try {
             bring(topic);
+            return Optional.empty();
         } catch (RuntimeException failure) {
-            LOG.warn(advice(topic, wanted, present, failure.getClass().getSimpleName() + ": " + failure.getMessage()));
+            return Optional.of(new Failure(passes(failure),
+                    advice(topic, wanted, present, failure.getClass().getSimpleName() + ": " + failure.getMessage())));
         }
+    }
+
+    /**
+     * A broker that is away, or a cluster that is not complete yet. A missing right, a wrong login and a number that the
+     * broker does not take need a person.
+     */
+    private static boolean passes(RuntimeException failure) {
+        return failure instanceof RetriableException || failure instanceof InvalidReplicationFactorException
+                || failure instanceof TopicExistsException;
     }
 
     private void bring(String topic) {
@@ -86,7 +109,7 @@ final class TopicPartitions {
 
     /** The commands are for a person, who fills in the broker's address: no setting is written to the log. */
     static String advice(String topic, int wanted, int present, String why) {
-        return "%s needs %d partitions (%s) and %s: %s. This worker starts all the same. Beside other run workers it may get no work."
+        return "%s needs %d partitions (%s) and %s: %s. This worker works all the same. Beside other run workers it may get no work."
                 .formatted(topic, wanted, RunTopics.VARIABLE, foundOf(present), why) + " To do it by hand: "
                 + commandsOf(topic, wanted, present);
     }

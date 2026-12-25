@@ -35,7 +35,10 @@ public class RunPlacement {
     /** How often the lock is tried. A test tries longer. */
     int tries = 5;
 
-    /** The choice is stored before this returns, so nobody waits for the broker under the lock. Never throws: a run whose worker cannot be chosen goes by its key, as before. */
+    /**
+     * The choice is stored before this returns, so nobody waits for the broker under the lock. Never throws: a run whose
+     * worker cannot be chosen goes by its key, as before.
+     */
     public RunTarget place(String runId) {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
