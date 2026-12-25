@@ -519,9 +519,11 @@ with 1: call it again before you update. If you raised a time limit of the runs,
   broker stays away, the command ends with 1 at its time limit. The next worker sends the result of a build, a delivery or a check, because it is stored. The result of a
   `/fix`, a run that you started by hand, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it. A run with a lost result keeps
   saying "running", and can hold its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started). A cancel does not end it.
-- After exit code 0 you can ask again at any time, and each call gets an answer of its own. If a delivery began meanwhile, the new call waits for it.
+- After exit code 0 you can ask again at any time, and each call gets an answer of its own.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
-  meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.
+  meanwhile. A delivery that you approve is still made until the command ends with 0, and so are a cancel and a hold.
+- **After exit code 0 the worker makes no delivery.** Restart it or update it soon. It gives each permit back, and the orchestrator sends another about once a minute, so the
+  delivery is made after the next start. When no worker is up at the moment when a permit is sent, the item stops with `publication_permit_expired`.
   The cancel of a seat sign-in is the exception: it waits for the next worker, and the drain waits for that sign-in. A person has 14 minutes
   at most to approve it, and its result and its clean-up come after that.
 - The container can read `unhealthy` in a drain, because its health check asks whether it takes new work. Nothing is wrong. A tool that
@@ -644,10 +646,15 @@ runWorker:
 - **To have fewer run workers, deploy two times too.** First lower `replicas`. The pods that go finish their work first, as in a deploy. When they are gone, lower the quota.
 - **12 is the most.** Each run worker reads at least one partition of its own, and the chart gives the topics 12. To have none, set `runWorker.enabled: false`.
 - **They go to different nodes when they can.** This is a wish and not a rule, so two of them can also be on one node. The units have a wish of their own: a node with no other unit.
+- **A node drain takes one of them at a time** (a `PodDisruptionBudget`). With one run worker it takes that one. Each finishes its work first, for `drainSeconds` at most.
+- **Change the number only with `runWorker.replicas`.** `kubectl scale` and an autoscaler ask neither the quota nor the limit of 12. Then a run fails with `quota_exceeded`, and the next deploy can set the number back. To scale to 0
+  by hand, to stop the run worker, is fine.
+- **To see that each one gets work,** look at its log: `kubectl -n <namespace> logs -l app.kubernetes.io/component=run-worker --prefix --tail=-1 | grep "reads partitions"`. The last such line of each pod must
+  name at least one partition. With a stopped or an old pod the numbers can move, so look again when the deploy is over.
 - **The kept work of a build is on a disk in the run namespace,** so any run worker can go on with it. With storage that is tied to a node, the pods of that build still go to that node.
 - **When several run workers start at once** beside running work, the quota may have no room for all their startup checks. A check that gets no room fails, and Kubernetes starts that worker again.
 - **A review waits in the line of its own run worker,** also when another one is free. Builds, checks, specifications and plans go to a worker with room.
-- **A run worker that has finished its drain takes no delivery any more.** It gives the permit back, and the orchestrator sends another about a minute later. When no run worker is up at that moment, the item stops with `publication_permit_expired`.
+- **A run worker that has finished its drain takes no delivery any more.** Another run worker has four seconds to take it first. Else it gives the permit back, and the orchestrator sends another about a minute later. When no run worker is up at that moment, the item stops with `publication_permit_expired`.
 
 On Docker, Compose runs one run worker. Raise its slots there.
 

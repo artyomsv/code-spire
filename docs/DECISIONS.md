@@ -476,12 +476,15 @@ runs of a draining worker blocked the new one. Now each worker lists the runs th
   worker, twice with a drain, because after a whole deploy all the old ones may still drain. It counts one self-check: a deploy starts one new worker at a time.
 - **The workers are spread with `topologySpreadConstraints`, as a wish.** A rule would leave a worker of a one-node cluster unstarted. *Rejected: the preferred anti-affinity that the units use.* It counts the old pods too, which can drain for
   100 minutes. With `matchLabelKeys: [pod-template-hash]` only the pods of the same version count.
+- **A `PodDisruptionBudget` with `maxUnavailable: 1`.** Two workers can be on one node, and one node drain would take both. *Rejected: `minAvailable: 1`.* With one worker it would block every node drain. `AlwaysAllow` for a
+  worker that is not ready, or a worker that never starts would do the same.
 - **A seat sign-in stays with the worker that started it,** because the key is in its memory.
-- **A recovery settles builds first, sends their results, and ends publications last.** A publication can take many minutes, and nothing else may wait for it. The two are read with a limit each, because the
-  builds of living workers are in the list and could hide a publication. *Rejected: publications first.* The report of a dead build would then wait for them.
+- **A recovery settles builds first, sends their results, and ends publications last.** A publication can take many minutes, and nothing else may wait for it. The two are read with a limit each, so that neither
+  hides the other, and work of living workers is not in the list. *Rejected: publications first.* The report of a dead build would then wait for them.
 - **The watchdog lists the units again when it finds no lease.** Its first list can be older than the end of a run in another worker. *Rejected: the leases read first.* That needs a second rule for what a lease that went away
   means, and the list of the units already says it.
-- **A worker that has said "drained" takes no permit and takes over no publication.** The stop comes next and would cut it. It declines the permit through the table that a silent build store uses, so the orchestrator sends another.
+- **A worker that has said "drained" takes no permit and takes over no publication, and neither does one that stops.** The stop would cut it. It waits four seconds, so that a living worker can claim the permit first, because a declined permit is refused to every worker. The wait is there in a stop
+  too: on Kubernetes the stop follows "drained" at once. Then it declines the permit through the table that a silent build store uses, so the orchestrator sends another.
   *Rejected: to leave the permit alone.* Each worker reads `cs.run-control` from its own start on and a permit is sent once, so the next worker would never see it.
 - **Open: the late answer.** The orchestrator stops an item at the end of its permit, and a takeover comes later than that. Waiting longer would open the pull request of a push that landed, and would hold every failed
   delivery for that time. It was not decided (docs/UNVERIFIED.md, "Several run workers on Kubernetes").

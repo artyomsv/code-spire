@@ -4806,6 +4806,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A drained worker still took a permit,** and the stop after the drain would cut that delivery. It gives the permit back now, and the orchestrator sends another about a minute later. The first idea, to leave the permit
     to the next worker, would have lost it: a worker reads no permit from before its start.
 
+  A third attack, on the finished code, found more:
+  - **A worker that stops without a drain claimed a permit and left it,** so no other worker could deliver and the item stopped. Now it gives the permit back, also when the stop comes during the claim.
+  - **A drained worker was faster than its sibling.** A declined permit is refused to all workers, so each delivery could wait a minute. It waits four seconds first now (`PermitHandBack`), and a stop waits for it.
+  - **More than 20 builds of living workers could still hide a dead one,** and a recovery in a stop went on to take over publications that it then left.
+  - **One node drain could take every run worker.** The chart has a `PodDisruptionBudget` now.
+
   Upgrading: see "Upgrading from v0.6.0", "Several run workers".
 
 ## Upgrading from v0.4.0
@@ -5161,7 +5167,8 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
 
 - **To have fewer,** first lower `replicas`. When the pods that go are gone, lower the quota.
 - **Before you go back to v0.6.0 or older,** go back to one run worker, let the work end, and wait until every other pod is gone. Then follow the steps above. This was not tried.
-- **On Docker nothing changes.**
+- **On Docker one thing changes:** after `spire-drain` ended with 0, the worker makes no delivery any more. It gives the permit back, and the delivery is made after its next start. Before, it began one, and a stop could cut it.
+  Until the command ends with 0, a delivery is still made.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 

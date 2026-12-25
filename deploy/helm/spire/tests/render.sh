@@ -1136,6 +1136,13 @@ check_run_replicas() {
     too_small "the partitions in extraEnv for a profile" "The chart fixes it at $most" \
         --set runWorker.extraEnv[0].name=_PROD_SPIRE_RUN_TOPIC_PARTITIONS --set-string runWorker.extraEnv[0].value=99
     check_run_spread "$(deployment "$(run_on)" spire-run-worker)"
+    check_run_budget "$(object "$(run_on)" PodDisruptionBudget spire-run-worker)"
+}
+
+check_run_budget() {   # check_run_budget <PodDisruptionBudget text>
+    has_line "$1" '  maxUnavailable: 1' "a node drain takes one run worker at a time, and the only one too"
+    has_line "$1" '  unhealthyPodEvictionPolicy: AlwaysAllow' "a run worker that is not ready blocks no node drain"
+    has_line "$1" '      app.kubernetes.io/component: run-worker' "the disruption budget counts the run workers"
 }
 
 check_run_spread() {   # check_run_spread <deployment text>
@@ -2240,6 +2247,12 @@ self_test() {
         '/matchLabelKeys: \[pod-template-hash\]/d' || broken=1
     breaks "a spread that counts nothing" check_run_replicas 'the spread counts the run workers' "$rw" \
         '/include "spire\.runWorker\.podLabels" \. | nindent 14/d' || broken=1
+    breaks "a budget that blocks every node drain" check_run_replicas 'takes one run worker at a time' "$rw" \
+        's/^  maxUnavailable: 1$/  minAvailable: 1/' || broken=1
+    breaks "a budget that a run worker that never starts blocks" check_run_replicas 'not ready blocks no node drain' "$rw" \
+        '/^  unhealthyPodEvictionPolicy: AlwaysAllow$/d' || broken=1
+    breaks "a budget that counts nothing" check_run_replicas 'disruption budget counts the run workers' "$rw" \
+        '/include "spire\.runWorker\.podLabels" \. | nindent 6/d' || broken=1
     breaks "a quota for one of the run workers" check_run_replicas_quota 'two run workers with pods 40 is not refused' "$rq" \
         's/mul \$replicas (ternary/mul 1 (ternary/' || broken=1
     breaks "a refusal that does not name the run workers" check_run_replicas_quota 'too small for two run workers is not refused with' "$rq" \
