@@ -120,17 +120,29 @@ public class WorkRunWorker {
 
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
-        if(registry.isStopping()){handBack(request);return;}
-        Optional<RunHandle> unit=units().publishable(request.runId());
-        if(unit.isEmpty())return;
-        if(!active.enterAlone(request.runId()))return;
         HeldPublication held=new HeldPublication(this,publication);
-        handBacks.begins(held);
-        try {publish(request,held,unit.orElseThrow());} finally {handBacks.ends(held);}
+        handBacks.begins(held); // Before the look at the stop, so one that comes later waits for this permit.
+        try {
+            if(answered(request,held))held.cleanUp(request.runId());
+            else if(registry.isStopping())handBack(request);
+        } finally {handBacks.ends(held);}
     }
 
-    /** The caller entered the run as active, and this leaves it. */
-    private void publish(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
+    /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until the arm was asked. */
+    private boolean answered(RunCommand.PublishWorkRun request,HeldPublication held) {
+        try {
+            if(registry.isStopping())return false;
+            Optional<RunHandle> unit=units().publishable(request.runId());
+            return unit.isPresent() && active.enterAlone(request.runId()) && published(request,held,unit.orElseThrow());
+        } catch(RuntimeException failure) {
+            if(!handBacks.mayGoBack(held))throw failure;
+            LOG.warnf(WithoutText.of(failure),"run %s: its publication failed in the stop, before a publisher was asked for",request.runId());
+            return false;
+        }
+    }
+
+    /** The caller entered the run as active, and this leaves it. The answer is as in {@link #answered}. */
+    private boolean published(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
         boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
@@ -139,9 +151,9 @@ public class WorkRunWorker {
             active.leave(request.runId());
             answers.keep(request.runId()); // Here too: after a failure nobody knows what its publisher did.
         }
-        if(!isClaimed && registry.isStopping()){handBack(request);return;}
+        if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
         answers.sendOf(request.runId()); // Before any removal: the orchestrator waits for the answer only while the permit lives.
-        if(isClaimed)held.cleanUp(request.runId());
+        return isClaimed;
     }
 
     /** For a permit that comes when this worker is drained or stops. Nothing changes when another worker claims it. */
@@ -156,9 +168,14 @@ public class WorkRunWorker {
             LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
             return false;
         }
-        if(handBacks.gaveBack(request))return false; // The claim may have waited minutes for a check.
-        held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
-        return !handBacks.isOpen(held) || !handBacks.gaveBack(request); // While it is open, no publisher of this permit was asked for.
+        try {
+            if(handBacks.gaveBack(request))return false; // The claim may have waited minutes for a check.
+            held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
+        } catch(RuntimeException failure) {
+            if(!handBacks.mayGoBack(held))throw failure;
+            LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its claimed permit",request.runId());
+        }
+        return !handBacks.mayGoBack(held) || !handBacks.gaveBack(request);
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)

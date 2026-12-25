@@ -37,8 +37,8 @@ evidence would settle it**.
 
 **The claim.** `runWorker.replicas` run workers work side by side in one run namespace. They share the work of one item, and when one dies another one reports its builds and ends its publication.
 
-**What tests show.** `render.sh` holds the chart: the number, the quota for each run worker, the spread and the guide's numbers. `TwoWorkersPublicationTest`, `PermitHandBackTest`, `UnfinishedWorkTest` and `OrphanWatchdogSecondLookTest` have two workers on
-one real database with a stand-in runtime. `TwoWorkersJourneyOnKindIT` takes one item through two workers on a real cluster, with real stores and a stand-in agent, and lets one end the publication of the other. The test hands out the
+**What tests show.** `render.sh` holds the chart: the number, the quota for each run worker, the spread and the guide's numbers. `TwoWorkersPublicationTest`, `PermitHandBackTest` and `PermitDuringTheStopTest` have two workers on
+one real database with a stand-in runtime. `UnfinishedWorkTest` has one worker there, and the living ones are rows that the test writes. `TwoWorkersJourneyOnKindIT` takes one item through two workers on a real cluster, with real stores and a stand-in agent, and lets one end the publication of the other. The test hands out the
 commands there: no broker and no orchestrator. `ClusterSelfCheckIT` runs two startup checks at once.
 
 **What is open.**
@@ -47,13 +47,15 @@ commands there: no broker and no orchestrator. `ClusterSelfCheckIT` runs two sta
   says that it pushed, the item says `publication_permit_expired`, and no pull request opens. A person must look at the branch. Whether the orchestrator should wait longer is not decided.
 - **More than two workers,** 12 of them, an uneven spread of partitions, a scale-down under load and an autoscaler.
 - **The spread over nodes.** The cluster in CI has one node, so only the rendered text is tested. Two run workers can be on one node.
-- **The disruption budget.** Only its text is tested; no node was drained. It holds for an eviction, not for a node that is lost or a pod that is deleted.
+- **The second look of the watchdog.** `OrphanWatchdogSecondLookTest` has one watchdog, and its units and leases are fakes with no database.
+- **The disruption budget.** Only its text is tested; no node was drained, also not the wait when no other node has room. It holds for an eviction, not for a node that is lost or a pod that is deleted.
 - **The node of a publisher is lost.** Its pod is then unreadable or gone, and the publication ends as "may have pushed".
 - **Several startup checks at once** at a first install, or when `replicas` goes up by more than one. The quota counts one of them. A worker whose check is refused starts again.
 - **A publication that is stuck delays the next one.** One recovery pass ends the publications of dead workers one after the other, and the next pass waits for it. Builds of dead workers are reported before that, but not those that die meanwhile.
 - **A drained or stopping worker and a living one get the same permit.** The living one has 4 seconds to claim it. When its claim takes longer, for a check that must end first or a slow build store, the permit goes back and the delivery begins about a minute later.
   The 4 seconds were chosen, not measured.
 - **A stop while the runtime starts or runs a publisher.** Until the runtime is asked for the publisher, a stopping worker gives its permit back. After that a push may exist, so the claim stays, and the item stops as after a worker that died.
+  The same holds when the database takes the claim and its answer does not come back.
 - **A permit with no worker to answer it.** When the drained or stopping worker is killed before it gives the permit back, or no worker is up when the next permit is sent, the item stops with `publication_permit_expired`, as before.
 - **A worker that is frozen and not dead,** or cut off from the broker only.
 - **A takeover on Docker, and one of a build that is in a build store.**

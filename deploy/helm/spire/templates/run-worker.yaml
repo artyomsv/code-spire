@@ -234,8 +234,8 @@ spec:
       labels:
         {{- include "spire.runWorker.podLabels" . | nindent 8 }}
     spec:
-      # A node that is lost should not take every run worker with it. Only a wish: one node, or a full one, must still start
-      # them. The hash leaves the pods of an older version out, which drain for a long time where the new ones may not go.
+      # A node that is lost should not take every run worker with it. Only a wish: a full or cordoned node
+      # still counts, so a rule could leave one waiting although another node has room. The hash leaves the pods of an older version out, which drain for a long time where the new ones may not go.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname

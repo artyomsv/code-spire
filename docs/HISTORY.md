@@ -4811,6 +4811,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A drained worker was faster than its sibling.** A declined permit is refused to all workers, so each delivery could wait a minute. It waits four seconds first now (`PermitHandBack`), and a stop waits for it.
   - **More than 20 builds of living workers could still hide a dead one,** and a recovery in a stop went on to take over publications that it then left.
   - **One node drain could take every run worker.** The chart has a `PodDisruptionBudget` now.
+  - **Four gaps were left in the hand-back at a stop.** The stop did not wait for a permit whose unit was still looked for, nor for the report of one that went back. A failure in the stop, after the claim and before a publisher
+    was asked for, kept the claim. And a thread that was already interrupted still waited four seconds.
 
   Upgrading: see "Upgrading from v0.6.0", "Several run workers".
 
@@ -5161,15 +5163,16 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
      From the start and not from the end: the claims refuse what ran, and nothing is lost.
   3. Start the older versions, with one run worker.
 
-**Several run workers** (artyomsv/code-spire#679). Nothing changes until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Nobody ran this live yet. To have two or more on Kubernetes, do two deploys:
+**Several run workers** (artyomsv/code-spire#679). The number of run workers does not change until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Two things are new with one run worker too: the last two points below. Nobody ran this live yet. To have two or more on Kubernetes, do two deploys:
 1. **Deploy the new version with one run worker, while nothing runs.** This is the update of the steps above. The worker of v0.6.0 does not know other workers: its watchdog and its recovery can end what another one does.
 2. **When the old pod is gone, set `runWorker.replicas` and the larger quota together** and deploy again. deploy/README.md, "Several run workers", has the numbers. The render refuses a quota that is too small. This deploy starts
    the new run workers and leaves the one that is there alone.
 
 - **To have fewer,** first lower `replicas`. When the pods that go are gone, lower the quota.
 - **Before you go back to v0.6.0 or older,** go back to one run worker, let the work end, and wait until every other pod is gone. Then follow the steps above. This was not tried.
-- **On Docker one thing changes:** after `spire-drain` ended with 0, the worker makes no delivery any more. It gives the permit back, and the delivery is made after its next start. Before, it began one, and a stop could cut it.
-  Until the command ends with 0, a delivery is still made.
+- **A worker that is drained or stops makes no new delivery,** on Kubernetes and on Docker. It gives the permit back, and the delivery is made after the next start. Before, it began one, and the stop could cut it.
+  Until the drain ends (on Docker, until `spire-drain` ends with 0), a delivery is still made.
+- **The chart makes a `PodDisruptionBudget`** (`policy/v1`) in the release namespace when the run worker is on. If the user of your deploy has only chosen rights, give it the right to create, read, change and delete `poddisruptionbudgets`.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 

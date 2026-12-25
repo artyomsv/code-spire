@@ -1,0 +1,128 @@
+package dev.codespire.runworker;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.RunHandle;
+import io.quarkus.test.junit.QuarkusTest;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What a stop waits for, and what fails in it (artyomsv/code-spire#679). With nothing else in hand the stop would be over
+ * first, and its database closed.
+ */
+@QuarkusTest
+class PermitDuringTheStopTest extends PermitCase {
+
+    private final CountDownLatch begun = new CountDownLatch(1);
+
+    private final CountDownLatch isOver = new CountDownLatch(1);
+
+    private void waitsInHand() {
+        begun.countDown();
+        HeldBuildFixture.await(isOver);
+    }
+
+    /** The permit is at the step that calls {@link #waitsInHand}, and the stop ends only after it was given back and reported. */
+    private void assertTheStopWaits() throws Exception {
+        fixture.builds.deadline = new StopDeadline();
+        fixture.builds.deadline.budget = Duration.ofSeconds(30);
+        Future<?> goingBack = threads.submit(() -> controlOf(fixture).onControl(permit));
+        HeldBuildFixture.await(begun);
+
+        Future<?> stop = threads.submit(() -> fixture.builds.awaitHandBacks(null));
+        try {
+            assertThrows(TimeoutException.class, () -> stop.get(500, TimeUnit.MILLISECONDS));
+        } finally {
+            isOver.countDown();
+        }
+        stop.get(30, TimeUnit.SECONDS);
+        assertTrue(declined.isDeclined(permit));
+        assertEquals(List.of(returned(permit)), reportedOf(held));
+
+        goingBack.get(30, TimeUnit.SECONDS);
+        assertGivenBack();
+    }
+
+    /** After a drain nothing but the hand-back itself says that the permit is in hand. */
+    @Test
+    void theStopWaitsForAPermitThatIsGoingBack() throws Exception {
+        fixture.builds.handBacks.pause = wait -> waitsInHand();
+        isDrained();
+
+        assertTheStopWaits();
+    }
+
+    /** The worker did not stop yet when it looked, and an arm can be slow to list its units. */
+    @Test
+    void theStopWaitsForAPermitWhoseUnitIsStillLookedFor() throws Exception {
+        inTheFirstList(() -> {
+            stops();
+            waitsInHand();
+        });
+
+        assertTheStopWaits();
+    }
+
+    /** Else the orchestrator hears of it only from a later worker. */
+    @Test
+    void theStopWaitsForTheReportToo() throws Exception {
+        RunResultReporter sent = fixture.builds.results;
+        fixture.builds.results = new RunResultReporter() {
+            @Override
+            public boolean report(RunResult result) {
+                waitsInHand();
+                return sent.report(result);
+            }
+        };
+        isDrained();
+
+        assertTheStopWaits();
+    }
+
+    /** Once: the hand-back asks for the unit again. */
+    private void inTheFirstList(Runnable step) {
+        fixture.runtime.duringTheList = () -> {
+            fixture.runtime.duringTheList = () -> { };
+            step.run();
+        };
+    }
+
+    @Test
+    void aLookForTheUnitThatFailsInTheStopStillGivesThePermitBack() {
+        inTheFirstList(() -> {
+            stops();
+            throw new IllegalStateException("TEST the arm was interrupted");
+        });
+
+        controlOf(fixture).onControl(permit);
+
+        assertGivenBack();
+    }
+
+    /** The claim is committed, and the arm was not asked. */
+    @Test
+    void aFailureAfterTheClaimStillGivesThePermitBack() {
+        fixture.builds.registry = new RunRegistry() {
+            @Override
+            public void register(String runId, String harness, RunHandle handle, RunNotes notes) {
+                assertEquals("publishing", rowOf(held).state(), "the case this test is for");
+                stop();
+                throw new IllegalStateException("TEST interrupted");
+            }
+        };
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+}

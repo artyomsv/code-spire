@@ -56,8 +56,9 @@ final class PermitHandBack {
         open.remove(permit);
     }
 
-    boolean isOpen(Object permit) {
-        return open.contains(permit);
+    /** Whether this worker stops and has not asked the arm for a publisher of this permit. After that nothing goes back. */
+    boolean mayGoBack(Object permit) {
+        return worker.registry.isStopping() && open.contains(permit);
     }
 
     /**
@@ -68,26 +69,27 @@ final class PermitHandBack {
         Object permit = new Object();
         begins(permit);
         try {
-            if (!uninterrupted(() -> isDeclined(request))) {
+            boolean isLate = Thread.currentThread().isInterrupted(); // Then there is no time to wait for a sibling.
+            if (!uninterrupted(() -> isDeclined(request, isLate))) {
                 return;
+            }
+            LOG.infof("run %s: this worker is drained or stops; the orchestrator is asked for another permit", request.runId());
+            if (!Thread.currentThread().isInterrupted()) {
+                worker.answers.sendOf(request.runId()); // Else any other worker sends it: the row has it.
             }
         } finally {
             ends(permit);
         }
-        LOG.infof("run %s: this worker is drained or stops; the orchestrator is asked for another permit", request.runId());
-        if (!Thread.currentThread().isInterrupted()) {
-            worker.answers.sendOf(request.runId()); // Else any other worker sends it: the row has it.
-        }
     }
 
-    private boolean isDeclined(RunCommand.PublishWorkRun request) {
+    private boolean isDeclined(RunCommand.PublishWorkRun request, boolean isLate) {
         if (worker.declined.isDeclined(request)) {
             return true; // By the give-back below, or by an earlier copy.
         }
         if (worker.units().publishable(request.runId()).isEmpty()) {
             return false;
         }
-        boolean isInterrupted = isWaitInterrupted();
+        boolean isInterrupted = !isLate && isWaitInterrupted();
         try {
             return worker.declined.decline(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
         } finally {
@@ -140,7 +142,10 @@ final class PermitHandBack {
         }
     }
 
-    /** With nothing else in hand a stop is over in a moment, and the database would be closed before the permit is declined. */
+    /**
+     * With nothing else in hand a stop is over in a moment, and the database would be closed before the permit is declined and
+     * that is reported.
+     */
     void awaitAll(StopDeadline deadline) {
         while (!open.isEmpty() && deadline.timeLeft().isPositive()) {
             try {

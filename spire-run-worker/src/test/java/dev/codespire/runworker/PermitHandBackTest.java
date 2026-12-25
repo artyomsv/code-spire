@@ -3,7 +3,6 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -14,45 +13,11 @@ import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** A permit that reaches a worker at its end, and a sibling that lives (artyomsv/code-spire#679). */
 @QuarkusTest
-class PermitHandBackTest extends TwoWorkersPublicationCase {
-
-    private RunCommand.ExecuteWorkRun held;
-
-    private RunCommand.PublishWorkRun permit;
-
-    @BeforeEach
-    void aPermit() {
-        held = waiting();
-        permit = permitOf(held);
-    }
-
-    private void stops() {
-        fixture.builds.registry.stop();
-    }
-
-    /** The build waits, nothing was published, and the sibling publishes with the next permit. */
-    private void assertGivenBack() {
-        assertEquals("ready", rowOf(held).state());
-        assertTrue(declined.isDeclined(permit));
-        assertEquals(List.of(returned(permit)), reportedOf(held));
-        assertEquals(List.of(), owners);
-        assertTheSiblingPublishes(later(permit));
-    }
-
-    private void assertTheSiblingPublishes(RunCommand.PublishWorkRun one) {
-        controlOf(other.worker).onControl(one);
-        assertEquals(List.of(other.leases.ownerId()), owners);
-        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
-    }
+class PermitHandBackTest extends PermitCase {
 
     /** Both read the permit at the same time, and a declined one is refused to everybody. */
     @Test
@@ -193,6 +158,23 @@ class PermitHandBackTest extends TwoWorkersPublicationCase {
         assertStaysClaimed();
     }
 
+    /** It has no four seconds left. */
+    @Test
+    void aThreadThatIsAlreadyInterruptedDoesNotWait() {
+        List<Duration> waits = new CopyOnWriteArrayList<>();
+        fixture.builds.handBacks.pause = waits::add;
+        stops();
+        Thread.currentThread().interrupt();
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(Thread.interrupted(), "whoever interrupted it must still be seen");
+        assertEquals(List.of(), waits);
+        assertTrue(declined.isDeclined(permit));
+        other.worker.builds.flushResults();
+        assertGivenBack();
+    }
+
     /** The end of the process: there is no time left, and the connection pool refuses an interrupted thread. */
     @Test
     void anInterruptEndsTheWaitAndThePermitStillGoesBack() {
@@ -206,34 +188,6 @@ class PermitHandBackTest extends TwoWorkersPublicationCase {
         assertTrue(Thread.interrupted(), "whoever interrupted it must still be seen");
         assertTrue(declined.isDeclined(permit));
         other.worker.builds.flushResults();
-        assertGivenBack();
-    }
-
-    /** With nothing else in hand the stop would be over first, and its database closed. */
-    @Test
-    void theStopWaitsForAPermitThatIsGoingBack() throws Exception {
-        CountDownLatch begun = new CountDownLatch(1);
-        CountDownLatch isOver = new CountDownLatch(1);
-        fixture.builds.handBacks.pause = wait -> {
-            begun.countDown();
-            HeldBuildFixture.await(isOver);
-        };
-        fixture.builds.deadline = new StopDeadline();
-        fixture.builds.deadline.budget = Duration.ofSeconds(30);
-        stops();
-        Future<?> goingBack = threads.submit(() -> controlOf(fixture).onControl(permit));
-        HeldBuildFixture.await(begun);
-
-        Future<?> stop = threads.submit(() -> fixture.builds.awaitHandBacks(null));
-        try {
-            assertThrows(TimeoutException.class, () -> stop.get(500, TimeUnit.MILLISECONDS));
-        } finally {
-            isOver.countDown();
-        }
-        stop.get(30, TimeUnit.SECONDS);
-        assertTrue(declined.isDeclined(permit));
-
-        goingBack.get(30, TimeUnit.SECONDS);
         assertGivenBack();
     }
 }
