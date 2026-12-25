@@ -5081,6 +5081,7 @@ From this version on, each deploy on Kubernetes lets the old run worker finish: 
   which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
 - **If you raised a time limit of the run worker** (the run time, or a start, seal, init or publish timeout), raise `runWorker.drainSeconds` too, or set it to 0. The
   worker refuses to start with a drain that is shorter than its longest run, and its log names both numbers.
+- **If you raised `SPIRE_RUN_RESULT_ACK_SECONDS`** above 600, raise `runWorker.drainSeconds` too, or set it to 0.
 - **If you raised `SPIRE_RUN_SHUTDOWN_BUDGET`** to 49.5 seconds or more, lower it, or set `runWorker.drainSeconds: 0`. With a drain the worker refuses to start with it.
 - **`helm upgrade --reuse-values` gives no drain,** because the older values do not have the key. Set `runWorker.drainSeconds` and the quota to have it.
 

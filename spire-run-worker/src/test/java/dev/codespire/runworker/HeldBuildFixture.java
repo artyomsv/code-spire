@@ -104,6 +104,10 @@ final class HeldBuildFixture {
                 reported.add(result);
                 return true;
             }
+
+            @Override public void post(RunResult result) {
+                report(result);
+            }
         };
     }
 

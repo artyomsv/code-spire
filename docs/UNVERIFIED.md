@@ -62,6 +62,8 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
   comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds, because the worker does not tell such a restart from a deploy.
   Its runs are then cut and reported about 10 minutes later, and results that only its memory holds are lost. A probe that counts its own failures could tell the two apart; it was
   not chosen (docs/DECISIONS.md, ADR-050).
+- **Not in the least time of a drain:** a call to Docker or to the API server that does not answer, and the removal of a run's pods before its result is stored or sent (2 minutes at most). A run that uses all of its time limits and then waits for one
+  of these can be cut. At the defaults a work item's build has no room for them, and neither has a review with the build lane off and a drain of 3510 seconds.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
 - **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record

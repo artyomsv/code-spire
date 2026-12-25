@@ -40,7 +40,7 @@ final class HeldBuildObserver implements RunObserver {
         worker.registry.register(id, command.execution().harness(), handle, notes);
         worker.store.recordUnit(id, unitId);
         worker.leases.recordUnit(id, unitId);
-        worker.results.report(new RunResult.RunStarted(id, unitId, command.execution().payer()));
+        worker.results.post(new RunResult.RunStarted(id, unitId, command.execution().payer()));
         if (worker.cancelled(id) || worker.store.revoked(command)) {
             worker.registry.cancel(id);
             worker.runtime.cancel(handle);
@@ -84,7 +84,7 @@ final class HeldBuildObserver implements RunObserver {
 
     @Override
     public void credentialObserved(RunCredentialObserved observed) {
-        worker.results.report(observed); // never throws: report() answers false
+        worker.results.post(observed); // Never throws.
     }
 
     @Override

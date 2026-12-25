@@ -17,6 +17,8 @@ class RunAckBudgetPublishTest {
 
     private final RunAckBudget budget = new RunAckBudget();
 
+    private final SignInWorkerFixture.FakeRuntime signIns = new SignInWorkerFixture.FakeRuntime();
+
     /** Wall clock 1800, hold 420, drain 60 and the 300 s allowance need 2580 s; the publication adds 960. */
     @BeforeEach
     void lanes() {
@@ -25,6 +27,7 @@ class RunAckBudgetPublishTest {
         arm.publishWindow = Duration.ofSeconds(960);
         budget.buildLane = BuildLaneTest.lane("on");
         budget.runtime = arm;
+        budget.signIns = signIns;
         budget.maxWallClockSeconds = 1800;
         budget.maxAgeMs = Duration.ofSeconds(3540).toMillis();
         budget.pollRecords = 1;
@@ -124,13 +127,25 @@ class RunAckBudgetPublishTest {
         assertEquals(Duration.ofSeconds(2280), budget.longestRun());
     }
 
-    /** 60 + 420 + 60 for a review. A sign-in waits 14 minutes for its person, and 5 are for its end. */
+    /** 60 + 420 + 60 for a review. A sign-in waits 14 minutes for its person, then for its end and three times for the broker. */
     @Test
     void aSignInCanBeLongerThanAnyRun() {
         budget.maxWallClockSeconds = 60;
         budget.buildLane = BuildLaneTest.lane("off");
+        signIns.endWindow = Duration.ofSeconds(75);
+        budget.resultAckSeconds = 600;
 
-        assertEquals(Duration.ofMinutes(19), budget.longestRun());
+        assertEquals(Duration.ofSeconds(840 + 75 + 3 * 600), budget.longestRun());
+    }
+
+    /** One result for a review, and two for a run that pushes: a full one that is refused, and then a short one. */
+    @Test
+    void theWaitForTheBrokerCountsForAResultThatIsNotStored() {
+        budget.resultAckSeconds = 100;
+        assertEquals(Duration.ofSeconds(3240 + 2 * 100), budget.longestRun());
+
+        budget.buildLane = BuildLaneTest.lane("off");
+        assertEquals(Duration.ofSeconds(2280 + 100), budget.longestRun());
     }
 
     /** 1800 + 2 x 960 + 60, and before it the 3 minutes for an earlier build's checks with the minute of a removal. */
@@ -140,8 +155,9 @@ class RunAckBudgetPublishTest {
         holding.drainWindow = Duration.ofSeconds(60);
         holding.publishWindow = Duration.ofSeconds(960);
         budget.runtime = holding;
+        budget.resultAckSeconds = 30;
 
-        assertEquals(Duration.ofSeconds(4020), budget.longestRun());
+        assertEquals(Duration.ofSeconds(4020), budget.longestRun(), "its result is stored, so no wait for the broker counts");
     }
 
     @Test

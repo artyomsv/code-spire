@@ -62,7 +62,7 @@ public final class WorkRunRecoveryProcess {
                 });
         store.runtime=runtime; // a row names the arm that holds its unit
         List<RunResult> reports=new ArrayList<>();
-        RunResultReporter reporter=new RunResultReporter(){@Override public boolean report(RunResult result){reports.add(result);return !mode.equals("build");}};
+        RunResultReporter reporter=new RunResultReporter(){@Override public boolean report(RunResult result){reports.add(result);return !mode.equals("build");}@Override public void post(RunResult result){report(result);}};
         RunLauncher launcher=new RunLauncher();launcher.runtime=runtime;launcher.builder=builder;launcher.failures=failures;
         launcher.harnesses=new HarnessRegistry(){@Override public HarnessAdapter forName(String name){return harness;}};
         WorkRunWorker worker=worker(stores,runtime);

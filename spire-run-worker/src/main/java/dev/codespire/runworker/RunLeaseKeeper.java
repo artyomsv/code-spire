@@ -76,19 +76,14 @@ final class RunLeaseKeeper implements RunObserver {
         // the unit an operator would then be looking for.
         lane.leases().recordUnit(runId, unitId);
         // RunStarted is emitted HERE rather than before the launch, because only here does a
-        // unit id exist.
-        results.emit(new RunResult.RunStarted(runId, unitId, payer));
+        // unit id exists. No wait for the broker: a drain would have to count it (LongestWork).
+        results.post(new RunResult.RunStarted(runId, unitId, payer));
         stopIfCancelledWhileCreating(unitId, notes);
     }
 
     @Override
     public void credentialObserved(RunCredentialObserved observed) {
-        try {
-            results.emit(observed);
-        } catch (RuntimeException e) {
-            LOG.warnf("run %s: its credential observation could not be published (%s)", runId,
-                    e.getClass().getSimpleName());
-        }
+        results.post(observed);
     }
 
     /**

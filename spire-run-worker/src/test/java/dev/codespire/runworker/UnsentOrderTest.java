@@ -35,6 +35,11 @@ class UnsentOrderTest extends HeldBuildCase {
                 asked.add(result);
                 return isTaken.test(result);
             }
+
+            @Override
+            public void post(RunResult result) {
+                report(result);
+            }
         };
     }
 

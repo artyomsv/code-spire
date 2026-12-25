@@ -87,6 +87,7 @@ final class SignInWorkerFixture {
         RuntimeException findFailure;
         RuntimeException removeFailure;
         Runnable onDestroy = () -> { };
+        Duration endWindow = Duration.ZERO;
         private Consumer<String> lines;
 
         void blockStarts() {
@@ -109,6 +110,8 @@ final class SignInWorkerFixture {
         }
 
         @Override public RuntimeType type() { return RuntimeType.DOCKER; }
+
+        @Override public Duration endWindow() { return endWindow; }
 
         @Override
         public Handle start(SignInUnitSpec spec, Consumer<String> output, Consumer<SignInStep> steps) {

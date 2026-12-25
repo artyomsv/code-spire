@@ -25,8 +25,8 @@ import java.util.concurrent.CompletableFuture;
  */
 final class SignInSession {
 
-    /** The most that one may take: the wait for the person, then its result, its clean-up and the broker. */
-    static final Duration LONGEST = HarnessSignInCommand.MAX_WAIT.plusMinutes(5);
+    /** The code, then the credential, then the report that the broker did not take it. Each waits for the broker. */
+    private static final int REPORTS = 3;
 
     private static final Logger LOG = Logger.getLogger(SignInSession.class);
 
@@ -58,6 +58,11 @@ final class SignInSession {
         this.parts = parts;
         this.command = command;
         this.signInId = command.signInId();
+    }
+
+    /** The most that one may take. Its start and the wait for its code are inside the person's time. */
+    static Duration longest(SignInRuntime runtime, Duration brokerWait) {
+        return HarnessSignInCommand.MAX_WAIT.plus(runtime.endWindow()).plus(brokerWait.multipliedBy(REPORTS));
     }
 
     void run() {

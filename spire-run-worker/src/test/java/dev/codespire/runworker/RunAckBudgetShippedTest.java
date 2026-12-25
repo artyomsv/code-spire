@@ -34,6 +34,8 @@ class RunAckBudgetShippedTest {
 
     private static final Path VALUES = TestImages.repoRoot().resolve("deploy/helm/spire/values.yaml");
 
+    private static final Path GUIDE = TestImages.repoRoot().resolve("deploy/README.md");
+
     private SmallRyeConfig shipped;
 
     /** Only the file: with the environment as a source, a variable of the machine would replace a default. */
@@ -70,9 +72,27 @@ class RunAckBudgetShippedTest {
                 chart.path("runWorker").path("drainSeconds").asLong());
     }
 
+    /** The numbers that deploy/README.md gives for a worker that only reviews, and as the least of all. */
+    @Test
+    void theGuideNamesTheLeastDrainOfAReviewWorkerAndOfASignIn() throws IOException {
+        String guide = Files.readString(GUIDE);
+        RunAckBudget budget = budget(clusterArm());
+        budget.buildLane = BuildLaneTest.lane("off");
+
+        assertEquals(3510, budget.longestRun().toSeconds());
+        assertTrue(guide.contains("`runWorker.buildLane: \"off\"` 3510 is enough"));
+
+        budget.runtime = new ArmFakeRuntime();
+        budget.maxWallClockSeconds = 1;
+        assertEquals(1005, budget.longestRun().toSeconds());
+        assertTrue(guide.contains("never less than 1005"));
+    }
+
     private RunAckBudget budget(RunRuntime arm) {
         RunAckBudget budget = new RunAckBudget();
         budget.runtime = arm;
+        budget.signIns = WorkerSignInRuntime.select("kubernetes", WorkerRuntimesTest::unusedClient, this::clusterConfig);
+        budget.resultAckSeconds = shipped.getValue("spire.run.result-ack-seconds", Long.class);
         budget.buildLane = BuildLaneTest.lane(shipped.getValue("spire.run.build-lane", String.class));
         budget.maxWallClockSeconds = shipped.getValue("spire.run.max-wall-clock-seconds", Long.class);
         budget.maxAgeMs = maxAge(RunAckBudget.WORK_CHANNEL);
@@ -92,13 +112,17 @@ class RunAckBudgetShippedTest {
 
     /** The arm that production builds, so its own formulas for the windows count, and not numbers of a fake. */
     private RunRuntime clusterArm() {
+        return WorkerRuntimesTest.with(Optional.empty()).select("kubernetes", WorkerRuntimesTest::unusedClient,
+                this::clusterConfig);
+    }
+
+    private KubernetesRuntimeConfig clusterConfig() {
         KubernetesRuntimeSettings settings = KubernetesRuntimeSettingsTest.settings();
         settings.unitStartTimeout = time("unit-start-timeout");
         settings.initTimeout = time("init-timeout");
         settings.publishTimeout = time("publish-timeout");
         settings.seal.deadline = time("seal.deadline");
-        KubernetesRuntimeConfig config = KubernetesRuntimeSettingsTest.config(settings);
-        return WorkerRuntimesTest.with(Optional.empty()).select("kubernetes", WorkerRuntimesTest::unusedClient, () -> config);
+        return KubernetesRuntimeSettingsTest.config(settings);
     }
 
     private Duration time(String name) {

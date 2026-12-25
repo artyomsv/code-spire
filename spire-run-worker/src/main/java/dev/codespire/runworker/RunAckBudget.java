@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.SignInRuntime;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -54,6 +55,12 @@ public class RunAckBudget {
 
     @Inject
     BuildLane buildLane;
+
+    @Inject
+    SignInRuntime signIns;
+
+    @ConfigProperty(name = "spire.run.result-ack-seconds")
+    long resultAckSeconds;
 
     @ConfigProperty(name = "spire.run.max-wall-clock-seconds")
     long maxWallClockSeconds;
@@ -127,28 +134,16 @@ public class RunAckBudget {
                 signInQueueSizeFactor));
     }
 
-    /**
-     * The longest that one run may keep its slot, from its claim to its result, or a sign-in may last. A drain must wait that long
-     * ({@link DrainTime}). A build may first wait for the checks of the build it starts from. That wait is not in the
-     * budgets, whose allowance for the ack covers it.
-     */
+    /** What a drain must wait for. It has waits that the budgets here leave to the allowance for the ack. */
     Duration longestRun() {
-        Duration longest = longer(reviewBudget().whole(), SignInSession.LONGEST);
-        if (!buildLane.isOn()) {
-            return longest;
-        }
-        return longer(longest, buildBudget().whole().plus(isHolding() ? HeldBuildUsers.LONGEST_WAIT : Duration.ZERO));
-    }
-
-    private static Duration longer(Duration one, Duration other) {
-        return one.compareTo(other) < 0 ? other : one;
+        return new LongestWork(this).length();
     }
 
     /**
      * An arm that refuses every kind of build lane work does so before any unit exists, so no record there waits out a
      * unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
      */
-    private Budget buildBudget() {
+    Budget buildBudget() {
         boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
         Duration hold = refusesTheLane ? Duration.ZERO : runtime.unitHoldWindow();
         return new Budget(Duration.ofSeconds(maxWallClockSeconds), hold.plus(afterTheAgent()), runtime.drainWindow());
@@ -158,11 +153,11 @@ public class RunAckBudget {
      * The hold is what the arm adds to a run beyond its wall clock: on the cluster arm, the waits for both pods and the
      * init timeout salvage adds to the pod deadline. Zero on Docker.
      */
-    private Budget reviewBudget() {
+    Budget reviewBudget() {
         return new Budget(Duration.ofSeconds(maxWallClockSeconds), runtime.unitHoldWindow(), runtime.drainWindow());
     }
 
-    private boolean isHolding() {
+    boolean isHolding() {
         return runtime instanceof PublicationRuntime && runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty();
     }
 

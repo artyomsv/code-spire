@@ -531,7 +531,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **5640 covers one run at the default time limits,** with its image pulls and its wait for a check. If you raise a limit, raise this too, or the new run worker refuses to
   start and its log names both numbers. Each second counts once for `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, twice for
   `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` and `SPIRE_RUN_K8S_INIT_TIMEOUT`, four times for `SPIRE_RUN_K8S_SEAL_DEADLINE` and five times for
-  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3480 is enough. It is never less than 1140, because a seat sign-in may wait 14 minutes for its person.
+  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3510 is enough. It is never less than 1005, because of a seat sign-in: 14 minutes
+  for its person, 75 seconds for its end, and three times `SPIRE_RUN_RESULT_ACK_SECONDS` (30). That last one, the wait for the message broker, counts once
+  for a review and two times for a `/fix` too, so with more than 600 seconds there 5640 is not enough.
 - **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
   worker's run ends. Reviews and `/fix` do not wait for it.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.

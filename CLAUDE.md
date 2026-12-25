@@ -429,7 +429,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   once, with the claim, and never counted again. Cancel a manual run or a `/fix` through `RunCancels` (V181): a `CancelRun` that is only sent is lost when no worker is up, and the cancel of a review run still is. In a transaction use
   `RunCancels.record`, and send after the commit: never wait for the broker under a lock,
   nor in the consumer of `cs.run-results` or the factory's queue (`sendSoon`). A list that is sent again must change its order after a failure, or one that is always refused starves the rest.
-  The chart's `runWorker.drainSeconds` (5640, missing = 0) must cover `RunAckBudget.longestRun`: a new wait inside a run goes into that sum, then into
+  The chart's `runWorker.drainSeconds` (5640, missing = 0) must cover `LongestWork`: a new wait inside a run or a sign-in goes into that sum, with its setting, then into
   `values.yaml`, the README and the token's life. With a drain the quota counts every slot twice, because two workers are at work.
   After a broker restart some channels of both services can stay deaf with health UP (artyomsv/code-spire#749): restart both.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
