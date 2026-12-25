@@ -560,16 +560,21 @@ and the methods GitHub allows at `GET …/land/options`.
 
 An admin raises the numeric limits of an item that stopped at one, and the item goes on in the same generation. Built, not live-proven.
 
-**The event.** `WorkItemEvent.raise` is a nullable `WorkLimitRaise(extraRuns, adopted, from, to, operator, note)`. `extraRuns` is
+**The event.** `WorkItemEvent.raise` is a nullable `WorkLimitRaise(extraRuns, adopted, from, to, operator, note, profiles)`. `extraRuns` is
 the total of all grants of the item: it is state, and every later event carries it. The other components describe the latest
 raise and are read from the milestone `LIMITS_RAISED` only. That event changes no phase, status, reason, gate or progress; the events that
-continue the item follow in the same transaction. An event without the component reads as null.
+continue the item follow in the same transaction. An event without the component reads as null. `profiles` (`name`, `version`) are
+all profiles that the ticket's labels selected then, because each of them can lower the limits.
 
 **The limits.** `base` is the meet of the eligible profiles, the ceiling and `admittedLimits`. The effective `maxRunsPerItem` is
 `base + extraRuns`, or 0 when the base is 0; the other numbers are the base. `WorkPolicy.Selection.extraRuns` is the grant inside
 `limits`, and `baseLimits()` takes it out. `policy_clamped` is decided on the base. To adopt pins the larger of the old pin and the current
 number, for each of the six. A grant of N leaves N builds, also when a lowered ceiling put the limit below the used runs.
-A readmission keeps the grant, once, because the used runs survive too.
+A readmission keeps the grant, once, because the used runs survive too. A sum that is larger than a 64-bit number stops at the largest one, and only
+the part that fits counts as the grant, so `baseLimits()` stays exact.
+
+**The numbers.** `from`, `to`, `now`, `adopted` and `newLimits` are `WorkLimitRaise.Numbers`. Each number is at most 9007199254740991 (2^53 - 1), the largest
+one that a browser reads exactly from JSON. A larger limit is shown, compared and recorded as that number; the effective limit itself does not change.
 
 **Where it applies.** `WorkLimitStop.of(history, checksRecheck)` is the one answer for the view and the command:
 
@@ -595,20 +600,24 @@ the lock and compares. A refusal records nothing.
 | 409 | `work_item_changed`, `limits_changed` | another revision / other numbers than `newLimits` |
 | 409 | `limit_raise_unavailable` | the item is not stopped at a limit (`GET` too) |
 | 409 | `limit_still_reached` | the new numbers do not free the item; `detail` names the limit |
-| 409 | `limit_build_ended` | the item stopped at verify or deliver, and its build was ended (`GET` too) |
+| 409 | `limit_build_ended` | the finished build that the item needs is gone (`GET` too): it stopped at verify or deliver and the build was ended or its time has passed, or its next plan step starts from a checkpoint in a deleted build store |
 | 409 | `no_eligible_label`, `ceiling_missing` | no policy selects the item now |
 | 409 | `review_fix_not_auto`, `review_fix_already_made` | from the Recheck of `CHECKS` |
 | 409 | the new reason | the item would be `stopped`, `failed` or `not_eligible` again |
-| 409 / 503 | `land_head_moved`, `retry_land_unavailable` / `retry_land_head_unavailable` | from Retry land |
+| 409 / 503 | `land_head_moved`, `retry_land_unavailable` / `retry_land_head_unavailable` | from Retry land; `retry_land_unavailable` also when the pull request is closed or merged |
 | 503 | `authority_changed_during_read`, `artifacts_changed_during_read`, or the read failure | the tracker or an artifact could not be read, or changed meanwhile |
 
 The item view has `limitStop` (`limit`, `buildKeptUntil`), null when the item is not stopped at a limit. `limit` is null when the limits
 allow the item to go on again. `buildKeptUntil` is set only for a `PHASE` stop at verify or deliver. It is the latest
-time, and does not say whether the build was ended already: `GET` of the raise does, with `limit_build_ended`. A history milestone has `raise`.
+time, and does not say whether the build was ended already: `GET` of the raise does, with `limit_build_ended`. A history milestone has `raise`
+(`from`, `to`, `adopted`, `extraRuns`, `profiles`, `ceiling`); `profiles` is a list of `name` and `version`, and may be empty.
 
 **The builds.** `stopped / policy_cap_reached` sends no `HoldWorkRun` at once. `WorkLimitStopExpiry` sends it when the
-`gateTtlSeconds` of the stop have passed since the stop. `READMITTED` sends it for the builds of the older generation. Until the hold, a build store
-that has such a build cannot be deleted.
+`gateTtlSeconds` of the stop have passed since the stop. That sweep runs once a minute, so `GET` and `POST` of the raise compare the time too,
+`POST` under the item lock. `READMITTED` sends it for the builds of the older generation. Until the hold, a build store
+that has such a build cannot be deleted. After the hold it can: the run worker removes the build later (`SPIRE_RUN_HELD_RETENTION`) and reports nothing, so the orchestrator
+does not know how long a checkpoint can still be used. A raise of an item at `build` whose next step must start from a checkpoint in a deleted store is refused
+`limit_build_ended` before anything is recorded.
 
 ## The `/fix` switch (artyomsv/code-spire#625)
 

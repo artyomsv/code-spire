@@ -139,6 +139,11 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
                 authority,policy,phase,workflowStatus,reason,pinned,"LIMITS_RAISED",gate,progress,preparation,control,draft,steps,value);
     }
+    /** What the admission binds in every later selection. An item that no profile admitted has only its grant. */
+    public WorkPolicy.Admission admission() {
+        boolean pinned = admittedProfile != null;
+        return new WorkPolicy.Admission(pinned ? admittedModes : null, pinned ? admittedLimits : null, extraRuns());
+    }
     /** All builds granted to this item beyond its policy. */
     public long extraRuns() {
         return raise == null ? 0 : raise.extraRuns();

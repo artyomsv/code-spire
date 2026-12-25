@@ -43,14 +43,17 @@ The rules:
 ### `WorkLimitRaise` (new record in `spire-contract`), a nullable component `raise` of `WorkItemEvent`
 
 ```java
-public record WorkLimitRaise(long extraRuns, boolean adopted, Numbers from, Numbers to, String operator, String note) {
-    /** The six numeric limits, without the protected paths. */
+public record WorkLimitRaise(long extraRuns, boolean adopted, Numbers from, Numbers to, String operator, String note, List<ProfileRef> profiles) {
+    public record ProfileRef(String name, long version) {}
+    /** The six numeric limits, without the protected paths. Each is at most 2^53 - 1. */
     public record Numbers(long gateTtlSeconds, long maxRunsPerItem, long maxStepsPerPlan, long maxWallClockSeconds, long maxCostMillicents, long maxCallsPerItem) {}
 }
 ```
 
 - `extraRuns` is the **total** of all grants of the item. It is state: every later event carries it.
-- `adopted`, `from`, `to`, `operator` and `note` describe the latest raise. The history reads them from the event `LIMITS_RAISED` only.
+- `adopted`, `from`, `to`, `operator`, `note` and `profiles` describe the latest raise. The history reads them from the event `LIMITS_RAISED` only.
+- `profiles` are all profiles that took part, not only the selected one: another label can have the lowest limit. An event without them reads as an empty list.
+- `Numbers.of` stops each number at 9007199254740991 (2^53 - 1), because a browser cannot read a larger JSON number exactly. The preview, the comparison and the event all go through it, so both sides agree. The effective limits do not change.
 - They are not in `WorkControl`. The next build clears that slot, and PR artyomsv/code-spire#720 changes the record.
 
 **Adopt** pins, for each of the six numbers, the larger of the old pin and `current`, the meet of the eligible profiles and the ceiling
@@ -61,8 +64,8 @@ The pinned `protectedPaths`, modes and `admittedProfile` stay as they are. Curre
 
 `base = meet(eligible profiles, ceiling, admittedLimits)`, as today. The effective runs are `base.runs + extraRuns`, or 0 when `base.runs` is 0. All other numbers are `base`.
 
-- `WorkPolicy.select` gets one more overload with `extraRuns`. `WorkItemTransitions.select` stays the only caller, so the exact comparisons in the build, delivery, land and check repair paths see the same value on both sides.
-- `WorkPolicy.Selection` gets `long extraRuns`: the grant that is inside its `limits`. `baseLimits()` takes it out again. The 7-argument constructor stays, with 0, because eleven test files use it.
+- `WorkPolicy.select(labels, Rules, Admission)` is the full form: `Rules` are the allowed actors, the mappings and the ceiling, and `Admission` the admitted modes, the admitted limits and `extraRuns`. The two shorter forms call it. `WorkItemTransitions.select` stays the only caller, so the exact comparisons in the build, delivery, land and check repair paths see the same value on both sides.
+- `WorkPolicy.Selection` gets `long extraRuns`: the grant that is inside its `limits`. `baseLimits()` takes it out again. A sum that does not fit stops at the largest number, and only the part that fits is stored as the grant, so `baseLimits()` stays exact. The 7-argument constructor stays, with 0, because eleven test files use it.
 - `policy_clamped` is decided on `base`. A grant alone never marks an item as restricted.
 
 | Later event | Result |
@@ -78,7 +81,7 @@ which gives the same result when the grant is already inside. `stepsFit` then re
 ### The size of a grant
 
 "5 more builds" leaves 5 builds, also when a lowered ceiling put the limit below the used runs. With `E` the effective runs after a
-possible adopt, the new maximum is `max(E, used) + N`, and the stored total grows by `N + max(0, used - E)`. `Math.addExact` guards it.
+possible adopt, the new maximum is `max(E, used) + N`, and the stored total grows by `N + max(0, used - E)`. A sum that does not fit stops at the largest number; it never throws.
 
 One event with milestone `LIMITS_RAISED`. Phase, status, reason, gate and progress stay as they were. The events that continue the item
 follow in the same transaction. A `POLICY_CLAMPED` event can precede it, as for every decision.
@@ -114,8 +117,10 @@ verify or delivery, and it revokes its publication for good. Now such an item ca
 - `WorkRunHoldOutbox.dropsItsBuilds` is false for `stopped / policy_cap_reached`. The build waits and holds its disk.
 - **The wait has an end.** A verify gate expires; a limit stop has no gate. So the new sweep `WorkLimitStopExpiry` writes the hold rows when the item's own approval lifetime (`gateTtlSeconds` of the stop event) has passed since the stop. It appends no event. The time runs from the latest event with status `stopped`, reason `policy_cap_reached` and milestone `WORK_ITEM_REFUSED`, so a later policy save does not extend it.
 - `dropsItsBuilds` is true for milestone `READMITTED`: a new generation reads no older build, and nothing else would release them.
-- **After the hold**, and for items that stopped before the update: at `build` the next step can still start from the kept checkpoint (`SPIRE_RUN_HELD_RETENTION`, 7 days). After that the step fails into the verify gate, as a lost checkpoint does today, and no completed step is rebuilt. At `verify` and `deliver` the action is refused `limit_build_ended`; Readmit is the way on.
+- **The deadline itself counts.** The sweep runs once a minute, so `GET`, and `POST` under the item lock, compare the time beside the hold row (`WorkLimitStopBuilds`). From that time on the action is refused `limit_build_ended` at `verify` and `deliver`.
+- **After the hold**, and for items that stopped before the update: at `build` the next step can still start from the kept checkpoint (`SPIRE_RUN_HELD_RETENTION`, 7 days), while its build store is there. After that the step fails into the verify gate, as a lost checkpoint does today, and no completed step is rebuilt. At `verify` and `deliver` the action is refused `limit_build_ended`; Readmit is the way on.
 - **Build stores.** `BuildStoreUse.NEEDS_IT` must count a build of a `stopped / policy_cap_reached` item while the build has no hold row. Today every stopped item counts as ended, so an operator could delete the store that holds the finished steps.
+- **A store after the hold.** The run worker removes a held build and reports nothing. The retention is a setting of the run worker only, and 0 means never. So the orchestrator has no recorded fact and no safe time for "this checkpoint can still be used", and the store may be deleted after the hold. When the item is at `build`, its next step must start from a checkpoint, and the store of that checkpoint was deleted, the action is refused `limit_build_ended` before anything is recorded. The row of the store is locked (`FOR SHARE`) until the raise ends, so a delete in the same moment waits and then sees an item that needs the store.
 
 ## API
 
@@ -148,25 +153,25 @@ profile, ceiling, mapping or label between the dialog and the click, which the i
 | 409 | `limit_raise_unavailable` | The item is not stopped at a limit (also for `GET`) |
 | 409 | `limit_still_reached`, `detail` names the limit | The new numbers do not free the item: for example +5 builds while the cost is used up, or a maximum of 0 |
 | 409 | `limits_changed` | The computed numbers are not `newLimits` |
-| 409 | `limit_build_ended`; `no_eligible_label` or `ceiling_missing` | `verify` or `deliver`, and the build was already ended; no policy selects the item now (all also for `GET`) |
+| 409 | `limit_build_ended`; `no_eligible_label` or `ceiling_missing` | `verify` or `deliver`, and the build was already ended or its time has passed; `build`, and the store of the checkpoint that the next step needs was deleted; no policy selects the item now (all also for `GET`) |
 | 409 | `review_fix_not_auto`, `review_fix_already_made` | From the Recheck of `CHECKS` |
 | 409 | the new reason, for example `deliver_off` | The continuation would leave the item `stopped`, `failed` or `not_eligible` again |
-| 409 / 503 | `land_head_moved`, `retry_land_unavailable` / `retry_land_head_unavailable` | From Retry land |
+| 409 / 503 | `land_head_moved`, `retry_land_unavailable` / `retry_land_head_unavailable` | From Retry land; `retry_land_unavailable` also when a person closed or merged the pull request |
 | 503 | `authority_changed_during_read`, `artifacts_changed_during_read`, or the read failure | The tracker or an artifact could not be read, or changed meanwhile |
 
 A refusal records nothing. After the first append a refusal is thrown and caught outside the transaction, so the database rolls it back.
 
-The item view gets `limitStop: { "limit": "maxRunsPerItem" | null, "buildKeptUntil": instant | null } | null`; the time is set only for a `PHASE` stop at `verify` or `deliver`. A history milestone gets `raise` (from, to, adopted, total extra builds, profile and ceiling names and versions), and its operator and note for `LIMITS_RAISED`; `operatorSubjects` includes that operator.
+The item view gets `limitStop: { "limit": "maxRunsPerItem" | null, "buildKeptUntil": instant | null } | null`; the time is set only for a `PHASE` stop at `verify` or `deliver`. A history milestone gets `raise` (from, to, adopted, total extra builds, `profiles` as a list of names and versions, and the ceiling), and its operator and note for `LIMITS_RAISED`; `operatorSubjects` includes that operator.
 
 ## The command, step by step
 
 `WorkLimitRaises` (new), in the lock order of Retry land:
 
-1. Before any lock: observe the source, policy, labels and artifacts. For `LAND`, read the pull request's head. Then a new transaction: `transitions.current`, item lock, history, revision, preparation.
-2. `WorkLimitStop.of`; then for `verify` and `deliver` the hold row of the build.
+1. Before any lock: observe the source, policy, labels and artifacts. For `LAND`, read the pull request: closed or merged is refused here, else keep its head. Then a new transaction: `transitions.current`, item lock, history, revision, preparation.
+2. `WorkLimitStop.of`; then `WorkLimitStopBuilds`: for `verify` and `deliver` the deadline and the hold row of the build, for `build` the store of the checkpoint.
 3. Build the raised item, select through `transitions.select`, check the free limit, then compare `newLimits`.
 4. Append `LIMITS_RAISED` with cause `raise-limits:<uuid>`. Read the history again.
-5. Continue: `enterPrepared` and `decide` (`PHASE`, `REVIEW`), the shared part of `WorkReviewRecheck.resume` (`CHECKS`), or the shared `retried` of `WorkLandTransitions` (`LAND`), which writes **this** operator, note and head into `WorkControl` before `retryLandGate`. Else `LAND_RETRY_REQUESTED` would name the operator of an earlier Retry land.
+5. Continue: `enterPrepared` and `decide` (`PHASE`, `REVIEW`), the shared part of `WorkReviewRecheck.resume` (`CHECKS`), or the shared `WorkLandRetry.opened` (`LAND`), which writes **this** operator, note and head into `WorkControl` before `retryLandGate`. Else `LAND_RETRY_REQUESTED` would name the operator of an earlier Retry land.
 
 **Concurrency.** The item lock and `expectedRevision` give one winner. The second click gets 409 and grants nothing. When a screen reads the item
 again between two clicks, the item is no longer stopped at a limit, so the action is refused too. The build itself is started once by the paths that exist.
@@ -183,13 +188,13 @@ again between two clicks, the item is no longer stopped at a limit, so the actio
 | Nothing blocks now (`limit` null) | "The limits already allow this item to go on." No check box; the request sends `adoptLimits: true` |
 | `buildKeptUntil` | "The finished build is kept until 14:20 on 26 Dec. After that only Readmit can go on." |
 | Number field, 0 to 50 | "More builds for this item only". Starts at the larger of 5 and `stepsLeft` when runs are the reached limit, else 0. With `stepsLeft` above 0: "The plan has 7 steps left; each needs at least one build." Fewer free builds than that show a warning, not a refusal. Hint: "The profile does not change. This may go over the profile and the ceiling." |
-| Table | Limit, Used, Now, After. A changed row is marked. Cost through `formatCost` |
-| Nothing to adopt, or still blocked | "The profile and the ceiling give the same limits. To raise them, save a new profile version and select it in the repository's Factory tab." / "Cost is also used up. Raise it in the profile first." with the button off |
+| Table | Limit, Used, Now, After. A changed row is marked. Cost through `formatExactCost`, with all five digits, because the admin confirms the exact number |
+| Nothing to adopt, or still blocked | "The current profile and ceiling would not change the limits of this item. A profile, the ceiling or the limits at admission can hold a limit. Save a new version of each profile and ceiling that is too low, select it in the repository's Factory tab, then open this panel again." / "Cost is also used up. A profile, the ceiling or the limits at admission can hold it. Raise it in each profile and ceiling that is too low first." with the button off |
 | Note and buttons | Required: "Why this item may go on; recorded with the item." Then "Raise limits and continue", "Cancel" |
 | Success | Review: "Limits raised. The review is read again, and a repair starts if it is still needed." Land: "Limits raised. Land waits for your decision." Else: "Limits raised. The item goes on." |
 | `limits_changed`, `work_item_changed` | "The numbers changed. Check them again." The panel reads `GET` again and keeps the note |
 
-History line: "Limits raised by Ada: runs per item 15 to 20. Note." With adopt it also names the profile and the ceiling. The texts in `reviewFixReasons.ts` (two), and for `land_item_limit_reached`
+History line: "Limits raised by Ada: runs per item 15 to 20. Note." With adopt it also names every profile that took part, and the ceiling. The texts in `reviewFixReasons.ts` (two), and for `land_item_limit_reached`
 and `policy_cap_reached`, name the action "Raise limits" and no longer say that a higher limit and a Recheck are enough.
 
 ## Compatibility
@@ -210,25 +215,27 @@ and `policy_cap_reached`, name the action "Raise limits" and no longer say that 
 ## Implementation plan
 
 Paths: `C` = `spire-contract/src/main/java/dev/codespire/contract/work`, `O` = `spire-orchestrator/src/main/java/dev/codespire/orchestrator/work`, `U` = `spire-ui/src/components/work-items`; tests in the matching `test` tree. No local builds: CI runs the tests. Order: 1, 2, then 3 to 5, 6, 7, 8.
-Overlap with PR artyomsv/code-spire#720: one line in `WorkItemTransitions.select`, the tail of `retryLandControlled`, the reason texts, `WorkRunHoldOutbox`, `WorkItemResource`, the golden file.
+Overlap with PR artyomsv/code-spire#720: one line in `WorkItemTransitions.select`, Retry land (now `WorkLandRetry`), the reason texts, `WorkRunHoldOutbox`, `WorkItemResource`, the golden file.
 
 ### Task 1: contract, the raise and the limits
 
-- **Create `C/WorkLimitRaise.java`** as above, plus `Numbers.of(WorkPolicyLimits)`. The constructor refuses `extraRuns < 0`.
+- **Create `C/WorkLimitRaise.java`** as above, plus `Numbers.of(WorkPolicyLimits)` with the largest number. The constructor refuses `extraRuns < 0`.
 - **`C/WorkPolicyLimits.java`:** `WorkPolicyLimits atLeast(WorkPolicyLimits other)`: the maximum of each number, with this record's own `protectedPaths`.
 - **`C/WorkPolicy.java`:** `Selection` gets a last component `long extraRuns`; keep the 6- and 7-argument constructors (0). Methods `WorkPolicyLimits baseLimits()` and
-  `Selection withExtraRuns(long total)` (runs = `base.runs == 0 ? 0 : Math.addExact(base.runs, total)`; idempotent). Because `baseLimits` cannot read a removed grant, a base of 0 runs stores `extraRuns` 0.
-  `select(..., WorkPolicyLimits admittedLimits, long extraRuns)`: decide `policy_clamped` on the base, then `withExtraRuns`. The 6-argument `select` calls it with 0.
+  `Selection withExtraRuns(long total)` (the grant is 0 when `base.runs` is 0, else `min(total, Long.MAX_VALUE - base.runs)`; idempotent). Because `baseLimits` cannot read a removed grant, a base of 0 runs stores `extraRuns` 0.
+  `select(List<CurrentLabel> current, Rules rules, Admission admission)`: decide `policy_clamped` on the base, then `withExtraRuns`. The 5- and 6-argument `select` call it with no grant.
 - **`C/WorkItemEvent.java`:** last component `WorkLimitRaise raise`; keep the 21-argument constructor (null). All seven copies pass it. New `WorkItemEvent raised(WorkLimitRaise value, WorkPolicyLimits pinned)`
   (milestone `LIMITS_RAISED`, nothing else changes) and `long extraRuns()` (0 without a raise). `readmit()` pins `policy.baseLimits()`, and uses `policy.withExtraRuns(extraRuns())` both as the new policy and in `stepsFit`.
 - **`C/WorkItemLifecycle.java`, `reconcile`:** the rebuilt event carries `previous.raise()`.
-- `ContractSchemaSnapshotTest.NESTED` gets `WorkLimitRaise` and `WorkLimitRaise.Numbers`; update `contract-schema.txt` by hand.
+- `ContractSchemaSnapshotTest.NESTED` gets `WorkLimitRaise`, `WorkLimitRaise.ProfileRef` and `WorkLimitRaise.Numbers`; update `contract-schema.txt` by hand.
 
 | Test | Asserts |
 |---|---|
 | `WorkPolicyBoundsTest.aGrantGoesOverTheProfileAndTheCeiling` | 15 + 5: `limits().maxRunsPerItem()` 20, `baseLimits()` 15, other numbers equal |
 | `.aLowerCeilingStillLowersAGrantedItem`, `.aZeroMaximumStopsAGrantedItem` | ceiling 10: 15; ceiling 0: 0 |
-| `.aGrantAloneIsNotAClamp` | reason `policy_selected` |
+| `.aGrantThatDoesNotFitStopsAtTheLargestNumber`, `.theLargestGrantOnTheLargestLimitDoesNotOverflow` | no exception, `baseLimits()` exact, the same grant twice changes nothing |
+| `WorkLimitRaiseTest` | `Numbers.of` stops at 2^53 - 1 and changes no smaller number; a raise without `profiles` reads as an empty list |
+| `WorkPolicyBoundsTest.aGrantAloneIsNotAClamp` | reason `policy_selected` |
 | `.thePinTakesTheLargerNumberAndKeepsItsPaths` | `atLeast`: pin 15 and other 10 give 15; pin 15 and other 30 give 30; own paths only |
 | `WorkItemEventTest.everyWitherCarriesTheRaise`, `.reconcileCarriesTheRaise` | each of the seven copies, and `reconcile` of an item that keeps no place |
 | `.anOlderEventWithoutARaiseStillReplays` | JSON without both fields: `raise` null, `policy.extraRuns` 0 |
@@ -254,14 +261,14 @@ public record WorkLimitStop(Kind kind, String limit) {
 
 ### Task 3: orchestrator, the review paths
 
-- **`O/WorkItemTransitions.java`:** `select` passes `item == null ? 0 : item.extraRuns()`. No other edit.
+- **`O/WorkItemTransitions.java`:** `select` passes `item.admission()`, which has the admitted modes, the admitted limits and the grant; `Admission.NONE` without an item.
 - **`O/WorkReviewFixHeads.release`:** a third statement supersedes rows with `state='handed' AND NOT superseded AND reason='review_fix_stopped' AND note = ANY(?)`, bound to `WorkLimitStop.FIX_STOPS`. An ordinary Recheck gets the same release; it cannot loop, because each round needs a person.
-- **`O/WorkReviewRecheck.java`:** as in "`CHECKS` must survive other events". `static List<EventEnvelope> handed(List<EventEnvelope> history)`; `static boolean retry(List<EventEnvelope> history)`, called by `retry(item, store)`.
+- **`O/WorkReviewRecheck.java`:** as in "`CHECKS` must survive other events". `static List<EventEnvelope> handed(List<EventEnvelope> history)`; `static boolean retry(List<EventEnvelope> history)`, called by `retry(item, store)`. All that reads the history is in `WorkReviewRecheckHistory`.
   Extract from `resume` everything after its three guards: `Outcome restart(Connection c, List<EventEnvelope> history, WorkItemTransitions.Observation observed)`.
 
 | Test | Asserts |
 |---|---|
-| `WorkReviewRecheckIT.checksLeftSurviveAPolicySave` | `mixed` with runs free, save the same policy, reconcile the ticket: last milestone `POLICY_OBSERVED`; Recheck answers 200 and `dispatchedFix()` is a new run |
+| `WorkReviewRecheckRaiseIT.checksLeftSurviveAPolicySave` | `mixed` with runs free, save the same policy, reconcile the ticket: last milestone `POLICY_OBSERVED`; Recheck answers 200 and `dispatchedFix()` is a new run |
 | `.checksLeftAreRepairedAfterAnAdoptedRaise` | `autonomous-two-runs`; map a profile with 5 runs; reconcile; POST adopt: 200, `observer.advance`, a new fix **is dispatched** on `HEAD`, runs 3 |
 | `.checksLeftAreRepairedAfterMoreBuilds` | same without the save, `extraRuns` 1; and once more with a clamping ceiling, so `POLICY_CLAMPED` stands before the raise |
 | `WorkReviewFixIT.aFixRefusedByAPolicySaveIsMadeAgain` | the last allowed fix waits, the policy is saved, `dispatcher.drain()`: `review_fix_stopped`, note `policy_changed_before_dispatch`; raise +1: a fix is dispatched, the old row is `superseded` |
@@ -283,44 +290,45 @@ public record WorkLimitStop(Kind kind, String limit) {
 
 ### Task 5: orchestrator, the command
 
-- **`O/WorkLandTransitions.java`:** extract the tail of `retryLandControlled` (from `observedItem`) into `Outcome retried(Connection c, List<EventEnvelope> history, WorkItemEvent selected, WorkItemControl.LandRequest request, String head)`. The checks before it stay in place.
+- **Create `O/WorkLandRetry.java`:** Retry land moves here from `WorkLandTransitions` as `controlled(request, observed, head)`. Its tail is `Outcome opened(Connection c, List<EventEnvelope> history, Retry retry)` with `record Retry(WorkItemEvent selected, WorkItemControl.LandRequest request, String head)`.
+- **Create `O/WorkLimitStopBuilds.java`:** `static Instant keptUntil(stop, history)` for the view, and `boolean ended(Connection c, stop, history)` for `GET` and `POST`.
 - **Create `O/WorkLimitRaises.java`** (`@ApplicationScoped`), with the steps of "The command":
 
 ```java
 record Command(String id, long expectedRevision, boolean adoptLimits, long extraRuns, String note, WorkLimitRaise.Numbers newLimits, String subject) {}
 WorkItemTransitions.Outcome raise(Command command);
-record Ref(String name, long version) {}
 record Used(long runs, long steps, long wallSeconds, long costMillicents, long calls) {}
-record Preview(long revision, String phase, String limit, long extraRuns, int stepsLeft, List<Ref> profiles, Ref ceiling, Ref admitted, Used used, WorkLimitRaise.Numbers now, WorkLimitRaise.Numbers adopted) {}
+record Preview(long revision, String phase, String limit, long extraRuns, int stepsLeft, List<ProfileRef> profiles, ProfileRef ceiling, ProfileRef admitted, Used used, WorkLimitRaise.Numbers now, WorkLimitRaise.Numbers adopted) {}
 record Read(WorkItemTransitions.Outcome refused, Preview preview) {}
 Read preview(String id);
 ```
 
-  `current` is `WorkPolicy.select(labels, actors, mappings, ceiling, null, null).limits()`. The pin is `admittedLimits().atLeast(current)` with adopt, else unchanged. The effective number comes from `transitions.select(observed, raised)`.
+  `current` is `transitions.select(observed, null).limits()`. The pin is `admittedLimits().atLeast(current)` with adopt, else unchanged. The effective number comes from `transitions.select(observed, raised)`.
   Refusal order: revision, preparation, `WorkLimitStop.of`, policy selection, `limit_build_ended`, `limit_still_reached`, `limits_changed`; for `LAND` also head and Land mode `approve`.
   After the first append, a refusal is `private static final class Refused extends RuntimeException` with the `Outcome`, caught outside `QuarkusTransaction.requiringNew()`. A 200 that leaves the item `stopped`, `failed` or `not_eligible` is thrown too, as 409. An observation or artifact failure is 503 before the append.
 - **Create `O/WorkLimitRaiseResource.java`:** `GET` and `POST`, `spire-admin`, subject from `OidcSubjects`; the 400 rules of the table. Add it to `RESOURCES` in `WorkItemChangeCoverageTest`.
 - **`O/WorkItemMilestones.java`:** `raise` on the milestone, its operator and note, and `operatorSubjects`. **`O/WorkItemResource.java`:** `Milestone.raise`, `View.limitStop`. **`O/UnreadableWorkItem.java`:** null for it.
-- **Test helper `LimitRaiseCalls`** (test tree): static `post(id, revision, adopt, extraRuns, numbers)`, `preview(id)`, `mapProfile(policies, repository, label, limits)`.
+- **Test helper `LimitRaiseCalls`** (test tree): static `post(id, revision, Raise)` with `Raise.moreBuilds(n, numbers)` and `Raise.adoptedLimits(numbers)`, `preview(id)`, and `record MappedLabel(policies, repository, label)` with `limitedTo(limits)`.
 
 | Test class | Tests and what they assert |
 |---|---|
 | `WorkLimitRaiseReviewIT extends WorkReviewChecksFixture` | `moreBuildsStartThePendingCheckRepairOnTheSameHead` (setup of `aSecondFailureAtTheLimitClosesTheCheckRoundWithoutAnotherRun`; +5: a third run on `FIXED`, same branch and pull request, limit 7, profile row unchanged); `aConflictRepairStarts`; `aFixStoppedByWallTimeIsMadeAgain`; `aCancelledFixIsNotOffered` (GET 409, `limitStop` null); `aReviewStoppedWithItsPullRequestOpenGoesOn`; `twoClicksGrantOnceAndStartOneBuild` (two threads: 200 and 409, one `LIMITS_RAISED`, one run); `aRaisedProfileAloneChangesNothing` |
-| `WorkLimitRaiseStepsIT extends WorkStepsFixture` | `aPlanGoesOnAtTheNextStep` (setup of `aStepRunCountsTowardMaxRuns`; the new run starts from step 1's head, step 1 is not built again, generation unchanged, `stepsLeft` 1); `adoptedLimitsContinueTheItem`; `adoptNeverLowersThePin` (pin 5 runs, ceiling 3 while cost is adopted, ceiling back to 5: 5 again); `modesAndProtectedPathsStay` (`admittedModes`, `admittedProfile`, `admittedLimits().protectedPaths()` equal, although the new profile has other modes and paths); `aLimitThatIsStillReachedRecordsNothing`; `changedNumbersAreRefused`; `aRefusedContinuationRollsTheDecisionBack` (history size equal); `aBuildThatWasEndedCannotBeRaised` (deliver, hold row: `limit_build_ended`); `aViewerIsForbidden`; `aNoteIsRequired`; `thePreviewNamesTheProfilesAndTheCeiling`; `theHistoryNamesTheOperatorAndBothNumbers` |
-| `WorkLimitRaiseLandIT extends WorkLandFixture` | `landOpensANewDecision` (setup of `anItemOutOfRunsIsHandedNotStoppedDeeper`); `eachLandEventNamesItsOwnOperator` (Retry land by A, then a raise by B: `LAND_RETRY_REQUESTED` and `LIMITS_RAISED` name B and B's note); `aMovedHeadRecordsNothing` |
+| `WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture` | `aPlanGoesOnAtTheNextStep` (setup of `aStepRunCountsTowardMaxRuns`; the new run starts from step 1's head, step 1 is not built again, generation unchanged, `stepsLeft` 1); `adoptedLimitsContinueTheItem`; `adoptNeverLowersThePin` (pin 5 runs, ceiling 3 while cost is adopted, ceiling back to 5: 5 again); `modesAndProtectedPathsStay` (`admittedModes`, `admittedProfile`, `admittedLimits().protectedPaths()` equal, although the new profile has other modes and paths); `aLimitThatIsStillReachedRecordsNothing`; `changedNumbersAreRefused`; `aRefusedContinuationRollsTheDecisionBack` (history size equal); `aViewerIsForbidden`; `aNoteIsRequired`; `thePreviewNamesTheProfilesAndTheCeiling`; `theHistoryNamesTheOperatorAndBothNumbers`; `theHistoryNamesEveryProfileThatTookPart` |
+| `WorkLimitRaiseKeptBuildIT extends WorkLimitRaiseFixture` | `theParkedBuildIsDeliveredAtItsVerifiedHead` (deliver stop, adopt more time: one permit for the parked run at its verified head, no new build); `aBuildThatWasEndedCannotBeRaised` (deliver, hold row: `limit_build_ended`); `theDeadlineEndsTheBuildBeforeItsHoldIsWritten` (`GET` and `POST`, no hold row); `aPlanCannotGoOnWhenTheStoreOfItsCheckpointIsDeleted`; `aPlanGoesOnAfterTheHoldWhileTheStoreIsThere` |
+| `WorkLimitRaiseLandIT extends WorkLandFixture` | `landOpensANewDecision` (setup of `anItemOutOfRunsIsHandedNotStoppedDeeper`); `eachLandEventNamesItsOwnOperator` (Retry land by A, then a raise by B: `LAND_RETRY_REQUESTED` and `LIMITS_RAISED` name B and B's note); `aMovedHeadRecordsNothing`; `aPullRequestThatIsNotOpenRecordsNothing` (closed, then merged) |
 
 ### Task 6: screen
 
 - **Create `U/raiseLimitsApi.ts`:** `interface LimitNumbers`, `interface LimitRaisePreview`, `readLimitRaise(id)`, `raiseLimits(item, input)`, `limitRaiseKey(id) = ['work-limit-raise', id]`. A refusal is an `Error` with a `reason` field and the text of `workReason`.
-- **Create `U/RaiseLimits.tsx`:** props `item`, `started`, `changed`, as `WorkItemActions` has. The panel reads with `staleTime: 0` and sends only numbers from a read made since it opened. A ref blocks a second submit.
-- **Change** `U/WorkItemDetail.tsx` (render it after `WorkItemActions`, key `item.id`; the history line), `U/workItemDetailTypes.ts` (`limitStop`, `WorkItemMilestone.raise`), `U/workJourney.ts` (export `LIMITS`), `U/reviewFixReasons.ts`, `U/workReasons.ts` (changed texts, and one for each new refusal).
-- **`U/RaiseLimits.test.tsx`:** `shows used, now and after before confirming`; `keeps the button off without a note`; `says which limit still blocks`; `names the profile, the ceiling and the admitted profile`; `starts at the steps left and warns below them`; `reads again after limits_changed and keeps the note`; `reads again after work_item_changed`; `sends one request for two clicks`; `shows no button to a viewer or without a limit stop`; `says until when the build is kept`.
+- **Create `U/RaiseLimits.tsx`:** props `item`, `started`, `changed`, as `WorkItemActions` has. The panel reads with `staleTime: 0` and sends only numbers from a read made since it opened. A ref blocks a second submit. The state is in `useLimitRaise.ts`, the fields in `RaiseLimitsForm.tsx`, the numbers and texts in `raiseLimitsNumbers.ts` and `raiseLimitsText.ts`.
+- **Change** `U/WorkItemDetail.tsx` (render it after `WorkItemActions`, key `item.id`; the history line), `U/workItemDetailTypes.ts` (`limitStop`, `WorkItemMilestone.raise`), `U/workJourney.ts` (export `LIMITS`), `U/reviewFixReasons.ts` (changed texts), `U/raiseLimitsReasons.ts` (new, one text for each new refusal; `U/workReasons.ts` includes it).
+- **`U/RaiseLimits.test.tsx`:** `shows used, now and after before confirming`; `keeps the button off without a note`; `says which limit still blocks`; `tells two costs apart that differ by one millicent`; `starts at the steps left and warns below them`; `reads again after limits_changed and keeps the note`; `reads again after work_item_changed`; `sends one request for two clicks`; `shows no button to a viewer or without a limit stop`; `says until when the build is kept`. `raiseLimitsText.test.ts` checks the source names and the guidance, `raiseLimitsNumbers.test.ts` the largest number, `RaiseLimits.history.test.tsx` the history line.
 - **`U/workReasons.test.ts`:** `names Raise limits for every limit reason`; `has a text for every refusal of the raise`.
 
 ### Task 7: guards
 
 `WorkItemPolicyIT.profileEditCannotWidenAnAdmittedVersion`, `WorkReviewFixIT.anItemLimitEndsTheLoop`, `WorkReviewRecheckIT.exhaustedAllowancePreservesTheHandedRound` and `ambiguousOrPublishedBuildIsNeverReleased` must stay green unchanged.
-Break each of these once and see exactly one test fail: the two steps in `replace`, the note filter in `release`, `atLeast`, the `newLimits` comparison, the hold bound, the store rule, and the operator in `retried`.
+Break each of these once and see exactly one test fail: the two steps in `replace`, the note filter in `release`, `atLeast`, the `newLimits` comparison, the hold bound, the store rule, and the operator in `WorkLandRetry.opened`.
 
 ### Task 8: documents
 

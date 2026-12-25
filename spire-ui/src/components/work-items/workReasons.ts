@@ -2,6 +2,7 @@ import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
 import { DECISION_REASONS } from './decisionReasons';
 import { budgetSentence, pricingSentence } from './moneyReasons';
+import { RAISE_LIMITS_REASONS } from './raiseLimitsReasons';
 import { REFUSAL_REASONS } from './refusalReasons';
 import { REVIEW_FIX_REASONS } from './reviewFixReasons';
 
@@ -12,7 +13,7 @@ import { REVIEW_FIX_REASONS } from './reviewFixReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...RAISE_LIMITS_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
@@ -200,13 +201,6 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   phase_completed: 'This phase completed.',
   phase_failed: 'This phase failed.',
   all_phases_completed: 'All workflow phases completed.',
-  policy_cap_reached: 'This item reached a limit of its policy. An admin can use Raise limits to go on.',
-  limit_raise_unavailable: 'This item is not stopped at a limit now, so there is nothing to raise. Read it again.',
-  limit_still_reached: 'The new numbers do not free this item, so nothing was recorded.',
-  limits_changed: 'The numbers changed after they were shown, so nothing was recorded. Check them again.',
-  limit_build_ended: 'The finished build of this item is no longer kept, so raising its limits cannot continue it. Readmit builds the work again.',
-  work_item_changed: 'The item changed in the meantime. Read it again.',
-  review_fix_not_auto: 'The current policy does not let the factory repair a review by itself.',
   approval_required: 'An operator decision is required before this phase can start.',
   gate_rejected: 'An operator rejected this phase.',
   intake_approval_unavailable: 'Intake needs approval, but this approval capability is not available yet.',
@@ -234,11 +228,6 @@ const DETAILS = new Map(Object.entries({
 /** What to tell the operator about a refusal: the rule when the backend named one, else the reason. */
 export function workRefusal(reason: string, detail: string | null): string {
   return (detail ? DETAILS.get(detail) : undefined) ?? workReason(reason);
-}
-
-/** Why an open protected-path decision refuses Retry or Deliver. Raise limits is not offered there, also not after Stop, so it is not named. */
-export function protectedPathRefusal(reason: string, detail: string | null): string {
-  return reason === 'policy_cap_reached' ? 'A limit of this item is used up.' : workRefusal(reason, detail);
 }
 
 /**

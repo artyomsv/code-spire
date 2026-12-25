@@ -64,7 +64,7 @@ public class WorkItemTransitions {
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
         WorkItemEvent item=require(id);
-        if(!readmit && WorkReviewRecheck.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
+        if(!readmit && WorkReviewRecheckHistory.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
         return advance(id,expectedRevision,observe(item),readmit,null);
     }
 
@@ -539,9 +539,8 @@ public class WorkItemTransitions {
 
     public WorkPolicy.Selection select(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy,
                                        WorkEvidence evidence, WorkItemEvent item) {
-        return WorkPolicy.select(evidence.labels(),source.allowedActors(),policy.mappings(),policy.ceiling(),
-                item==null || item.admittedProfile()==null?null:item.admittedModes(),
-                item==null || item.admittedProfile()==null?null:item.admittedLimits(),item==null?0:item.extraRuns());
+        return WorkPolicy.select(evidence.labels(),new WorkPolicy.Rules(source.allowedActors(),policy.mappings(),policy.ceiling()),
+                item==null?WorkPolicy.Admission.NONE:item.admission());
     }
 
     /** Same lock order as registration and intake: repository/account/source, policy, item. */

@@ -1,4 +1,4 @@
-import { protectedPathRefusal } from './workReasons';
+import { protectedPathRefusal } from './refusalApi';
 import type { WorkItemDetail } from '../../api';
 
 export default function RefusalEvidence({ item }: { item: WorkItemDetail }) {

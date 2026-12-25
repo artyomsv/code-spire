@@ -388,7 +388,8 @@ this arm.
   answers nothing, and its hold was sent every 5 seconds for ever after every merge of an item with a retry or a step.
   *Amended 2026-12-25 (artyomsv/code-spire#755; built, not live-proven):* an item that stopped at a limit can go on now (ADR-045), so
   `stopped / policy_cap_reached` keeps its builds for the item's own approval lifetime, counted from the stop. Then
-  `WorkLimitStopExpiry` writes the hold. A readmit writes it at once for the builds of the older generation. All other
+  `WorkLimitStopExpiry` writes the hold. From then on the build store may be deleted, because the run worker does not report
+  when it removes a held build; a raise that needs a checkpoint in a deleted store is refused (`limit_build_ended`). A readmit writes it at once for the builds of the older generation. All other
   stops hold as before.
 - **A permit's lifetime is a setting** (2026-12-18, `spire.work-publication-permit-seconds`, 30 to 3600). It was 30
   seconds in code, enough for a publisher container that already runs and too short for a pod that must start, mount a

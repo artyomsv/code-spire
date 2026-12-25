@@ -192,6 +192,8 @@ class WorkItemChangeCoverageTest {
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         exempt.put("work_run_hold_outbox", "accepted staleness: the Raise limits preview reads it once when its panel opens, no notice"
                 + " repeats that read, and the raise checks the row again under the item lock; else only a gate answer reads it");
+        exempt.put("build_store", "accepted staleness: the Raise limits preview reads once whether the store of a checkpoint was"
+                + " deleted, and the raise checks it again under the item lock; else only actions read it");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
                     + " screen shows an account's requests");
@@ -199,7 +201,7 @@ class WorkItemChangeCoverageTest {
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
                 "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
-                "work_phase_attempt", "build_store", "build_store_selection",
+                "work_phase_attempt", "build_store_selection",
                 // Explicit Recheck checks the skipped review under lock before starting another review attempt.
                 "review_checks_wait",
                 // Deleting a key asks whether a review round recorded it.

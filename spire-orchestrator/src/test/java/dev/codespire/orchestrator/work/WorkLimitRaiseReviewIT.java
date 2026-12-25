@@ -57,10 +57,10 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
 
     /** The profile and the ceiling allow more time, and the admin adopts it. */
     private void moreTimeAdopted(String id) {
-        LimitRaiseCalls.mapProfile(policies, repository, "TEST-autonomous-land", limits(5, MORE_WALL));
+        new LimitRaiseCalls.MappedLabel(policies, repository, "TEST-autonomous-land").limitedTo(limits(5, MORE_WALL));
         extraProfiles.add(LimitRaiseCalls.newCeiling(policies, repository, limits(5, MORE_WALL)).id());
-        LimitRaiseCalls.post(id, store.history(id).size(), true, 0, new WorkLimitRaise.Numbers(3600, 5, 20, MORE_WALL, 2_000_000, 40))
-                .statusCode(200);
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.adoptedLimits(
+                new WorkLimitRaise.Numbers(3600, 5, 20, MORE_WALL, 2_000_000, 40))).statusCode(200);
     }
 
     @Test void moreBuildsStartThePendingCheckRepairOnTheSameHead() throws Exception {
@@ -69,7 +69,7 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         assertEquals("maxRunsPerItem", resource.get(id).limitStop().limit());
         assertNull(resource.get(id).limitStop().buildKeptUntil(), "nothing of a delivered build is given up");
 
-        LimitRaiseCalls.post(id, store.history(id).size(), false, 5, runs(7)).statusCode(200);
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(5, runs(7))).statusCode(200);
         observer.advance(id);
         RunCommand.ExecuteWorkRun next = dispatchedFix();
 
@@ -96,7 +96,7 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         observer.advance(id);
         handedAtReview(id, "review_fix_conflict_limit_reached", FIXED);
 
-        LimitRaiseCalls.post(id, store.history(id).size(), false, 1, runs(3)).statusCode(200);
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(1, runs(3))).statusCode(200);
         observer.advance(id);
         RunCommand.ExecuteWorkRun next = dispatchedFix();
 
@@ -133,7 +133,8 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         LimitRaiseCalls.preview(id).statusCode(409).body("reason", equalTo("limit_raise_unavailable"));
         assertNull(resource.get(id).limitStop());
         int before = store.history(id).size();
-        LimitRaiseCalls.post(id, before, false, 1, runs(6)).statusCode(409).body("reason", equalTo("limit_raise_unavailable"));
+        LimitRaiseCalls.post(id, before, LimitRaiseCalls.Raise.moreBuilds(1, runs(6))).statusCode(409)
+                .body("reason", equalTo("limit_raise_unavailable"));
         assertEquals(before, store.history(id).size());
     }
 
@@ -194,14 +195,14 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
     }
 
     private static int click(String id, int revision) {
-        return LimitRaiseCalls.post(id, revision, false, 1, runs(3)).extract().statusCode();
+        return LimitRaiseCalls.post(id, revision, LimitRaiseCalls.Raise.moreBuilds(1, runs(3))).extract().statusCode();
     }
 
     /** The admission pins the limits; only the admin's act takes the raised profile over. */
     @Test void aRaisedProfileAloneChangesNothing() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
         checksFailedAtTheRunLimit(id);
-        LimitRaiseCalls.mapProfile(policies, repository, TWO_RUNS, limits(5, WALL));
+        new LimitRaiseCalls.MappedLabel(policies, repository, TWO_RUNS).limitedTo(limits(5, WALL));
         observedAgain(id);
         observer.advance(id);
         dispatcher.drain();

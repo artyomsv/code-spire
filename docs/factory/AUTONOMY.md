@@ -244,7 +244,8 @@ branch, the pull request and the completed plan steps stay.
 - It is not offered while a decision is open or while the item's usage is unknown. At a verify decision, choose **Retry build**
   first: at the limit it stops the item, and then Raise limits is there.
 - A finished build of an item that stopped at a limit is kept for the item's approval lifetime. After that a plan can still go on at
-  its next step, but an item that stopped at verify or deliver needs a readmission.
+  its next step while the kept checkpoint is there, but an item that stopped at verify or deliver needs a readmission. So does a plan whose
+  checkpoint is in a build store that an admin deleted.
 
 ### The rule these rules generalise
 

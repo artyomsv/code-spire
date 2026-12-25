@@ -1,6 +1,6 @@
 import { apiFetch } from '../../auth';
 import { checkAnswer, type Gate } from './approvalsApi';
-import { protectedPathRefusal } from './workReasons';
+import { workRefusal } from './workReasons';
 
 /** The answers to a protected-path refusal (artyomsv/code-spire#629). Each is bound to the refused attempt. */
 export type RefusalAction = 'retry' | 'deliver' | 'stop';
@@ -13,6 +13,11 @@ export interface RefusalDecision {
   actions: string[];
   retryUnavailableReason?: string | null;
   deliveryUnavailableReason?: string | null;
+}
+
+/** Why an open protected-path decision refuses Retry or Deliver. Raise limits is not offered there, also not after Stop, so it is not named. */
+export function protectedPathRefusal(reason: string, detail: string | null): string {
+  return reason === 'policy_cap_reached' ? 'A limit of this item is used up.' : workRefusal(reason, detail);
 }
 
 /**

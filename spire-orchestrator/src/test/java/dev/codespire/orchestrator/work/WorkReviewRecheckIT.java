@@ -3,59 +3,25 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
-import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkLimitRaise;
-import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.contract.work.WorkProgress;
-import dev.codespire.orchestrator.settings.CheckLogLimit;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
-class WorkReviewRecheckIT extends WorkReviewChecksFixture {
-    @Inject CheckLogLimit limit;
+class WorkReviewRecheckIT extends WorkReviewRecheckFixture {
     @Inject WorkItemRunBridge bridge;
-
-    @AfterEach void clearLimit() {
-        limit.set(null);
-    }
-
-    private RunResult.RunWorkReady mixed(String id) throws Exception {
-        limit.set(16);
-        failedChecks(id);
-        requires("TEST-types", "TEST-unit");
-        String log = "WorkGateChannelsIT > example FAILED\n" + "TEST noise line\n".repeat(1280);
-        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/12/logs")).willReturn(ok(log)));
-        observer.advance(id);
-        RunCommand.ExecuteWorkRun first = dispatchedFix();
-        assertTrue(first.execution().prompt().contains("src/Main.ts:7"));
-        assertTrue(first.execution().prompt().contains("T2 [blocking check]"));
-        assertFalse(first.execution().prompt().contains("WorkGateChannelsIT"));
-        RunResult.RunWorkReady ready = new RunResult.RunWorkReady(first.runId(), first.work(), FIXED,
-                List.of("TEST-file"), Map.of("INPUT", 7L), 9)
-                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST no location")));
-        saga.on(ready);
-        handedAtReview(id, "review_fix_checks_left", HEAD);
-        assertEquals(1, publications.size());
-        assertEquals(1, verifies.size());
-        limit.set(32);
-        return ready;
-    }
 
     @Test void oneExplicitCommandReadsTheLargerTailAndKeepsBothCharges() throws Exception {
         String id = delivered(61);
@@ -83,12 +49,6 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
         assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
         replay(id, first, retry, charged);
-    }
-
-    /** The prompt is the message: it tells a log that was not read from one that names nothing. */
-    private static void assertNamesTheTest(RunCommand.ExecuteWorkRun fix) {
-        String prompt = fix.execution().prompt();
-        assertTrue(prompt.contains("WorkGateChannelsIT FAILED"), prompt);
     }
 
     private void race(String id, int revision) throws Exception {
@@ -244,53 +204,6 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals("maxRunsPerItem", transitions.resume(id, revision, false).detail());
         assertEquals(revision, store.history(id).size());
         assertHeld(id);
-    }
-
-    /** A saved policy is observed after the hand-off; the item still waits in it. */
-    @Test void checksLeftSurviveAPolicySave() throws Exception {
-        String id = delivered(61);
-        String first = mixed(id).runId();
-        saveCeiling("autonomous");
-        observedAgain(id);
-        assertEquals("POLICY_OBSERVED", store.load(id).milestone());
-        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
-        observer.advance(id);
-        RunCommand.ExecuteWorkRun fix = dispatchedFix();
-        assertNotEquals(first, fix.runId());
-        assertNamesTheTest(fix);
-    }
-
-    @Test void checksLeftAreRepairedAfterAnAdoptedRaise() throws Exception {
-        String id = delivered(61, "autonomous-two-runs");
-        mixed(id);
-        LimitRaiseCalls.mapProfile(policies, repository, "TEST-autonomous-two-runs",
-                new WorkPolicyLimits(3600, 5, 20, 7200, 2_000_000, 40, Set.of("TEST-sensitive/**")));
-        observedAgain(id);
-        assertEquals("POLICY_OBSERVED", store.load(id).milestone());
-        LimitRaiseCalls.post(id, store.history(id).size(), true, 0, new WorkLimitRaise.Numbers(3600, 5, 20, 7200, 2_000_000, 40))
-                .statusCode(200);
-        repairedOnTheThirdRun(id);
-    }
-
-    /** Under a ceiling that clamps the item, the raise writes a POLICY_CLAMPED before it; under its own profile it does not. */
-    @ParameterizedTest @ValueSource(strings = {"autonomous-two-runs", "autonomous"})
-    void checksLeftAreRepairedAfterMoreBuilds(String ceiling) throws Exception {
-        saveCeiling(ceiling);
-        String id = delivered(61, "autonomous-two-runs");
-        mixed(id);
-        LimitRaiseCalls.post(id, store.history(id).size(), false, 1, new WorkLimitRaise.Numbers(3600, 3, 20, 7200, 2_000_000, 40))
-                .statusCode(200);
-        List<String> milestones = WorkItemTransitions.facts(store.history(id)).stream().map(WorkItemEvent::milestone).toList();
-        int raise = milestones.indexOf("LIMITS_RAISED");
-        assertEquals("autonomous".equals(ceiling), "POLICY_CLAMPED".equals(milestones.get(raise - 1)));
-        repairedOnTheThirdRun(id);
-    }
-
-    private void repairedOnTheThirdRun(String id) throws Exception {
-        observer.advance(id);
-        assertEquals(HEAD, dispatchedFix().execution().baseCommit());
-        assertEquals(3, store.load(id).progress().runs());
-        assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
     }
 
     enum Unsafe { MISSING_HOLD, WRONG_BINDING, WRONG_HEAD, LEFT_MISSING, PENDING, UNCERTAIN, PUSHED, FIXED, MANUAL }

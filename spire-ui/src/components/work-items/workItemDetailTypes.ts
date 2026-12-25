@@ -57,9 +57,9 @@ export interface WorkItemMilestone {
   raise?: WorkItemRaise | null;
 }
 
-/** `extraRuns` is the total of all builds granted to the item. The profile and the ceiling are the ones that applied then. */
+/** `extraRuns` is the total of all builds granted to the item. `profiles` are all that the labels selected then; it may be empty. */
 export interface WorkItemRaise {
-  from: LimitNumbers; to: LimitNumbers; adopted: boolean; extraRuns: number; profile: LimitRef | null; ceiling: LimitRef | null;
+  from: LimitNumbers; to: LimitNumbers; adopted: boolean; extraRuns: number; profiles: LimitRef[]; ceiling: LimitRef | null;
 }
 
 /** A signed-in operator: the stable OIDC subject and the names they last signed in with. */

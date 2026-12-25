@@ -22,7 +22,9 @@ class BuildStoreUse {
      * A finished build that is in the store, or a build that was sent with it and has not said yet where it is. A run that
      * has a reason from its start was sent without the store, whose keys could not be read. An item that was stopped or
      * failed has ended: a Retry of it starts again from the base. One that stopped at a limit goes on from its builds when
-     * an admin raises its limits, so it needs them until they are held (artyomsv/code-spire#755).
+     * an admin raises its limits, so it needs them until they are held (artyomsv/code-spire#755). A plan could start from a
+     * checkpoint for longer, until the run worker removes it, but nothing here learns of that: after the hold the store may
+     * be deleted, and the raise is then refused (WorkLimitStopBuilds).
      */
     private static final String NEEDS_IT = """
             (r.held_store_id = s.id OR (r.asked_store_id = s.id AND r.held_in IS NULL AND r.held_why IS NULL

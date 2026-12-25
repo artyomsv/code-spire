@@ -1,5 +1,8 @@
 package dev.codespire.orchestrator.work;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -48,7 +51,7 @@ class WorkLimitRaiseLandIT extends WorkLandFixture {
         String id = handedAtTheRunLimit();
         assertEquals("maxRunsPerItem", resource.get(id).limitStop().limit());
 
-        LimitRaiseCalls.post(id, store.history(id).size(), false, 5, TEN_RUNS).statusCode(200);
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(5, TEN_RUNS)).statusCode(200);
 
         WorkItemEvent item = store.load(id);
         assertEquals("land", item.phase());
@@ -68,7 +71,7 @@ class WorkLimitRaiseLandIT extends WorkLandFixture {
         land.drain();
         handedOver(id);
 
-        LimitRaiseCalls.post(id, store.history(id).size(), false, 5, TEN_RUNS).statusCode(200);
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(5, TEN_RUNS)).statusCode(200);
 
         List<WorkItemResource.Milestone> retries = milestones(id, "LAND_RETRY_REQUESTED");
         assertEquals(List.of("TEST-operator-a", "TEST-land-admin"), retries.stream().map(WorkItemResource.Milestone::operator).toList());
@@ -83,8 +86,26 @@ class WorkLimitRaiseLandIT extends WorkLandFixture {
         openAt(MOVED, "clean", null);
         int before = store.history(id).size();
 
-        LimitRaiseCalls.post(id, before, false, 5, TEN_RUNS).statusCode(409).body("reason", equalTo("land_head_moved"));
+        LimitRaiseCalls.post(id, before, LimitRaiseCalls.Raise.moreBuilds(5, TEN_RUNS)).statusCode(409)
+                .body("reason", equalTo("land_head_moved"));
 
+        assertEquals(before, store.history(id).size());
+        handedOver(id);
+    }
+
+    /** A person closed or merged it after the hand-over; a new land decision would have nothing to land. */
+    @Test void aPullRequestThatIsNotOpenRecordsNothing() throws Exception {
+        String id = handedAtTheRunLimit();
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("closed", false, HEAD, "unknown", null))));
+        refusedAtLand(id);
+        mergedBy(FACTORY_ID);
+        refusedAtLand(id);
+    }
+
+    private void refusedAtLand(String id) {
+        int before = store.history(id).size();
+        LimitRaiseCalls.post(id, before, LimitRaiseCalls.Raise.moreBuilds(5, TEN_RUNS)).statusCode(409)
+                .body("reason", equalTo("retry_land_unavailable"));
         assertEquals(before, store.history(id).size());
         handedOver(id);
     }

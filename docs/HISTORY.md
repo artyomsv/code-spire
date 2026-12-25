@@ -5162,7 +5162,7 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
   item stops again at the old limit. The same happens when you go back to v0.6.0: raise the limits again after the next update.
 - **A build of an item that stopped at a limit now keeps its disk for the approval lifetime** of the item's profile, and only then the 7 days of
   `runWorker.runs.heldRetention` begin. If many items stop at a limit, look at the claims in the quota of your run namespace.
-- **Items that stopped at a limit before the update** can be raised too. Their builds were ended at the stop. So a plan goes on at its next step while the kept build is there, and an item that stopped at
+- **Items that stopped at a limit before the update** can be raised too. Their builds were ended at the stop. So a plan goes on at its next step while the kept build and its build store are there, and an item that stopped at
   verify or deliver needs **Re-admit under current policy**.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)

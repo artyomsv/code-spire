@@ -1,23 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
-import { item } from '../../test/decisionPanelFixture';
-import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
+import { numbers, preview, stopped, used } from '../../test/raiseLimitsFixture';
 import { SIGNED_IN } from '../../test/workItemsList';
 import RaiseLimits from './RaiseLimits';
-import WorkItemDetail from './WorkItemDetail';
-import type { LimitNumbers, LimitRaisePreview } from './raiseLimitsApi';
-
-const numbers: LimitNumbers = { gateTtlSeconds: 3600, maxRunsPerItem: 15, maxStepsPerPlan: 20, maxWallClockSeconds: 7200, maxCostMillicents: 2_000_000, maxCallsPerItem: 40 };
-const used = { runs: 15, steps: 9, wallSeconds: 60, costMillicents: 100_000, calls: 4 };
-const preview = (overrides: Partial<LimitRaisePreview> = {}): LimitRaisePreview => ({ revision: 141, phase: 'review', limit: 'maxRunsPerItem', extraRuns: 0, stepsLeft: 0,
-  profiles: [{ name: 'TEST-large', version: 4 }], ceiling: { name: 'TEST-team', version: 2 }, admitted: { name: 'TEST-small', version: 3 },
-  used, now: numbers, adopted: numbers, ...overrides });
-const stopped: api.WorkItemDetail = { ...item, gate: null, phase: 'review', workflowStatus: 'awaiting_input', reason: 'review_fix_item_limit_reached',
-  limitStop: { limit: 'maxRunsPerItem', buildKeptUntil: null } };
+import type { LimitRaisePreview } from './raiseLimitsApi';
 
 /** The reads and the answers to a raise, each in order; the last one repeats. */
 let reads: LimitRaisePreview[], answers: (() => Response)[], sent: unknown[], readCount: number;
@@ -57,7 +46,7 @@ it('shows used, now and after before confirming', async () => {
   expect(screen.getByText('This item stopped: runs per item, 15 of 15 used.')).toBeInTheDocument();
   expect(builds()).toHaveValue(5);
   expect(cells(/^Runs per item/)).toEqual(['15', '15', '20 changed']);
-  expect(cells(/^Cost/)).toEqual(['$1.000', '$20.000', '$20.000']);
+  expect(cells(/^Cost/)).toEqual(['$1.00000', '$20.00000', '$20.00000']);
   expect(cells(/^Approval lifetime/)).toEqual(['—', '3600 seconds', '3600 seconds']);
   expect(sent).toEqual([]);
   writeNote();
@@ -78,7 +67,7 @@ it('keeps a maximum of 0 at 0', async () => {
   await open();
   writeNote();
   expect(cells(/^Runs per item/)).toEqual(['15', '0', '0']);
-  expect(screen.getByText('Runs per item is used up. Raise it in the profile first.')).toBeInTheDocument();
+  expect(screen.getByText(/^Runs per item is used up\. A profile, the ceiling or the limits at admission can hold it\./)).toBeInTheDocument();
   expect(confirm()).toBeDisabled();
 });
 
@@ -106,8 +95,8 @@ it('says which limit still blocks', async () => {
   reads = [preview({ used: { ...used, costMillicents: 2_000_000 } })];
   await open();
   writeNote();
-  expect(screen.getByText('Cost is also used up. Raise it in the profile first.')).toBeInTheDocument();
-  expect(screen.getByText(/^The profile and the ceiling give the same limits\./)).toBeInTheDocument();
+  expect(screen.getByText(/^Cost is also used up\. A profile, the ceiling or the limits at admission can hold it\./)).toBeInTheDocument();
+  expect(screen.getByText(/^The current profile and ceiling would not change the limits of this item\. A profile, the ceiling or the limits at admission can hold a limit\./)).toBeInTheDocument();
   expect(confirm()).toBeDisabled();
 });
 
@@ -120,12 +109,18 @@ it('takes the limits of the profile when more builds cannot help', async () => {
   const adopt = screen.getByRole('checkbox');
   expect(adopt).toBeChecked();
   fireEvent.click(adopt);
-  expect(screen.getByText('Cost is used up. Use the limits of the profile above.')).toBeInTheDocument();
+  expect(screen.getByText('Cost is used up. Use the limits of the profile and the ceiling above.')).toBeInTheDocument();
   expect(confirm()).toBeDisabled();
   fireEvent.click(adopt);
   fireEvent.click(confirm());
   await waitFor(() => expect(changed).toHaveBeenCalledWith('Limits raised. Land waits for your decision.', 7));
   expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: true, extraRuns: 0, note: 'TEST-note', newLimits: adopted }]);
+});
+
+it('tells two costs apart that differ by one millicent', async () => {
+  reads = [preview({ phase: 'land', limit: 'maxCostMillicents', used: { ...used, costMillicents: 2_000_000 }, adopted: { ...numbers, maxCostMillicents: 2_000_001 } })];
+  await open();
+  expect(cells(/^Cost/)).toEqual(['$20.00000', '$20.00000', '$20.00001 changed']);
 });
 
 it('goes on without a choice when the limits already allow it', async () => {
@@ -139,19 +134,10 @@ it('goes on without a choice when the limits already allow it', async () => {
   expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: true, extraRuns: 0, note: 'TEST-note', newLimits: numbers }]);
 });
 
-it('names the profile, the ceiling and the admitted profile', async () => {
-  const adopted = { ...numbers, maxRunsPerItem: 30 };
-  reads = [preview({ adopted })];
-  const first = await open();
-  expect(screen.getByRole('checkbox', { name: 'Use the limits of profile TEST-large v4 and ceiling TEST-team v2. This item was admitted with TEST-small v3.' })).not.toBeChecked();
-  first.unmount();
-  reads = [preview({ adopted, admitted: { name: 'TEST-large', version: 4 } })];
-  const second = await open();
-  expect(screen.getByRole('checkbox', { name: 'Use the limits of profile TEST-large v4 and ceiling TEST-team v2.' })).toBeInTheDocument();
-  second.unmount();
-  reads = [preview({ adopted, profiles: [{ name: 'TEST-a', version: 1 }, { name: 'TEST-b', version: 2 }] })];
+it('leaves the limits of the profile off while more builds can help', async () => {
+  reads = [preview({ adopted: { ...numbers, maxRunsPerItem: 30 } })];
   await open();
-  expect(screen.getByRole('checkbox', { name: /^Use the lowest limits of profiles TEST-a v1 and TEST-b v2, and of ceiling TEST-team v2\./ })).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: /^Use the limits of profile TEST-large v4 and ceiling TEST-team v2\./ })).not.toBeChecked();
 });
 
 it('starts at the steps left and warns below them', async () => {
@@ -253,23 +239,4 @@ it('takes the kept build away when it ends while the panel is open', async () =>
   expect(await screen.findByRole('alert')).toHaveTextContent('The finished build of this item is no longer kept');
   await waitFor(() => expect(screen.queryByText(/The finished build is kept until/)).toBeNull());
   expect(changed).not.toHaveBeenCalled();
-});
-
-it('names the operator, both numbers and the source of adopted limits in the history', async () => {
-  const raised: api.WorkItemMilestone = { sequence: 4, type: 'LIMITS_RAISED', reason: 'review_fix_item_limit_reached', occurredAt: '1970-01-01T00:00:00Z',
-    operator: 'TEST-subject', note: 'TEST-why', raise: { from: numbers, to: { ...numbers, maxRunsPerItem: 20 }, adopted: false, extraRuns: 5, profile: null, ceiling: null } };
-  const adopted: api.WorkItemMilestone = { ...raised, sequence: 5, raise: { from: numbers, to: { ...numbers, maxCostMillicents: 4_000_000 }, adopted: true, extraRuns: 0,
-    profile: { name: 'TEST-large', version: 4 }, ceiling: { name: 'TEST-team', version: 2 } } };
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
-  vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: '', trackerStatus: 'open' });
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...stopped, events: [raised, adopted],
-    operators: [{ subject: 'TEST-subject', username: 'TEST-admin', displayName: 'TEST-Ada' }] });
-  vi.mocked(auth.apiFetch).mockImplementation(async () => Response.json({ reason: 'TEST-no other reads' }, { status: 404 }));
-  render(<MemoryRouter initialEntries={['/work-items/TEST-item']}><Routes>
-    <Route path="/work-items/:id" element={<WorkItemDetail />} />
-  </Routes></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByText('Limits raised by TEST-Ada: runs per item 15 to 20. TEST-why')).toBeInTheDocument();
-  expect(screen.getByText('Limits raised by TEST-Ada: cost $20.000 to $40.000, with the limits of profile TEST-large v4 and ceiling TEST-team v2. TEST-why')).toBeInTheDocument();
-  expect(await screen.findByRole('button', { name: 'Raise limits' })).toBeInTheDocument();
 });

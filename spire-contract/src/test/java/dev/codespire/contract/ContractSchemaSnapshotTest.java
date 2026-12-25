@@ -177,7 +177,8 @@ class ContractSchemaSnapshotTest {
             dev.codespire.contract.work.WorkDraft.class, dev.codespire.contract.work.StepSummary.class,
             dev.codespire.contract.work.WorkSteps.class, dev.codespire.contract.work.WorkSteps.StepResult.class,
             // An admin's raise rides every later event of its item, with two sets of numbers.
-            dev.codespire.contract.work.WorkLimitRaise.class, dev.codespire.contract.work.WorkLimitRaise.Numbers.class,
+            dev.codespire.contract.work.WorkLimitRaise.class, dev.codespire.contract.work.WorkLimitRaise.ProfileRef.class,
+            dev.codespire.contract.work.WorkLimitRaise.Numbers.class,
             dev.codespire.contract.review.ReviewRunBinding.class,
             // The rule files ride inside ContextRequested and as a list on DiffFetched/GatherContext (4a).
             dev.codespire.contract.review.ContextRequest.class, dev.codespire.contract.review.RuleFile.class,

@@ -105,7 +105,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         handedAtReview(id,"review_fix_stopped",HEAD);
         assertEquals("policy_changed_before_dispatch",batchColumn(id,1,"note"));
         assertEquals(2,store.load(id).progress().runs());
-        LimitRaiseCalls.post(id,store.history(id).size(),false,1,new WorkLimitRaise.Numbers(3600,3,20,7200,2_000_000,40)).statusCode(200);
+        LimitRaiseCalls.post(id,store.history(id).size(),LimitRaiseCalls.Raise.moreBuilds(1,new WorkLimitRaise.Numbers(3600,3,20,7200,2_000_000,40))).statusCode(200);
         observer.advance(id);
         assertEquals(HEAD,dispatchedFix().execution().baseCommit());
         assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded AND reason='review_fix_stopped'",id));

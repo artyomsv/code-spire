@@ -84,10 +84,10 @@ public class WorkItemResource {
                             String gateArtifact,String gateChannel,String operator,String note,Raise raise) {}
     /**
      * @param extraRuns all builds granted to the item so far
-     * @param profile the profile that applied then
+     * @param profiles every profile that the ticket's labels selected then, as the preview names them
      */
     public record Raise(WorkLimitRaise.Numbers from,WorkLimitRaise.Numbers to,boolean adopted,long extraRuns,
-                        WorkLimitRaises.Ref profile,WorkLimitRaises.Ref ceiling) {}
+                        List<WorkLimitRaise.ProfileRef> profiles,WorkLimitRaise.ProfileRef ceiling) {}
     /**
      * @param limit the limit reached, null when the limits allow the item to go on again
      * @param buildKeptUntil when the finished build of an item that stopped at verify or deliver is given up at the latest,

@@ -166,7 +166,10 @@ WorkSteps(total: int, index: int, completed: java.util.List<dev.codespire.contra
 StepResult(index: int, execution: dev.codespire.contract.work.WorkExecution, empty: boolean, holdsBundle: boolean)
 
 # WorkLimitRaise
-WorkLimitRaise(extraRuns: long, adopted: boolean, from: dev.codespire.contract.work.WorkLimitRaise$Numbers, to: dev.codespire.contract.work.WorkLimitRaise$Numbers, operator: java.lang.String, note: java.lang.String)
+WorkLimitRaise(extraRuns: long, adopted: boolean, from: dev.codespire.contract.work.WorkLimitRaise$Numbers, to: dev.codespire.contract.work.WorkLimitRaise$Numbers, operator: java.lang.String, note: java.lang.String, profiles: java.util.List<dev.codespire.contract.work.WorkLimitRaise$ProfileRef>)
+
+# ProfileRef
+ProfileRef(name: java.lang.String, version: long)
 
 # Numbers
 Numbers(gateTtlSeconds: long, maxRunsPerItem: long, maxStepsPerPlan: long, maxWallClockSeconds: long, maxCostMillicents: long, maxCallsPerItem: long)

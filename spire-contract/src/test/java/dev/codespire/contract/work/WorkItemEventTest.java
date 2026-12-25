@@ -70,7 +70,8 @@ class WorkItemEventTest {
 
     static WorkLimitRaise raise(long extraRuns) {
         return new WorkLimitRaise(extraRuns, false, new WorkLimitRaise.Numbers(60, 15, 20, 7200, 2_000_000, 40),
-                new WorkLimitRaise.Numbers(60, 15 + extraRuns, 20, 7200, 2_000_000, 40), "TEST-operator", "TEST-note");
+                new WorkLimitRaise.Numbers(60, 15 + extraRuns, 20, 7200, 2_000_000, 40), "TEST-operator", "TEST-note",
+                List.of(new WorkLimitRaise.ProfileRef("TEST-profile", 2)));
     }
 
     @Test
