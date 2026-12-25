@@ -13,6 +13,7 @@ import static dev.codespire.orchestrator.work.SlotCountTest.stopped;
 import static dev.codespire.orchestrator.work.SlotCountTest.worker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.work.SlotCount.Holder;
 import dev.codespire.orchestrator.work.SlotCount.Worker;
 import java.util.List;
@@ -29,6 +30,17 @@ class SlotCountPlaceTest {
         assertEquals(List.of(), usage.workers());
         assertEquals(0, usage.inUse(), "its slot is not one of the slots on the screen");
         assertEquals(0, usage.free());
+    }
+
+    /** The run worker of today names no partition when it says 0 slots. One that does must not take it from the others. */
+    @Test
+    void aWorkerWithoutSlotsTakesNoPartitionFromOneThatHasSome() {
+        Worker seenLast = new Worker("TEST-old", 0, SlotCountTest.NOW, false, List.of(0), List.of());
+
+        FactorySlots.Usage usage = count(List.of(seenLast, worker("TEST-new", 1, List.of(0))));
+
+        assertEquals(1, usage.capacity());
+        assertEquals(new RunTarget("TEST-new", 0), usage.target(RUN));
     }
 
     @Test
