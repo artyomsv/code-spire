@@ -17,6 +17,7 @@ final class StoresByHand {
     final WorkVerifyStore verifies = new WorkVerifyStore();
     final RunClaimStore claims = new RunClaimStore();
     final WorkPublicationClaims publications = new WorkPublicationClaims();
+    final HeldElsewhere elsewhere = new HeldElsewhere();
     private final PublicationPlaces places = new PublicationPlaces();
     private final DeclinedPermits declined = new DeclinedPermits();
     private final GuestRows guests = new GuestRows();
@@ -52,6 +53,7 @@ final class StoresByHand {
         publications.host = host;
         places.host = host;
         guests.host = host;
+        elsewhere.host = host;
     }
 
     private void wireTheRows(Tables tables) {
@@ -69,6 +71,16 @@ final class StoresByHand {
         verifies.staleAfterSeconds = TwoWorkersCase.STALE_AFTER_SECONDS;
     }
 
+    private void wireTheAnswer(WorkRunWorker builds) {
+        elsewhere.dataSource = runs.dataSource;
+        elsewhere.claims = claims;
+        elsewhere.declined = declined;
+        elsewhere.stored = builds.stored;
+        elsewhere.results = builds.results;
+        elsewhere.registry = builds.registry;
+        elsewhere.hand = builds.hand;
+    }
+
     /** The two consumers of one worker. They share a registry already. */
     void wire(WorkRunWorker builds, WorkVerifyWorker checks) {
         users.registry = builds.registry;
@@ -81,6 +93,8 @@ final class StoresByHand {
         builds.places = places;
         builds.guests = guests;
         builds.host = runs.host;
+        builds.elsewhere = elsewhere;
+        wireTheAnswer(builds);
         checks.store = verifies;
         checks.runs = runs;
         checks.users = users;

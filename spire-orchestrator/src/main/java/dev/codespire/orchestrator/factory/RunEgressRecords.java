@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunCredentialObserved;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
@@ -64,6 +65,7 @@ public class RunEgressRecords {
             case RunResult.RunStarted started -> List.of();
             case RunCredentialObserved observed -> List.of();
             case RunWorkStoreUnavailable delayed -> List.of();
+            case RunWorkHeldElsewhere givenBack -> List.of();
         };
         if (egress.isEmpty()) {
             return;

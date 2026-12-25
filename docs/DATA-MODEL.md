@@ -539,7 +539,7 @@ A `ready` row with a `permit_id` is a build whose permit was given back and whos
 worker names it at its start or in a cleanup. A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
 
 **Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
-(`publisher_not_ready`). A report that is sent again says the same.
+(`publisher_not_ready`, and `held_elsewhere` since artyomsv/code-spire#680). A report that is sent again says the same.
 
 **Run worker V10** (artyomsv/code-spire#677) adds three columns to `work_verify`:
 

@@ -1,8 +1,11 @@
 package dev.codespire.runworker;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.encryption.EncryptionService;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import javax.sql.DataSource;
 
 /** One more run worker with a host and a runtime of its own, and everything of it that removes builds or records that. */
@@ -18,6 +21,9 @@ final class HostWorker {
     final HeldRetention retention = new HeldRetention();
     final HeldRemovals removals;
     final HeldBuildFixture worker;
+    final RunDispatcher dispatcher = new RunDispatcher();
+    /** The build lane's work at each status that this worker gave. */
+    final List<List<String>> listed = new ArrayList<>();
 
     HostWorker(StoresByHand.Tables tables, HeldBuildArm arm, RunHost host) {
         this.arm = arm;
@@ -27,6 +33,28 @@ final class HostWorker {
         stores.wire(worker.builds, worker.checks);
         removals = new HeldRemovals(worker.builds, arm);
         wire(tables.source(), host);
+        wireTheDispatcher();
+    }
+
+    private void wireTheDispatcher() {
+        BuildLaneWork work = new BuildLaneWork();
+        dispatcher.hand = worker.builds.hand;
+        dispatcher.elsewhere = stores.elsewhere;
+        dispatcher.workRuns = worker.builds;
+        dispatcher.verifies = worker.checks;
+        dispatcher.laneWork = work;
+        dispatcher.status = new RunWorkerStatusReporter() {
+            @Override public synchronized void report() {
+                listed.add(work.ids());
+            }
+        };
+    }
+
+    /** The broker gives this command to this worker. */
+    RunDispatcherTest.Delivery gets(RunCommand command) {
+        RunDispatcherTest.Delivery delivery = new RunDispatcherTest.Delivery(new ArrayList<>());
+        dispatcher.onCommand(delivery.of(command)).toCompletableFuture().join();
+        return delivery;
     }
 
     static StoresByHand.Tables tables(DataSource source, ObjectMapper mapper, EncryptionService encryption) {

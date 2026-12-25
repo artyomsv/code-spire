@@ -109,6 +109,9 @@ public class RunDispatcher {
     WorkInHand hand;
 
     @Inject
+    HeldElsewhere elsewhere;
+
+    @Inject
     BuildLaneWork laneWork;
 
     @Inject
@@ -154,7 +157,11 @@ public class RunDispatcher {
         // The run id on the MDC for the WHOLE handling, cancel and redelivery included: a cancel
         // and a redelivery are the two lines an operator most needs to find by run id.
         MDC.put(RUN_ID_MDC, command.runId());
+        boolean isListed = false;
         try {
+            // Before the list: the orchestrator would count a slot for an id that leaves it again, and give it away wrongly.
+            if (elsewhere.isGivenBack(message, command)) return RunExecution.DONE;
+            isListed = true;
             // Told before the claim and until the result is sent: the orchestrator counts the slot of this worker by it.
             laneWork.enter(command);
             status.report();
@@ -162,8 +169,10 @@ public class RunDispatcher {
         } finally {
             MDC.remove(RUN_ID_MDC);
             hand.leave(command.runId());
-            laneWork.leave(command);
-            status.report();
+            if (isListed) {
+                laneWork.leave(command);
+                status.report();
+            }
         }
     }
 

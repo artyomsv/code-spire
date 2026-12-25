@@ -1,0 +1,86 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
+import dev.codespire.contract.store.HostPlace;
+import dev.codespire.orchestrator.factory.FactoryRunProjection;
+import io.quarkus.narayana.jta.QuarkusTransaction;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import javax.sql.DataSource;
+import org.jboss.logging.Logger;
+
+/**
+ * Work that a run worker gave back, because the build that it needs is on another host (artyomsv/code-spire#680). Nothing was
+ * started, so the work waits again with its old age, and the queue sends it to a host that can read the build.
+ */
+@ApplicationScoped
+public class WorkMisplaced {
+
+    /** On the page of the run until it is sent again. */
+    static final String DETAIL = "The run worker that got it cannot read the build it starts from. It is sent again.";
+
+    private static final Logger LOG = Logger.getLogger(WorkMisplaced.class);
+
+    @Inject
+    DataSource dataSource;
+
+    @Inject
+    FactoryRunProjection runs;
+
+    /** A message that comes twice, or late, finds work that does not wait for this answer, and leaves it as it is. */
+    public void onHeldElsewhere(RunWorkHeldElsewhere given) {
+        boolean isBack = QuarkusTransaction.requiringNew().call(() -> takenBack(given));
+        LOG.infof("Run %s: the build %s is on another host than the run worker that got this work; the work %s", given.runId(),
+                given.heldRunId(), isBack ? "waits again" : "stays as it is");
+    }
+
+    private boolean takenBack(RunWorkHeldElsewhere given) {
+        try (Connection c = dataSource.getConnection()) {
+            lockItem(c, given);
+            // The row of the run worker is the truth. Also when nothing goes back: an old row then learns its place.
+            if (HostPlace.isValid(given.place())) {
+                runs.heldAt(given.heldRunId(), given.place());
+            } else {
+                LOG.warnf("Run %s: the run worker named no valid host for the build %s; its place stays as it was",
+                        given.runId(), given.heldRunId());
+            }
+            return isCheckBack(c, given) || runs.givenBack(given.runId(), DETAIL) && isBuildBack(c, given);
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
+        }
+    }
+
+    /** As every other writer of these rows does. */
+    private static void lockItem(Connection c, RunWorkHeldElsewhere given) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM work_item WHERE id IN (SELECT work_item_id FROM"
+                + " work_verify_effect WHERE attempt_id = ? UNION SELECT work_item_id FROM work_run_effect WHERE attempt_id = ?)"
+                + " FOR NO KEY UPDATE")) {
+            ps.setObject(1, given.attemptId());
+            ps.setObject(2, given.attemptId());
+            ps.executeQuery().close();
+        }
+    }
+
+    /** Its end and its slot begin again when it is sent again. The time that it was made stays, so it keeps its turn. */
+    private static boolean isCheckBack(Connection c, RunWorkHeldElsewhere given) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state = 'pending', reason = NULL,"
+                + " sent_at = NULL, sent_limit_seconds = NULL, expires_at = NULL, dispatched_to = NULL, dispatched_partition = NULL"
+                + " WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain')")) {
+            ps.setObject(1, given.attemptId());
+            ps.setString(2, given.runId());
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    private static boolean isBuildBack(Connection c, RunWorkHeldElsewhere given) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_run_effect SET state = 'pending', reason = NULL"
+                + " WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain') AND result_payload IS NULL")) {
+            ps.setObject(1, given.attemptId());
+            ps.setString(2, given.runId());
+            return ps.executeUpdate() == 1;
+        }
+    }
+}

@@ -1,0 +1,106 @@
+package dev.codespire.runworker;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import io.quarkus.test.junit.QuarkusTest;
+import java.sql.SQLException;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** A permit for a stored build of host A whose object cannot be read. It goes to host B too (artyomsv/code-spire#680). */
+@QuarkusTest
+class HeldElsewherePermitTest extends HeldElsewhereCase {
+
+    private static RunWorkHeldElsewhere placeOf(RunCommand.PublishWorkRun permit) {
+        return new RunWorkHeldElsewhere(permit.runId(), permit.permit().deliveryAttemptId(), permit.runId(), HOST_A);
+    }
+
+    private static RunWorkStoreUnavailable declineOf(RunCommand.PublishWorkRun permit) {
+        return FakeDeclinedPermits.reportOf(permit, RunWorkStoreUnavailable.HELD_ELSEWHERE);
+    }
+
+    private List<String> declinesOf(String runId) throws SQLException {
+        return texts("SELECT cause FROM runworker.work_publication_declined WHERE run_id=?", runId);
+    }
+
+    @Test
+    void aPermitForSuchABuildIsDeclinedOnceAndThenLeftToItsHost() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        RunCommand.PublishWorkRun permit = permitOf(build);
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+
+        b.worker.builds.publish(permit);
+        assertEquals(List.of(placeOf(permit), declineOf(permit)), b.worker.reported);
+        assertEquals("ready", rowOf(build).state());
+
+        RunCommand.PublishWorkRun next = later(permit);
+        b.worker.builds.publish(next);
+        assertEquals(2, b.worker.reported.size(), "a second decline would take this one from host A too");
+        assertEquals(List.of("held_elsewhere"), declinesOf(build.runId()));
+
+        a.worker.builds.publish(next);
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+        assertEquals(List.of(), b.arm.events);
+    }
+
+    @Test
+    void theBuildingHostStillPublishesItFromItsDisk() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        storeOf(a).answer = StoreAnswer.MISSING;
+
+        a.worker.builds.publish(permitOf(build));
+
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+        assertEquals(List.of(), givenBackBy(a));
+    }
+
+    /** The orchestrator would send the next permit and not know where the build is. */
+    @Test
+    void aPermitIsNotDeclinedBeforeTheBrokerHasThePlace() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        b.stores.elsewhere.results = new RunResultReporter() {
+            @Override public boolean report(RunResult result) {
+                return false;
+            }
+        };
+
+        b.worker.builds.publish(permitOf(build));
+
+        assertEquals(List.of(), declinesOf(build.runId()));
+        assertEquals("ready", rowOf(build).state());
+    }
+
+    /** The store has it again, or host A dropped its disk: then host B can publish it. */
+    @Test
+    void anAnsweredObjectIsPublishedByTheOtherHostAgain() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        RunCommand.PublishWorkRun permit = permitOf(build);
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        b.worker.builds.publish(permit);
+        storeOf(b).answer = StoreAnswer.THERE;
+
+        b.worker.builds.publish(later(permit));
+
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    /** Host A has claimed the permit. To say where the build is would change nothing. */
+    @Test
+    void aBuildThatIsBeingPublishedIsNotAnswered() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        RunCommand.PublishWorkRun permit = permitOf(build);
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        a.stores.publications.claim(permit);
+
+        b.worker.builds.publish(permit);
+
+        assertEquals(List.of(), givenBackBy(b));
+        assertEquals("publishing", rowOf(build).state());
+    }
+}

@@ -5145,7 +5145,7 @@ If you come from v0.5.0 or older, follow the sections above before these.
 **Work goes to a run worker with a free slot** (artyomsv/code-spire#679). On Kubernetes the run worker gives `cs.run-commands` and `cs.review-runs` 12 partitions at its first
 start. A topic that has more keeps them. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry goes to a host that can read the build before it, and
-  waits while that host is full or away. It can still reach a wrong host, after a rebalance for example, and the build is not found there. With more hosts, set `SPIRE_RUN_BUILD_LANE=off` on all but one.
+  waits while that host is full or away. When it still reaches a wrong host, after a rebalance for example, the run worker there gives it back and it is sent again. This was never tried with two real hosts, so with more hosts still set `SPIRE_RUN_BUILD_LANE=off` on all but one.
   Volumes of finished builds can have stayed behind on that one before this update: see deploy/README.md, "Several builds at a time".
 - **`SPIRE_FACTORY_SLOT_HOLD_LIMIT` means less now, on Docker too.** A run that a working run worker reports keeps its slot without a limit, and the bell does not name it. A run that left its worker gives its
   slot back after 2 minutes. The limit is left for a run that no working worker reports.
@@ -5164,6 +5164,7 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
   3. Start the older versions, with one run worker.
 
 **A build has the name of its host** (artyomsv/code-spire#680). A run worker now cleans up only the builds of its own host. Before, one on another host could record a build as removed that was still there. You still need one host for all builds (above).
+- **Roll the orchestrator before the run workers.** A run worker can now give work back (`RunWorkHeldElsewhere`). An older orchestrator drops that message: a check then ends at its time limit, and a build stays in the line for ever. With one host nothing is given back.
 - **With Podman, set `SPIRE_RUN_HOST_ID` before this update,** also with one host. Podman gives no fixed id, and without a name the run worker refuses to start. A proxy in front of the Docker socket that refuses `/info` needs the setting too.
   deploy/README.md, "The name of the host", has the two other cases: cloned machines, and two clusters with one namespace name.
 - **V12 of the run worker only adds** one column (`work_run.held_on`). The first start gives the builds that are there the name of its host, when its build lane is on and no other host has a build.

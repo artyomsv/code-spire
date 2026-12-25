@@ -48,6 +48,19 @@ final class RunPlaces {
         }
     }
 
+    /** @return whether the place was another one */
+    static boolean correct(DataSource dataSource, String runId, String place) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE factory_run SET held_host = ? WHERE run_id = ? AND held_host IS DISTINCT FROM ?")) {
+            ps.setString(1, place);
+            ps.setString(2, runId);
+            ps.setString(3, place);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to correct where run " + runId + " is kept", e);
+        }
+    }
+
     static RunPublication publicationOf(ResultSet run) throws SQLException {
         String item = run.getString("work_item_id");
         if (item == null) {

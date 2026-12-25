@@ -51,8 +51,13 @@ abstract class TwoHostsCase extends HeldBuildCase {
     /** A worker of this host. It can read every build that a store has. */
     HostWorker hostOn(HeldBuildArm arm, String id) {
         HostWorker host = new HostWorker(HostWorker.tables(dataSource, mapper, encryption), arm, TestHosts.of(arm, id));
-        ((FakeStoredBuilds) host.worker.builds.stored).isConfirmed = true;
+        storeOf(host).isConfirmed = true;
+        storeOf(host).answer = StoreAnswer.THERE;
         return host;
+    }
+
+    static FakeStoredBuilds storeOf(HostWorker host) {
+        return (FakeStoredBuilds) host.worker.builds.stored;
     }
 
     void isInAStore(String runId) throws SQLException {

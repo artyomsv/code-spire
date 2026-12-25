@@ -21,10 +21,11 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunResult.RunFinished.class, name = "RunFinished"),
         @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
         @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved"),
-        @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable")
+        @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable"),
+        @JsonSubTypes.Type(value = RunWorkHeldElsewhere.class, name = "RunWorkHeldElsewhere")
 })
 public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
-        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable {
+        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable, RunWorkHeldElsewhere {
 
     String runId();
 

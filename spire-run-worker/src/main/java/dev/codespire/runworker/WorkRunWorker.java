@@ -32,6 +32,7 @@ public class WorkRunWorker {
     @Inject HeldBuildUsers users;
     @Inject WorkPublicationClaims publications;
     @Inject DeclinedPermits declined;
+    @Inject HeldElsewhere elsewhere;
     @Inject PublicationPlaces places;
     @Inject GuestRows guests;
     @Inject HeartbeatLiveness liveness;
@@ -149,7 +150,7 @@ public class WorkRunWorker {
         boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
-            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,held,unit);
+            isClaimed=!elsewhere.isLeftToItsHost(request) && !new StoredWork(this).isUnanswered(request) && claimed(request,held,unit);
         } finally {
             active.leave(request.runId());
             answers.keep(request.runId()); // Here too: after a failure nobody knows what its publisher did.

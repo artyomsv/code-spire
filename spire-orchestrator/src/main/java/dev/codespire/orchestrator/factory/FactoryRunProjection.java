@@ -1113,6 +1113,7 @@ public class FactoryRunProjection {
             // Neither an outcome nor a charge: the credential feedback keeps it on the pool member.
             case dev.codespire.contract.event.RunCredentialObserved observed -> { }
             case dev.codespire.contract.event.RunWorkStoreUnavailable delayed -> { }
+            case dev.codespire.contract.event.RunWorkHeldElsewhere givenBack -> { }
         }
         RunEgressRecords.record(dataSource, result);
         push(result.runId());
@@ -1266,6 +1267,26 @@ public class FactoryRunProjection {
                  WHERE run_id = ? AND status = ?
                 """, runId, FAILED, RunFailureCause.DISPATCH_FAILED.name(), detail, runId, QUEUED);
         push(runId);
+    }
+
+    /**
+     * A run worker gave the command back before it claimed anything, so the run never started. The same shape as a send that
+     * was refused, because the next claim of the same run id sends it again from there.
+     *
+     * @return false when the run does not wait for a worker any more: it runs, or it ended
+     */
+    public boolean givenBack(String runId, String detail) {
+        boolean isBack = update("""
+                UPDATE factory_run SET status = ?, failure_cause = ?, failure_detail = ?, ended_at = now()
+                 WHERE run_id = ? AND status IN (?, ?)
+                """, runId, FAILED, DISPATCH_FAILED, detail, runId, QUEUED, DISPATCH_UNCERTAIN) == 1;
+        if (isBack) push(runId);
+        return isBack;
+    }
+
+    /** A run worker said which hosts can read this finished build. Its own row is the truth. */
+    public void heldAt(String runId, String place) {
+        if (RunPlaces.correct(dataSource, runId, place)) push(runId);
     }
 
     /**

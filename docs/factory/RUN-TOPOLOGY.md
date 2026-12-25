@@ -466,6 +466,9 @@ pushed is only read, never made a second time.
 that can read its build. So does a next step or a retry (`WorkStarts` finds the build that it starts from; the claim asks again). A land fix, a review fix, a first build and a draft go to any host. A row with no free slot on its hosts
 waits, and the rows behind it go on (`NoRoomOnItsHost`). While another host takes builds too, such a command never goes by its key.
 
+A command can still reach a wrong host, after a rebalance for example. `HeldElsewhere` then answers `RunWorkHeldElsewhere` before the worker lists, claims or starts anything, and `WorkMisplaced` corrects the
+place of the build and puts the work back in the line. A Docker host takes the work of another one when the build store has the whole build, or when the disk was dropped and the store is all that is left.
+
 A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
 stronger.
 
