@@ -15,6 +15,9 @@ public class RunWorkerStatusConsumer {
 
     private static final Logger LOG = Logger.getLogger(RunWorkerStatusConsumer.class);
 
+    /** No topic has so many partitions; a higher number is a broken status. */
+    static final int HIGHEST_PARTITION = 99_999;
+
     @Inject
     RunWorkers workers;
 
@@ -32,7 +35,7 @@ public class RunWorkerStatusConsumer {
     /** A broken status is dropped: the first row closes the gate, and it would do so for a worker that never reports. */
     void keep(RunWorkerStatus status) {
         if (status == null || isBlank(status.workerId()) || isBlank(status.arm())
-                || status.buildSlots() == null || status.buildSlots() < 0 || status.sequence() < 1) {
+                || status.buildSlots() == null || status.buildSlots() < 0 || status.sequence() < 1 || namesABrokenPartition(status)) {
             return;
         }
         try {
@@ -40,6 +43,12 @@ public class RunWorkerStatusConsumer {
         } catch (RuntimeException unstored) {
             LOG.warnf(unstored, "the status of run worker %s was not stored; the next one follows", status.workerId());
         }
+    }
+
+    /** The messaging library reads -1 as "no partition given", so the command would go to any worker while this one is charged for it. */
+    private static boolean namesABrokenPartition(RunWorkerStatus status) {
+        return status.partitions() != null
+                && status.partitions().stream().anyMatch(partition -> partition < 0 || partition > HIGHEST_PARTITION);
     }
 
     private static boolean isBlank(String value) {

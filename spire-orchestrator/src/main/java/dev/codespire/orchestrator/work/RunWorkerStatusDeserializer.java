@@ -28,6 +28,7 @@ public class RunWorkerStatusDeserializer extends ObjectMapperDeserializer<RunWor
             JsonNode written = AS_WRITTEN.readTree(data);
             requireWholeNumber(written, "buildSlots");
             requireWholeNumber(written, "sequence");
+            requireWholeNumbers(written, "partitions");
             return super.deserialize(topic, data);
         } catch (IOException | RuntimeException undeserializable) {
             LOG.errorf(undeserializable, "dropping an undeserializable record on %s", topic);
@@ -35,8 +36,23 @@ public class RunWorkerStatusDeserializer extends ObjectMapperDeserializer<RunWor
         }
     }
 
+    /** A worker of an older version does not write the list. */
+    private static void requireWholeNumbers(JsonNode written, String field) {
+        JsonNode list = written.path(field);
+        if (list.isMissingNode() || list.isNull()) {
+            return;
+        }
+        if (!list.isArray()) {
+            throw new IllegalArgumentException("the field " + field + " must be a list, but it is " + list.getNodeType());
+        }
+        list.forEach(value -> requireWhole(value, field));
+    }
+
     private static void requireWholeNumber(JsonNode written, String field) {
-        JsonNode value = written.path(field);
+        requireWhole(written.path(field), field);
+    }
+
+    private static void requireWhole(JsonNode value, String field) {
         if (!value.isIntegralNumber()) {
             throw new IllegalArgumentException("the field " + field + " must be a whole number, but it is " + value.getNodeType());
         }
