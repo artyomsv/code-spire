@@ -309,6 +309,12 @@ smallrye:
 
 mp:
   messaging:
+    # For every producer below, in milliseconds. The library closes them one after the other when the worker stops, and with
+    # the broker away each one that still has something to send waits this long. Its default of 10 s made a stop longer
+    # than the 60 s before the kill (63 s, 2026-12-25). Nothing is lost by it: what must arrive was waited for before the close.
+    connector:
+      smallrye-kafka:
+        close-timeout: 2000
     incoming:
       # Control rides its OWN topic, and that is the point rather than tidiness. run-commands-in is
       # blocking and has few slots -- a run holds one for its whole duration -- so a cancel

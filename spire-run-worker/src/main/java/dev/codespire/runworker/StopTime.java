@@ -17,6 +17,9 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
  * {@code shutdown-timeout} interrupts them. The interrupt must come before the kill: it is what lets a build's thread
  * end while the database is still there, and it ends the wait of the whole stop.
  *
+ * <p>After these the library closes its Kafka clients ({@code close-timeout} in the configuration). That is not in the
+ * sum: every run is reported or interrupted by then, so a kill in that moment loses nothing more.
+ *
  * <p>With a drain set ({@link DrainTime}) a fourth part comes first. A restart by the liveness probe runs the drain's
  * script and the stop in the same time, and the worker needs a moment to answer that it does not drain.
  */
