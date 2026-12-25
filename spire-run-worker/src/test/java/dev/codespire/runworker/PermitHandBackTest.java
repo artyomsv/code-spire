@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.runtime.RunUnitSpec;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.util.List;
@@ -127,6 +128,69 @@ class PermitHandBackTest extends TwoWorkersPublicationCase {
 
         assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
         assertGivenBack();
+    }
+
+    /** The way to the build is made after the claim, and a build store can be slow. */
+    private void whileThePublisherIsPrepared(Runnable step) {
+        fixture.builds.successors = new HeldUnitSuccessors() {
+            @Override public RunUnitSpec publication(RunUnitSpec unit, RunCommand.ExecuteWorkRun original,
+                    RunCommand.PublishWorkRun request) {
+                step.run();
+                return unit;
+            }
+        };
+    }
+
+    private void assertStaysClaimed() {
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(declined.isDeclined(permit));
+        assertEquals(List.of(), reportedOf(held));
+    }
+
+    @Test
+    void aStopWhileThePublisherIsPreparedGivesThePermitBack() {
+        whileThePublisherIsPrepared(this::stops);
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertFalse(fixture.builds.registry.isExecuting(held.runId()));
+        assertGivenBack();
+    }
+
+    /** It may have started a publisher already, so this worker's word that there is none counts no more. */
+    @Test
+    void aPermitThatAnotherWorkerTookOverIsNotGivenBack() {
+        whileThePublisherIsPrepared(() -> {
+            change("UPDATE runworker.run_lease SET owner_id='TEST-other-worker' WHERE run_id=?", held.runId());
+            stops();
+        });
+
+        controlOf(fixture).onControl(permit);
+
+        assertStaysClaimed();
+    }
+
+    /** The arm was asked: there may be a publisher, and it may push. */
+    @Test
+    void aStopOnceTheArmWasAskedGivesNothingBack() {
+        fixture.runtime.duringPublication = this::stops;
+
+        controlOf(fixture).onControl(permit);
+
+        assertStaysClaimed();
+    }
+
+    @Test
+    void aStopThatMakesTheArmFailGivesNothingBack() {
+        fixture.runtime.duringPublication = () -> {
+            stops();
+            throw new IllegalStateException("TEST interrupted");
+        };
+
+        controlOf(fixture).onControl(permit);
+
+        assertStaysClaimed();
     }
 
     /** The end of the process: there is no time left, and the connection pool refuses an interrupted thread. */

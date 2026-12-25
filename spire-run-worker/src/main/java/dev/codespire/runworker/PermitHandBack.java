@@ -3,8 +3,9 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import java.time.Duration;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.jboss.logging.Logger;
 
@@ -36,7 +37,8 @@ final class PermitHandBack {
 
     private final WorkRunWorker worker;
 
-    private final AtomicInteger open = new AtomicInteger();
+    /** One for each permit that can still go back. A stop waits for them. */
+    private final Set<Object> open = ConcurrentHashMap.newKeySet();
 
     Pause pause = wait -> TimeUnit.NANOSECONDS.sleep(wait.toNanos());
 
@@ -44,18 +46,33 @@ final class PermitHandBack {
         this.worker = worker;
     }
 
+    /** @param permit any object that stands for this one delivery of a permit */
+    void begins(Object permit) {
+        open.add(permit);
+    }
+
+    /** Also when it ended before. A publication ends here just before it asks the arm for its publisher. */
+    void ends(Object permit) {
+        open.remove(permit);
+    }
+
+    boolean isOpen(Object permit) {
+        return open.contains(permit);
+    }
+
     /**
      * Declines the permit unless another worker claims it first. The control channel is not ordered, so no cancel waits
      * behind this.
      */
     void handBack(RunCommand.PublishWorkRun request) {
-        open.incrementAndGet();
+        Object permit = new Object();
+        begins(permit);
         try {
             if (!uninterrupted(() -> isDeclined(request))) {
                 return;
             }
         } finally {
-            open.decrementAndGet();
+            ends(permit);
         }
         LOG.infof("run %s: this worker is drained or stops; the orchestrator is asked for another permit", request.runId());
         if (!Thread.currentThread().isInterrupted()) {
@@ -91,8 +108,8 @@ final class PermitHandBack {
     }
 
     /**
-     * For the thread that claimed this permit a moment ago and has started no publisher. Never for a recovery: the publisher
-     * of an older claim may have pushed.
+     * For the thread that claimed this permit itself and has not asked the arm for a publisher. Never for a recovery: the
+     * publisher of an older claim may have pushed. The row refuses it when another worker took the publication over meanwhile.
      *
      * @return whether the worker stops and the build waits again
      */
@@ -100,18 +117,16 @@ final class PermitHandBack {
         if (!worker.registry.isStopping()) {
             return false;
         }
-        open.incrementAndGet();
-        try {
-            return uninterrupted(() -> {
-                boolean isBack = worker.declined.giveBackUnstarted(request);
-                if (isBack) {
-                    worker.leases.preserve(request.runId());
-                }
-                return isBack;
-            });
-        } finally {
-            open.decrementAndGet();
-        }
+        return uninterrupted(() -> {
+            String id = request.runId();
+            boolean isBack = worker.declined.giveBackOwn(request, worker.leases.ownerId());
+            if (isBack) {
+                worker.registry.forget(id);
+                worker.leases.preserve(id);
+                LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
+            }
+            return isBack;
+        });
     }
 
     private static boolean uninterrupted(BooleanSupplier step) {
@@ -127,7 +142,7 @@ final class PermitHandBack {
 
     /** With nothing else in hand a stop is over in a moment, and the database would be closed before the permit is declined. */
     void awaitAll(StopDeadline deadline) {
-        while (open.get() > 0 && deadline.timeLeft().isPositive()) {
+        while (!open.isEmpty() && deadline.timeLeft().isPositive()) {
             try {
                 TimeUnit.NANOSECONDS.sleep(Math.min(POLL.toNanos(), deadline.timeLeft().toNanos()));
             } catch (InterruptedException stopped) {

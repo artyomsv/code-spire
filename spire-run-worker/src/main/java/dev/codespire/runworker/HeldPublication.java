@@ -50,8 +50,7 @@ final class HeldPublication {
      *
      * @param mayStart false when it has no way to its build: it is only good to find a publisher that is there
      */
-    private record Publisher(RunUnitSpec unit, boolean mayStart) {
-    }
+    private record Publisher(RunUnitSpec unit, boolean mayStart) {}
 
     /** What an earlier call left of this permit's publication, on an arm that keeps no mark of its own. */
     private enum Earlier {
@@ -243,6 +242,7 @@ final class HeldPublication {
         WorkerStopped.check(isLeft); // The claim may have waited minutes for a check.
         HeldPublish publish = new HeldPublish(keyOf(held), held.permit().permit().deliveryAttemptId(), publisher.unit(),
                 outcome::accept, startOf(held, publisher, earlier));
+        worker.handBacks.ends(this); // From here on only the arm knows whether there is a publisher.
         Finalization end = WorkerStopped.after(isLeft, () -> publication.publishHeld(handle, publish));
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));

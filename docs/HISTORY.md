@@ -4807,7 +4807,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     to the next worker, would have lost it: a worker reads no permit from before its start.
 
   A third attack, on the finished code, found more:
-  - **A worker that stops without a drain claimed a permit and left it,** so no other worker could deliver and the item stopped. Now it gives the permit back, also when the stop comes during the claim.
+  - **A worker that stops without a drain claimed a permit and left it,** so no other worker could deliver and the item stopped. Now it gives the permit back, also when the stop comes during the claim or while the publisher is prepared.
   - **A drained worker was faster than its sibling.** A declined permit is refused to all workers, so each delivery could wait a minute. It waits four seconds first now (`PermitHandBack`), and a stop waits for it.
   - **More than 20 builds of living workers could still hide a dead one,** and a recovery in a stop went on to take over publications that it then left.
   - **One node drain could take every run worker.** The chart has a `PodDisruptionBudget` now.

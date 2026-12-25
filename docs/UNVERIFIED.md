@@ -53,7 +53,7 @@ commands there: no broker and no orchestrator. `ClusterSelfCheckIT` runs two sta
 - **A publication that is stuck delays the next one.** One recovery pass ends the publications of dead workers one after the other, and the next pass waits for it. Builds of dead workers are reported before that, but not those that die meanwhile.
 - **A drained or stopping worker and a living one get the same permit.** The living one has 4 seconds to claim it. When its claim takes longer, for a check that must end first or a slow build store, the permit goes back and the delivery begins about a minute later.
   The 4 seconds were chosen, not measured.
-- **A stop in the moment between a claimed permit and its publisher.** The worker looks for a stop after the claim, and gives the permit back then. When the stop comes later, while the publisher is prepared, the claim stays, and the item stops as after a worker that died.
+- **A stop while the runtime starts or runs a publisher.** Until the runtime is asked for the publisher, a stopping worker gives its permit back. After that a push may exist, so the claim stays, and the item stops as after a worker that died.
 - **A permit with no worker to answer it.** When the drained or stopping worker is killed before it gives the permit back, or no worker is up when the next permit is sent, the item stops with `publication_permit_expired`, as before.
 - **A worker that is frozen and not dead,** or cut off from the broker only.
 - **A takeover on Docker, and one of a build that is in a build store.**
