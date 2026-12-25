@@ -223,3 +223,17 @@ describe('harness refusal reasons (harness reviews 3b)', () => {
 it('human_takeover names no action', () => {
   expect(workReason('human_takeover')).not.toMatch(/resume/i);
 });
+
+describe('raise limits (artyomsv/code-spire#755)', () => {
+  it.each(['policy_cap_reached', 'review_fix_item_limit_reached', 'review_fix_conflict_limit_reached', 'land_item_limit_reached'])(
+    'names Raise limits for every limit reason: %s', reason => {
+      expect(workReason(reason)).toContain('Raise limits');
+      expect(workReason(reason)).not.toMatch(/recheck|after raising/i);
+    });
+
+  it.each(['work_item_changed', 'limit_raise_unavailable', 'limit_still_reached', 'limits_changed', 'limit_build_ended', 'no_eligible_label', 'ceiling_missing',
+    'review_fix_not_auto', 'review_fix_already_made', 'deliver_off', 'land_head_moved', 'retry_land_unavailable', 'retry_land_head_unavailable',
+    'authority_changed_during_read', 'artifacts_changed_during_read'])('has a text for every refusal of the raise: %s', reason => {
+    expect(workReason(reason)).not.toBe(reason);
+  });
+});

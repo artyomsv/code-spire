@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail } from '../../api';
+import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail, type WorkItemMilestone } from '../../api';
 import { formatEventTime } from '../../format';
 import SidePanel from '../SidePanel';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
 import WorkItemCost from './WorkItemCost';
+import RaiseLimits, { limitChanges } from './RaiseLimits';
 import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemRuns from './WorkItemRuns';
-import WorkItemSteps from './WorkItemSteps';
+import WorkItemSteps, { personName } from './WorkItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 import { nextAction, shownStatus } from './workJourney';
@@ -143,8 +144,21 @@ function Workflow({ item, tracker, notice, open, start, action, reread, invalida
       {takenOver(item) && <TakeoverNotice item={item} />}
       <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
         changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
+      {/* Not keyed by the revision: a live update must not close the panel under a note that is being written. */}
+      <RaiseLimits key={item.id} item={item} started={start}
+        changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
     </>} />
   </>;
+}
+
+/** What happened, in words. A raise of the limits names who, both numbers and, when they were adopted, where they came from. */
+function historyText(item: Detail, event: WorkItemMilestone): string {
+  const raise = event.raise;
+  if (event.type !== 'LIMITS_RAISED' || !raise) return `${event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: ${workReason(event.reason)}`;
+  const sources = [raise.profile && `profile ${raise.profile.name} v${raise.profile.version}`, raise.ceiling && `ceiling ${raise.ceiling.name} v${raise.ceiling.version}`]
+    .filter(Boolean).join(' and ');
+  const from = raise.adopted && sources ? `, with the limits of ${sources}` : '';
+  return `Limits raised by ${personName(item, event.operator)}: ${limitChanges(raise.from, raise.to) || 'no number changed'}${from}.${event.note ? ` ${event.note}` : ''}`;
 }
 
 function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
@@ -164,7 +178,7 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
       {item.control?.observedHead && <p className="factory-note mono">Observed head: {item.control.observedHead}</p>}
       <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
         <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
-        <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {workReason(event.reason)}</span>
+        <span>{historyText(item, event)}</span>
       </li>)}</ol>
     </details>
   </>;

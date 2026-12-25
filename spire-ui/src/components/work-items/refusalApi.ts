@@ -1,5 +1,6 @@
 import { apiFetch } from '../../auth';
 import { checkAnswer, type Gate } from './approvalsApi';
+import { protectedPathRefusal } from './workReasons';
 
 /** The answers to a protected-path refusal (artyomsv/code-spire#629). Each is bound to the refused attempt. */
 export type RefusalAction = 'retry' | 'deliver' | 'stop';
@@ -24,5 +25,5 @@ export async function resolveRefusal(action: RefusalAction, gate: Gate, idempote
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedVersion: gate.version, generation: gate.generation, attemptId: gate.refusal.attemptId, idempotencyKey, note }),
   });
-  return checkAnswer(response);
+  return checkAnswer(response, protectedPathRefusal);
 }

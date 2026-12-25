@@ -171,7 +171,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   land_merge_refused: 'GitHub refused the merge. Its message is shown with the item; fix the cause, then retry land or stop.',
   land_merge_method_not_allowed: 'This repository does not allow the saved merge method. Choose an allowed one in the land setup, then retry land or stop.',
   land_fix_attempts_exhausted: 'The checks still fail after every fix attempt the land setup allows. Look at them on GitHub, then retry land or stop.',
-  land_item_limit_reached: 'A fix would go over a limit of this item. Retry land after raising the limit, or stop.',
+  land_item_limit_reached: 'A fix would go over a limit of this item. An admin can use Raise limits to go on. Otherwise stop.',
   land_fix_review_blocked: 'The reviewer found blockers in the fix. Read the review, then retry land or stop.',
   land_checks_failed: 'A check failed on the pull request, so the factory builds a fix on the same pull request. Land waits for your approval again after it.',
   land_conflict: 'The pull request conflicts with its base branch, so the factory merges the base in and resolves the conflicts on the same pull request. Land waits for your approval again after it.',
@@ -200,7 +200,13 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   phase_completed: 'This phase completed.',
   phase_failed: 'This phase failed.',
   all_phases_completed: 'All workflow phases completed.',
-  policy_cap_reached: 'A current policy limit has been reached.',
+  policy_cap_reached: 'This item reached a limit of its policy. An admin can use Raise limits to go on.',
+  limit_raise_unavailable: 'This item is not stopped at a limit now, so there is nothing to raise. Read it again.',
+  limit_still_reached: 'The new numbers do not free this item, so nothing was recorded.',
+  limits_changed: 'The numbers changed after they were shown, so nothing was recorded. Check them again.',
+  limit_build_ended: 'The finished build of this item is no longer kept, so raising its limits cannot continue it. Readmit builds the work again.',
+  work_item_changed: 'The item changed in the meantime. Read it again.',
+  review_fix_not_auto: 'The current policy does not let the factory repair a review by itself.',
   approval_required: 'An operator decision is required before this phase can start.',
   gate_rejected: 'An operator rejected this phase.',
   intake_approval_unavailable: 'Intake needs approval, but this approval capability is not available yet.',
@@ -228,6 +234,11 @@ const DETAILS = new Map(Object.entries({
 /** What to tell the operator about a refusal: the rule when the backend named one, else the reason. */
 export function workRefusal(reason: string, detail: string | null): string {
   return (detail ? DETAILS.get(detail) : undefined) ?? workReason(reason);
+}
+
+/** Why an open protected-path decision refuses Retry or Deliver. Raise limits is not offered there, also not after Stop, so it is not named. */
+export function protectedPathRefusal(reason: string, detail: string | null): string {
+  return reason === 'policy_cap_reached' ? 'A limit of this item is used up.' : workRefusal(reason, detail);
 }
 
 /**

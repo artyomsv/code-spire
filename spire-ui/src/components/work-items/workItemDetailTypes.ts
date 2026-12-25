@@ -1,4 +1,5 @@
 import type { WorkItemSummary } from './workItemTypes';
+import type { LimitNumbers, LimitRef } from './raiseLimitsApi';
 import type { Preparation, WorkBuild, WorkControl, WorkExecution } from './workPreparationApi';
 
 export interface WorkItemDetail extends WorkItemSummary {
@@ -11,6 +12,12 @@ export interface WorkItemDetail extends WorkItemSummary {
   pullRequest?: WorkExecution['pullRequest'];
   /** The factory takes the next step by itself, so no person is asked for anything. The server decides; absent from an older one. */
   preparing?: boolean;
+  /**
+   * Set while the item is stopped at a limit that an admin can raise. `limit` is null when the limits allow it to go on
+   * again; `buildKeptUntil` is when its finished build is given up at the latest; the read of the raise says
+   * whether it was ended already. Absent from an older server.
+   */
+  limitStop?: { limit: string | null; buildKeptUntil: string | null } | null;
   /** Null when the item does not wait for a build slot; absent from an older server. */
   queue?: import('./factoryQueueApi').QueuePlace | null;
   progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
@@ -46,6 +53,13 @@ export interface WorkItemMilestone {
   sequence: number; type: string; reason: string; occurredAt: string; phase?: string; workflowStatus?: string;
   attemptId?: string | null; gateId?: string | null; gateState?: string | null; resolver?: string | null; generation?: number;
   gateArtifact?: string | null; gateChannel?: string | null; operator?: string | null; note?: string | null;
+  /** What a raise of the limits changed; only on LIMITS_RAISED. */
+  raise?: WorkItemRaise | null;
+}
+
+/** `extraRuns` is the total of all builds granted to the item. The profile and the ceiling are the ones that applied then. */
+export interface WorkItemRaise {
+  from: LimitNumbers; to: LimitNumbers; adopted: boolean; extraRuns: number; profile: LimitRef | null; ceiling: LimitRef | null;
 }
 
 /** A signed-in operator: the stable OIDC subject and the names they last signed in with. */
