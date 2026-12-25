@@ -8,6 +8,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkerStatus;
 import dev.codespire.orchestrator.factory.RunTarget;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -68,6 +69,7 @@ class FactoryPlacementIT extends FactoryQueueFixture {
         String run = heldCommands.getFirst().runId();
         assertEquals(B, targets.get(run));
         assertEquals("TEST-b", dispatchedTo(run));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_partition=1", run));
     }
 
     @Test
@@ -113,7 +115,7 @@ class FactoryPlacementIT extends FactoryQueueFixture {
     }
 
     @Test
-    void beforeAnyWorkerHasAPartitionTheKeyDecides() throws Exception {
+    void beforeAnyWorkerHasAPartitionNoWorkerIsNamed() throws Exception {
         theRestIsElsewhere();
         statuses.keep(new RunWorkerStatus("TEST-a", "DOCKER", 1, 1, Instant.EPOCH, List.of(), List.of(), false));
         buildsWait(1);
@@ -121,8 +123,81 @@ class FactoryPlacementIT extends FactoryQueueFixture {
         queue.pass();
 
         String run = heldCommands.getFirst().runId();
-        assertEquals(RunTarget.BY_KEY, targets.get(run));
+        RunTarget sentTo = targets.get(run);
+        assertNull(sentTo.workerId());
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_partition=?", run, sentTo.partition()));
         assertNull(dispatchedTo(run));
+    }
+
+    /** The topic was made again with one partition, and the worker did not say anything since then. */
+    @Test
+    void aPartitionThatTheTopicLostIsNotUsed() throws Exception {
+        theRestIsElsewhere();
+        says(new RunTarget("TEST-a", 7));
+        QuarkusMock.installMockForType(TestTopics.of(1), WorkTopic.class);
+        buildsWait(1);
+
+        queue.pass();
+
+        String run = heldCommands.getFirst().runId();
+        assertEquals(new RunTarget(null, 0), targets.get(run));
+        assertNull(dispatchedTo(run));
+    }
+
+    /** Nothing was sent when the question ends without an answer, so the build is sent, once and by its key. */
+    @Test
+    void withNoAnswerOfTheBrokerTheBuildGoesByItsKeyOnce() throws Exception {
+        theRestIsElsewhere();
+        says(A);
+        QuarkusMock.installMockForType(TestTopics.of(KnownPartitions.UNKNOWN), WorkTopic.class);
+        buildsWait(1);
+
+        queue.pass();
+        queue.pass();
+
+        assertEquals(1, heldCommands.size());
+        String run = heldCommands.getFirst().runId();
+        assertEquals(RunTarget.BY_KEY, targets.get(run));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to IS NULL AND dispatched_partition IS NULL", run));
+    }
+
+    /** B got the partition of A after the first build was sent to it. The next build goes to A, which has nothing. */
+    @Test
+    void aBuildOnItsWayFollowsItsPartition() throws Exception {
+        theRestIsElsewhere();
+        says(A);
+        buildsWait(2);
+        queue.pass();
+        assertEquals(A, targets.get(heldCommands.getFirst().runId()));
+        says(new RunTarget("TEST-a", 2));
+        says(new RunTarget("TEST-b", 0));
+
+        queue.pass();
+
+        assertEquals(new RunTarget("TEST-a", 2), targets.get(heldCommands.getLast().runId()));
+        assertEquals(2, heldCommands.size());
+    }
+
+    /** A check that left its worker a day ago and is still open must not look like one that no worker took yet. */
+    @Test
+    void theRecordOfACheckStaysWhileTheCheckIsOpen() throws Exception {
+        theRestIsElsewhere();
+        says(A);
+        buildsWait(1);
+        queue.pass();
+        checkpoint(heldCommands.getFirst());
+        queue.pass();
+        UUID check = verifies.getFirst().attemptId();
+        says(A, check.toString());
+        says(A);
+        executeWith("UPDATE run_worker_hold SET seen_at=now()-interval '25 hours' WHERE worker_id='TEST-a'");
+
+        says(A);
+        assertEquals(1, count("SELECT count(*) FROM run_worker_hold WHERE worker_id='TEST-a' AND hold_id=?", check.toString()));
+
+        executeWith("UPDATE work_verify_effect SET state='refused' WHERE attempt_id=?", check);
+        says(A);
+        assertEquals(0, count("SELECT count(*) FROM run_worker_hold WHERE worker_id='TEST-a' AND hold_id=?", check.toString()));
     }
 
     /** One slot in all: the worker says that the build left it, and the result is still on its way. */
@@ -144,7 +219,7 @@ class FactoryPlacementIT extends FactoryQueueFixture {
         assertEquals(1, heldCommands.size());
         UUID check = verifies.getFirst().attemptId();
         assertEquals(A, targets.get(check.toString()));
-        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND dispatched_to='TEST-a'", check));
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND dispatched_to='TEST-a' AND dispatched_partition=0", check));
     }
 
     @Test

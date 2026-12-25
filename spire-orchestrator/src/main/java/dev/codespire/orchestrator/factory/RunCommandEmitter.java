@@ -47,10 +47,11 @@ public class RunCommandEmitter {
     Emitter<RunCommand> reviews;
 
     /**
-     * The build lane. The producer is not asked first whether it knows the partition: a send to one above the number it knows
-     * makes it ask the broker again.
+     * The build lane. A partition above the number that the producer knows makes it ask the broker again. One that the topic does not
+     * have would end as a send that nobody can tell the end of, so the broker was asked before the partition was chosen
+     * ({@code WorkTopic}).
      *
-     * @param target the worker that has room, or {@link RunTarget#BY_KEY}
+     * @param target the partition, or {@link RunTarget#BY_KEY}
      */
     public void dispatch(RunCommand command, RunTarget target) {
         KafkaSends.sendAndAwait(commands, new KafkaSends.Address(command.runId(), target.partition()), command,

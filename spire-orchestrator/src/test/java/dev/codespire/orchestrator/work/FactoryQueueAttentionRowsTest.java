@@ -35,6 +35,8 @@ class FactoryQueueAttentionRowsTest {
 
     private static final String WORKER = "TEST-bell-worker";
 
+    private static final String NEWER = "TEST-bell-newer";
+
     @Inject javax.sql.DataSource dataSource;
     @Inject FactoryRunProjection runs;
     @Inject FactoryQueueAttentionRows attention;
@@ -45,6 +47,7 @@ class FactoryQueueAttentionRowsTest {
     @AfterEach
     void clean() throws SQLException {
         execute("DELETE FROM run_worker WHERE worker_id=?", WORKER);
+        execute("DELETE FROM run_worker WHERE worker_id=?", NEWER);
         for (String run : made) {
             execute("DELETE FROM factory_run WHERE run_id=?", run);
         }
@@ -106,6 +109,22 @@ class FactoryQueueAttentionRowsTest {
         execute("UPDATE run_worker SET is_stopped=false WHERE worker_id=?", WORKER);
         execute("UPDATE run_worker_hold SET is_held=false WHERE hold_id=?", run);
         assertTrue(isInTheBell(run), "it left the list");
+    }
+
+    /** The worker was killed, and its last status still counts for 90 s. The slot was given back already, so the row must say so. */
+    @Test
+    void aRunOfAWorkerWhosePartitionsMovedHasARow() throws SQLException {
+        String run = overdue("TEST-moved");
+        execute("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions)"
+                + " VALUES (?,'DOCKER',1,1,now()-interval '50 seconds','{0}')", WORKER);
+        execute("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES ('" + WORKER + "',?,true,now())", run);
+        assertFalse(isInTheBell(run));
+
+        execute("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions) VALUES (?,'DOCKER',1,1,now(),'{0}')", NEWER);
+        assertTrue(isInTheBell(run));
+
+        attention.dismiss(run);
+        assertFalse(isInTheBell(run), "the row that is shown can be dismissed");
     }
 
     private boolean isInTheBell(String run) throws SQLException {

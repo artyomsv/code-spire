@@ -19,7 +19,11 @@ CREATE TABLE run_worker_hold (
 );
 CREATE INDEX run_worker_hold_id ON run_worker_hold (hold_id);
 
--- The worker that the command was sent to. Null: it went by its key, to any worker. No foreign key, because a worker is
--- forgotten after a day.
+-- The partition of cs.run-commands that the command was sent to. The slots count the command for the worker that reads this
+-- partition now, which is not the chosen one any more after a rebalance. Null: it went by its key.
+ALTER TABLE factory_run ADD COLUMN dispatched_partition INTEGER;
+ALTER TABLE work_verify_effect ADD COLUMN dispatched_partition INTEGER;
+-- The worker that was chosen, for a person who looks: nothing counts by it. Null: none was. No foreign key, because a
+-- worker is forgotten after a day.
 ALTER TABLE factory_run ADD COLUMN dispatched_to TEXT;
 ALTER TABLE work_verify_effect ADD COLUMN dispatched_to TEXT;

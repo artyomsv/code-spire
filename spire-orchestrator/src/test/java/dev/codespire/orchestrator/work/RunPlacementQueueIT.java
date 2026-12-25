@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunTarget;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -63,6 +66,7 @@ class RunPlacementQueueIT extends FactoryQueueFixture {
         RunPlacement patient = new RunPlacement();
         patient.dataSource = dataSource;
         patient.slots = factorySlots;
+        patient.topic = TestTopics.of(PARTITIONS);
         patient.tries = 1000;
         try (Connection other = dataSource.getConnection(); ExecutorService person = Executors.newSingleThreadExecutor()) {
             other.setAutoCommit(false);
@@ -83,7 +87,8 @@ class RunPlacementQueueIT extends FactoryQueueFixture {
 
     private static void chooseOn(Connection other, String run) throws SQLException {
         try (PreparedStatement lock = other.prepareStatement(LOCK);
-             PreparedStatement chosen = other.prepareStatement("UPDATE factory_run SET dispatched_to='TEST-a' WHERE run_id=?")) {
+             PreparedStatement chosen = other.prepareStatement(
+                     "UPDATE factory_run SET dispatched_to='TEST-a',dispatched_partition=0 WHERE run_id=?")) {
             lock.execute();
             chosen.setString(1, run);
             chosen.executeUpdate();
@@ -107,7 +112,39 @@ class RunPlacementQueueIT extends FactoryQueueFixture {
         assertEquals(1, sentTo("TEST-a", run));
     }
 
+    /** The broker may take its time, and every claim waits for this lock. */
+    @Test
+    void theBrokerIsAskedBeforeTheLockIsTaken() throws Exception {
+        String run = queuedRun();
+        List<Boolean> wasFree = new ArrayList<>();
+        QuarkusMock.installMockForType(TestTopics.asked(() -> wasFree.add(isTheQueueFree()), new KnownPartitions(PARTITIONS)), WorkTopic.class);
+
+        placement.place(run);
+
+        assertEquals(List.of(true), wasFree);
+    }
+
+    /** With no worker named: nobody knows who reads the partition that the key falls on. */
+    @Test
+    void withNoAnswerOfTheBrokerNoWorkerIsStored() throws Exception {
+        String run = queuedRun();
+        QuarkusMock.installMockForType(TestTopics.of(KnownPartitions.UNKNOWN), WorkTopic.class);
+
+        assertEquals(RunTarget.BY_KEY, placement.place(run));
+
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to IS NULL AND dispatched_partition IS NULL", run));
+    }
+
+    private boolean isTheQueueFree() {
+        try {
+            return count("SELECT CASE WHEN pg_try_advisory_xact_lock(hashtextextended('factory-queue', 0)) THEN 1 ELSE 0 END") == 1;
+        } catch (SQLException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
     private long sentTo(String worker, String run) throws SQLException {
-        return count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to=?", run, worker);
+        return count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to=? AND dispatched_partition=?", run, worker,
+                "TEST-a".equals(worker) ? 0 : 1);
     }
 }

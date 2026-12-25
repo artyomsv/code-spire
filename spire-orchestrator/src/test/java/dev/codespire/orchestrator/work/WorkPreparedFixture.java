@@ -46,6 +46,8 @@ abstract class WorkPreparedFixture extends WorkFixture {
     String specification="TEST-existing tracker specification: implement the named prepared task.";
     String plan;
     static final String BASE="a".repeat(40);
+    /** What the chart asks for. The topic of the test broker has as many as the broker gives by itself. */
+    static final int PARTITIONS=12;
 
     @BeforeEach void prepareFixture() throws Exception {
         dispatcher=EffectDrain.ofBuilds(queueRows,builds);verifier=EffectDrain.ofChecks(queueRows,checks);
@@ -59,6 +61,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
             }
             @Override public void control(RunCommand command){onControl(command);}
         },RunCommandEmitter.class);
+        QuarkusMock.installMockForType(TestTopics.of(PARTITIONS),WorkTopic.class);
         QuarkusMock.installMockForType(new WorkRunTransport() {
             @Override public boolean available(){return publicationSupported && super.available();}
             @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkRun command, RunTarget target) {

@@ -39,6 +39,9 @@ public class FactoryQueue {
     @Inject
     FactoryQueueNotices notices;
 
+    @Inject
+    WorkTopic topic;
+
     @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void pass() {
         try {
@@ -82,7 +85,7 @@ public class FactoryQueue {
 
     /** One row that fails must not hold back the ones behind it. */
     private boolean isSent(FactoryOrder.Pending row, FactoryOrder order) {
-        FactoryTurn turn = new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now));
+        FactoryTurn turn = new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now), topic.partitions());
         try {
             return switch (row.kind()) {
                 case CHECK -> checks.dispatch(turn);

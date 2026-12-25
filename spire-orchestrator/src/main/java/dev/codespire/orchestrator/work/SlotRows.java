@@ -30,18 +30,21 @@ final class SlotRows {
      * when {@code ready_processed} is not written yet. The late result of a stopped item completes no attempt, and only
      * {@code ready_processed} ends that one. A run that no work item asked for has no effect row and never waits here.
      */
-    private static final String HANDED_OVER = "SELECT r.run_id, r.repository_id, r.dispatched_to, false, true"
+    private static final String HANDED_OVER = "SELECT r.run_id, r.repository_id, r.dispatched_partition, false, true"
             + " FROM factory_run r JOIN work_run_effect b ON b.run_id = r.run_id"
             + " JOIN work_phase_attempt a ON a.id = b.attempt_id"
             + " WHERE r.status = 'awaiting_delivery' AND NOT b.ready_processed AND a.state = 'started'"
             + " AND now() < r.work_ready_at + make_interval(secs => ?)";
 
-    private static final String OPEN = "SELECT r.run_id AS id, r.repository_id, r.dispatched_to,"
+    /** The checks that a worker may still have. */
+    static final String OPEN_CHECK = "e.state IN ('sent','uncertain')";
+
+    private static final String OPEN = "SELECT r.run_id AS id, r.repository_id, r.dispatched_partition,"
             + " COALESCE(now() >= " + FactorySlots.SLOT_ENDS_AT + ", true) AS is_past_limit, false AS is_handover"
             + " FROM factory_run r WHERE " + FactorySlots.OPEN_RUN
             + " UNION ALL " + HANDED_OVER
-            + " UNION ALL SELECT e.attempt_id::text, w.repository_id, e.dispatched_to, false, false"
-            + " FROM work_verify_effect e JOIN work_item w ON w.id = e.work_item_id WHERE e.state IN ('sent','uncertain')";
+            + " UNION ALL SELECT e.attempt_id::text, w.repository_id, e.dispatched_partition, false, false"
+            + " FROM work_verify_effect e JOIN work_item w ON w.id = e.work_item_id WHERE " + OPEN_CHECK;
 
     private SlotRows() {
     }
@@ -79,7 +82,7 @@ final class SlotRows {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     open.add(new SlotCount.Holder(rs.getString("id"), rs.getObject("repository_id", UUID.class),
-                            rs.getString("dispatched_to"), rs.getBoolean("is_past_limit"), rs.getBoolean("is_handover")));
+                            rs.getObject("dispatched_partition", Integer.class), rs.getBoolean("is_past_limit"), rs.getBoolean("is_handover")));
                 }
             }
         }

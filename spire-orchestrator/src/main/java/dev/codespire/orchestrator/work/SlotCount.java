@@ -6,7 +6,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Whose slot a command takes. What a worker says of itself is stronger than the row of the command: a worker lists an id
@@ -17,7 +19,7 @@ import java.util.UUID;
  * <li>Still in the last list of a worker that stopped or went silent, or whose partitions the broker gave to others: the
  *     total's, until the row closes or the hold limit passes. Its containers may still be there. This is so, too, when another worker listed the id later and it left that
  *     list: a worker lists a command before its claim, so also one that comes twice and is refused.
- * <li>On its way to a worker that can take it: that worker's.
+ * <li>On its way: that of the worker that reads its partition now. After a rebalance this is not the one it was sent to.
  * <li>Gone from the list of its worker: the total's for {@link FactorySlots#HANDOVER_LIMIT}, because its result travels on
  *     another topic and its check comes after it. Then nobody's.
  * <li>A build whose item did not go on yet, and everything else: the total's.
@@ -47,23 +49,36 @@ final class SlotCount {
         private boolean isAtWork(Instant now) {
             return !isStopped && seenAt.isAfter(now.minus(FactorySlots.WORKER_SILENCE));
         }
+
+        private Worker within(KnownPartitions known) {
+            return partitions == null ? this
+                    : new Worker(id, slots, seenAt, isStopped, partitions.stream().filter(known::has).toList(), listings);
+        }
     }
 
     /** Every worker that is not forgotten. None of them: no worker ever reported, and there is no gate. */
     record Workers(List<Worker> all) {
+
+        /** Without the partitions that the topic does not have any more. All of them when the broker did not say. */
+        Workers within(KnownPartitions known) {
+            return known.isKnown() ? new Workers(all.stream().map(worker -> worker.within(known)).toList()) : this;
+        }
     }
 
     /**
      * A command that is open in the database.
      *
-     * @param id           the run, or the attempt of a check
-     * @param repository   null for a run that names none
-     * @param dispatchedTo the worker it was sent to, or null when it went by its key
-     * @param isPastLimit  whether it had no news for the hold limit
-     * @param isHandover   whether it is a finished build whose item did not go on yet
+     * @param id          the run, or the attempt of a check
+     * @param repository  null for a run that names none
+     * @param partition   the partition it was sent to, or null when it went by its key
+     * @param isPastLimit whether it had no news for the hold limit
+     * @param isHandover  whether it is a finished build whose item did not go on yet
      */
-    record Holder(String id, UUID repository, String dispatchedTo, boolean isPastLimit, boolean isHandover) {
+    record Holder(String id, UUID repository, Integer partition, boolean isPastLimit, boolean isHandover) {
     }
+
+    /** Whose slot an open command takes. */
+    private enum Place { IN_A_LIST, ON_ITS_WAY, IN_THE_TOTAL, NOWHERE }
 
     /** What a listing says of an open command, the strongest first. */
     private enum Claim { AT_WORK, ORPHAN, LEFT, NEVER_LISTED }
@@ -75,6 +90,9 @@ final class SlotCount {
 
     /** The partitions of each worker that gives slots. */
     private final Map<String, List<Integer>> giving;
+
+    /** Who reads a partition now. */
+    private final Map<Integer, String> owners = new HashMap<>();
 
     /** The strongest listing of each id ({@link Claim}), and the newest of two equal ones. */
     private final Map<String, Listing> strongest = new HashMap<>();
@@ -91,6 +109,7 @@ final class SlotCount {
         this.now = now;
         workers.all().stream().filter(worker -> worker.isAtWork(now)).forEach(worker -> atWork.put(worker.id(), worker));
         this.giving = partitionsOfTheGivers(atWork.values());
+        giving.forEach((id, partitions) -> partitions.forEach(partition -> owners.put(partition, id)));
         for (Worker worker : workers.all()) {
             for (Listing listing : worker.listings()) {
                 keep(listing, claimOf(worker, listing));
@@ -102,6 +121,16 @@ final class SlotCount {
         SlotCount count = new SlotCount(workers, now);
         open.forEach(count::add);
         return count.usage(!workers.all().isEmpty());
+    }
+
+    /**
+     * The runs whose slot was given back although they are still open after the limit. The bell names these and no others, so
+     * it cannot say of a run that counts that it does not.
+     */
+    static Set<String> pastTheLimit(Workers workers, List<Holder> open, Instant now) {
+        SlotCount count = new SlotCount(workers, now);
+        return open.stream().filter(holder -> holder.isPastLimit() && count.placeOf(holder) == Place.NOWHERE).map(Holder::id)
+                .collect(Collectors.toSet());
     }
 
     private Claim claimOf(Worker worker, Listing listing) {
@@ -129,33 +158,35 @@ final class SlotCount {
     }
 
     private void add(Holder holder) {
-        Claim claim = claims.getOrDefault(holder.id(), Claim.NEVER_LISTED);
-        if (claim == Claim.AT_WORK) {
-            // Its worker's list has it already.
-            countFor(holder);
-        } else if (holder.isHandover()) {
-            addUnplaced(holder);
-        } else if (claim == Claim.LEFT) {
-            if (now.isBefore(strongest.get(holder.id()).seenAt().plus(FactorySlots.HANDOVER_LIMIT))) {
-                addUnplaced(holder);
-            }
-        } else if (!holder.isPastLimit()) {
-            if (claim == Claim.NEVER_LISTED && holder.dispatchedTo() != null && !giving.getOrDefault(holder.dispatchedTo(), List.of()).isEmpty()) {
-                sent.merge(holder.dispatchedTo(), 1, Integer::sum);
-                countFor(holder);
-            } else {
-                addUnplaced(holder);
-            }
+        Place place = placeOf(holder);
+        if (place == Place.NOWHERE) {
+            return;
+        }
+        byRepository.merge(holder.repository(), 1, Integer::sum);
+        if (place == Place.IN_THE_TOTAL) {
+            unplaced++;
+        } else if (place == Place.ON_ITS_WAY) {
+            sent.merge(owners.get(holder.partition()), 1, Integer::sum);
         }
     }
 
-    private void addUnplaced(Holder holder) {
-        unplaced++;
-        countFor(holder);
-    }
-
-    private void countFor(Holder holder) {
-        byRepository.merge(holder.repository(), 1, Integer::sum);
+    private Place placeOf(Holder holder) {
+        Claim claim = claims.getOrDefault(holder.id(), Claim.NEVER_LISTED);
+        if (claim == Claim.AT_WORK) {
+            return Place.IN_A_LIST;
+        }
+        if (holder.isHandover()) {
+            return Place.IN_THE_TOTAL;
+        }
+        if (claim == Claim.LEFT) {
+            Instant left = strongest.get(holder.id()).seenAt();
+            return now.isBefore(left.plus(FactorySlots.HANDOVER_LIMIT)) ? Place.IN_THE_TOTAL : Place.NOWHERE;
+        }
+        if (holder.isPastLimit()) {
+            return Place.NOWHERE;
+        }
+        return claim == Claim.NEVER_LISTED && holder.partition() != null && owners.containsKey(holder.partition())
+                ? Place.ON_ITS_WAY : Place.IN_THE_TOTAL;
     }
 
     /**

@@ -1,0 +1,74 @@
+package dev.codespire.orchestrator.work;
+
+import static dev.codespire.orchestrator.work.SlotCountTest.RUN;
+import static dev.codespire.orchestrator.work.SlotCountTest.load;
+import static dev.codespire.orchestrator.work.SlotCountTest.open;
+import static dev.codespire.orchestrator.work.SlotCountTest.worker;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import dev.codespire.orchestrator.factory.RunTarget;
+import dev.codespire.orchestrator.work.SlotCount.Holder;
+import dev.codespire.orchestrator.work.SlotCount.Worker;
+import dev.codespire.orchestrator.work.SlotCount.Workers;
+import java.util.List;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+
+/** The topic was made again with fewer partitions, and a worker's last status still names the old ones. */
+class KnownPartitionsTest {
+
+    private static final KnownPartitions THREE = new KnownPartitions(3);
+
+    private static FactorySlots.Usage count(KnownPartitions known, List<Worker> workers, Holder... open) {
+        return SlotCount.of(new Workers(workers).within(known), List.of(open), SlotCountTest.NOW);
+    }
+
+    @Test
+    void aPartitionThatIsGoneIsNotChosen() {
+        FactorySlots.Usage usage = count(THREE, List.of(worker("TEST-a", 1, List.of(2, 3, 7))));
+
+        for (int run = 0; run < 50; run++) {
+            assertEquals(new RunTarget("TEST-a", 2), THREE.target(usage, "TEST-" + run));
+        }
+    }
+
+    @Test
+    void aWorkerWithNoPartitionLeftGivesNoSlots() {
+        FactorySlots.Usage usage = count(THREE, List.of(worker("TEST-stale", 4, List.of(7)), worker("TEST-b", 1, List.of(0))));
+
+        assertEquals(1, usage.capacity());
+        assertEquals(new RunTarget("TEST-b", 0), THREE.target(usage, RUN));
+    }
+
+    /** Named also then: the producer picks from the key with its own, older number of partitions. */
+    @Test
+    void withNoWorkerToChooseTheCommandGoesToAPartitionThatIsThere() {
+        FactorySlots.Usage usage = count(THREE, List.of(worker("TEST-stale", 4, List.of(7))));
+
+        List<RunTarget> targets = IntStream.range(0, 50).mapToObj(run -> THREE.target(usage, "TEST-" + run)).toList();
+
+        targets.forEach(target -> assertNull(target.workerId()));
+        assertEquals(List.of(0, 1, 2), targets.stream().map(RunTarget::partition).distinct().sorted().toList());
+    }
+
+    @Test
+    void withNoAnswerTheKeyDecidesAndNoWorkerIsNamed() {
+        List<Worker> workers = List.of(worker("TEST-a", 1, List.of(7)));
+
+        FactorySlots.Usage usage = count(KnownPartitions.UNKNOWN, workers);
+
+        assertEquals(1, usage.capacity());
+        assertEquals(RunTarget.BY_KEY, KnownPartitions.UNKNOWN.target(usage, RUN));
+    }
+
+    /** B got the partition after the command for A was sent to it. */
+    @Test
+    void aCommandOnItsWayCountsForTheWorkerThatReadsItsPartitionNow() {
+        FactorySlots.Usage usage = count(THREE, List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))), open(RUN, 1));
+
+        assertEquals(0, load(usage, "TEST-a").sent());
+        assertEquals(1, load(usage, "TEST-b").sent());
+        assertEquals("TEST-a", THREE.target(usage, "TEST-next").workerId());
+    }
+}

@@ -16,6 +16,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -144,7 +145,22 @@ public class FactorySlots {
     }
 
     public Usage usage(Connection c) throws SQLException {
-        return SlotCount.of(SlotRows.workers(c), SlotRows.open(c, holdLimit), SlotRows.now(c));
+        return usage(c, KnownPartitions.UNKNOWN);
+    }
+
+    /** The slots for a command that is given a place: a worker whose partitions the topic does not have any more gives none. */
+    private Usage usage(Connection c, KnownPartitions known) throws SQLException {
+        return SlotCount.of(SlotRows.workers(c).within(known), SlotRows.open(c, holdLimit), SlotRows.now(c));
+    }
+
+    /** The open runs that take no slot because of {@link #holdLimit}, by the same rule as {@link #usage(Connection)}. */
+    Set<String> pastTheLimit(Connection c) throws SQLException {
+        return SlotCount.pastTheLimit(SlotRows.workers(c), SlotRows.open(c, holdLimit), SlotRows.now(c));
+    }
+
+    /** Where a run goes that does not wait for a slot ({@link RunPlacement}). */
+    RunTarget leastLoaded(Connection c, String runId, KnownPartitions known) throws SQLException {
+        return known.target(usage(c, known), runId);
     }
 
     /**
@@ -155,7 +171,7 @@ public class FactorySlots {
      */
     private Optional<Usage> withFree(Connection c, FactoryTurn turn) throws SQLException {
         // Counted before the lock too: with no gate no claim may miss its turn because another one holds the lock.
-        Usage before = usage(c);
+        Usage before = usage(c, turn.partitions());
         if (!before.isGated()) {
             return Optional.of(before);
         }
@@ -163,7 +179,7 @@ public class FactorySlots {
             return Optional.empty();
         }
         // The counts before the rows: a check whose row is made in between is then in the rows, or its build still in the counts.
-        FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c), FactoryQueueRows.pending(c));
+        FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c, turn.partitions()), FactoryQueueRows.pending(c));
         return now.usage().free() > 0 && turn.isStillFirst().test(now) ? Optional.of(now.usage()) : Optional.empty();
     }
 
@@ -185,6 +201,6 @@ public class FactorySlots {
      * @return where the command goes. The claim writes it down, or the next claim would choose the same worker again
      */
     RunTarget requireFree(Connection c, FactoryTurn turn) throws SQLException {
-        return withFree(c, turn).orElseThrow(NoFreeSlot::new).target(turn.attemptId().toString());
+        return turn.partitions().target(withFree(c, turn).orElseThrow(NoFreeSlot::new), turn.attemptId().toString());
     }
 }

@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.event.RunWorkerStatus;
+import dev.codespire.orchestrator.factory.FactoryRunProjection;
+import dev.codespire.orchestrator.factory.FactoryRunProjection.QueuedRun;
 import dev.codespire.orchestrator.work.SlotCount.Listing;
 import dev.codespire.orchestrator.work.SlotCount.Worker;
 import io.quarkus.test.junit.QuarkusTest;
@@ -13,6 +15,7 @@ import jakarta.inject.Inject;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
@@ -31,6 +34,7 @@ class RunWorkersTest {
 
     @Inject DataSource dataSource;
     @Inject RunWorkerStatusConsumer statuses;
+    @Inject FactoryRunProjection runs;
 
     @BeforeEach
     @AfterEach
@@ -187,5 +191,38 @@ class RunWorkersTest {
         statuses.keep(new RunWorkerStatus(WORKER, "DOCKER", 2, 3, Instant.EPOCH));
 
         assertEquals(Map.of("TEST-held", true), listed());
+    }
+
+    /** Without its record it would look like a run that no worker took yet, and take a slot again. */
+    @Test
+    void whatLeftIsRememberedWhileItsRunIsOpen() throws SQLException {
+        String run = "run::github:TEST-WS/TEST-REPO:TEST-remembered:1";
+        assertTrue(runs.queued(new QueuedRun(run, "codex", "TEST-MODEL", "main", "a".repeat(40), "TEST-branch", "TEST-bot", null), null, null));
+        try {
+            says(1, List.of(run));
+            says(2, List.of());
+            execute("UPDATE run_worker_hold SET seen_at=now()-interval '25 hours'");
+            execute("UPDATE run_worker SET seen_at=now()-interval '25 hours'");
+
+            RunWorkerStatus another = new RunWorkerStatus("TEST-two", "DOCKER", 2, 1, Instant.EPOCH, List.of(), List.of(), false);
+            statuses.keep(another);
+            assertEquals(1, rows("run_worker_hold"), "the row, and with it the worker that it belongs to");
+            assertEquals(2, rows("run_worker"));
+
+            execute("UPDATE factory_run SET status='succeeded',ended_at=now() WHERE run_id='" + run + "'");
+            statuses.keep(new RunWorkerStatus("TEST-two", "DOCKER", 2, 2, Instant.EPOCH, List.of(), List.of(), false));
+            assertEquals(0, rows("run_worker_hold"));
+            assertEquals(1, rows("run_worker"));
+        } finally {
+            execute("DELETE FROM factory_run WHERE run_id='" + run + "'");
+        }
+    }
+
+    private long rows(String table) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM " + table);
+             ResultSet rs = ps.executeQuery()) {
+            assertTrue(rs.next());
+            return rs.getLong(1);
+        }
     }
 }

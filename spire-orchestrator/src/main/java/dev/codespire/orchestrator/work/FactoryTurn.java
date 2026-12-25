@@ -10,6 +10,7 @@ import java.util.function.Predicate;
  * @param attemptId    the key of the row
  * @param isStillFirst whether the row still goes first in the queue as it is now. The claim asks it with what it read
  *                     under the lock
+ * @param partitions   how many partitions the topic has. Asked before the claim, because the broker may take its time
  */
-record FactoryTurn(UUID attemptId, Predicate<FactoryQueueView.Found> isStillFirst) {
+record FactoryTurn(UUID attemptId, Predicate<FactoryQueueView.Found> isStillFirst, KnownPartitions partitions) {
 }

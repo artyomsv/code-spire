@@ -50,12 +50,12 @@ class SlotCountTest {
         return new Listing(id, false, ago(secondsAgo));
     }
 
-    static Holder open(String id, String dispatchedTo) {
-        return new Holder(id, REPOSITORY, dispatchedTo, false, false);
+    static Holder open(String id, Integer partition) {
+        return new Holder(id, REPOSITORY, partition, false, false);
     }
 
-    static Holder pastTheLimit(String id, String dispatchedTo) {
-        return new Holder(id, REPOSITORY, dispatchedTo, true, false);
+    static Holder pastTheLimit(String id, Integer partition) {
+        return new Holder(id, REPOSITORY, partition, true, false);
     }
 
     static Holder handover(String id) {
@@ -97,7 +97,7 @@ class SlotCountTest {
     @Test
     void theRunsOfADrainingWorkerLeaveTheNewOneFree() {
         FactorySlots.Usage usage = count(List.of(worker("TEST-old", 0, List.of(), holds(RUN)), worker("TEST-new", 1, List.of(0))),
-                open(RUN, "TEST-old"));
+                open(RUN, 0));
 
         assertEquals(1, usage.free());
         assertEquals(0, usage.inUse(), "its slot is not one of the slots on the screen");
@@ -109,36 +109,36 @@ class SlotCountTest {
     void theRunsOfAStoppedWorkerKeepTheirSlotUntilTheirRowsClose() {
         List<Worker> workers = List.of(stopped("TEST-old", holds(RUN)), worker("TEST-new", 1, List.of(0)));
 
-        assertEquals(0, count(workers, open(RUN, "TEST-old")).free());
+        assertEquals(0, count(workers, open(RUN, 0)).free());
         assertEquals(1, count(workers).free(), "the row closed");
-        assertEquals(1, count(workers, pastTheLimit(RUN, "TEST-old")).free());
+        assertEquals(1, count(workers, pastTheLimit(RUN, 0)).free());
     }
 
     @Test
     void theRunsOfASilentWorkerKeepTheirSlotToo() {
         List<Worker> workers = List.of(silent(worker("TEST-old", 1, List.of(0), holds(RUN))), worker("TEST-new", 1, List.of(0)));
 
-        FactorySlots.Usage usage = count(workers, open(RUN, "TEST-old"));
+        FactorySlots.Usage usage = count(workers, open(RUN, 0));
         assertEquals(1, usage.unplaced());
         assertEquals(0, usage.free());
         assertEquals(1, usage.capacity());
-        assertEquals(1, count(workers, pastTheLimit(RUN, "TEST-old")).free());
+        assertEquals(1, count(workers, pastTheLimit(RUN, 0)).free());
     }
 
     @Test
     void aRunThatALivingWorkerListsHasNoLimit() {
-        assertEquals(0, count(List.of(worker("TEST-a", 1, List.of(0), holds(RUN))), pastTheLimit(RUN, "TEST-a")).free());
+        assertEquals(0, count(List.of(worker("TEST-a", 1, List.of(0), holds(RUN))), pastTheLimit(RUN, 0)).free());
     }
 
     /** Else a new build takes the slot of the check that this result makes. */
     @Test
     void aRunThatLeftItsWorkerWaitsForItsResultForTwoMinutes() {
-        FactorySlots.Usage before = count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 119))), open(RUN, "TEST-a"));
+        FactorySlots.Usage before = count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 119))), open(RUN, 0));
         assertEquals(1, before.unplaced());
         assertEquals(0, before.free());
         assertEquals(Map.of(REPOSITORY, 1), before.byRepository());
 
-        FactorySlots.Usage after = count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 120))), open(RUN, "TEST-a"));
+        FactorySlots.Usage after = count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 120))), open(RUN, 0));
         assertEquals(0, after.unplaced());
         assertEquals(0, load(after, "TEST-a").sent());
         assertEquals(1, after.free());
@@ -148,7 +148,7 @@ class SlotCountTest {
     /** It ended after more than the hold limit, and its check still has to come. */
     @Test
     void aLongRunWaitsForItsResultToo() {
-        assertEquals(0, count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 1))), pastTheLimit(RUN, "TEST-a")).free());
+        assertEquals(0, count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 1))), pastTheLimit(RUN, 0)).free());
     }
 
     @Test
@@ -165,7 +165,7 @@ class SlotCountTest {
     void ofTwoWorkersThatListedACheckTheLivingOneCounts() {
         Worker dead = silent(worker("TEST-dead", 1, List.of(), holds(RUN)));
 
-        FactorySlots.Usage taken = count(List.of(dead, worker("TEST-a", 2, List.of(0), holds(RUN))), open(RUN, "TEST-dead"));
+        FactorySlots.Usage taken = count(List.of(dead, worker("TEST-a", 2, List.of(0), holds(RUN))), open(RUN, 0));
         assertEquals(0, taken.unplaced());
         assertEquals(1, taken.free());
     }
@@ -177,11 +177,11 @@ class SlotCountTest {
         Worker refused = worker("TEST-a", 1, List.of(0), left(RUN, 200));
 
         for (List<Worker> workers : List.of(List.of(dead, refused), List.of(refused, dead))) {
-            FactorySlots.Usage usage = count(workers, open(RUN, "TEST-dead"));
+            FactorySlots.Usage usage = count(workers, open(RUN, 0));
             assertEquals(1, usage.unplaced());
             assertEquals(0, usage.free());
             assertEquals(1, count(workers).free(), "the row closed");
-            assertEquals(1, count(workers, pastTheLimit(RUN, "TEST-dead")).free());
+            assertEquals(1, count(workers, pastTheLimit(RUN, 0)).free());
         }
     }
 

@@ -99,11 +99,12 @@ public class WorkVerifyDispatcher {
     /** @return when nobody waits for the check any more, as it is stored: {@link WorkVerifyDeadline} and the run worker both use it */
     private static Instant markClaimed(Connection c, RunCommand.VerifyWork command, RunTarget target) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now(),"
-                + "sent_limit_seconds=?,expires_at=now()+make_interval(secs => ?),dispatched_to=? WHERE attempt_id=? RETURNING expires_at")) {
+                + "sent_limit_seconds=?,expires_at=now()+make_interval(secs => ?),dispatched_to=?,dispatched_partition=? WHERE attempt_id=? RETURNING expires_at")) {
             ps.setLong(1, command.timeoutSeconds());
             ps.setDouble(2, VerifyWait.of(command.timeoutSeconds()).toSeconds());
             ps.setString(3, target.workerId());
-            ps.setObject(4, command.attemptId());
+            ps.setObject(4, target.partition(), java.sql.Types.INTEGER);
+            ps.setObject(5, command.attemptId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) throw new IllegalStateException("The check " + command.attemptId() + " has no row");
                 return rs.getTimestamp(1).toInstant();

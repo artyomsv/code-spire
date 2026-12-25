@@ -65,7 +65,7 @@ class FactoryQueueManualRunIT extends FactoryQueueFixture {
         given().contentType("application/json").body(request()).when().post("/api/runs").then().statusCode(201);
 
         assertEquals(List.of(new RunTarget("TEST-b", 1)), targets);
-        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE repository_id=? AND dispatched_to='TEST-b'", repository));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE repository_id=? AND dispatched_to='TEST-b' AND dispatched_partition=1", repository));
     }
 
     private String request() {

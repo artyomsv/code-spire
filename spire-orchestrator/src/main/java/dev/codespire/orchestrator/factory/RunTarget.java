@@ -1,10 +1,11 @@
 package dev.codespire.orchestrator.factory;
 
 /**
- * Where a command of the build lane goes: to a partition of {@code cs.run-commands} that one run worker reads.
+ * Where a command of the build lane goes: to one partition of {@code cs.run-commands}.
  *
- * @param workerId  the worker the command is meant for, or null when it goes by its key to any worker
- * @param partition one of the partitions that this worker reads, or null with the same meaning
+ * @param workerId  the worker the command is meant for, or null when none was chosen and any worker may take it
+ * @param partition one that the topic has: a partition that this worker reads, or any when no worker was chosen. Null when
+ *                  the broker did not say what it has: the producer then picks one from the key, and no worker is chosen
  */
 public record RunTarget(String workerId, Integer partition) {
 

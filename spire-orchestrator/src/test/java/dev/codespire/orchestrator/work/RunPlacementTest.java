@@ -16,6 +16,7 @@ class RunPlacementTest {
     void aFaultOfTheDatabaseSendsTheRunByItsKeyAndDoesNotStopIt() {
         for (Exception fault : List.of(new SQLException("TEST-fault"), new IllegalStateException("TEST-fault"))) {
             RunPlacement placement = new RunPlacement();
+            placement.topic = TestTopics.of(1);
             placement.dataSource = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(),
                     new Class<?>[] {DataSource.class}, (proxy, method, given) -> {
                         throw fault;

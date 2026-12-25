@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Duration;
 import java.util.concurrent.locks.LockSupport;
 import javax.sql.DataSource;
@@ -32,27 +33,31 @@ public class RunPlacement {
     @Inject
     FactorySlots slots;
 
+    @Inject
+    WorkTopic topic;
+
     /** How often the lock is tried. A test tries longer. */
     int tries = 5;
 
     /**
      * The choice is stored before this returns, so nobody waits for the broker under the lock. Never throws: a run whose
-     * worker cannot be chosen goes by its key, as before.
+     * worker cannot be chosen goes by its key, as before. The broker is asked first, while no transaction is open.
      */
     public RunTarget place(String runId) {
+        KnownPartitions known = topic.partitions();
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            return chooseAndCommit(c, runId);
+            return chooseAndCommit(c, runId, known);
         } catch (SQLException | RuntimeException failure) {
             LOG.warnf(failure, "no run worker could be chosen for run %s; it goes to any of them", runId);
             return RunTarget.BY_KEY;
         }
     }
 
-    private RunTarget chooseAndCommit(Connection c, String runId) throws SQLException {
+    private RunTarget chooseAndCommit(Connection c, String runId, KnownPartitions known) throws SQLException {
         try {
             tryTheQueue(c);
-            RunTarget target = slots.usage(c).target(runId);
+            RunTarget target = slots.leastLoaded(c, runId, known);
             write(c, runId, target);
             c.commit();
             return target;
@@ -74,9 +79,10 @@ public class RunPlacement {
     }
 
     private static void write(Connection c, String runId, RunTarget target) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET dispatched_to = ? WHERE run_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET dispatched_to = ?, dispatched_partition = ? WHERE run_id = ?")) {
             ps.setString(1, target.workerId());
-            ps.setString(2, runId);
+            ps.setObject(2, target.partition(), Types.INTEGER);
+            ps.setString(3, runId);
             ps.executeUpdate();
         }
     }

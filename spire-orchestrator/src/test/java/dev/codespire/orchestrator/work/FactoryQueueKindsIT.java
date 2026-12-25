@@ -93,7 +93,7 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         assertTrue(drafts.dispatch(EffectDrain.turn(store.load(id).progress().attemptId())));
 
         assertEquals(new RunTarget("TEST-run-worker", 4), targets.get(draftRuns.getLast().runId()));
-        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to='TEST-run-worker'",
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to='TEST-run-worker' AND dispatched_partition=4",
                 draftRuns.getLast().runId()));
     }
 

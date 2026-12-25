@@ -112,10 +112,10 @@ public class WorkPrepareDispatcher {
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist the draft dispatch", failure); }
     }
 
-    /** In the claim's transaction: the next claim counts the run against this worker. */
+    /** In the claim's transaction: the next claim counts the run for the worker that reads this partition. */
     private static void sentTo(Connection c, String runId, RunTarget target) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET dispatched_to=? WHERE run_id=?")) {
-            ps.setString(1, target.workerId()); ps.setString(2, runId);
+        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET dispatched_to=?,dispatched_partition=? WHERE run_id=?")) {
+            ps.setString(1, target.workerId()); ps.setObject(2, target.partition(), java.sql.Types.INTEGER); ps.setString(3, runId);
             ps.executeUpdate();
         }
     }

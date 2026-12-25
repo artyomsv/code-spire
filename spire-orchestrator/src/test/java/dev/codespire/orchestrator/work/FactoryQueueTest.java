@@ -87,6 +87,7 @@ class FactoryQueueTest {
 
     private void pass() {
         FactoryQueue queue = new FactoryQueue();
+        queue.topic = TestTopics.of(KnownPartitions.UNKNOWN);
         // Each fake overrides every method that a pass reaches; the real ones open a database.
         queue.rows = new FactoryQueueRows() {
             @Override void rearmNeverRan() {

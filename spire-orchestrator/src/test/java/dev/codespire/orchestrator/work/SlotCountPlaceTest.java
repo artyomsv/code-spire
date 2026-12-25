@@ -16,7 +16,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.work.SlotCount.Holder;
 import dev.codespire.orchestrator.work.SlotCount.Worker;
+import dev.codespire.orchestrator.work.SlotCount.Workers;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** Which commands count as on their way to a worker, and which ones count against the total only. */
@@ -25,7 +27,7 @@ class SlotCountPlaceTest {
     /** Nobody names a partition then, so only its 0 slots keep it out. */
     @Test
     void aDrainingWorkerThatIsAloneIsNoWorkerThatTakesWork() {
-        FactorySlots.Usage usage = count(List.of(worker("TEST-old", 0, List.of(), holds(RUN))), open(RUN, "TEST-old"));
+        FactorySlots.Usage usage = count(List.of(worker("TEST-old", 0, List.of(), holds(RUN))), open(RUN, 0));
 
         assertEquals(List.of(), usage.workers());
         assertEquals(0, usage.inUse(), "its slot is not one of the slots on the screen");
@@ -44,14 +46,14 @@ class SlotCountPlaceTest {
     }
 
     @Test
-    void aRunOnItsWayCountsAgainstTheWorkerItWasSentTo() {
-        FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))), open(RUN, "TEST-a"));
+    void aRunOnItsWayCountsAgainstTheWorkerThatReadsItsPartition() {
+        FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))), open(RUN, 0));
 
         assertEquals(1, load(usage, "TEST-a").sent());
         assertEquals(0, usage.unplaced());
         assertEquals("TEST-b", usage.target(RUN).workerId());
         assertEquals(2, count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))),
-                pastTheLimit(RUN, "TEST-a")).free());
+                pastTheLimit(RUN, 0)).free());
     }
 
     @Test
@@ -60,9 +62,7 @@ class SlotCountPlaceTest {
                 worker("TEST-lost-them", 1, List.of()));
 
         assertEquals(1, count(workers, open(RUN, null)).unplaced(), "sent by key");
-        assertEquals(1, count(workers, open(RUN, "TEST-gone")).unplaced());
-        assertEquals(1, count(workers, open(RUN, "TEST-drains")).unplaced());
-        assertEquals(1, count(workers, open(RUN, "TEST-lost-them")).unplaced());
+        assertEquals(1, count(workers, open(RUN, 9)).unplaced(), "nobody reads its partition now");
         assertEquals(0, count(workers, open(RUN, null)).free());
         assertEquals(1, count(workers, pastTheLimit(RUN, null)).free());
     }
@@ -71,7 +71,7 @@ class SlotCountPlaceTest {
     @Test
     void aFinishedBuildThatNoWorkerListedIsNotOnItsWay() {
         FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))),
-                new Holder(RUN, REPOSITORY, "TEST-a", false, true));
+                new Holder(RUN, REPOSITORY, 0, false, true));
 
         assertEquals(1, usage.unplaced());
         assertEquals(0, load(usage, "TEST-a").sent());
@@ -89,7 +89,7 @@ class SlotCountPlaceTest {
         Worker killed = new Worker("TEST-killed", 1, SlotCountTest.NOW.minusSeconds(50), false, List.of(0), List.of(holds(RUN)));
         List<Worker> workers = List.of(killed, worker("TEST-new", 1, List.of(0)));
 
-        FactorySlots.Usage usage = count(workers, open(RUN, "TEST-killed"));
+        FactorySlots.Usage usage = count(workers, open(RUN, 0));
 
         assertEquals(1, usage.unplaced());
         assertEquals(0, usage.free());
@@ -101,17 +101,29 @@ class SlotCountPlaceTest {
     void theRunOfAWorkerThatSaysItReadsNoPartitionStaysItsOwn() {
         List<Worker> workers = List.of(worker("TEST-lost-them", 1, List.of(), holds(RUN)), worker("TEST-new", 1, List.of(0)));
 
-        FactorySlots.Usage usage = count(workers, open(RUN, "TEST-lost-them"));
+        FactorySlots.Usage usage = count(workers, open(RUN, 9));
 
         assertEquals(0, usage.unplaced());
         assertEquals(1, usage.free());
+    }
+
+    /** One decision for the slot and for the bell: what is named has no slot, and what has one is not named. */
+    @Test
+    void onlyTheRunsWhoseSlotWasGivenBackAreNamed() {
+        Worker killed = new Worker("TEST-killed", 1, SlotCountTest.NOW.minusSeconds(50), false, List.of(0), List.of(holds("TEST-killed-run")));
+        Worker takesOver = worker("TEST-new", 1, List.of(0), holds("TEST-works"), left("TEST-just-left", 119), left("TEST-left", 120));
+        List<Holder> open = List.of(pastTheLimit("TEST-killed-run", 0), pastTheLimit("TEST-works", 0), pastTheLimit("TEST-just-left", 0),
+                pastTheLimit("TEST-left", 0), pastTheLimit("TEST-never-listed", 0), open("TEST-in-time", 0), handover("TEST-handover"));
+
+        assertEquals(Set.of("TEST-killed-run", "TEST-left", "TEST-never-listed"),
+                SlotCount.pastTheLimit(new Workers(List.of(killed, takesOver)), open, SlotCountTest.NOW));
     }
 
     /** The broker gave the partition to a worker that took the command and died. The worker it was sent to never had it. */
     @Test
     void aRunThatADeadWorkerTookIsNotOnItsWayToTheOneItWasSentTo() {
         FactorySlots.Usage usage = count(List.of(stopped("TEST-dead", holds(RUN)), worker("TEST-a", 1, List.of(0)),
-                worker("TEST-b", 1, List.of(1))), open(RUN, "TEST-a"));
+                worker("TEST-b", 1, List.of(1))), open(RUN, 0));
 
         assertEquals(1, usage.unplaced());
         assertEquals(0, load(usage, "TEST-a").sent());

@@ -21,6 +21,10 @@ public class RunWorkers {
     /** A worker's id is new at each start, so the old ones are removed. */
     static final Duration FORGET_AFTER = Duration.ofHours(24);
 
+    /** Whether the command that a list named is still open. */
+    private static final String IS_OPEN = "(EXISTS (SELECT 1 FROM factory_run r WHERE r.run_id = h.hold_id AND " + FactorySlots.OPEN_RUN
+            + ") OR EXISTS (SELECT 1 FROM work_verify_effect e WHERE e.attempt_id::text = h.hold_id AND " + SlotRows.OPEN_CHECK + "))";
+
     @Inject
     DataSource dataSource;
 
@@ -91,10 +95,16 @@ public class RunWorkers {
         }
     }
 
-    /** With a worker goes its list. A row that is still held stays with its worker: it may show a lost run. */
+    /**
+     * With a worker goes its list. A row that is still held stays with its worker: it may show a lost run. A row that left stays,
+     * and its worker with it, for as long as its command is open: without it the command would look like one that no
+     * worker took yet, and take a slot again.
+     */
     private static void forget(Connection c) throws SQLException {
-        for (String old : List.of("DELETE FROM run_worker WHERE seen_at < now() - make_interval(secs => ?)",
-                "DELETE FROM run_worker_hold WHERE NOT is_held AND seen_at < now() - make_interval(secs => ?)")) {
+        for (String old : List.of(
+                "DELETE FROM run_worker_hold h WHERE NOT h.is_held AND h.seen_at < now() - make_interval(secs => ?) AND NOT " + IS_OPEN,
+                "DELETE FROM run_worker w WHERE w.seen_at < now() - make_interval(secs => ?)"
+                        + " AND NOT EXISTS (SELECT 1 FROM run_worker_hold h WHERE h.worker_id = w.worker_id AND " + IS_OPEN + ")")) {
             try (PreparedStatement ps = c.prepareStatement(old)) {
                 ps.setLong(1, FORGET_AFTER.toSeconds());
                 ps.executeUpdate();
