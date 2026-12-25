@@ -71,8 +71,8 @@ class UnstartedPublicationTest extends HeldBuildCase {
                 return Optional.of(longAfterThePermit());
             }
 
-            @Override public void preserve(String runId) {
-                leases.preserve(runId); // The lease is of the worker that claimed the permit, and that is this one.
+            @Override public boolean preserve(String runId) {
+                return leases.preserve(runId); // The lease is of the worker that claimed the permit, and that is this one.
             }
         };
 

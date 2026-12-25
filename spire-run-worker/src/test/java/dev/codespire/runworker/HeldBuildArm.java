@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
+import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
@@ -36,6 +37,10 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     volatile Consumer<UUID> duringRemoval = attempt -> { };
     /** Runs while the publisher of a permit works. */
     volatile Runnable duringPublication = () -> { };
+    /** Runs in the arm before it asks whether a publisher may start: what it does until then can take long. */
+    volatile Runnable beforeTheMark = () -> { };
+    /** Whether an earlier call started the publisher, so that it is only read. */
+    volatile boolean isPublisherHere;
     /** The last line of the publisher, which is told whether a new one may start. */
     volatile Function<Boolean, String> publisher = mayStart -> HeldBuildFixture.PUSHED;
     /** Runs when a permit is taken back. An arm that cannot do it has none. */
@@ -96,16 +101,31 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
         return isPublisherGone;
     }
 
-    /** Marks as an arm does that keeps no mark of its own: only a publisher that it starts. */
+    /** Asks as both real arms do: for the mark right before a publisher that it starts, and never for one that is here. */
     @Override public Finalization publishHeld(RunHandle run, HeldPublish publish) {
-        BooleanSupplier allowed = publish.start().allowed();
-        if (!isUnitKept) {
-            mayBeMade.add(publish.start().mayBeMade().getAsBoolean());
-            if (allowed.getAsBoolean()) {
-                marks.add(publish.start().marked().getAsBoolean());
-            }
+        if (isPublisherHere) {
+            publish.start().found().run();
+        } else if (!isStarted(publish.start())) {
+            return Finalization.faulted("TEST no publisher was started");
         }
-        return publishHeld(run, publish.binding(), publish.permitId(), publish.publication(), publish.lines(), allowed);
+        return publishHeld(run, publish.binding(), publish.permitId(), publish.publication(), publish.lines(),
+                publish.start().allowed());
+    }
+
+    /** @return false when the caller refused the mark. A publisher that is not allowed says so itself */
+    private boolean isStarted(HeldStart start) {
+        if (!isUnitKept) {
+            mayBeMade.add(start.mayBeMade().getAsBoolean());
+        }
+        beforeTheMark.run();
+        if (!start.allowed().getAsBoolean()) {
+            return true;
+        }
+        boolean isMarked = start.marked().getAsBoolean();
+        if (!isUnitKept) {
+            marks.add(isMarked);
+        }
+        return isMarked;
     }
 
     @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {

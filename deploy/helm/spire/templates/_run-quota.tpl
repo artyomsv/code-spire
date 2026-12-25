@@ -150,8 +150,9 @@ the new ones. A new one is ready first, so for a moment both can fill their slot
 After a whole deploy every old one may still drain. The four pods of one new worker's self-check are counted then too: they
 run while the others are full. A deploy starts one new worker at a time.
 
-Several run workers without a drain: the units are counted for one run worker more, and the self-check too. The Deployment
-starts a new one beside all the old ones (maxSurge 1, maxUnavailable 0), and it takes work before the first old one stops.
+Several run workers without a drain: the same. An old one that stops leaves the pods of its runs, which go only when
+another worker finds them about ten minutes later. The deploy does not wait for that: it can have replaced every old one
+by then, and all the new ones take work.
 
 One run worker without a drain: neither is counted, although the same happens there for a moment. Such a quota was always
 accepted, and helm upgrade --reuse-values must go on with it. deploy/README.md, "Several builds at a time", says when to
@@ -182,14 +183,13 @@ lane off there are no build slots.
 {{- end -}}
 {{- $drains := gt (include "spire.runWorker.drainSeconds" . | atoi) 0 -}}
 {{- $replicas := include "spire.runWorker.replicas" . | atoi -}}
+{{- $isTwice := or $drains (gt $replicas 1) -}}
 {{- $workers := $replicas -}}
-{{- if $drains -}}
+{{- if $isTwice -}}
 {{- $workers = mul 2 $replicas -}}
-{{- else if gt $replicas 1 -}}
-{{- $workers = add 1 $replicas -}}
 {{- end -}}
 {{- $none := dict "pods" 0 "requests" (dict "cpuMillis" 0 "memoryMi" 0) "limits" (dict "cpuMillis" 0 "memoryMi" 0) -}}
-{{- $selfCheck := ternary $sizes.selfCheck $none (or $drains (gt $replicas 1)) -}}
+{{- $selfCheck := ternary $sizes.selfCheck $none $isTwice -}}
 {{- $units := mul $workers (add $reviews $builds) -}}
 {{- $buildUnits := mul $workers $builds -}}
 {{- $needs := list (dict "key" "pods" "kind" "count" "need" (add (mul 3 $units) 1 $selfCheck.pods)) -}}
@@ -223,7 +223,7 @@ lane off there are no build slots.
 {{- end -}}
 {{- if $small -}}
 {{- $each := ternary (printf ", for each of the %d run workers (runWorker.replicas)" $replicas) "" (gt $replicas 1) -}}
-{{- $twice := ternary ", and for the new one that a deploy starts beside them" "" (gt $replicas 1) -}}
+{{- $twice := ternary ", with every slot counted twice, because a run worker that a deploy stops leaves its pods for some minutes" "" (gt $replicas 1) -}}
 {{- if $drains -}}
 {{- $twice = ", with every slot counted twice, because the old run worker finishes its runs beside the new one (runWorker.drainSeconds; 0 switches that off)" -}}
 {{- end -}}

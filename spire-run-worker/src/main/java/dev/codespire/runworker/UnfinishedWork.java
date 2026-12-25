@@ -105,7 +105,7 @@ final class UnfinishedWork {
     }
 
     /**
-     * As long as the arm was not asked for a publisher the lease goes back at once, whatever ended this: it is fresh, and would
+     * As long as no publisher may push the lease goes back at once, whatever ended this: it is fresh, and would
      * keep every living worker away until it is stale. A stop can come at any moment, and waits for that: with nothing else in
      * hand it would be over first, and the database closed.
      */

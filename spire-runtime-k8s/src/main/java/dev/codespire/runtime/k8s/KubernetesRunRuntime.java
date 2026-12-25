@@ -3,6 +3,7 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.ImageDescription;
 import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
@@ -32,13 +33,10 @@ import java.util.function.Consumer;
 
 /**
  * The Kubernetes arm of {@link PublicationRuntime}: a unit as two pods under default-deny network policy, and a third that
- * publishes the work of a unit that pushes, once its agent has ended
- * (docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md). Every object is created in the one
- * configured namespace and owned by the unit's anchor ConfigMap ({@link UnitAnchor}).
- *
- * <p>It holds builds too ({@link HeldUnits}): a held build's late pod is a gate, the unit is then parked, and a permit
- * makes the pod that pushes (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md). A parked build
- * is checked by a verify attempt of two pods and a claim of its own ({@link VerifyUnits}).
+ * publishes the work of a unit that pushes, once its agent has ended. Every object is in the one configured namespace and owned
+ * by the unit's anchor ({@link UnitAnchor}). docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md
+ * <p>It holds builds too ({@link HeldUnits}): a held build's late pod is a gate, the unit is then parked, and a permit makes the
+ * pod that pushes (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md). {@link VerifyUnits} checks a parked one.
  */
 public final class KubernetesRunRuntime implements PublicationRuntime {
     private final KubernetesClient client;
@@ -104,7 +102,6 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     private RunHandle created(RunUnitSpec spec, PublicationKey hold) {
-        String runId = spec.runId();
         UnitRefusals.require(spec);
         // Once more, before any object: the run worker asked earlier, and the claim can go in between.
         CheckpointClaim.of(spec).map(Mount::run).ifPresent(held::requireCheckpoint);
@@ -112,7 +109,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         if (UnitRefusals.writesToTheClaim(spec)) {
             publishing.hold(new UnitContext(spec, config, anchor));
         }
-        return new RunHandle(runId, UnitNames.anchor(runId));
+        return new RunHandle(spec.runId(), UnitNames.anchor(spec.runId()));
     }
 
     /** Follows a log from its start until it ends, the unit is cancelled or destroyed, or the thread is interrupted. */
@@ -210,7 +207,12 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     @Override
     public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec publication,
                                     Consumer<String> lines, BooleanSupplier mayStart) {
-        return held.publish(new HeldUnits.Request(handle, binding, permitId, publication), lines, mayStart);
+        return publishHeld(handle, new HeldPublish(binding, permitId, publication, lines, mayStart));
+    }
+
+    @Override
+    public Finalization publishHeld(RunHandle handle, HeldPublish publish) {
+        return held.publish(handle, publish);
     }
 
     @Override
@@ -239,8 +241,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     @Override
-    public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec,
-                                BooleanSupplier mayContinue) {
+    public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
         if (!handle.runId().equals(spec.runId())) {
             throw new IllegalArgumentException(VerifyUnits.WRONG_RUN);
         }

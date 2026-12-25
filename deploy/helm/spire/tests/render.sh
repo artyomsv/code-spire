@@ -1155,9 +1155,6 @@ check_run_spread() {   # check_run_spread <deployment text>
 # The smallest quota for two run workers with the default slots: 12 units of 3 pods, a sign-in and one self-check.
 TWO_WORKERS_QUOTA=(pods=41 requests.cpu=5900m requests.memory=17408Mi limits.cpu=57500m limits.memory=64256Mi
     persistentvolumeclaims=8 requests.storage=16384Mi)
-# The same without a drain: 9 units, for the two and for the new one of a deploy.
-TWO_WORKERS_NO_DRAIN_QUOTA=(pods=32 requests.cpu=4550m requests.memory=13280Mi limits.cpu=44000m limits.memory=48704Mi
-    persistentvolumeclaims=6 requests.storage=12288Mi)
 
 check_run_replicas_quota() {
     local pair key smallest less two=(--set runWorker.replicas=2)
@@ -1173,24 +1170,24 @@ check_run_replicas_quota() {
     done
     quota pods=40
     too_small "a quota too small for two run workers" 'for each of the 2 run workers (runWorker.replicas)' "${QUOTA_ARGS[@]}" "${two[@]}"
+    # With no drain too: a run worker that a deploy stops leaves its pods, and the deploy does not wait until they are gone.
     check_run_replicas_no_drain "${two[@]}" --set runWorker.drainSeconds=0
 }
 
-# With no drain a deploy still starts a new run worker beside all the old ones, and it takes work before the first of them stops.
 check_run_replicas_no_drain() {   # check_run_replicas_no_drain <helm args...>
     local pair key smallest less
-    quota "${TWO_WORKERS_NO_DRAIN_QUOTA[@]}"
+    quota "${TWO_WORKERS_QUOTA[@]}"
     fits "the smallest quota for two run workers without a drain" "${QUOTA_ARGS[@]}" "$@"
-    for pair in "${TWO_WORKERS_NO_DRAIN_QUOTA[@]}"; do
+    for pair in "${TWO_WORKERS_QUOTA[@]}"; do
         key="${pair%%=*}"
         smallest="${pair#*=}"
         less="$(($(amount "$key" "$smallest") - 1))$(printf '%s' "$smallest" | tr -d '0-9')"
-        quota "${TWO_WORKERS_NO_DRAIN_QUOTA[@]}" "$key=$less"
+        quota "${TWO_WORKERS_QUOTA[@]}" "$key=$less"
         too_small "a quota without a drain for two run workers with $key $less" "quota.$key is $less and must be at least $smallest" \
             "${QUOTA_ARGS[@]}" "$@"
     done
-    quota pods=31
-    too_small "a quota without a drain that is too small" 'and for the new one that a deploy starts beside them' "${QUOTA_ARGS[@]}" "$@"
+    quota pods=40
+    too_small "a quota without a drain that is too small" 'because a run worker that a deploy stops leaves its pods for some minutes' "${QUOTA_ARGS[@]}" "$@"
 }
 
 # The guide's quota for one run worker without a drain whose deploy comes while work runs: what a drain needs.
@@ -2222,10 +2219,10 @@ self_test() {
         's/\$buildUnits := mul \$workers \$builds/$buildUnits := $builds/' || broken=1
     breaks "a quota check that counts two run workers without a drain" check_run_no_drain 'for each slot once was refused' "$rq" \
         's/\$workers := \$replicas/$workers := mul 2 $replicas/' || broken=1
-    breaks "a quota check that counts the new run worker beside the only one" check_run_no_drain 'for each slot once was refused' "$rq" \
-        's/{{- else if gt \$replicas 1 -}}/{{- else -}}/' || broken=1
+    breaks "a quota check that counts the only run worker twice without a drain" check_run_no_drain 'for each slot once was refused' "$rq" \
+        's/{{- if \$isTwice -}}/{{- if true -}}/' || broken=1
     breaks "a quota check that counts a self-check without a drain" check_run_no_drain 'for each slot once was refused' "$rq" \
-        's/ternary \$sizes\.selfCheck \$none (or \$drains (gt \$replicas 1))/$sizes.selfCheck/' || broken=1
+        's/ternary \$sizes\.selfCheck \$none \$isTwice/$sizes.selfCheck/' || broken=1
     breaks "a quota check that counts one claim for a build" check_run_quota_refuses 'persistentvolumeclaims 3 is not refused' "$rq" \
         's/"need" (mul 2 \$buildUnits))/"need" $buildUnits)/' || broken=1
     breaks "a quota check that counts one disk for a build" check_run_quota_refuses 'requests\.storage 8191Mi is not refused' "$rq" \
@@ -2286,14 +2283,14 @@ self_test() {
         '/include "spire\.runWorker\.podLabels" \. | nindent 6/d' || broken=1
     breaks "a quota for one of the run workers" check_run_replicas_quota 'two run workers with pods 40 is not refused' "$rq" \
         's/mul 2 \$replicas/mul 2 1/' || broken=1
-    breaks "a quota without a drain that forgets the new run worker" check_run_replicas_quota \
-        'two run workers with limits\.cpu 43999m is not refused' "$rq" 's/\$workers = add 1 \$replicas/$workers = $replicas/' || broken=1
-    breaks "a refusal that does not name the new run worker" check_run_replicas_quota "drain that is too small is not refused with" "$rq" \
-        's/, and for the new one that a deploy starts beside them//' || broken=1
+    breaks "a quota without a drain that forgets the pods of the stopped run workers" check_run_replicas_quota \
+        'without a drain for two run workers with pods 40 is not refused' "$rq" 's/{{- if \$isTwice -}}/{{- if $drains -}}/' || broken=1
+    breaks "a refusal that does not name the pods of the stopped run workers" check_run_replicas_quota \
+        'drain that is too small is not refused with' "$rq" 's/, with every slot counted twice, because a run worker that a deploy stops[^"]*//' || broken=1
     breaks "a refusal that does not name the run workers" check_run_replicas_quota 'too small for two run workers is not refused with' "$rq" \
         's/\$reviews \$builds \$each \$twice/$reviews $builds "" $twice/' || broken=1
-    breaks "a self-check beside a sibling that is not counted" check_run_replicas_quota 'without a drain for two run workers with pods 31 is not refused' "$rq" \
-        's/(or \$drains (gt \$replicas 1))/$drains/' || broken=1
+    breaks "a self-check beside a sibling that is not counted" check_run_replicas_quota 'without a drain for two run workers with pods 40 is not refused' "$rq" \
+        's/ternary \$sizes\.selfCheck \$none \$isTwice/ternary $sizes.selfCheck $none $drains/' || broken=1
     misguides "a quota without a drain that is too small under load" 'without a drain while work runs: 23 pods' \
         's/^  23 pods, 3200m/  20 pods, 3200m/' check_run_no_drain_guide || broken=1
     misguides "a wrong room for one more run worker" "guide's pods for one more run worker \(17 more" \

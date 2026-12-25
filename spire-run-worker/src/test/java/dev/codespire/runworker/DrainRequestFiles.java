@@ -28,7 +28,7 @@ record DrainRequestFiles(Path directory) {
 
     /** As the script does at its end, whatever the end is. */
     void end() throws IOException {
-        Path over = Files.move(directory, directory.resolveSibling(directory.getFileName() + ".over"));
+        Path over = Files.move(directory, directory.resolveSibling(DrainRequests.WITHDRAWN + directory.getFileName()));
         for (String file : List.of(DrainRequests.TAKEN, DrainRequests.ANSWER)) {
             Files.deleteIfExists(over.resolve(file));
         }

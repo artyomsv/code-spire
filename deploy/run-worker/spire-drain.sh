@@ -31,12 +31,29 @@ fi
 
 # A directory for this call alone, so no other call can answer it, or take its question back.
 mine=$(mktemp -d "$dir/spire-drain.XXXXXX") || exit 2
-over="$mine.over"
+# No name that the worker looks for: it would take the question of a call that is over.
+over="$dir/.withdrawn-${mine##*/}"
+
 # The rename first: from there on the worker finds no directory, so it knows that this call hears nothing any more. In one
-# that is only being deleted it could still leave an answer that nobody reads, and then it takes no permit any more.
-trap 'mv "$mine" "$over" 2>/dev/null; rm -rf "$mine" "$over" 2>/dev/null' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# that is only being deleted it could still leave an answer that nobody reads. One that came before the rename counts,
+# whatever ended this call: after "drained" the worker takes no permit any more, and somebody must know.
+finish() {
+    code=$?
+    mv "$mine" "$over" 2>/dev/null
+    last=$(cat "$over/answer" 2>/dev/null)
+    rm -rf "$mine" "$over" 2>/dev/null
+    if [ "$code" -ne 0 ] && [ "$last" = drained ]; then
+        echo "the run worker has drained: nothing is left" >&2
+        exit 0
+    fi
+    exit "$code"
+}
+trap finish EXIT
+# A second signal must not end the look at the answer.
+trap 'trap "" HUP INT QUIT TERM; exit 129' HUP
+trap 'trap "" HUP INT QUIT TERM; exit 130' INT
+trap 'trap "" HUP INT QUIT TERM; exit 131' QUIT
+trap 'trap "" HUP INT QUIT TERM; exit 143' TERM
 
 # One read: the worker puts the whole answer there at once, and never takes it back.
 end_with_the_answer() {

@@ -36,7 +36,8 @@ import org.jboss.logging.Logger;
  *   <li>The worker renames it to {@link #TAKEN}, or the caller, who waits no longer, to {@code withdrawn}. One of the two
  *       renames wins.</li>
  *   <li>The worker moves {@link #ANSWER} into place, whole, and never takes it back.</li>
- *   <li>The caller renames the directory, so that no answer comes into it any more, and deletes it.</li>
+ *   <li>The caller renames the directory to one with {@link #WITHDRAWN}, so that its question is not taken and no answer
+ *       comes into it any more. It looks for an answer once more, and deletes it.</li>
  * </ol>
  *
  * <p>Not safe for threads: {@link WorkerDrain} has one lock around every call.
@@ -47,6 +48,9 @@ class DrainRequests {
     static final Path DIRECTORY = Path.of("/tmp/spire-drain");
 
     static final String PREFIX = "spire-drain.";
+
+    /** Before the name of a directory whose call is over. It must not begin as {@link #PREFIX} does. */
+    static final String WITHDRAWN = ".withdrawn-";
 
     static final String ASK = "ask";
 
@@ -78,7 +82,7 @@ class DrainRequests {
     void open() {
         try {
             UserPrincipal user = made();
-            for (Path request : all()) {
+            for (Path request : named("{" + PREFIX + "," + WITHDRAWN + "}*")) {
                 delete(request);
             }
             self = user;
@@ -147,7 +151,7 @@ class DrainRequests {
         }
         try {
             requireOwn();
-            return all().stream().filter(request -> !old.contains(request)).filter(this::isTakenNow).toList();
+            return named(PREFIX + "*").stream().filter(request -> !old.contains(request)).filter(this::isTakenNow).toList();
         } catch (IOException unread) {
             complain(directory, unread);
             return List.of();
@@ -212,9 +216,9 @@ class DrainRequests {
         }
     }
 
-    private List<Path> all() throws IOException {
+    private List<Path> named(String pattern) throws IOException {
         List<Path> requests = new ArrayList<>();
-        try (DirectoryStream<Path> found = Files.newDirectoryStream(directory, PREFIX + "*")) {
+        try (DirectoryStream<Path> found = Files.newDirectoryStream(directory, pattern)) {
             found.forEach(requests::add);
         } catch (DirectoryIteratorException broken) {
             throw broken.getCause();

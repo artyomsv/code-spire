@@ -40,7 +40,7 @@ final class HeldPublication {
     private final PublicationRuntime publication;
     private final PublicationResults results;
 
-    /** From here on only the arm knows whether there is a publisher. */
+    /** The arm was about to start a publisher, or found one: from here on it may push. */
     private boolean isAsked;
 
     HeldPublication(WorkRunWorker worker, PublicationRuntime publication) {
@@ -49,7 +49,7 @@ final class HeldPublication {
         this.results = new PublicationResults(worker.failures);
     }
 
-    /** Whether the arm was asked for the publisher. When it was not, there is none of this call, and nothing keeps it here. */
+    /** Whether there may be a publisher at work. When not, nothing of this call was started, and nothing keeps it here. */
     boolean isAsked() {
         return isAsked;
     }
@@ -150,10 +150,9 @@ final class HeldPublication {
 
     /**
      * Removes what a publication left in the arm: the unit of a build that was pushed, or the publisher of a permit that was
-     * given back. Call it after the report. The orchestrator waits for that only while the permit lives, and a removal can
-     * take minutes. The build is not in hand any more, so the next permit may come meanwhile: it waits for the lock that a
-     * take-back holds, and a late take-back sees that permit's claim in the row and takes nothing. What stays goes with a
-     * later pass ({@link LeftPublishers}), the next permit, or the release of the build.
+     * given back. Call it after the report: the orchestrator waits for that only while the permit lives, and a removal can take
+     * minutes. The next permit may come meanwhile. It waits for the lock that a take-back holds, and a late take-back sees that
+     * permit's claim and takes nothing. What stays goes with a later pass ({@link LeftPublishers}), a permit, or the release.
      */
     void cleanUp(String id) {
         try {
@@ -252,8 +251,7 @@ final class HeldPublication {
         PublisherOutcome outcome = new PublisherOutcome();
         HeldPublish publish = new HeldPublish(keyOf(held), held.permit().permit().deliveryAttemptId(), publisher.unit(),
                 outcome::accept, startOf(held, publisher, earlier));
-        // One step against the stop: it finds a permit that may go back, or an arm that was asked.
-        WorkerStopped.check(() -> !worker.registry.unlessStopping(this::asks));
+        WorkerStopped.check(worker.registry::isStopping);
         Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle, publish));
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(PublicationResults.finished(held, outcome.pushedRef().orElseThrow(), List.of()));
@@ -279,8 +277,7 @@ final class HeldPublication {
     }
 
     private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, PublisherOutcome outcome) {
-        // The last cause: an end that nobody read adds its own after it, and then the publisher may have pushed.
-        String said = outcome.failureCause().orElse("");
+        String said = outcome.failureCause().orElse(""); // The last one: an end that nobody read adds its own after it.
         if (publication.takesBackPermits() && (STORE_UNAVAILABLE.equals(said) || NOT_READY.equals(said))) {
             String cause = NOT_READY.equals(said) ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
             return givenBack(held, outcome.failureDetail(), permit -> worker.declined.giveBack(permit, cause));
@@ -289,9 +286,12 @@ final class HeldPublication {
                 + outcome.failureDetail(), outcome.pushed()));
     }
 
+    /** The start is one step against the stop: that finds a permit that may still go back, or a publisher that may push. */
     private HeldStart startOf(WorkRunStore.Held held, Publisher publisher, Earlier earlier) {
         return new HeldStart(() -> publisher.mayStart() && worker.publicationAllowed(held.execution()),
-                () -> worker.places.starts(held.permit()), () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK);
+                () -> worker.registry.unlessStopping(this::asks)
+                        && (publication.unitOutlivesItsWork() || worker.places.starts(held.permit())),
+                () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK, this::asks);
     }
 
     private static PublicationKey keyOf(WorkRunStore.Held held) {

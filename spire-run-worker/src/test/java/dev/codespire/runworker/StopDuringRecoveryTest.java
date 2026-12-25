@@ -140,13 +140,21 @@ class StopDuringRecoveryTest extends TwoWorkersPublicationCase {
         assertTrue(fixture.builds.deadline.timeLeft().compareTo(Duration.ofSeconds(5)) > 0, "it waited to the end");
     }
 
+    @Test
+    void theStopDoesNotWaitForAPublisherThatATakeoverOnlyReads() {
+        fixture.runtime.isPublisherHere = true;
+
+        theStopDoesNotWaitForThePublisherOfATakeover();
+    }
+
     /** A stop that is over before the takeover begins did not wait for it, so nothing may be claimed then. */
     @Test
     void aStopJustBeforeTheTakeoverLetsItClaimNothing() {
         fixture.builds.leases = new WorkspaceLeases() {
             @Override
-            public void preserve(String runId) {
+            public boolean preserve(String runId) {
                 stops(); // The step before the takeover, after the last look at the stop.
+                return true;
             }
         };
         fixture.builds.leases.dataSource = dataSource;
@@ -213,6 +221,15 @@ class StopDuringRecoveryTest extends TwoWorkersPublicationCase {
     @Test
     void aStopJustBeforeTheArmIsAskedGivesItsLeaseBack() {
         fixture.builds.registry = stopsJustBeforeTheArmIsAsked();
+
+        fixture.builds.recover();
+
+        assertAThirdWorkerGoesOnAtOnce();
+    }
+
+    @Test
+    void aStopWhileTheArmHasNoPublisherYetGivesItsLeaseBack() {
+        fixture.runtime.beforeTheMark = this::stops;
 
         fixture.builds.recover();
 

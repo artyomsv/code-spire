@@ -48,7 +48,7 @@ class WorkRunWorkerBuildLaneTest {
         };
         worker.leases = new WorkspaceLeases() {
             @Override public boolean take(String id) { events.add("take-lease"); return true; }
-            @Override public void preserve(String id) { events.add("preserve"); }
+            @Override public boolean preserve(String id) { return events.add("preserve"); }
         };
         worker.launcher = new RunLauncher() {
             @Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution, RunObserver observer,

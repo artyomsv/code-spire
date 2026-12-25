@@ -40,6 +40,9 @@ final class PermitHandBack {
     /** One for each permit that can still go back, and for each takeover that can still give its lease back. A stop waits for them. */
     private final Set<Object> open = ConcurrentHashMap.newKeySet();
 
+    /** Runs whose lease the database did not take back. A stop tries again. */
+    private final Set<String> owed = ConcurrentHashMap.newKeySet();
+
     Pause pause = wait -> TimeUnit.NANOSECONDS.sleep(wait.toNanos());
 
     PermitHandBack(WorkRunWorker worker) {
@@ -51,12 +54,12 @@ final class PermitHandBack {
         open.add(permit);
     }
 
-    /** Also when it ended before. A publication ends here just before it asks the arm for its publisher, and never in a stop. */
+    /** Also when it ended before. A publication ends here just before its publisher may push. */
     void ends(Object permit) {
         open.remove(permit);
     }
 
-    /** Whether this worker stops and has not asked the arm for a publisher of this permit. After that nothing goes back. */
+    /** Whether this worker stops and nothing of this permit may push yet. After that nothing goes back. */
     boolean mayGoBack(Object permit) {
         return worker.registry.isStopping() && open.contains(permit);
     }
@@ -110,7 +113,7 @@ final class PermitHandBack {
     }
 
     /**
-     * For the thread that claimed this permit itself and has not asked the arm for a publisher. Never for a recovery: the
+     * For the thread that claimed this permit itself and started no publisher. Never for a recovery: the
      * publisher of an older claim may have pushed. The row refuses it when another worker took the publication over meanwhile.
      *
      * @return whether the worker stops and the build waits again
@@ -132,14 +135,20 @@ final class PermitHandBack {
 
     /**
      * This worker does nothing more for the run, so another one may take it at once. Also from a thread that the stop
-     * interrupted.
+     * interrupted. When the database does not answer, a stop tries again until its time is over ({@link #awaitAll}).
      */
     void letGo(String runId) {
         uninterrupted(() -> {
             worker.registry.forget(runId);
-            worker.leases.preserve(runId);
-            return true;
+            boolean isBack = worker.leases.preserve(runId);
+            return isBack ? owed.remove(runId) : owed.add(runId);
         });
+    }
+
+    /** Only in a stop: nothing takes a run in hand any more, and one that is in hand since its lease failed keeps it. */
+    private boolean areLeasesBack() {
+        owed.removeIf(runId -> worker.registry.isExecuting(runId) || worker.leases.preserve(runId));
+        return owed.isEmpty();
     }
 
     private static boolean uninterrupted(BooleanSupplier step) {
@@ -158,7 +167,7 @@ final class PermitHandBack {
      * that is reported, or before the lease of a takeover is back.
      */
     void awaitAll(StopDeadline deadline) {
-        while (!open.isEmpty() && deadline.timeLeft().isPositive()) {
+        while ((!open.isEmpty() || !areLeasesBack()) && deadline.timeLeft().isPositive()) {
             try {
                 TimeUnit.NANOSECONDS.sleep(Math.min(POLL.toNanos(), deadline.timeLeft().toNanos()));
             } catch (InterruptedException stopped) {

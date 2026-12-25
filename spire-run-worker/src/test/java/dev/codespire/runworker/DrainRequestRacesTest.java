@@ -276,6 +276,7 @@ class DrainRequestRacesTest extends WorkerDrainCase {
 
         assertTrue(script.contains("\ndir=" + DrainRequests.DIRECTORY.toString().replace('\\', '/') + "\n"));
         assertTrue(script.contains("mktemp -d \"$dir/" + DrainRequests.PREFIX + "XXXXXX\""));
+        assertTrue(script.contains("over=\"$dir/" + DrainRequests.WITHDRAWN + "${mine##*/}\""));
         assertTrue(script.contains("touch \"$mine/" + DrainRequests.ASK + "\""));
         assertTrue(script.contains("mv \"$mine/" + DrainRequests.ASK + "\" "));
         assertTrue(script.contains("-e \"$mine/" + DrainRequests.TAKEN + "\""));

@@ -93,7 +93,7 @@ public class WorkRunWorker {
         } finally {
             // A build that a stop leaves keeps its ageing lease, and this process's own recovery passes it by.
             if(isStored || !registry.isAbandoned(id)) {
-                registry.forget(id);leases.preserve(id);
+                handBacks.letGo(id);
                 active.leave(id); // Last: from here any slot may send the result, and a check may use the build.
             }
         }
@@ -128,7 +128,7 @@ public class WorkRunWorker {
         } finally {handBacks.ends(held);}
     }
 
-    /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until the arm was asked. */
+    /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until a publisher may push. */
     private boolean answered(RunCommand.PublishWorkRun request,HeldPublication held) {
         try {
             if(registry.isStopping())return false; // Before any question: a decline by one of them would not wait for a sibling.

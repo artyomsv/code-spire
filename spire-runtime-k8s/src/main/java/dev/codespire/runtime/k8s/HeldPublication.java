@@ -1,6 +1,7 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
@@ -11,7 +12,6 @@ import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  * a worker that never saw the build publishes it.
  *
  * <p>It never reads the unit's cancel mark. The watchdog cancels every abandoned held unit at each sweep, and that marks
- * the anchor, so a mark says nothing here. Whether the build may still publish is the caller's answer ({@code mayStart}).
+ * the anchor, so a mark says nothing here. Whether the build may still publish is the caller's answer ({@link HeldStart}).
  *
  * <p>The anchor carries the permit from before the pod is made. So a pod that is gone later is known to have existed, or
  * to have been about to, and no second one is made for a publication that may have pushed.
@@ -33,6 +33,7 @@ final class HeldPublication {
     static final String CLAIM_LOST = "the claim lost its volume";
     static final String GONE_WITH_ITS_MARK = "the publisher pod was made, or was about to be, and is gone";
     static final String REVOKED = "the build was revoked while its publisher started";
+    static final String NOT_OURS = "this publication has another owner, or its worker stops; no publisher was made";
     private static final String LOST = "Lost";
 
     /** One permit for one parked unit: its anchor as read, the permit, and the unit to publish with the permit's credential. */
@@ -56,8 +57,8 @@ final class HeldPublication {
         this.verifyLeftovers = new VerifyObjects(client, config.namespace());
     }
 
-    /** One call: where the publisher's lines go, whether the build may still publish, and when the call gives up. */
-    private record Call(Consumer<String> lines, BooleanSupplier mayStart, long deadline, boolean needsClaim) {
+    /** One call: where the publisher's lines go, what is asked before its start, and when the call gives up. */
+    private record Call(Consumer<String> lines, HeldStart start, long deadline, boolean needsClaim) {
     }
 
     /** Whether this publisher reads the build from its disk. One that reads the build store loses nothing with the claim. */
@@ -65,8 +66,8 @@ final class HeldPublication {
         return publication.publisher().mounts().stream().anyMatch(mount -> CheckpointClaim.HANDOFF.equals(mount.volume()));
     }
 
-    Finalization publish(Permit permit, Consumer<String> lines, BooleanSupplier mayStart) {
-        Call call = new Call(lines, mayStart, System.nanoTime() + config.publishWindow().toNanos(),
+    Finalization publish(Permit permit, Consumer<String> lines, HeldStart start) {
+        Call call = new Call(lines, start, System.nanoTime() + config.publishWindow().toNanos(),
                 needsClaim(permit.publication()));
         LatePod.Target target = new LatePod.Target(permit.runId(), LatePublisher.PERMITTED);
         Optional<String> marked = UnitAnchor.permitOf(permit.anchor());
@@ -75,6 +76,7 @@ final class HeldPublication {
         }
         try {
             if (marked.isPresent()) {
+                start.found().run();
                 return observed(target, call);
             }
             return created(permit, call).orElseGet(() -> followed(target, call));
@@ -104,6 +106,9 @@ final class HeldPublication {
         if (refused.isPresent()) {
             return refused;
         }
+        if (!call.start().marked().getAsBoolean()) {
+            return Optional.of(Finalization.faulted(NOT_OURS));
+        }
         try {
             anchors.markPermit(runId, permit.id());
             pods.create(unit, LatePublisher.PERMITTED);
@@ -114,7 +119,7 @@ final class HeldPublication {
         }
         // A revoke between the first answer and the create found no pod to stop. The seal still runs, so the
         // publisher has not started.
-        if (!call.mayStart().getAsBoolean()) {
+        if (!call.start().allowed().getAsBoolean()) {
             PublishEnd end = pods.withdrawn(target, REVOKED);
             return Optional.of(end.state() == PublishEnd.State.NOT_STARTED
                     ? PublicationEnds.cancelled(call.lines()) : PublicationEnds.of(end, call.lines()));
@@ -180,7 +185,7 @@ final class HeldPublication {
 
     /** Asked at first, and again after the wait for the network: no permit is marked for a build that may not publish. */
     private static Optional<Finalization> revoked(Call call) {
-        return call.mayStart().getAsBoolean() ? Optional.empty() : Optional.of(PublicationEnds.cancelled(call.lines()));
+        return call.start().allowed().getAsBoolean() ? Optional.empty() : Optional.of(PublicationEnds.cancelled(call.lines()));
     }
 
     /**

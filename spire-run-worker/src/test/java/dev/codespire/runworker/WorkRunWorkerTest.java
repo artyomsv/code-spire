@@ -67,7 +67,7 @@ class WorkRunWorkerTest {
     };
     final WorkspaceLeases leases=new WorkspaceLeases(){
         @Override public boolean take(String id){return leaseAvailable;}
-        @Override public void preserve(String id){events.add("preserve");}
+        @Override public boolean preserve(String id){return events.add("preserve");}
         @Override public void release(String id){events.add("release-lease");}
         @Override public Optional<Instant> staleBefore(Duration duration){return Optional.of(Instant.now().minusSeconds(60));}
         @Override public Optional<Lease> find(String id){return Optional.empty();}

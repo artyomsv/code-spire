@@ -491,7 +491,7 @@ runWorker:
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
 `requests.storage` for the builds that may wait, not only for those that run: one claim of
 `runWorker.runs.disk.size` for each of them, on top of the two for each build slot, or the four
-with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count it once for each of them, and without a drain for one more ("Several run workers"). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
+with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count the four once for each of them, also without a drain ("Several run workers"). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
 `quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
 
 **Let the run worker finish before you update or restart it.** A restart loses every running build, `/fix` and check, and with
@@ -511,7 +511,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 
 | Exit code | Means | Do |
 |---|---|---|
-| 0 | nothing is left | update or restart at once |
+| 0 | nothing is left. A call that you ended at that very moment ends with 0 too, and says so | update or restart at once |
 | 1 | the worker is not drained. The text says why: the time is over, or the worker cannot go on | when the time is over, run the command again to wait longer, or accept the loss. The worker's log names the runs |
 | 2 | the text says which: the worker did not answer in 10 seconds, or in the time you gave when that is shorter (the command took its question back, so the worker does not drain later); it started again meanwhile and does not drain; it is not ready yet; or the command ran as another user than the worker, root for example | look at the log of the worker. When it is still starting, run the command again. As another user nothing was asked: run the command as it is above |
 | 64 | the command was called with anything but one whole number from 1 to 99999. Nothing was asked | correct the number |
@@ -535,7 +535,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 - The container can read `unhealthy` in a drain, because its health check asks whether it takes new work. Nothing is wrong. A tool that
   restarts unhealthy containers would end the drain, so switch it off first.
 - To stop waiting, press Ctrl+C. The worker goes on with its drain. To end the command from another terminal, use the same `docker compose`
-  command with `exec run-worker pkill -f bin/spire-drain`. It ends every call that waits, each with exit code 143.
+  command with `exec run-worker pkill -f bin/spire-drain`. It ends every call that waits, each with exit code 143, or with 0 when the worker finished just then.
 - A `/fix` that you ask for in a drain of more than 30 minutes may be reported as failed, when a review fix takes its place. It is then cancelled, and the new
   worker does not run it, or ends it a moment after its start. Ask for it again after the update.
 - A check that was sent just as the drain began, and that waits longer than its own time limit plus 15 minutes, is reported as
@@ -654,8 +654,8 @@ runWorker:
 ```
 
 - The render refuses a quota that is too small and names each key. With more slots, or with other `runs.limits`, `runs.requests` or `runs.disk.size`, the numbers grow as in "Several builds at a time", once for each run worker.
-- **With `runWorker.drainSeconds: 0`** the render asks for the slots of every run worker and of one more, because a deploy starts a new one beside all the old ones. Two run workers with the default slots then need at least
-  32 pods, 4550m and 13280Mi of requests, 44 CPUs and 48704Mi of limits, 6 claims and 12Gi of storage. Each one more needs half of the column "Add".
+- **With `runWorker.drainSeconds: 0`** the numbers are the same. A run worker that a deploy stops leaves the pods of its runs, and another one removes them about 10 minutes later. The deploy does not wait for that, so the new run workers need
+  room beside those pods.
 - **If you come from a version without `runWorker.replicas`, deploy two times.** First the new version with one run worker, while nothing runs. When the old pod is gone, deploy again with the
   replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.0"). The second deploy does not replace the run worker that is there.
 - **To have fewer run workers, deploy two times too.** First lower `replicas`. The pods that go finish their work first, as in a deploy. When they are gone, lower the quota.
@@ -1093,7 +1093,7 @@ comes from `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s, set in `runWorker.extraEnv`).
   also land that long after a stop. If that is not enough, stop the item and build it again with **Disk** selected.
 - **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
   of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
-- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works, or four with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count it once for each of them, and without a drain for one more ("Several run workers"). Leave room for builds whose
+- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works, or four with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count the four once for each of them, also without a drain ("Several run workers"). Leave room for builds whose
   upload failed.
 - **A store with `http://` keeps each disk longer.** The disk goes only after the link of the upload has ended, 45 minutes or more after the
   build was stored, and after the run worker has read and opened the whole object. Until then the build counts in the quota. With `https://` the disk goes at once.

@@ -140,6 +140,30 @@ class PermitDuringTheStopTest extends PermitCase {
         assertGivenBack();
     }
 
+    /** An arm can wait long before it makes a publisher, for an old network policy to go for example. */
+    @Test
+    void aStopWhileTheArmHasNoPublisherYetGivesThePermitBack() {
+        fixture.runtime.beforeTheMark = this::stops;
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertEquals(List.of(), owners, "no publisher may start in a stop");
+        assertGivenBack();
+    }
+
+    @Test
+    void anArmThatFailsInTheStopBeforeThereIsAPublisherGivesThePermitBack() {
+        fixture.runtime.beforeTheMark = () -> {
+            stops();
+            throw new IllegalStateException("TEST the arm was interrupted");
+        };
+
+        controlOf(fixture).onControl(permit);
+
+        assertGivenBack();
+    }
+
     private void theClaimFailsInTheStop(boolean isCommitted) {
         theClaimFails(isCommitted, this::stops);
     }

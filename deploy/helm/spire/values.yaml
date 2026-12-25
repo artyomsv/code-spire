@@ -248,7 +248,7 @@ runWorker:
   #   a seat sign-in: 840 for its person + 75 for its end + 3 x A = 1005
   # The pod gets 90 seconds more for its stop. The old and the new run worker are at work together, so the quota below
   # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once, or
-  # replicas + 1 times with more than one run worker. A missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
+  # twice too with more than one run worker. A missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
   drainSeconds: 6000
   extraEnv: []
   extraEnvFrom: []
@@ -286,8 +286,8 @@ runWorker:
     limits: {cpu: "2", memory: 4Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
     # render. Sized for replicas 1, reviewConcurrency 2 and buildConcurrency 1, two times, because a deploy lets the old run worker finish
-    # beside the new one (drainSeconds). With drainSeconds 0 and more than one run
-    # worker the render counts replicas + 1 times. One unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # beside the new one (drainSeconds). With drainSeconds 0 the render counts one run worker once, and more than one
+    # two times too. One unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
     # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more
