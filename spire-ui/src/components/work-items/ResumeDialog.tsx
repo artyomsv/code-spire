@@ -130,7 +130,7 @@ function Summary({ preview }: { preview: ResumePreview }) {
             ? 'Closure is unconfirmed. Wait for the original command to end. Verify the factory author, number, branches and head before closing it manually without deleting the branch. Reopen this preview to reconcile.'
             : 'The original target or merge state could not be verified. Leave the request untouched and investigate before retrying.'}
       </p>}
-      {preview.targets.pullRequest && <p>Pull request target · {preview.targets.preparedBase.name}</p>}
+      {preview.targets.pullRequest && <p>Prepared target · {preview.targets.preparedBase.name}</p>}
       {preview.retry && <p>Prepared base {preview.targets.preparedBase.name} at {preview.targets.preparedCommit}
         {' · '}Current tip {preview.targets.preparedBase.head ?? 'unavailable'}</p>}
       {!preview.retry && <p>Work branch {preview.targets.workBranch.name ?? 'unassigned'} · {preview.targets.workBranch.head ?? 'no verified head'}</p>}

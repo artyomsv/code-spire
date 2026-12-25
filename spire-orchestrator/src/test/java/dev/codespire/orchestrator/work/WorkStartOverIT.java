@@ -94,6 +94,38 @@ class WorkStartOverIT extends WorkStepsFixture {
         forge.verify(0, patchRequestedFor(urlPathMatching(".*/pulls/.*")));
     }
 
+    @Test
+    void startOverRequiresFreshPlanApprovalEvenForIdenticalText() throws Exception {
+        String id = started("plan-approve", 298);
+        saga.on(artifact(dispatched(), SPEC));
+        draftSweep.sweep();
+        saga.on(artifact(dispatched(), plan(1)));
+        var old = store.load(id).gate();
+        assertEquals(200, answer(id, true).status());
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var preview = previews.preview(id);
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.START_OVER,
+                preview.revision(), preview.binding(), "TEST-redraft");
+        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        draftSweep.sweep();
+        saga.on(artifact(dispatched(), SPEC));
+        draftSweep.sweep();
+        saga.on(artifact(dispatched(), plan(1)));
+
+        var waiting = store.load(id);
+        assertState(waiting, "plan", "waiting_approval", "plan_written");
+        assertFalse(waiting.draft().planApproved());
+        assertNull(waiting.preparation());
+        assertNotEquals(old.id(), waiting.gate().id());
+        assertEquals(old.generation() + 1, waiting.generation());
+        assertEquals(1, waiting.progress().runs());
+        assertEquals(409, transitions.answer(old.id(), old.version(), "TEST-stale", true, null, "TEST-admin").status());
+        assertEquals(waiting, store.load(id));
+        assertEquals(200, answer(id, true).status());
+        assertState(store.load(id), "build", "active", "phase_started");
+        assertEquals(2, store.load(id).progress().runs());
+    }
+
     @Test void oldBuildGateCannotAuthorizeFreshDrafts() throws Exception {
         String id = started("build-approve", 297);
         saga.on(artifact(dispatched(), SPEC));

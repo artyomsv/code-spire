@@ -26,7 +26,7 @@ it.each([1, 2])('shows the exact delivery at selection and confirmation for rest
   const { fetch, done } = open(1, preview);
   const radio = await screen.findByRole('radio', { name: option.label });
   function checkDelivery() {
-    for (const text of ['Pull request #901', 'Pull request target · main', 'TEST-work', 'a'.repeat(40),
+    for (const text of ['Pull request #901', 'Prepared target · main', 'TEST-work', 'a'.repeat(40),
       'Previously delivered at ' + 'b'.repeat(40), option.consequence]) {
       expect(screen.getByRole('dialog')).toHaveTextContent(text);
     }
