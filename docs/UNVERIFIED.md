@@ -43,11 +43,19 @@ more drain a whole worker on a real broker and a real database with a stand-in r
 the files, `DrainRequestRacesTest` has one test for each race between callers and worker, and `PrivateDrainDirectoryTest` one for each way in which another user
 could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored cancels, against a stand-in for the broker.
 
+**What ran live** (2026-12-24 to 2026-12-25, docs/factory/DRAIN-ACCEPTANCE.md, a stand-in agent, local kind and Docker): a `helm upgrade` with a build, a check, a delivery and waiting work; a drain that is too short; a stop
+past the time limit; a cancel; a broker that went away and came back; the delete of a pod; a scale to 0; a heartbeat that could not be written; the end by hand; and `spire-drain` on Docker.
+
 **What is open.**
-- **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a whole worker, and no CI job runs the worker as a container or a pod.
-- **On Kubernetes only the rendered chart is checked** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). Nobody saw a deploy with a build at work, the
-  old pod's hook, two workers in one quota, or what `helm --wait` does meanwhile.
-- **The token's life comes from reading Kubernetes.** The kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
+- **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 94 minutes (the longest took about 9.5), `kubectl drain` of a
+  node, `docker compose`, and the full update of a release. No CI job runs the worker as a container or a pod.
+- **Changed after the live run:** two startup checks run earlier, the token lives at least 600 seconds, and a stop waits 2 seconds for each Kafka producer and not 10. The 63 seconds of a stop with the broker away
+  were measured before. That it is below 60 now comes from reading the library. With reviews in hand too, a stop can still use more than 60, and the kill then comes while the connections close.
+- **After a broker restart a channel can read nothing more, with health UP** (artyomsv/code-spire#749). Seen after 3 of 3 restarts of a one-node Redpanda v26.1.12, in the orchestrator and in the run worker, each time on
+  other channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
+  `FENCED_LEADER_EPOCH`, and the later ones came back empty. Not proven, and not tried on master alone or with another broker.
+- **On Kubernetes, CI checks only the rendered chart** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). `helm --wait` returned after 54 seconds in the live run: it does not wait for the old pod.
+- **The token's life.** The API server of kind gave the 34200 seconds. No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
   that gives tokens a shorter life than the chart asks for was not tried.
 - **A restart by a probe in a drain-enabled pod.** Each probe has 60 seconds of its own for the whole ending, and the hook runs in that time too. That
   comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds.
@@ -81,7 +89,8 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
 - **A drain while the broker is away** waits for each result that this worker still has to send, until the time of the caller is over. The stop then comes. The next worker sends the stored
   results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again, one try every 5 seconds until the broker takes one, so the stop loses it, and the
   worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
-  result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 94 minutes. No test runs this with a real broker that goes away.
+  result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 94 minutes. Live, a broker that came back after 7 minutes got the result, and the drain ended by itself.
+  A lost result leaves its run "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`; a cancel does not free it.
 - **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
@@ -98,7 +107,7 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
 - **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
   a worker topic must allow it. No test holds this rule.
 
-**What would settle it.** A drain on Docker with a build, a check and a review at work, then the update. On Kubernetes, a `helm upgrade` with the same work.
+**What would settle it.** The update of a real release with a review, a `/fix` and a seat sign-in at work, a stop with the broker away on this version, and a drain of more than an hour.
 
 ---
 
@@ -732,8 +741,8 @@ fake runtime, and by two held builds at once on kind. **Live-proven 2026-12-22 w
 guide gives, and on the home cluster. A build waited for a slot, a cancel freed one, and a review started beside three builds.
 
 **What is open.**
-- **No stop under a live build.** No worker was stopped or restarted while a build ran. A drain (artyomsv/code-spire#678) lets the builds end first, and
-  is not live-proven either. More than three slots were not
+- **No stop under a live build.** No worker was stopped or restarted while a build ran. Since then a live run of the drain (docs/factory/DRAIN-ACCEPTANCE.md) stopped a worker with
+  one build and one manual run at work, on Kubernetes. More than three slots were not
   tried.
 - **What a real arm does with the interrupt.** The fake runtime answers as a kill does. A real one acts inside its own
   wait before the worker's guard is asked: Docker stops an agent whose wait was interrupted and removes the container of an

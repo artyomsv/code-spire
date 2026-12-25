@@ -6,4 +6,4 @@ refs: artyomsv/code-spire#678
 - The default quota of the run namespace is larger, because both run workers are at work together. If you set `runWorker.runs.quota` yourself, raise it, or set
   `runWorker.drainSeconds: 0` to keep the old behaviour. The chart refuses a quota that is too small and names the key.
 - If you raised a time limit of the run worker, raise `runWorker.drainSeconds` too. The run worker refuses to start when it is shorter than its longest run.
-- The update to this version cannot use it yet, because the older run worker does not have the command.
+- The update to this version does not do it yet, because the pod that it replaces was made by the older chart. Update when no build runs.

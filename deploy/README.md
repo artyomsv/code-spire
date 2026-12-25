@@ -500,7 +500,8 @@ with 1: call it again before you update. If you raised a time limit of the runs,
   When the text says that nothing was drained, the worker still takes new work.
 - A result that the message broker has not taken counts as work, so the drain waits for it. The worker's log names such a run with "its answer is not sent". When the
   broker stays away, the command ends with 1 at its time limit. The next worker sends the result of a build, a delivery or a check, because it is stored. The result of a
-  `/fix`, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it.
+  `/fix`, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it. A run with a lost result keeps
+  saying "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started). A cancel does not end it.
 - After exit code 0 you can ask again at any time, and each call gets an answer of its own. If a delivery began meanwhile, the new call waits for it.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
   meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.
@@ -534,7 +535,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
   worker's run ends. Reviews and `/fix` do not wait for it.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
-- **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once, and that takes less than 60 seconds:
+- **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once. That took 8 to 15 seconds in the live test. It takes longer
+  when the message broker is away: 63 seconds were measured, before each connection to the broker got a limit of 2 seconds for its close. The pod has 60 seconds for its
+  stop. When they are over, Kubernetes kills the worker while it closes those connections. That loses nothing more, because the runs are reported or cut before:
 
   ```bash
   kubectl -n <namespace> exec <old pod> -- pkill -f bin/spire-drain
@@ -543,6 +546,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **A message broker that is away keeps the old pod** until `runWorker.drainSeconds` is over: a result that is not sent counts as work. The new worker
   can send a stored one too, and then the old pod ends. When the time is over, the result of a `/fix`, a specification, a plan or a review is lost, because it
   is not stored. No other result is.
+- **A run with a lost result keeps saying "running".** Nothing runs any more, and a cancel does not end it. When it was a `/fix`, a run that you started by hand, a
+  specification or a plan, it also holds a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started; chart value `factory.slotHoldLimit`). With one build slot, no
+  specification, plan, build or check starts before that. Its branch may be pushed, without a pull request.
   A result that the broker refuses each time, for example because it is too large, does the same for its own run. It holds no other result back.
 - **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
@@ -556,6 +562,19 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **A restart by a liveness or startup probe has 60 seconds in all.** When the worker's own liveness is down, or the worker does not answer the hook, it does
   not drain and the stop gets that time (about 10 seconds less when it did not answer). When the probe failed only because answers were slow, the worker
   drains inside those 60 seconds. A run that needs longer is cut about 2 seconds after them, and another check of the leases reports it about 10 minutes later.
+
+**After the message broker was away, restart the orchestrator and the run worker.** This is a known fault and the drain does not cause it
+(artyomsv/code-spire#749). In the live test, after each of three broker restarts, one or more channels of the orchestrator or the run worker read nothing more, and
+their health still said UP. Then no new work is sent, a finished check is not heard, or an approved delivery ends with `publication_permit_expired`. A
+channel shows it only when its next message comes, so do not wait for a sign. On Kubernetes:
+
+```bash
+kubectl -n <namespace> rollout restart deployment spire-orchestrator
+kubectl -n <namespace> rollout status deployment spire-orchestrator
+kubectl -n <namespace> rollout restart deployment spire-run-worker
+```
+
+The old run worker finishes its runs first, but it may not hear a cancel or a delivery any more. On Docker let the run worker drain before you restart it.
 
 ### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 

@@ -421,7 +421,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
   before you remove, record or report anything: an interrupted wait looks like a failed run. `RunSlotPools` makes both run
   pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
-  **A worker drains** (artyomsv/code-spire#678; built, not live-proven; on Docker by hand, on Kubernetes in the pod's `preStop` hook): `spire-drain <seconds>` asks `WorkerDrain` with
+  **A worker drains** (artyomsv/code-spire#678; live-proven 2026-12-25 with a stand-in agent on local kind and Docker, in docs/factory/DRAIN-ACCEPTANCE.md; on Docker by hand, on Kubernetes in the pod's `preStop` hook): `spire-drain <seconds>` asks `WorkerDrain` with
   files of its own in `/tmp/spire-drain`, which only the worker's user can enter (`DrainRequests`: change them there and in the script together, and never keep an answer for a later call). A drain is not a stop: never call `RunRegistry.stop()` in it. What is not in `WorkInHand` is cut by the stop that follows: a new consumer of new work
   must `enter` before its claim and leave the command unacked when refused, and long work outside the two dispatchers needs its own `during`. An answer that the broker has not taken stays in hand: `UnsentAnswers` and `UnsentChecks` for a stored one, `OwedResults` (memory only) for the others. Anything new that a worker can owe needs a
   row in the table of docs/factory/RUN-TOPOLOGY.md §6B and a test. `RunChannels` closes an
@@ -431,6 +431,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   nor in the consumer of `cs.run-results` or the factory's queue (`sendSoon`). A list that is sent again must change its order after a failure, or one that is always refused starves the rest.
   The chart's `runWorker.drainSeconds` (5640, missing = 0) must cover `RunAckBudget.longestRun`: a new wait inside a run goes into that sum, then into
   `values.yaml`, the README and the token's life. With a drain the quota counts every slot twice, because two workers are at work.
+  After a broker restart some channels of both services can stay deaf with health UP (artyomsv/code-spire#749): restart both.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
   with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
