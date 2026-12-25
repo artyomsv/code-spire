@@ -4,6 +4,7 @@ import static dev.codespire.orchestrator.work.SlotCountTest.REPOSITORY;
 import static dev.codespire.orchestrator.work.SlotCountTest.RUN;
 import static dev.codespire.orchestrator.work.SlotCountTest.count;
 import static dev.codespire.orchestrator.work.SlotCountTest.handover;
+import static dev.codespire.orchestrator.work.SlotCountTest.having;
 import static dev.codespire.orchestrator.work.SlotCountTest.holds;
 import static dev.codespire.orchestrator.work.SlotCountTest.left;
 import static dev.codespire.orchestrator.work.SlotCountTest.load;
@@ -17,6 +18,7 @@ import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.work.SlotCount.Holder;
 import dev.codespire.orchestrator.work.SlotCount.Worker;
 import dev.codespire.orchestrator.work.SlotCount.Workers;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -27,7 +29,7 @@ class SlotCountPlaceTest {
     /** Nobody names a partition then, so only its 0 slots keep it out. */
     @Test
     void aDrainingWorkerThatIsAloneIsNoWorkerThatTakesWork() {
-        FactorySlots.Usage usage = count(List.of(worker("TEST-old", 0, List.of(), holds(RUN))), open(RUN, 0));
+        FactorySlots.Usage usage = count(List.of(having(worker("TEST-old", 0, List.of()), holds(RUN))), open(RUN, 0));
 
         assertEquals(List.of(), usage.workers());
         assertEquals(0, usage.inUse(), "its slot is not one of the slots on the screen");
@@ -80,7 +82,7 @@ class SlotCountPlaceTest {
     /** Its result came late: the two minutes for its item count from the result, not from the time it left its worker. */
     @Test
     void aFinishedBuildKeepsItsSlotWhenItLeftItsWorkerLongAgo() {
-        assertEquals(1, count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 300))), handover(RUN)).unplaced());
+        assertEquals(1, count(List.of(having(worker("TEST-a", 1, List.of(0)), left(RUN, 300))), handover(RUN)).unplaced());
     }
 
     /** The broker gave its partition away after 45 s, so for the next 45 s the new worker is asked while the old status still counts. */
@@ -99,7 +101,7 @@ class SlotCountPlaceTest {
     /** It works on, so its run is its own, also after the hold limit. */
     @Test
     void theRunOfAWorkerThatSaysItReadsNoPartitionStaysItsOwn() {
-        List<Worker> workers = List.of(worker("TEST-lost-them", 1, List.of(), holds(RUN)), worker("TEST-new", 1, List.of(0)));
+        List<Worker> workers = List.of(having(worker("TEST-lost-them", 1, List.of()), holds(RUN)), worker("TEST-new", 1, List.of(0)));
 
         FactorySlots.Usage usage = count(workers, open(RUN, 9));
 
@@ -107,11 +109,17 @@ class SlotCountPlaceTest {
         assertEquals(1, usage.free());
     }
 
+    @Test
+    void theLimitsAreTheOnesOfTheScreens() {
+        assertEquals(Duration.ofSeconds(90), FactorySlots.WORKER_SILENCE);
+        assertEquals(Duration.ofMinutes(2), FactorySlots.HANDOVER_LIMIT);
+    }
+
     /** One decision for the slot and for the bell: what is named has no slot, and what has one is not named. */
     @Test
     void onlyTheRunsWhoseSlotWasGivenBackAreNamed() {
         Worker killed = new Worker("TEST-killed", 1, SlotCountTest.NOW.minusSeconds(50), false, List.of(0), List.of(holds("TEST-killed-run")));
-        Worker takesOver = worker("TEST-new", 1, List.of(0), holds("TEST-works"), left("TEST-just-left", 119), left("TEST-left", 120));
+        Worker takesOver = having(worker("TEST-new", 1, List.of(0)), holds("TEST-works"), left("TEST-just-left", 119), left("TEST-left", 120));
         List<Holder> open = List.of(pastTheLimit("TEST-killed-run", 0), pastTheLimit("TEST-works", 0), pastTheLimit("TEST-just-left", 0),
                 pastTheLimit("TEST-left", 0), pastTheLimit("TEST-never-listed", 0), open("TEST-in-time", 0), handover("TEST-handover"));
 

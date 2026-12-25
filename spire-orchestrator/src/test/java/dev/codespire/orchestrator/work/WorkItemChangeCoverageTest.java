@@ -174,15 +174,10 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
-        exempt.put("build_store", ACTION_ONLY);
-        exempt.put("build_store_selection", ACTION_ONLY);
-        exempt.put("work_verify_effect", QUEUE);
-        exempt.put("work_prepare_effect", QUEUE);
+        List.of("work_verify_effect", "work_prepare_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
-        exempt.put("run_worker", QUEUE);
-        exempt.put("run_worker_hold", QUEUE);
         exempt.put("review_status", REVIEW);
         exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
                 + " screens show the list stored on work_item_gate and work_land_effect");
@@ -202,7 +197,7 @@ class WorkItemChangeCoverageTest {
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
                 "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
-                "work_phase_attempt",
+                "work_phase_attempt", "build_store", "build_store_selection",
                 // Explicit Recheck checks the skipped review under lock before starting another review attempt.
                 "review_checks_wait",
                 // A gate answer reads it to confirm a held build before it opens a replacement verify gate.

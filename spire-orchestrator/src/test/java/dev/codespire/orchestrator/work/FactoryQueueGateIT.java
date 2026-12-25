@@ -132,7 +132,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         assertThrows(NoFreeSlot.class, () -> builds.dispatch(new FactoryTurn(second, now -> {
             counted.add(now.usage().byRepository().get(repository));
             return false;
-        }, KnownPartitions.UNKNOWN)));
+        }, () -> KnownPartitions.UNKNOWN)));
 
         assertEquals(List.of(1), counted, "the claim counts what the other one took");
         assertEquals("pending", effect("work_run_effect", second));
@@ -157,7 +157,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
 
         assertEquals(0, slotsInUse());
         assertThrows(NoFreeSlot.class, () -> builds.dispatch(new FactoryTurn(second.attemptId(),
-                now -> order.isStillFirst(second, now), KnownPartitions.UNKNOWN)));
+                now -> order.isStillFirst(second, now), () -> KnownPartitions.UNKNOWN)));
         assertEquals(1, heldCommands.size());
     }
 

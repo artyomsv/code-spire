@@ -45,7 +45,8 @@ public class WorkVerifyDispatcher {
      *  @throws NoFreeSlot when the check may go and no slot is free for it */
     public boolean dispatch(FactoryTurn turn) {
         UUID attempt = turn.attemptId();
-        Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(turn));
+        KnownPartitions known = turn.topic().get();
+        Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(turn, known));
         if (claimed == null) return false;
         if (claimed.command().commands().isEmpty()) {
             answerWithoutCommands(claimed.command());
@@ -85,12 +86,12 @@ public class WorkVerifyDispatcher {
     }
 
     /** @return the check, claimed when it has commands to run; null when there is nothing to do */
-    private Claimed claim(FactoryTurn turn) {
+    private Claimed claim(FactoryTurn turn, KnownPartitions known) {
         RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
         if (command == null) return null;
         if (command.commands().isEmpty()) return new Claimed(command, null);
         try (Connection c = dataSource.getConnection()) {
-            RunTarget target = slots.requireFree(c, turn);
+            RunTarget target = slots.requireFree(c, turn, known);
             return new Claimed(command.endingAt(markClaimed(c, command, target))
                     .withStore(stores.holding(c, command.runId(), command.runId()).orElse(null)), target);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

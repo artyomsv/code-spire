@@ -27,8 +27,8 @@ public class WorkRunDispatcher {
     @Inject WorkRetryStores retryStores;
     @Inject StaleManualFixes manualFixes;
 
-    /** What a claim works from: the item as it was read before, and the authority observed then. */
-    private record Claim(String itemId,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed) {}
+    /** What a claim works from: the item as it was read before, the authority observed then, and the partitions asked for last. */
+    private record Claim(String itemId,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed,KnownPartitions known) {}
 
     /** A claimed build and the partition it goes to, as the claim wrote it down. */
     private record Claimed(RunCommand.ExecuteWorkRun command,RunTarget target) {}
@@ -48,7 +48,8 @@ public class WorkRunDispatcher {
         if(retryStores.holdsBack(itemId,attempt) || manualFixes.holdsBack(itemId))return false;
         WorkItemEvent read=store.load(itemId);
         var observed=transitions.observe(read);
-        Claimed claimed=QuarkusTransaction.requiringNew().call(()->claim(new Claim(itemId,turn,read,observed)));
+        Claim claim=new Claim(itemId,turn,read,observed,turn.topic().get());
+        Claimed claimed=QuarkusTransaction.requiringNew().call(()->claim(claim));
         if(claimed==null)return false;
         RunLaunch.Outcome outcome;
         try { outcome=transport.dispatch(claimed.command(),claimed.target()); }
@@ -90,7 +91,7 @@ public class WorkRunDispatcher {
         WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
         // Here and no earlier, so that a build which may not run is refused with no slot free. Here and no later, so
         // that the key and the seat are chosen when the build goes out.
-        RunTarget target=slots.requireFree(c,claim.turn());
+        RunTarget target=slots.requireFree(c,claim.turn(),claim.known());
         try { prepared=assembly.assemble(c,claim.observed().source(),item,claim.observed().artifacts(),fix); }
         catch(IllegalStateException | jakarta.ws.rs.BadRequestException unavailable) {
             // The assembly names the rule that refused. Collapsing every cause into one word left an

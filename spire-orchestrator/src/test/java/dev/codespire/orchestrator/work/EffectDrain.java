@@ -37,7 +37,7 @@ final class EffectDrain {
 
     /** The row goes first, whatever the counts are. */
     static FactoryTurn turn(UUID attempt) {
-        return new FactoryTurn(attempt, counts -> true, new KnownPartitions(WorkPreparedFixture.PARTITIONS));
+        return new FactoryTurn(attempt, counts -> true, () -> new KnownPartitions(WorkPreparedFixture.PARTITIONS));
     }
 
     void drain() {

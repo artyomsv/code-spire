@@ -11,7 +11,9 @@ import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.work.SlotCount.Holder;
 import dev.codespire.orchestrator.work.SlotCount.Worker;
 import dev.codespire.orchestrator.work.SlotCount.Workers;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -50,6 +52,23 @@ class KnownPartitionsTest {
 
         targets.forEach(target -> assertNull(target.workerId()));
         assertEquals(List.of(0, 1, 2), targets.stream().map(RunTarget::partition).distinct().sorted().toList());
+    }
+
+    /** A number that is kept could be older than the topic. No answer is kept, because each question to a silent broker takes its time. */
+    @Test
+    void onePassKeepsOnlyThatTheBrokerWasSilent() {
+        List<KnownPartitions> answers = new ArrayList<>(List.of(THREE, new KnownPartitions(1), KnownPartitions.UNKNOWN, THREE));
+        WorkTopic topic = new WorkTopic() {
+            @Override
+            KnownPartitions partitions() {
+                return answers.removeFirst();
+            }
+        };
+        Supplier<KnownPartitions> pass = topic.forOnePass();
+
+        assertEquals(List.of(THREE, new KnownPartitions(1), KnownPartitions.UNKNOWN, KnownPartitions.UNKNOWN),
+                List.of(pass.get(), pass.get(), pass.get(), pass.get()));
+        assertEquals(THREE, topic.forOnePass().get(), "the next pass asks again");
     }
 
     @Test

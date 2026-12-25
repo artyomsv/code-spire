@@ -10,7 +10,9 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.DescribeTopicsOptions;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -42,6 +44,19 @@ public class WorkTopic {
 
     /** Made at the first question and kept: each new one is a new connection. */
     private Admin admin;
+
+    /**
+     * One pass sends many rows, and each question to a silent broker takes {@link #LIMIT}. So after one without an answer the
+     * rest of the pass does not ask. A number is never kept: the topic can be made again between two rows.
+     */
+    Supplier<KnownPartitions> forOnePass() {
+        AtomicBoolean isSilent = new AtomicBoolean();
+        return () -> {
+            KnownPartitions known = isSilent.get() ? KnownPartitions.UNKNOWN : partitions();
+            isSilent.set(!known.isKnown());
+            return known;
+        };
+    }
 
     /** Never throws. */
     KnownPartitions partitions() {

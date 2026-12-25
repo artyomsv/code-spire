@@ -49,6 +49,8 @@ abstract class WorkPreparedFixture extends WorkFixture {
     /** What the chart asks for. The topic of the test broker has as many as the broker gives by itself. */
     static final int PARTITIONS=12;
 
+    @BeforeEach void knowThePartitions() {QuarkusMock.installMockForType(TestTopics.of(PARTITIONS),WorkTopic.class);}
+
     @BeforeEach void prepareFixture() throws Exception {
         dispatcher=EffectDrain.ofBuilds(queueRows,builds);verifier=EffectDrain.ofChecks(queueRows,checks);
         QuarkusMock.installMockForType(new RunCommandEmitter() {
@@ -61,7 +63,6 @@ abstract class WorkPreparedFixture extends WorkFixture {
             }
             @Override public void control(RunCommand command){onControl(command);}
         },RunCommandEmitter.class);
-        QuarkusMock.installMockForType(TestTopics.of(PARTITIONS),WorkTopic.class);
         QuarkusMock.installMockForType(new WorkRunTransport() {
             @Override public boolean available(){return publicationSupported && super.available();}
             @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkRun command, RunTarget target) {
@@ -160,6 +161,15 @@ abstract class WorkPreparedFixture extends WorkFixture {
         executeWith("DELETE FROM run_worker");
         executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES ('TEST-run-worker','DOCKER',?,1,now())",
                 slots+usage.inUse()-usage.byRepository().getOrDefault(repository,0));
+    }
+    /** The turn of a real pass, which asks what {@link WorkTopic} is now. */
+    static FactoryTurn turnOfAPass(UUID attempt) {
+        return new FactoryTurn(attempt,counts->true,io.quarkus.arc.Arc.container().instance(WorkTopic.class).get().forOnePass());
+    }
+    /** For the moment of the question: whether the ticket was read since the last reset of the forge, and whether a claim is open. */
+    String momentOfTheQuestion(int ticket) {
+        int reads=forge.findAll(getRequestedFor(urlEqualTo("/repos/"+scope+"/issues/"+ticket))).size();
+        return (reads>0?"after":"before")+" the ticket, "+(io.quarkus.narayana.jta.QuarkusTransaction.isActive()?"in":"outside")+" the claim";
     }
     int slotsInUse() {return factorySlots.usage().byRepository().getOrDefault(repository,0);}
     /** What waits for a slot in this test's repository. */

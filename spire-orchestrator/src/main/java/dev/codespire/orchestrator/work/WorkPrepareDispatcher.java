@@ -53,8 +53,9 @@ public class WorkPrepareDispatcher {
     @Inject WorkItemArtifacts artifacts;
     @Inject FactorySlots slots;
 
-    /** What a claim works from: its turn, the effect row, the authority observed, and the remote reads. */
-    private record Claim(FactoryTurn turn, WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
+    /** What a claim works from: its turn, the effect row, the authority observed, the remote reads, and the partitions asked for last. */
+    private record Claim(FactoryTurn turn, WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote,
+                         KnownPartitions known) {}
 
     /** A claimed run and the worker it goes to, as the claim wrote it down. */
     private record Claimed(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {}
@@ -68,7 +69,8 @@ public class WorkPrepareDispatcher {
         WorkItemEvent read = store.load(effect.itemId());
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
-        Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(turn, effect, observed, remote)));
+        Claim claim = new Claim(turn, effect, observed, remote, turn.topic().get());
+        Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(claim));
         if (claimed == null) return false;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(claimed.command(), claimed.target()); }
@@ -103,7 +105,7 @@ public class WorkPrepareDispatcher {
             if (defaults.get(c, item.repositoryId(), false).revision() != claim.remote().setup().revision()) return null;
             if (setupChangedSinceSpecification(claim, item)) { stop(c, history, new Stop(attempt, "draft_setup_changed")); return null; }
             // After the refusals and the deferral, so that those need no free slot.
-            RunTarget target = slots.requireFree(c, claim.turn());
+            RunTarget target = slots.requireFree(c, claim.turn(), claim.known());
             WorkDraftAssembly.Prepared prepared = claimed(c, claim, item);
             if (prepared == null) return null;
             sentTo(c, prepared.command().runId(), target);

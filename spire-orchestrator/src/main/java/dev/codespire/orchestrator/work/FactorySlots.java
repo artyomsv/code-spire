@@ -169,9 +169,9 @@ public class FactorySlots {
      * this, so two orchestrators that wait here could wait for each other. A claim that did not get it stays pending
      * for the next pass. {@link RunPlacement} holds the lock for a moment too.
      */
-    private Optional<Usage> withFree(Connection c, FactoryTurn turn) throws SQLException {
+    private Optional<Usage> withFree(Connection c, FactoryTurn turn, KnownPartitions known) throws SQLException {
         // Counted before the lock too: with no gate no claim may miss its turn because another one holds the lock.
-        Usage before = usage(c, turn.partitions());
+        Usage before = usage(c, known);
         if (!before.isGated()) {
             return Optional.of(before);
         }
@@ -179,7 +179,7 @@ public class FactorySlots {
             return Optional.empty();
         }
         // The counts before the rows: a check whose row is made in between is then in the rows, or its build still in the counts.
-        FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c, turn.partitions()), FactoryQueueRows.pending(c));
+        FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c, known), FactoryQueueRows.pending(c));
         return now.usage().free() > 0 && turn.isStillFirst().test(now) ? Optional.of(now.usage()) : Optional.empty();
     }
 
@@ -198,9 +198,10 @@ public class FactorySlots {
     /**
      * For a claim, inside its transaction, after every check that can refuse or defer the row without a slot.
      *
+     * @param known what {@link FactoryTurn#topic} said before the transaction
      * @return where the command goes. The claim writes it down, or the next claim would choose the same worker again
      */
-    RunTarget requireFree(Connection c, FactoryTurn turn) throws SQLException {
-        return turn.partitions().target(withFree(c, turn).orElseThrow(NoFreeSlot::new), turn.attemptId().toString());
+    RunTarget requireFree(Connection c, FactoryTurn turn, KnownPartitions known) throws SQLException {
+        return known.target(withFree(c, turn, known).orElseThrow(NoFreeSlot::new), turn.attemptId().toString());
     }
 }

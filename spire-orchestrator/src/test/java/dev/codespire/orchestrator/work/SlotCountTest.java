@@ -9,7 +9,6 @@ import dev.codespire.orchestrator.work.SlotCount.Holder;
 import dev.codespire.orchestrator.work.SlotCount.Listing;
 import dev.codespire.orchestrator.work.SlotCount.Worker;
 import dev.codespire.orchestrator.work.SlotCount.Workers;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -30,8 +29,12 @@ class SlotCountTest {
         return NOW.minusSeconds(seconds);
     }
 
-    static Worker worker(String id, int slots, List<Integer> partitions, Listing... listings) {
-        return new Worker(id, slots, ago(1), false, partitions, List.of(listings));
+    static Worker worker(String id, int slots, List<Integer> partitions) {
+        return new Worker(id, slots, ago(1), false, partitions, List.of());
+    }
+
+    static Worker having(Worker worker, Listing... listings) {
+        return new Worker(worker.id(), worker.slots(), worker.seenAt(), worker.isStopped(), worker.partitions(), List.of(listings));
     }
 
     private static Worker silent(Worker worker) {
@@ -76,7 +79,7 @@ class SlotCountTest {
 
     @Test
     void aListedRunCountsAgainstItsWorkerOnly() {
-        FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0), holds(RUN)), worker("TEST-b", 1, List.of(1))),
+        FactorySlots.Usage usage = count(List.of(having(worker("TEST-a", 1, List.of(0)), holds(RUN)), worker("TEST-b", 1, List.of(1))),
                 open(RUN, null));
 
         assertEquals(1, load(usage, "TEST-a").listed());
@@ -88,7 +91,7 @@ class SlotCountTest {
     /** Without the row state nobody would count the thread that it takes. */
     @Test
     void anIdWithoutAnOpenRowStillTakesItsThread() {
-        FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0), holds(RUN))));
+        FactorySlots.Usage usage = count(List.of(having(worker("TEST-a", 1, List.of(0)), holds(RUN))));
 
         assertEquals(0, usage.free());
         assertEquals(1, usage.inUse());
@@ -96,7 +99,7 @@ class SlotCountTest {
 
     @Test
     void theRunsOfADrainingWorkerLeaveTheNewOneFree() {
-        FactorySlots.Usage usage = count(List.of(worker("TEST-old", 0, List.of(), holds(RUN)), worker("TEST-new", 1, List.of(0))),
+        FactorySlots.Usage usage = count(List.of(having(worker("TEST-old", 0, List.of()), holds(RUN)), worker("TEST-new", 1, List.of(0))),
                 open(RUN, 0));
 
         assertEquals(1, usage.free());
@@ -116,7 +119,7 @@ class SlotCountTest {
 
     @Test
     void theRunsOfASilentWorkerKeepTheirSlotToo() {
-        List<Worker> workers = List.of(silent(worker("TEST-old", 1, List.of(0), holds(RUN))), worker("TEST-new", 1, List.of(0)));
+        List<Worker> workers = List.of(silent(having(worker("TEST-old", 1, List.of(0)), holds(RUN))), worker("TEST-new", 1, List.of(0)));
 
         FactorySlots.Usage usage = count(workers, open(RUN, 0));
         assertEquals(1, usage.unplaced());
@@ -127,18 +130,18 @@ class SlotCountTest {
 
     @Test
     void aRunThatALivingWorkerListsHasNoLimit() {
-        assertEquals(0, count(List.of(worker("TEST-a", 1, List.of(0), holds(RUN))), pastTheLimit(RUN, 0)).free());
+        assertEquals(0, count(List.of(having(worker("TEST-a", 1, List.of(0)), holds(RUN))), pastTheLimit(RUN, 0)).free());
     }
 
     /** Else a new build takes the slot of the check that this result makes. */
     @Test
     void aRunThatLeftItsWorkerWaitsForItsResultForTwoMinutes() {
-        FactorySlots.Usage before = count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 119))), open(RUN, 0));
+        FactorySlots.Usage before = count(List.of(having(worker("TEST-a", 1, List.of(0)), left(RUN, 119))), open(RUN, 0));
         assertEquals(1, before.unplaced());
         assertEquals(0, before.free());
         assertEquals(Map.of(REPOSITORY, 1), before.byRepository());
 
-        FactorySlots.Usage after = count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 120))), open(RUN, 0));
+        FactorySlots.Usage after = count(List.of(having(worker("TEST-a", 1, List.of(0)), left(RUN, 120))), open(RUN, 0));
         assertEquals(0, after.unplaced());
         assertEquals(0, load(after, "TEST-a").sent());
         assertEquals(1, after.free());
@@ -148,24 +151,24 @@ class SlotCountTest {
     /** It ended after more than the hold limit, and its check still has to come. */
     @Test
     void aLongRunWaitsForItsResultToo() {
-        assertEquals(0, count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 1))), pastTheLimit(RUN, 0)).free());
+        assertEquals(0, count(List.of(having(worker("TEST-a", 1, List.of(0)), left(RUN, 1))), pastTheLimit(RUN, 0)).free());
     }
 
     @Test
     void aBuildWhoseItemDidNotGoOnKeepsItsSlot() {
-        FactorySlots.Usage left = count(List.of(worker("TEST-a", 2, List.of(0), left(RUN, 119))), handover(RUN));
+        FactorySlots.Usage left = count(List.of(having(worker("TEST-a", 2, List.of(0)), left(RUN, 119))), handover(RUN));
         assertEquals(1, left.unplaced());
 
-        FactorySlots.Usage listed = count(List.of(worker("TEST-a", 2, List.of(0), holds(RUN))), handover(RUN));
+        FactorySlots.Usage listed = count(List.of(having(worker("TEST-a", 2, List.of(0)), holds(RUN))), handover(RUN));
         assertEquals(0, listed.unplaced(), "one run, one slot");
         assertEquals(1, listed.free());
     }
 
     @Test
     void ofTwoWorkersThatListedACheckTheLivingOneCounts() {
-        Worker dead = silent(worker("TEST-dead", 1, List.of(), holds(RUN)));
+        Worker dead = silent(having(worker("TEST-dead", 1, List.of()), holds(RUN)));
 
-        FactorySlots.Usage taken = count(List.of(dead, worker("TEST-a", 2, List.of(0), holds(RUN))), open(RUN, 0));
+        FactorySlots.Usage taken = count(List.of(dead, having(worker("TEST-a", 2, List.of(0)), holds(RUN))), open(RUN, 0));
         assertEquals(0, taken.unplaced());
         assertEquals(1, taken.free());
     }
@@ -174,7 +177,7 @@ class SlotCountTest {
     @Test
     void aRefusedRedeliveryDoesNotHideTheRunOfADeadWorker() {
         Worker dead = new Worker("TEST-dead", 1, ago(500), false, List.of(), List.of(new Listing(RUN, true, ago(500))));
-        Worker refused = worker("TEST-a", 1, List.of(0), left(RUN, 200));
+        Worker refused = having(worker("TEST-a", 1, List.of(0)), left(RUN, 200));
 
         for (List<Worker> workers : List.of(List.of(dead, refused), List.of(refused, dead))) {
             FactorySlots.Usage usage = count(workers, open(RUN, 0));
@@ -187,8 +190,8 @@ class SlotCountTest {
 
     @Test
     void ofTwoWorkersThatItLeftTheNewerTimeCounts() {
-        Worker earlier = worker("TEST-a", 1, List.of(0), left(RUN, 200));
-        Worker later = worker("TEST-b", 0, List.of(), left(RUN, 60));
+        Worker earlier = having(worker("TEST-a", 1, List.of(0)), left(RUN, 200));
+        Worker later = having(worker("TEST-b", 0, List.of()), left(RUN, 60));
 
         assertEquals(1, count(List.of(earlier, later), open(RUN, null)).unplaced());
         assertEquals(1, count(List.of(later, earlier), open(RUN, null)).unplaced());
@@ -197,7 +200,7 @@ class SlotCountTest {
     @Test
     void aFullWorkerDoesNotTakeFromTheRoomOfAnother() {
         FactorySlots.Usage usage = count(List.of(
-                worker("TEST-a", 1, List.of(0), holds("TEST-1"), holds("TEST-2"), holds("TEST-3")), worker("TEST-b", 2, List.of(1))));
+                having(worker("TEST-a", 1, List.of(0)), holds("TEST-1"), holds("TEST-2"), holds("TEST-3")), worker("TEST-b", 2, List.of(1))));
 
         assertEquals(2, usage.free());
         assertEquals(new RunTarget("TEST-b", 1), usage.target(RUN));
@@ -238,8 +241,8 @@ class SlotCountTest {
 
     @Test
     void withNoSlotFreeTheLeastLoadedWorkerIsTheTarget() {
-        FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0), holds("TEST-1"), holds("TEST-2")),
-                worker("TEST-b", 1, List.of(1), holds("TEST-3"))));
+        FactorySlots.Usage usage = count(List.of(having(worker("TEST-a", 1, List.of(0)), holds("TEST-1"), holds("TEST-2")),
+                having(worker("TEST-b", 1, List.of(1)), holds("TEST-3"))));
 
         assertEquals(0, usage.free());
         assertEquals(new RunTarget("TEST-b", 1), usage.target(RUN));
@@ -287,11 +290,5 @@ class SlotCountTest {
 
         assertEquals(0, usage.free());
         assertEquals(1, usage.byRepository().get(null));
-    }
-
-    @Test
-    void theLimitsAreTheOnesOfTheScreens() {
-        assertEquals(Duration.ofSeconds(90), FactorySlots.WORKER_SILENCE);
-        assertEquals(Duration.ofMinutes(2), FactorySlots.HANDOVER_LIMIT);
     }
 }

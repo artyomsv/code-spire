@@ -30,6 +30,9 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 class WorkTopicTest {
 
+    /** What a claim may lose at most, whatever {@link WorkTopic#LIMIT} says. The limit is 2 s, and a busy runner adds some. */
+    private static final Duration LONGEST_WAIT = Duration.ofSeconds(8);
+
     /** A busy runner. */
     private static final Duration PATIENCE = Duration.ofSeconds(30);
 
@@ -118,7 +121,7 @@ class WorkTopicTest {
             assertEquals(KnownPartitions.UNKNOWN, away.partitions());
 
             Duration waited = Duration.ofNanos(System.nanoTime() - began);
-            assertTrue(waited.compareTo(WorkTopic.LIMIT.multipliedBy(4)) < 0, "it waited " + waited);
+            assertTrue(waited.compareTo(LONGEST_WAIT) < 0, "it waited " + waited);
         } finally {
             away.close();
         }
