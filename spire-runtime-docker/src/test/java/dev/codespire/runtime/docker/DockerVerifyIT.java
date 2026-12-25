@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,7 +23,11 @@ class DockerVerifyIT {
     static final PublicationKey KEY = new PublicationKey("a".repeat(64));
     static final String HEAD = "b".repeat(40);
     static final String IMAGE = "alpine:3.20";
-    final DockerRunRuntime runtime = new DockerRunRuntime();
+    /** The questions whether a check may go on: one before anything is made, one before each start, and one before each check is made. */
+    static final int BEFORE_THE_PREPARE = 2;
+    static final int BEFORE_THE_CHECK = 3;
+    static final long AGENT_TASKS = 1000;
+    final DockerRunRuntime runtime = new DockerRunRuntime(null, DockerRunRuntime.DEFAULT_EGRESS_IMAGE, AGENT_TASKS);
     final List<String> ids = new ArrayList<>();
     final UUID attempt = UUID.randomUUID();
 
@@ -79,11 +84,46 @@ class DockerVerifyIT {
         assertEquals(0, run.checks().getFirst().exitCode());
     }
 
+    /** A check builds the repository, as the agent does. Prepare runs this project's own code and keeps the small limit. */
+    @Test void onlyACheckMayHaveTheThreadsOfABuild() {
+        RunHandle held = held("threads", "true");
+        runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> true);
+
+        assertEquals(AGENT_TASKS, threadLimitOf(held.runId(), "-check-0"));
+        assertEquals(TaskLimits.STANDARD, threadLimitOf(held.runId(), "-prepare"));
+    }
+
     @Test void aMissingCheckpointIsReportedFromThePrepareExitCode() {
         RunHandle held = held("missing", "true");
         VerifyRun run = runtime.verifyHeld(held, KEY, verifyWithPrepare(held, "exit 3", "true"), () -> true);
         assertEquals(VerifyRun.Prepare.CHECKPOINT_MISSING, run.prepare());
         assertTrue(run.checks().isEmpty());
+    }
+
+    /** Another worker took the check over before it made anything. */
+    @Test void aCheckThatMayNotGoOnMakesNothing() {
+        RunHandle held = held("not-mine", "true");
+        VerifyRun run = runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> false);
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertTrue(run.checks().isEmpty());
+        assertTrue(verifyResources(held.runId()).isEmpty());
+        assertTrue(volumes(held.runId()).stream().noneMatch(volume -> volume.getName().contains(attempt.toString())));
+    }
+
+    /** A pull can take minutes, and another worker can take the check over meanwhile. */
+    @Test void theQuestionComesAfterThePull() {
+        RunHandle held = held("pull", "true");
+        VerifyUnitSpec spec = verify(held, Duration.ofSeconds(60), "true");
+        ContainerSpec prepare = new ContainerSpec("spire-test-no-such-image-" + System.nanoTime() + ":never",
+                spec.prepare().argv(), spec.prepare().environment(), spec.prepare().mounts());
+        VerifyUnitSpec missing = new VerifyUnitSpec(spec.runId(), spec.attemptId(), prepare, spec.checks(), spec.enterprise(),
+                spec.memoryBytes(), spec.nanoCpus(), spec.diskBytes(), spec.timeout());
+        List<String> asked = new ArrayList<>();
+        assertThrows(RuntimeException.class, () -> runtime.verifyHeld(held, KEY, missing, () -> {
+            asked.add("TEST asked");
+            return false;
+        }));
+        assertEquals(List.of(), asked);
     }
 
     @Test void verifyResourcesKeepTheUnitHeldAndAreNeverItsHandle() {
@@ -124,12 +164,35 @@ class DockerVerifyIT {
     /** On the empty volume that the daemon would make, every command that needs the tree fails by itself. */
     @Test void aCheckWhoseTreeWasRemovedBeforeItStartedHasNoExitCode() {
         RunHandle held = held("no-tree", "true");
+        AtomicInteger questions = new AtomicInteger();
         VerifyRun run = runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "exit 1"), () -> {
-            runtime.removeVerify(held, attempt);
+            if (questions.incrementAndGet() == BEFORE_THE_CHECK) runtime.removeVerify(held, attempt);
             return true;
         });
         assertNull(run.checks().getFirst().exitCode());
         assertFalse(run.timedOut());
+    }
+
+    /** It lost its row while the container was made, so the credential in it must reach no process. */
+    @Test void aPrepareContainerThatWasMadeIsNotStartedForAnotherWorkersCheck() {
+        RunHandle held = held("lost-prepare", "true");
+        AtomicInteger questions = new AtomicInteger();
+        VerifyRun run = runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> questions.incrementAndGet() < BEFORE_THE_PREPARE);
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertEquals(List.of("created"), states(held));
+    }
+
+    @Test void aCheckContainerThatWasMadeIsNotStartedForAnotherWorkersCheck() {
+        RunHandle held = held("lost-check", "true");
+        AtomicInteger questions = new AtomicInteger();
+        VerifyRun run = runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> questions.incrementAndGet() <= BEFORE_THE_CHECK);
+        assertEquals(VerifyRun.Prepare.PREPARED, run.prepare());
+        assertEquals(List.of(), run.checks());
+        assertEquals(List.of("created", "exited"), states(held));
+    }
+
+    private List<String> states(RunHandle held) {
+        return verifyResources(held.runId()).stream().map(com.github.dockerjava.api.model.Container::getState).sorted().toList();
     }
 
     private RunHandle held(String suffix, String agent) {
@@ -184,6 +247,12 @@ class DockerVerifyIT {
             Thread.sleep(250);
         }
         fail("no verify check started for " + id);
+    }
+
+    private long threadLimitOf(String id, String nameEnd) {
+        var container = verifyResources(id).stream().filter(found -> found.getNames()[0].endsWith(nameEnd)).findFirst()
+                .orElseThrow(() -> new AssertionError("no verify container of " + id + " ends in " + nameEnd));
+        return runtime.client().inspectContainerCmd(container.getId()).exec().getHostConfig().getPidsLimit();
     }
 
     private String role(String containerId) {

@@ -17,6 +17,8 @@ repositories {
 
 dependencies {
     implementation(project(":spire-runtime"))
+    // WithoutText: a warning next to a signed link gets the class and the stack of a failure, never its message.
+    implementation(project(":spire-secrets"))
 
     // RunRuntimeContract: the rules every arm must obey, extended by DockerRunRuntimeIT. Test
     // scope only -- an SPI contract is not something a production consumer links against.

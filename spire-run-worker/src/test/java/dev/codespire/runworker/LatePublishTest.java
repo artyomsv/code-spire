@@ -5,14 +5,21 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.harness.FailureCause;
+import dev.codespire.harness.ReportedFailure;
+import dev.codespire.harness.RunEventSummary;
+import dev.codespire.harness.TerminalOutcome;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.LogChannel;
+import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +43,12 @@ class LatePublishTest {
         List<String> late = List.of(PUSHED);
         PublishEnd end = PublishEnd.ended();
         RuntimeException publishFails;
+        ModelProxyReport report = ModelProxyReport.NONE;
+
+        @Override
+        public ModelProxyReport modelProxyOf(RunHandle handle) {
+            return report;
+        }
 
         @Override
         public Duration publishWindow() {
@@ -144,6 +157,29 @@ class LatePublishTest {
         assertUnknown(launch());
     }
 
+    /** The agent failed and its publisher's end is unknown: the result is replaced, and why the agent failed stays. */
+    @Test
+    void anUnreadablePublisherKeepsWhatTheAgentReported() {
+        arm.late = List.of();
+        arm.end = PublishEnd.unread("TEST-log lost");
+        arm.finalization = Finalization.salvaged(1, "TEST exit");
+        String modelCall = "/TEST/model";
+        arm.report = new ModelProxyReport(1, Map.of(), List.of(), Map.of(), null,
+                List.of(new ModelProxyReport.RequestId(modelCall, "TEST-req_1")));
+        ReportedFailure reported = new ReportedFailure("TEST_code", "TEST message", "TEST-session");
+        RunLauncher launcher = RunLauncherTest.launcher(arm, new RunLauncherTest.FakeAdapter() {
+            @Override
+            public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
+                return TerminalOutcome.failure(FailureCause.PROVIDER_ERROR, "TEST", reported);
+            }
+        });
+        LauncherBuilderFakes.building(launcher, RunLauncherModelProxyTest.directUnit(), Set.of(modelCall));
+
+        RunResult.RunFailed failed = assertUnknown(launcher.launch(RunLauncherTest.COMMAND, observer));
+
+        assertEquals(new RunFailureFacts("TEST_code", "TEST message", "TEST-session", "TEST-req_1", null), failed.facts());
+    }
+
     @Test
     void aReportedPushStandsWhateverHappenedToTheLogAfterIt() {
         arm.end = PublishEnd.unread("TEST-log broke after the push");
@@ -160,6 +196,7 @@ class LatePublishTest {
 
         assertEquals("SALVAGE_FAILED", failed.cause());
         assertTrue(failed.detail().contains("was not pushed"), failed.detail());
+        assertEquals(false, failed.facts().pushed());
         assertTrue(failed.detail().contains("TEST-unschedulable"), failed.detail());
     }
 
@@ -194,6 +231,7 @@ class LatePublishTest {
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, result);
         assertEquals("SALVAGE_FAILED", failed.cause());
         assertTrue(failed.detail().contains("not known"), failed.detail());
+        assertNull(failed.facts().pushed(), "a person who reads that nothing was pushed starts it again");
         assertEquals(false, failed.retryable());
         return failed;
     }

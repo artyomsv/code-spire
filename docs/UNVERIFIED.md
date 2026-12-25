@@ -33,23 +33,507 @@ evidence would settle it**.
 
 ---
 
+## A run worker that drains (2026-12-24, artyomsv/code-spire#678)
+
+**The claim.** A run worker that is asked to drain takes no new work, finishes what it has and says when it is done. A command that it did not take goes
+to the next worker.
+
+**What tests show.** `LeaveGroupTest` holds the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and four
+more drain a whole worker on a real broker and a real database with a stand-in runtime. `DrainScriptTest` runs the script against the worker's own code for
+the files, `DrainRequestRacesTest` has one test for each race between callers and worker, and `PrivateDrainDirectoryTest` one for each way in which another user
+could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored cancels, against a stand-in for the broker.
+
+**What ran live** (2026-12-24 to 2026-12-25, docs/factory/DRAIN-ACCEPTANCE.md, a stand-in agent, local kind and Docker): a `helm upgrade` with a build, a check, a delivery and waiting work; a drain that is too short; a stop
+past the time limit; a cancel; a stop by hand with the broker away, alone and with a specification run at work; a broker that went away and came back; the delete of a pod; a scale to 0; a heartbeat that could not be written; the end by hand; and `spire-drain` on Docker.
+
+**What is open.**
+- **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 100 minutes (the longest took about 9.5), `kubectl drain` of a
+  node, `docker compose`, and the full update of a release. No CI job runs the worker as a container or a pod.
+- **Changed after the live run:** the 90 seconds of a stop (it was 60), and the token that lives at least 600 seconds. With the broker away a stop took 35.9 seconds, and 75.3 with a specification run at work: one measurement each, and
+  no pod was killed in them, because their drains were not over. Stopped sign-ins share the deadline of the reviews, and no sign-in was stopped live. A run that pushes was cut 8 seconds after such a stop began, but the report of it by the next worker was not seen. By the sum of all limits a stop can still use more than 90, and the kill then comes while the connections close. A result that was being sent again, the result of a
+  refused run and the end of a transcript can then be lost. A broker that answers after more than 2 seconds can lose the last lines of a transcript also without a kill.
+- **After a broker restart a channel can read nothing more, with health UP** (artyomsv/code-spire#749). Seen after 3 of 3 restarts of a one-node Redpanda v26.1.12, in the orchestrator and in the run worker, not always on
+  the same channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
+  `FENCED_LEADER_EPOCH`, and the later ones came back empty. Not proven, and not tried on master alone or with another broker.
+- **On Kubernetes, CI checks only the rendered chart** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). `helm --wait` returned after 54 seconds in the live run: it does not wait for the old pod.
+- **The token's life.** The API server of kind gave the 34200 seconds that the chart asked for then (36540 now). No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
+  that gives tokens a shorter life than the chart asks for was not tried.
+- **A restart by a probe in a drain-enabled pod.** Each probe has 90 seconds of its own for the whole ending, and the hook runs in that time too. That
+  comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds, because the worker does not tell such a restart from a deploy.
+  Its runs are then cut and reported about 10 minutes later, and results that only its memory holds are lost. A probe that counts its own failures could tell the two apart; it was
+  not chosen (docs/DECISIONS.md, ADR-050).
+- **The least time of a drain is a sum of limits, read from the code** (`LongestWork`). No run came near it. Two things are not in it. Nothing bounds a call to Docker or to the database that does not answer. Each call to the API server has a time limit and is tried again; the sum leaves these out, so the removal of a unit can take longer by its last round of calls. The default has 27 seconds more than the sum. That a removal counts its time from before the first delete has no test.
+- **The limit numbers of a run can still arrive behind its failure,** when the wait for the broker's answer to them ends with no answer. The seat then rests for the default 15 minutes, and not until the vendor's reset. Not seen.
+- **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
+  fails.
+- **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record
+  since the channel got its partition arrives in the last read. The worker leaves the channels that it closed itself out of its liveness, so the probe of a pod does not
+  restart it. It does that with an internal hook of Quarkus. `LivenessAfterALeaveTest` holds it with failures that the test makes. The real break is not reproduced.
+- **A commit in that same second can be lost.** The next worker then gets a command again that was acked, and its claim refuses it.
+- **The cancel of a seat sign-in in a drain is not read** until the next worker starts. The drain waits for that sign-in: a person has 14 minutes at most to
+  approve it, and the result and the clean-up come after that.
+  On Kubernetes the new worker is there already and reads it. It stops the sign-in's pod when there is one. A cancel that comes before the pod exists does not reach the old worker
+  ("Two run workers and one held build", below).
+- **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
+  after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
+- **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled and reported as failed, and only when that review fix really starts. A worker that drains keeps that cancel for the next one.
+  The end of the `/fix`, its cancel and the review fix are stored in one transaction, and the review fix is not sent before the broker has the cancel. It then goes with a later pass of the queue, so
+  about 5 seconds after the cancel.
+- **A cancel that was asked for while no worker was up** is stored (`run_cancel`) and sent again: every 30 seconds for a day, and soon after the run is told as started. That last one is sent by another thread. It can come later by the
+  one send that is under way, about 10 seconds when the broker does not answer. The first
+  worker that joins may begin the run before it reads the cancel, so a sandbox can exist for a moment and its agent can make a first model call. A run that ends before the cancel
+  arrives keeps its result, and a `/fix` that is so short can push. When a withdrawn `/fix` pushed, the review fix is not sent: the item is handed over
+  (`review_fix_manual_fix_pushed`) with nothing spent. One case is left: the `/fix` starts after the review fix was sent. The forge then refuses the later push. No test runs
+  this with a real broker and two workers.
+- **Other cancels are not in that table.** The hold of a work item (Stop, Take over) has a repeat of its own. The cancel of a review run (a new push, a closed pull request) is sent once, as before:
+  when no worker is up, the old review still runs and is charged, and its result is not posted.
+- **A check that was sent just as the drain began,** and that waits longer than its own time limit plus 15 minutes, is reported as `verify_could_not_run`. A person must
+  then answer its gate. The next worker does not begin the old check: the end is stored once, by the clock of the database, and is sent with the check.
+  The orchestrator and the worker each compare it with their own clock, so clocks that are far apart still move it. An older orchestrator sends no end, and the worker then
+  counts from the time of the message. A run worker of an older version still runs the check.
+- **A drain while the broker is away** waits for each result that this worker still has to send, until the time of the caller is over. The stop then comes. The next worker sends the stored
+  results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again, one try every 5 seconds until the broker takes one, so the stop loses it, and the
+  worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
+  result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 100 minutes. Live, a broker that came back after 7 minutes got the result, and the drain ended by itself.
+  A lost result leaves its run "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`; a cancel does not free it.
+- **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
+- **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
+- **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
+  that got its answer too late.
+- **A drained worker is only a moment.** The answer is true when it is written: nothing can begin in that moment. The script reads it within about a second. A permit that comes
+  after the answer is taken and may be cut by the stop, as before. A new call of `spire-drain` then waits for that publication.
+- **A call as another user.** The requests are in `/tmp/spire-drain`, which only the worker's user can enter, so the script refuses every other caller, root too, with exit code 2. The guide's
+  commands use the worker's own user. Another user of the container who makes that directory first can stop the drain from working, not start one: the worker then says in its log
+  that it cannot be drained.
+- **The drain does not wait for the clean-up after a dead worker.** Every worker ends the silent checks and the unfinished builds of a dead one, also in a drain, and that is not
+  in hand. A stop in the middle of it loses no work. An unfinished build is ended by the next pass of a worker of its arm. A check that was just taken over has a new sign of life, so when
+  the stop cannot give it back, a worker with the build lane on ends it after 10 minutes, and one with the lane off after 2 hours. A run of a dead worker can lose its
+  report when the process ends between the claim of that report and the answer of the broker. All of this comes from reading the code.
+- **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
+  a worker topic must allow it. No test holds this rule.
+
+**What would settle it.** The update of a real release with a review, a `/fix` and a seat sign-in at work, a stop with the broker away on this version, and a drain of more than an hour.
+
+---
+
+## Finished builds in a store, step 4: Docker (2026-12-24, artyomsv/code-spire#675)
+
+**The claim.** On Docker, with S3 selected, a finished build is sent to the bucket. When the bucket is known to have the whole build, nothing of it stays on the host. A check, the next build and the
+publisher then read it from the bucket. No build is published twice, also when the run worker or the containers go away in the middle.
+
+**What tests are there for it.**
+- **On a Docker daemon** (`DockerKeptWorkIT`, `DockerStoredPublicationIT`, `DockerDiskPublicationIT`): the upload container and what it gets, the drop, a publisher without a unit, the mark, a second
+  call with one permit, and the removal after a give-back. The publisher is a stand-in script.
+- **On a Docker daemon with a SeaweedFS over `http`** (`StoredBuildDeliveryIT`): a build with nothing left on the daemon is published, checked, and used as the start of another build. A
+  permit that comes while the store is silent changes nothing, and the next one publishes. A publisher that is gone with its result is not made again
+  (`StoredBuildFaultIT`, and so are the next three). A build whose upload was refused is checked and published from its disk. A removal that was not written down is written by a later pass. A build whose object was
+  deleted ends with `CHECKPOINT_MISSING` and pushes nothing.
+- **On a real database with a stand-in for the arm** (`HeldPublicationRecoveryTest`, `HeldDiskPublicationRecoveryTest`, `HeldUnstartedPublicationTest`, `HeldBuildWithoutUnitTest`): each row of the recovery table in docs/factory/RUN-TOPOLOGY.md.
+
+**What is open.**
+- **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md, a stand-in agent, Docker Desktop, a local MinIO over TLS with a test authority): ticket to pull request, Retry build, a store that was off during a build and before a delivery, and the release of a stopped item. Not live: new keys, another bucket, an `http` store and a large build on Docker.
+- **A killed process.** No run worker process was killed on Docker with a build store. Not run at all: a stop just after the upload container ended, and a stop after `stored_at` and before the ready. Then the
+  build counts as abandoned and is released later; that comes from reading the code. Tested only as a row or a container that a test made: an upload container that was left, a removal without
+  `handoff_dropped_at`, a claimed permit without a place, and the points between the choice of the place, the mark, the start and the give-back.
+- **A store that goes silent while the publisher reads it,** from the publisher's exit to the next permit, never ran in one piece on Docker. Each half is tested with a stand-in.
+- **A company CA and a company proxy** with a real upload container. `https` ran live, with the test authority built into the publisher image. That an upload to an `http` store never uses the proxy, and that the clone of a next build does, comes from reading the code.
+- **The time for a large build.** The publisher on Docker may read until 60 seconds before its permit ends, which is 4 minutes at the default. Nobody measured how large a build may be for that. A build that is too large, or an object that does not open, is
+  given back and tried again each minute. The item waits with `build_store_unavailable` until a person stops it.
+- **A volume that a later build still names.** The init container of a build that started from this one's disk stays as long as that build does. Docker should refuse to remove the volume until
+  then, and the drop is tried again. This comes from reading about Docker and is not tested.
+- **The leftovers of a check whose worker died,** when nothing else of the build is on the host. The code asks for them by the run id; no test does this for a stored build.
+- **The publisher that a give-back left when its worker died.** The next pass removes it. This is tested on a real database with a stand-in for the arm, not with a real container.
+- **The ended publisher of a delivery that failed for another reason.** It keeps the forge credential until the build is released, as with Disk selected: what it did is still read from it.
+- **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
+- **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
+- **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.
+- **A publisher image that was pruned.** The pull happens after the permit is claimed and can take longer than the permit lives. The delivery then ends as an expired permit, and the item stops. Nothing prevents this (artyomsv/code-spire#741).
+- **A build whose containers and networks were all pruned during a delivery.** When its publisher was started, the end is reported as `PUBLICATION_UNKNOWN`. This is tested with a stand-in for
+  the arm. When it was not started, the orchestrator ends the delivery when the permit ends, and the run worker ends its row after the stale time.
+
+**What would settle it.** One work item on Docker with S3 selected and several plan steps, with the run worker killed once during a delivery.
+
+---
+
+## Finished builds in a store, step 3: the readers and the freed disk (2026-12-24, artyomsv/code-spire#683)
+
+**The claim.** On Kubernetes a build that is in the store has no disk, and a check, the next build and the publisher read it from the store. A silent
+store ends no item at a check, at a delivery, at a later plan step and at Retry build, apart from the short time that is named below.
+
+**What tests hold it.**
+- **On a cluster** (`StoredBuildOnKindIT`, for the kind jobs of CI with Calico and with Cilium): the claim is deleted; then a check, a build that starts
+  from it, a permit while the store is frozen, and the next permit that pushes, with a SeaweedFS over `http`. The agent is a script and the tables are in memory.
+- **Against stand-ins:** the order of the drop and of the give-back on a real database, and the unit objects on a stand-in for the Kubernetes API.
+- **In the orchestrator, on a real database with a stand-in for the store's answer:** `WorkRetryStoreIT`, `WorkStepRetryStoreIT` and `WorkLandFixRetryStoreIT`.
+
+**What is open.**
+- **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md, a stand-in agent, local kind, a MinIO in the same cluster over `https` and `http`): checks, deliveries and Retry build from the store, a silent store, new keys, another bucket and another place. Still open: a public or cloud store.
+- **An old network policy that does not go.** A next try of a delivery that reads the store replaces a policy that differs, and waits 20 seconds at most for the old one to go. After that, or when the API server did not make the policy in time, nothing is started, and the
+  permit is given back with the cause `publisher_not_ready`. The item and the bell then say that the publisher could not be made ready, also for a build on its disk, and only the log of the run worker names the policy or the answer of the API server.
+  The store does not count as silent, so no other item waits. A delivery that reads the disk waits 5 seconds at most, because its permit may live for 30: that the rest is enough for the pod, the clone and the push was not measured. Some network plugins hold a policy with a finalizer (the one of AWS is said to; not checked). This form ran live on kind on 2026-12-25: a rule that was corrected, an equal policy that stayed, and a finalizer that held the old one for more than 5 minutes (docs/factory/S3-STORAGE-ACCEPTANCE.md).
+  Not live: the 5 seconds of a delivery that reads the disk, an API server that fails (both are tested on a stand-in for the Kubernetes API). An open page of the item changed from the store to the publisher with no reload. A policy that never goes holds the delivery until somebody removes the finalizer.
+  A delete names the version of the policy that was compared. That the API server refuses it for another version is Kubernetes' own rule: the tests only show that the version is sent and that a conflict leads to a new look.
+- **A restart of the run worker during a delivery.** Seen live: the next worker takes a publication over only after 10 minutes, and the permit lives 5. The item stopped with `publication_permit_expired`. The rule is older than the store. Not repaired.
+- **A known fault: a store that goes silent just after a retry was sent.** The orchestrator refuses Retry build and sends no waiting build while the store is silent, and
+  one answer counts for a minute. When the store goes silent after that and the run worker's own question gets no answer, a retry of the first build, or of an item without plan
+  steps, fails with `RUNTIME_UNAVAILABLE`, and the item fails with it. The build in the bucket is released after the retention, and Readmit builds from
+  the base. A first build that cannot start for another cause failed its item before this change too. Seen live on Docker on 2026-12-24, with 4 s between the two.
+- **A retry that waits although its disk is there.** The orchestrator does not know whether the disk is still there, so a silent store holds the retry back then too. The gate is
+  open meanwhile and can expire. The queue on the screen does not say that a build waits for a store; the orchestrator's log has the warning.
+  An `/approve` comment on the ticket is refused once, with a reply, and is not tried again.
+- **The disk of a build in an `http` store.** That it goes only after the link has ended and the object has opened is tested with stand-ins for the clock and the
+  store. The whole wait ran live twice against a MinIO (about 45.5 minutes). Nobody replaced an object there.
+- **A slow upload with somebody else's `http` link.** Not closed: an upload that began before the link ended and is still being sent after the 15 minutes
+  can replace the object when the disk is gone. Nobody measured how long a store lets such an upload run. The build then does not open. `https` avoids it.
+- **A removal of the old publisher that takes long.** The report goes out before it, and a next permit that comes meanwhile is not taken and is asked for
+  again. Both are tested on a real database with a stand-in for the arm. No slow removal ran on a cluster.
+- **What a give-back leaves when its removal fails.** On Kubernetes the Secret with the write credential is deleted when the publisher ends, so normally only an ended pod stays. When
+  that delete is refused too, the Secret stays until the next permit, a stop of the item or the release of the build. Nothing else tries again.
+- **An `http` store that loses its IPv4 address after a disk has gone.** The worker looks the address up just before the disk goes, and not later. A build that starts from
+  that one then fails until the address is back.
+- **A corporate proxy.** The line `Upstream none` with an address is tested as text and not with tinyproxy.
+- **The log of the fetch proxy.** That it holds no link is tested with a stand-in for the proxy: the `CONNECT` request line, which is what the proxy logs, has the address and the port only. The
+  tunnel then carries the signed `http` request in clear text, so the proxy itself could read it. The real log was read in the live run and held no link; no test in CI reads it.
+- **A run worker outside the cluster** that gets another address for the store's name than the pods would. The clone gets the worker's address.
+- **A dead node and a silent store at once.** A claim that is bound to a dead node looks whole, so the reader may wait for it and fail.
+- **An object that does not open.** The publisher calls it unavailable, not lost. The delivery then tries again about once a minute, with one
+  publisher pod each time, and the bell stays on until a person stops the item.
+- **A clean-up that failed after a give-back,** or a worker that died before it. The next permit clears the old mark before it is claimed. This is
+  tested with a stand-in for the arm, and never ran on a cluster.
+- **The upgrade and the rollback in docs/HISTORY.md** come from reading the code.
+
+**What would settle it.** One work item with S3 selected and several plan steps on a store with a public certificate, with the store stopped once during a check.
+
+---
+
+## The review on the work item page (2026-12-24, artyomsv/code-spire#624)
+
+**The claim.** The work item page opens the item's pull request, and its Review step lists the findings of the newest review, blocking
+first, with links to the inline comments that exist on GitHub and Bitbucket Cloud, and follows a re-review without a reload.
+
+**What tests hold it.** `WorkItemReviewIT` reads a real database: the order, the repository's level, the states after a re-review, the
+links, and that nothing is written into the item's history. `WorkItemReviewEvidenceIT` damages the stored findings, and closes a finding
+that has no thread. The dashboard's tests cover the two feeds, the states and unsafe addresses.
+
+**What is open.**
+- **No live run.** No page was opened in a browser, and no link was followed on a real forge.
+- **The form of the comment links** (`#discussion_r<id>` on GitHub, `/_/diff#comment-<id>` on Bitbucket Cloud) is known, not measured
+  here. A comment on a line that a later push removed may open the pull request without a scroll to it.
+- **GitLab findings have no link of their own.** A thread is stored by its discussion id, and a GitLab page is addressed by note id. To give one,
+  the adapter must report the note id too.
+- **A finding that a person filed with `/finding`** links to the thread it was filed in, and not to its own comment.
+- **While a review runs,** the new head's status can stand beside findings of the run before it, as on the review page. The page says that
+  they may be from the review before it, and not which ones are.
+
+**What would settle it.** One work item on GitHub through a blocking review, a fix and a re-review, with each link opened, and one
+posted finding on Bitbucket Cloud.
+
+---
+
+## `/fix` as a repository setting (2026-12-24, artyomsv/code-spire#625)
+
+**The claim.** `/fix` is on or off for each repository and runs on its build setup, a subscription seat included. Where it is on and cannot
+run, the Factory tab and the bell say why.
+
+**What tests hold it.** The dispatch, its refusals and the payment against fakes, with the real `RunFunding` rules
+(`FixRunDispatcherTest`, `FixRunDispatcherSetupTest`, `FixRunDispatcherPaymentTest`). The one read behind them (`FixSetupsTest`), the setting, its API, the attention row and the upgrade against a real database
+(`FixSettingsTest`, `FixSwitchUpgradeTest`). The step on the Factory tab in the dashboard's tests.
+
+**What is open.**
+- **No `/fix` ran on a seat.** The command carries a sign-in file as a build's does, and the run worker treats both the same by reading
+  the code. No model has written a fix on a seat, and no charge of one was seen on a screen.
+- **No `/fix` ran at a thinking level** from the build setup.
+- **The upgrade was not run on a real deployment.** The test takes the mark away and calls the step; no older version was started first.
+- **Two orchestrators that start together** are held apart by a lock and a mark. No test starts two.
+- **The bell shows a cause only when a person must act on it.** The rule is a second reading of the key pool beside the pick itself, so the
+  two can drift; `FixReadinessTest` gives it the counts, and `HarnessKeyHealthTest` reads only the number of keys from the table.
+- **A save during a dispatch** was not run. A test holds that the setup is read once; that one statement sees one moment is Postgres's rule.
+- **An account that is usable by its row and not by its token** is not seen before a `/fix`: nothing here decrypts it.
+
+**What would settle it.** On a test repository whose build setup pays with a seat: `/fix` on a finding, the push, the re-review, and the run's
+price on the Runs page. And one upgrade from v0.5.0 with both variables set.
+
+---
+
+## The Java agent image (2026-12-24, artyomsv/code-spire#634)
+
+**The claim.** A Java repository can choose an agent image with JDK 25; its agent compiles and tests while it works on a step, and its
+check commands run on the real build.
+
+**What tests hold it.** The name is offered, saved, refused when it is not listed, copied into the preparation, bound, and sent as the
+image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaultsToolchainTest`, `WorkPreparationToolchainIT`, `WorkPlanToolchainIT`,
+`WorkRunDispatchTest`, `WorkPreparationInternetTest`). A `/fix` runs in the image of the build setup, or is refused
+(`FixRunDispatcherSetupTest`, `FixReadinessTest`, `FixSetupsTest`). A setup whose specification is written first needs a model that both images run. A check runs in the image of its build. The proxy reaches a JVM as `JAVA_TOOL_OPTIONS` (`RunUnitSpecWebTest`,
+`RunUnitSpecTest`). The limits reach the units and the chart's quota (`AgentLimitsTest`, `render.sh`).
+
+**Not proven.**
+- **One repository, on Docker.** On 2026-12-24 this repository built artyomsv/code-spire#742 in this image and its check `testFast` was green
+  (docs/factory/JAVA-BUILDS-ACCEPTANCE.md). No run on Kubernetes and no `/fix` used the image.
+- **The image.** Gradle ran in it on amd64 only. Maven did not run in it, and nothing ran on arm64. `ApkUpgradeIsNotCachedTest` reads the Dockerfile as one text, so it would not see a stage that loses its upgrade.
+- **The host lists.** The Gradle hosts were enough for this repository in two runs. The Maven hosts are from memory of the tool.
+- **Maven behind the proxy.** Its own HTTP client may not read `http.proxyHost`. Gradle does.
+- **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`. The runs had 8 GiB, and the largest use seen was 3.2 GiB; 4 GiB was not tried.
+- **Two images with different models.** The form, the save and the preparation read the list of the chosen image. This is tested with stand-in
+  lists; no two real images with different lists were used.
+- **A corporate CA**, or a corporate proxy used with no proxy of the run between, does not reach a JVM, and nothing tells the operator
+  except a failed download.
+- **A rolling update of two orchestrators** in which the older one reads a task prepared with an agent image was not tried.
+
+---
+
+## Search on the Work items list (2026-12-24, artyomsv/code-spire#644)
+
+**The claim.** A search finds an item by its ticket number, a part of its title or the name of any of its labels, over the whole list and within the chosen filter and
+repository, and it finds nothing that the list hides.
+
+**What tests hold it.** `WorkItemSearchIT`, on a real Postgres with encrypted titles and labels: each of the three, the filters and their counts, pages,
+hidden titles and labels, plain wildcards, damaged rows, an item whose history cannot be read or whose event lacks a field, a busy server, the role and the length limit. `WorkItemLabelsTest`: the stored bytes and
+their AAD, a label that no policy maps, no new bytes and no notice for unchanged labels, incomplete and late reads. `WorkSourceParityCases`: a scan of each tracker stores the labels.
+`WorkTitleReadOrderTest` and `WorkTitleVisibilityTest`, with the order set by hand: a good read and a refusal of the ticket or of the source that overlap, in both orders; a source that comes back and
+leaves out a ticket; a read without labels beside an older one with them; and a notice only when something is shown or hidden. `WorkItemSearchTest`: portions of 500 and what is not decrypted. `WorkItemSearchSlotsTest`: a waiting search has no connection.
+`WorkItems.search.test.tsx` and `useListParams.test.tsx`: the field, the address, the typing pause, the pages and the retry.
+
+**What is open.**
+- **Nothing ran live,** and no browser showed the search box. V180 ran on no real database.
+- **The time is an estimate.** No test has more than a few items in a database. The table in docs/DATA-MODEL.md counts operations; its times were not measured.
+  The limits, 4 searches and a wait of 3 seconds, are chosen and not measured. They hold for one orchestrator. A search that newer words replaced still runs
+  to its end on the server.
+- **Labels of existing items** are found when the ticket is observed after the upgrade. A list of changes leaves out an unchanged ticket, so it gets its labels from the next full pass (the first scan
+  when V179 arrives with the same upgrade, else at most about six hours later). A scan does not read a ticket without a factory label, so the list page is all that has its labels. A full GitHub pass lists open tickets only: a closed one gets its labels when its turn
+  comes in `WorkTitleRecheck` (3 in each round, see "Ticket titles on work items"), when a label is added or removed, or when it is opened again. A closed ticket that has no title
+  has no turn there.
+- **A label that was added or removed** is seen at the next observation of the ticket, normally within about 5 minutes. A label that the tracker renames counts as changed only
+  when the ticket is read again; whether a rename moves the ticket's own time does not matter, because equal times still compare the names.
+- **Words in logs.** That no log line has the words follows from the request, which has them in its body only, and is read from the code. No test reads a log.
+- **Migration order.** V180 comes after V175, V178 and V179, which are on master. A later change needs a number above V180 (docs/HISTORY.md, "Merge order" of the search).
+
+**What would settle it.** On a deployment with some hundred items: search for a number, a word and a label that no policy uses, and read the time of the request in the
+browser. Then repeat it on a copy with 10,000 items, and look in the logs of the dashboard container and of the orchestrator for the words.
+
+---
+
+## Ticket titles on work items (2026-12-24, artyomsv/code-spire#643)
+
+**The claim.** The Work items list shows each ticket's title without a forge read, a renamed ticket normally shows its new title after
+the next successful scan, a late read never replaces a newer title, a title that cannot be stored stops nothing, and an unchanged title sends no
+notice.
+
+**What tests hold it.** `WorkItemTitleTest`, `WorkItemTitleOrderTest` and `WorkItemTitleFailureTest`, on a real Postgres with a stand-in for GitHub: the stored bytes and their AAD, a
+rename that only the list knows, a rename that only the ticket read knows, no new bytes and no notice for an unchanged title, a title that cannot be
+decrypted, a row that another transaction holds, a page that is stored after a newer read, and a title that cannot be encrypted or written.
+`WorkSourceParityCases`: a scan of each tracker stores the title, and hides it when the list leaves the ticket out and the ticket answers 404.
+`WorkTitleRecheckTest`: tickets that a scan pass did not return are read again, three for each pass, the one checked longest ago first, also hidden ones, and none after a
+failed pass, behind a rate limit or without room in the scan's request budget. What was left out goes first in the next window of that budget, also
+while a pass is paused or fails. `WorkTitleRecheckBusyTest`: a source that spends its full share in every window still checks its other tickets in turn, within the budget,
+and a window that begins in the middle of a scan does not cost the round; hidden tickets come back in the same rounds. `WorkItems.list.test.tsx`: the server's title and no tracker read.
+
+**What is open.**
+- **Nothing ran live.** V172 ran on no real database, and no real rename was followed.
+- **GitLab and Jira.** Their list pages give the title too, since a scan no longer reads their unchanged tickets (artyomsv/code-spire#638). That a rename
+  alone puts a ticket in their list of changes is taken from their documents. The full list, every six hours, has it in any case.
+- **Closed tickets.** On GitHub a full pass lists open tickets only. So scans leave the item of a closed ticket that has no title with its
+  number, until a label delivery observes it or the ticket is opened again. A title that it has is read again in its turn, as below.
+- **Access that is taken away in the tracker.** A title is hidden when the source gets another account, or its account another bot or a new
+  token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, a 403 that is no rate limit, or a 410 of a ticket or of the list (`WorkTitleAccessTest`, with a
+  stand-in for GitHub; `GitLabAccessLostTest` and `JiraAccessLostTest` hold only that those adapters report it). What is not seen is access that is
+  taken away until something reads the tracker:
+  - until the next scan of the source, about 5 minutes, the last titles stay;
+  - a ticket that a list only leaves out gives no refusal: a deleted one, or a GitLab issue made confidential while its project and list still
+    answer 200. After each scan pass that ended normally, `WorkTitleRecheck` reads 3 tickets of the source again that the pass did not return, the
+    one checked longest ago first. A refusal hides the title; any other answer sends the ticket to the end of the line.
+    **The worst delay** is about the number of stored titles of the source, hidden ones and those of deleted tickets too, divided by 3, times the time between two passes, which is about
+    5 minutes: 30 titles give 50 minutes, 1000 give 28 hours. A busy source is not much slower: 30 titles take about an hour, 1000 about 31 hours. While
+    its pass is open or fails, a round goes before the first scan that starts 5 minutes or more after the last round ended, or earlier when a new window of the budget
+    has begun. A scan starts every 30 seconds, so that is a round every 5 and a half minutes. With a tracker so slow that a scan or a round takes longer than 30 seconds,
+    the next start is one or more steps of 30 seconds later: 6 minutes for each round give 33 hours for 1000 titles. All of them take turns, because a pass that asks for changes does not return the
+    unchanged tickets (artyomsv/code-spire#638). A full pass, every six hours, puts the tickets it lists at the end, so the ones it leaves out are first after it.
+    With many listed tickets the delay is therefore at most six hours and the turns of the titles that the full list leaves out: on GitHub each
+    closed ticket, on GitLab and Jira normally very few. Work items that the lists leave out have their turns too. A pass with many pages (one page, or ten tickets that need a read, every 30 seconds) has its rounds in the same way. The delay is longer when more
+    than ten sources share the scan (one source every 30 seconds), by one round after each restart, and by each wait for a rate limit or a low account, up to 65 minutes at a time. A round
+    that ends early checks fewer than 3. Opening the item's page checks the ticket at once.
+    **The cost** is 3 requests for each pass and 1 to open the source (2 for Jira): at most about 48 an hour for one source, 60 for Jira. A pass
+    in which a ticket is refused asks the list once more. A pass with nothing to read again costs none. The normal counting of forge requests sees them,
+    and they are part of the scan's budget of 100 requests in five minutes (artyomsv/code-spire#638). The scan stops at 95 of them, 94 for
+    Jira, so a whole round still fits. A ticket with a label history of more than one page can use that room; then the round goes first in the next window, before the
+    scan reads anything. The round of a pass that is still open or that failed goes first in the same way when it is due (above). A busy source can have two rounds in one window, which doubles the cost
+    above and stays inside the budget. An account under the low mark has none;
+  - a round stops at the first answer that is neither the ticket nor a refusal of it. A rate limit also makes the next pass wait for its reset. So one ticket that always fails, for example one that was transferred to another repository, ends its round early each time its turn comes, and
+    its last title stays;
+  - **a ticket that the tracker refuses for ever while it is pending in a scan** (deleted after the list named it, before it was read) leaves the pass after
+    three tries, about 30 seconds apart. Until then only the rounds that go before a scan check titles. Each try also asks the list once, so a source-wide refusal is still found;
+- **A refused ticket stays hidden until a read of it, or a list that names it, succeeds.** That holds for every ticket of a refused source. A list of changes names only what changed, so after a refusal of the
+  source an open ticket that did not change comes back at the next full pass, at most about six hours later, or earlier in its turn in `WorkTitleRecheck`. A closed GitHub ticket is in no
+  list, so it waits for its turn, with the delay above, or until its page is opened. One short refusal of a repository with 1000 closed tickets hides their titles for up to 28 hours, 31 when it is
+  busy. While the source waits for a rate limit there are no turns, so nothing comes back.
+- **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
+  do not observe closed tickets, so those wait for their turn, as above.
+- **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
+  switched on, and items that never had one get it at the next scan.
+- **Migration order.** V165 to V168 are held by other open changes. A database that ran V172 first refuses to start when one of them
+  arrives (docs/HISTORY.md, "Merge order"). Nothing in CI catches that, because CI always starts from an empty database.
+- **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
+  not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.
+- **A busy item.** A row that another transaction holds is skipped, and the scan still goes on. The title comes at a later scan.
+
+**What would settle it.** Upgrade a deployment with open and closed items, watch the list after one scan, rename an idle ticket and a
+labelled one, and check that the forge request count of a list visit is zero. Then take the bot's access to the repository away and give it back.
+
+---
+
+## A review whose post was not confirmed (2026-12-24, artyomsv/code-spire#727)
+
+**The claim.** A review that GitHub saved without confirming it completes its round when a look finds it, with its verdict and the
+threads GitHub shows, also on the last try. A person's Re-run starts with every try.
+
+**What tests hold it.** `ReviewWorkerUncertainPostTest`, `ReviewWorkerKeptReviewTest` and `UncertainPostTest` for the look, against a stand-in for the forge.
+`GitHubUncertainReviewTest` for the time limits and the read-back, against WireMock. `RerunFreshTriesIT` and `RerunChargeIdentityIT` for the tries and the charges, with
+a real database.
+
+**What is open.**
+- **Nothing was run live.** No real GitHub answer was lost on purpose. That the 10 second limit cut off the post on
+  artyomsv/code-spire#720 is read from the times in the log, and nobody measured how long GitHub needs for a large review.
+- **How soon GitHub shows a saved review.** The looks begin 2, 6 and 14 seconds after the failure, plus the time of the looks
+  before. A review that appears later is found by the next try. After the last try nothing looks again, and the review stays
+  on the pull request unknown to Spire.
+- **A review found or confirmed without all its comments.** After the last look it is taken as it is, also when a try is left. The findings whose comments were not
+  visible are listed in its body as not posted inline, if that update works; when it fails, only the worker log says so. Their comments may appear on GitHub later, and Spire does not know their
+  threads.
+- **A last try with a finding that is nowhere.** GitHub refused the inline comments, a finding could then not be posted by
+  itself, and the update of the body failed too: the round fails, although the review is on the pull request.
+  The same holds for a review that an older worker posted, when its comments are not visible: its form is not known.
+- **A last try whose looks all fail.** The round fails, and its error says that the review may be there. A Re-run then posts
+  another one.
+- **A token with no known login.** When the account has no stored login and GitHub refuses to tell it, no review can be
+  found, and the next try posts a second one, as before.
+- **Other forges.** GitLab and Bitbucket post a summary comment without a run marker, so nothing is looked for there.
+
+---
+
+## A land that names what blocks it (2026-12-24, artyomsv/code-spire#655)
+
+**The claim.** The land decision lists the reviewer's open threads whose findings do not block. An approval in the dashboard makes the bot reply on them and
+resolve them before the merge, and a merge GitHub still blocks is handed over with the rule that blocks it.
+
+**What tests hold it.** `WorkLandThreadsIT` and `WorkLandThreadClaimIT` (production gate, approval, sweep and GitHub adapter against a WireMock GitHub),
+`WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
+
+**What is open.**
+- **One pull request ran live** (2026-12-24, docs/factory/JAVA-BUILDS-ACCEPTANCE.md, part 2): the land resolved two threads on a branch that requires
+  it, and named a missing approval as the cause. No other cause was named live.
+- **The bot's id in GraphQL.** A thread counts as the bot's own when the `databaseId` of its author equals the account id stored for the
+  reviewer. The same comparison is live for `resolvedBy` on a user account. For a GitHub App, whose GraphQL author is a `Bot`, it was not
+  tried. If the ids differ, no thread is resolved and the hand-over names it.
+- **How fast GitHub works out the merge state after a resolve.** `blocked` is read again for 60 seconds before it counts. That time is a guess.
+- **What a token may read.** Classic branch protection needs more rights than a pull request does. Without them the threads are shown as a
+  possible cause and the rules of the branch as unread.
+- **A person who replies between the last read and the resolve.** The bot reads each thread again after its reply, checks its claim in the
+  database, and then resolves. A comment that arrives in between is not seen. GitHub offers no condition on a resolve.
+- **Stop land while a write is on its way.** The claim is asked before each write, so at most one reply or one resolve can still reach GitHub
+  after the stop. The stop, two instances and a lost answer are proven by tests only.
+- **Threads that people resolved.** The list comes from the stored review, and GitHub is not asked when the gate opens. A thread that a person
+  resolved on GitHub is still listed; the panel says that such a thread stays as it is.
+- **What GitHub answers when an account may not resolve a thread.** The code expects `FORBIDDEN` or `INSUFFICIENT_SCOPES` with HTTP 200, as other
+  GraphQL refusals have. So does `undefinedField`. The thread then stays open and
+  the merge goes on. Any other error type counts as a fault: it is tried again each minute, and holds the merge back for 10 minutes at most.
+- **Rules that are only listed.** Signed commits, a merge queue, deployments and others show as "the branch has other rules" when GitHub lists
+  them. Which of them it is, and whether the pull request meets it, is not read.
+
+---
+
+## Commands on the ticket (2026-12-24, artyomsv/code-spire#621, artyomsv/code-spire#614)
+
+**The claim.** A person answers a decision with `/approve` or `/reject` alone, a refused command gets one reply with the right
+command, and no comment on a ticket suspends an item.
+
+**Why little catches a fault today.** Only `/approve` alone on a GitHub ticket ran live (2026-12-24, docs/factory/JAVA-BUILDS-ACCEPTANCE.md). No refused
+command, no reply and no `/reject` did. The tests use signed payloads that this project
+wrote, and a WireMock GitHub.
+
+- **The time of the comment.** The short form compares the forge's clock with the factory's, and allows a difference of 30 seconds. So a
+  command written in the first 30 seconds of a decision is refused, and so is one from a forge whose clock is behind. The
+  person gets the long command in the reply. The other way round, a comment written before the decision opened can still answer it when
+  the forge's clock is more than 30 seconds ahead and the comment also arrives more than 30 seconds late, which polling on Jira
+  makes normal. No forge's clock was measured. The long command has no such gap.
+- **GitLab.** GitLab has an `/approve` quick action of its own for merge requests. Whether it removes the line from a comment on an issue, so that
+  no webhook text arrives, was not measured. Its two time formats come from its documentation, not from a delivery.
+- **Restricted comments.** A command in one gets no reply. What marks one comes from each forge's documentation and
+  source, not from a delivery captured here: `visibility` and `jsdPublic` on Jira Cloud, `event_type: confidential_note` and the
+  header `Confidential Note Hook` on GitLab. A Jira comment with neither field counts as one that everyone reads. If Jira hid the
+  restriction from the factory's account, the reply would be public. The factory asks Jira and GitLab about the comment again just before it posts
+  the reply (`JiraReplyTest`, `GitLabReplyTest`, `WorkReplyAudienceIT`), and a comment that is restricted, deleted or refused by then gets none. Those answers come
+  from documentation too: `visibility` and `jsdPublic` of one Jira comment, `internal` and `confidential` of one GitLab note, and `confidential` of the issue.
+  **A comment that is restricted or deleted after the reply is posted is not covered:** the reply stays, and it names the command. The moment between
+  the question and the post, one request long, is open in the same way. GitHub is not asked, because it cannot restrict one
+  comment, so a comment deleted there while its reply waits is still answered.
+  On GitLab a command in an internal note or on a confidential issue has no effect on the ticket, because the factory does not read that hook.
+- **A command on a pull request.** The ticket answers it only when both are in the same repository on GitHub. That everyone who reads an
+  issue there can read the pull requests comes from GitHub's permission model, and that GitLab sets the two apart (a guest of a private
+  project reads its issues only) from its documentation. Neither was tried with a second account.
+- **Edited comments on Jira.** A text that another person wrote last has no author for the factory, so it has no authority. That Jira
+  sends `updateAuthor` comes from its documentation, not from a comment edited here.
+- **Bitbucket.** A command on a pull request is checked with the account id of its writer. No Bitbucket delivery was captured for this.
+- **Jira.** The reply and the commands stand in `{noformat}` blocks. Copying from them was not tried.
+- **The comment that opens a decision.** Only a specification, a plan and a preparation post one. The other decisions post nothing on the
+  ticket: there a person uses the word alone or copies the command from the dashboard.
+- **A reply in a review thread on GitHub.** That GitHub sends a review without a body beside each inline comment is known from its
+  behaviour, not from a delivery captured here. The factory ignores that review, so a plain inline comment pauses work only when
+  the webhook also sends "Pull request review comments".
+- **A tracker outage while a command is read.** The factory reads the ticket before it applies an answer. When that read fails, the command of a
+  webhook goes to the dead-letter topic `cs.work-dlq` with no reply, and the person must write it again. On Jira Cloud the next poll reads it again.
+- **An unreadable permission.** A command on the pull request no longer suspends work then. A real outage was not seen.
+
+**What would settle it.** On a test repository, for each tracker: open a plan decision, copy the command from the comment, and
+answer. Repeat with the word alone, with an old comment, with a wrong digest and with `/fix`, and count the replies. Write `/fix` in a comment
+for one role on Jira, and see that the ticket gets no reply; write it in an ordinary Jira comment, and see that it gets one. Stop the
+factory's access to Jira, write one more, restrict it to a role, give the access back, and see no reply. Write `/approve` on
+the pull request of a GitHub ticket, and see one reply on the ticket. Write it on the pull request of a Jira ticket and on a GitLab merge
+request, and see that the ticket gets none while the item stays at its decision. Write a plain
+comment on an item at work and on one that is `not_eligible`, and see that nothing changes.
+
+---
+
+## A run's failure in parts (2026-12-24, artyomsv/code-spire#626)
+
+**The claim.** A failed run shows its cause as a sentence, the vendor's code and message, a working link, the session and
+the request to copy, and one line that says what was pushed and charged, or that it is not known.
+
+**What tests hold it.** The parts of a Codex and a Claude Code failure from written event lines (`CodexOutcomesTest`,
+`ClaudeCodeReportedTest`), the scrub and the bounds (`SecretShapesTest`, `FailureTextTest`, and `RunFailureFactsTest` in the contract and in the
+run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), the stored column and an old row
+(`RunFailureDetailTest`, `RunFailureTest`), and the page (`RunFailure.test.tsx`).
+
+**What is open.**
+- Nothing ran live. No real vendor error went through the new fields, and no person looked at the page in a browser.
+- The Claude Code parts come from its `result` line as the tests write it. Which text a real vendor error puts there is not measured.
+- "Nothing was pushed" for a run that ended without a commit on Docker, or whose publisher failed, needs the publisher image
+  of this version. An older one does not say it, and the page says "not known".
+- The code and the message are scrubbed whole and cut after that. The joined detail of a Codex failure is still cut to
+  400 characters before the scrub, so the first part of a credential that this cut goes through can stay in it.
+- The shapes of a credential in `SecretShapes` (`spire-secrets`) are best effort. They were written from the known prefixes of vendors, and a
+  short secret of an unknown shape in a vendor's message is not found. A quoted value goes whole; of an unquoted password with a
+  space in it only the first word does, because nothing shows where it ends.
+- The link to Settings → AI providers for a vendor's refusal is chosen by words in its code. Which codes real vendors send
+  is not measured, and an unknown one shows no link.
+- A `/fix` answers nothing in its thread when it is refused and when its run fails. A refusal is an entry on the review's
+  timeline, and a failed run is on the runs list.
+
+**What would settle it.** One run on a refused or restricted account, on each harness, and a look at both pages.
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
-**The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket and still its disk, and an
-upload never costs a build.
+**The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.
 
 **What tests hold it.**
 - **On a cluster** (`BuildStoreOnKindIT`, in the kind jobs of CI with Calico and with Cilium): a real clone and gate, a git remote and a SeaweedFS
   on the Docker network of the node. With the store up: the build is ready in the store, an object is there with the size that was
-  recorded, and the claim is still there. With the store stopped: the build is ready on its disk with the reason `unreachable`.
-  This test does not read the object, so it does not prove that the content is encrypted or right.
+  recorded, and the claim is still there until the worker frees it. With the store stopped: the build is ready on its disk with the reason `unreachable`.
+  This test does not read the object. The one of step 3 above does.
 - **In the publisher's process** (`GateUploadTest`, with a stand-in for the store): the object is fetched, opened with its key and
   compared with the bundle byte for byte. Also there: a store that refuses, one that never answers, and no time left.
 
 **What is open.**
-- **A cloud store and TLS.** The cluster test uses `http` to a private address. An `https` link from a gate pod was never followed.
-- **A store in the same cluster.** The rule with a namespace and pod labels is tested as a rendered policy and not with traffic.
-- **A slow or large upload in a pod.** Time-outs are tested in the gate's process with a stand-in, and the size of `/tmp` as a number.
+- **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md, local kind): an `https` link with a test authority, a store in the same cluster with the chart's rule by labels, a wrong rule, uploads of 20 and 50 MB, and one that was too slow. The TLS store was private.
+- **A cloud store.** None was called.
 - **A gate that is lost during the upload.** A second gate answers for it. Tested against a stand-in for the Kubernetes API, and on kind for
   two gates of one build, one after the other, with a stand-in publisher. No real node was drained and no real gate was evicted. When the node itself is lost, its pod
   stays, and the build fails after 60 seconds although its disk may be whole.
@@ -58,14 +542,10 @@ upload never costs a build.
 - **Two clocks.** The gate gets the end of its time as a moment of the run worker's clock and compares it with the clock of its node. A
   node that is ahead ends the upload too early, and the build is then on its disk only. A node that is behind may let it run past the end;
   the build is ready then too. Neither was tried.
-- **A delivery while the store is down.** The first permit goes out, and the run worker publishes from the disk. Each service is tested alone,
-  and never both together.
 - **A worker that dies during the gate.** The rows are tested: the object is owed for deletion once the build is released. No process
   was killed with a real upload under way.
-- **No live run.** No work item went from ticket to pull request with S3 selected.
 
-**What would settle it.** One work item on a local cluster with S3 selected, with the store stopped once during a build and once during a
-delivery.
+**What would settle it.** One work item with S3 selected on a cloud store, and a node that is drained during an upload.
 
 ---
 
@@ -76,12 +556,7 @@ store, the deletes and the new keys after a change. Proven in CI: the publisher 
 worker's calls against a real SeaweedFS, the rows on both sides against a real database.
 
 **What is open.**
-- **Only the Kubernetes arm uploads** (artyomsv/code-spire#682). On Docker with S3 selected every build stays on its disk, and the
-  run page says that this run worker does not do it yet.
-- **Nothing reads from the store and no arm frees a disk.** The drop of a disk, the delete of an object and a read from the store ran
-  only on rows that a test made.
-- **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
-  each side, never over one broker with both services.
+- **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md): both services over one broker, the delete of objects after a delivery and after a stop, new keys, and a permit that was given back. In CI each side is still tested alone.
 - **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.
 - **A bucket that is gone looks like a build that is gone.** The question for an object has no body in its answer, so a store
   answers "404" for both. A build in a deleted bucket is reported as lost, and that is what it is.
@@ -92,10 +567,9 @@ worker's calls against a real SeaweedFS, the rows on both sides against a real d
   is not proved in time stays on its disk, and the run page says so.
 - **Keys in a dead-letter row.** A command that failed is kept in `dlq_entry` with its encrypted store. A delete of the store does
   not reach it.
-- **A large bundle.** The size limit and the time limit of a transfer were tested with small files.
+- **A large bundle.** The size limit was tested with small files only. The live run had bundles up to 50 MB.
 
-**What would settle it.** One work item from ticket to pull request with S3 selected, with the store stopped once
-during a delivery.
+**What would settle it.** A build near the size limit, and two run workers on one store.
 
 ---
 
@@ -106,21 +580,21 @@ host and the bucket it was saved for. Proven in CI: the client against a real Se
 rows and the answers against a real database, the card with fake reads.
 
 **What is open.**
-- **What uses the store** has sections of its own above: "Finished builds in a store", step 1 and step 2.
+- **What uses the store** has sections of its own above: "Finished builds in a store", steps 1 to 4.
 - **What ran live** (2026-12-23, headless Chrome, an own Compose stack at master `1575ceddc`, SeaweedFS 4.58 over HTTP at a private address): a wrong secret key, a
   test that passed, a save, another bucket with the saved keys (refused, and the store got no request), an address changed by hand in
   the database (refused the same way), and the way back to disk. The keys were ciphertext in the database and in no log, and
   neither was the address. The bucket was empty after the test. Keys that could not be read were named.
   Not tried live: the other causes of a failed test, two admins at once, a viewer, "Replace the keys", and logs below INFO.
-- **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
+- **Two real servers,** SeaweedFS and MinIO. AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
   region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".
 - **Virtual-host addresses** (path style off) were called at the stand-in only, not at a real store.
-- **A real TLS store** was not called: CI proves that an untrusted certificate is refused. A store with a private certificate
+- **A store with a public certificate** was not called. CI proves that an untrusted certificate is refused, and a MinIO with a test authority in the image's trust store was used live. A store with a private certificate
   authority needs that authority in the trust store of the orchestrator's Java, and there is no setting for it.
-- **The rights in the guide** (`deploy/README.md`) were tested as SeaweedFS rights, not as an AWS policy.
+- **The rights in the guide** (`deploy/README.md`) worked as a policy at MinIO and as SeaweedFS rights, not at AWS. MinIO says "access denied" for a bucket that is not there too.
 - **A proxy.** The client ignores the machine's proxy settings. An installation whose only way out is a proxy gets "did not answer".
 
-**What would settle it.** Test and save on a real AWS bucket with the policy of the guide and on one self-hosted store over TLS.
+**What would settle it.** Test and save on a real AWS bucket with the policy of the guide, and on a store with a public certificate.
 
 ---
 
@@ -143,8 +617,9 @@ was stopped, and with two orchestrators.
   work-item screen read again. The cost with many screens was not measured.
 - **A long line.** Each read of an item, of a page and of the line reads every waiting row and orders it; a pass orders it three times.
   The order alone was timed, with 40,000 rows of two repositories and with 100,000 rows of as many. The reads never were.
-- **A new ticket stands under "Needs you" for some seconds** while the factory prepares it by itself
-  (`awaiting_input / specification_required`). Seen live 2026-12-23; not repaired. Whether v0.4.0 does the same was not tested.
+- **A new ticket stood under "Needs you" for some seconds** while the factory prepared it by itself
+  (`awaiting_input / specification_required`). Seen live 2026-12-23; changed by artyomsv/code-spire#613, see "Items the
+  factory prepares by itself".
 - **One moment, but not for everything.** The place, the item and its builds are one database snapshot. The plan steps and the review
   fix rounds are requests of their own, so for a moment they can say something else than the item. The next notice puts it right.
 
@@ -170,13 +645,10 @@ a restarted, a stopped and a dead worker did what the claim says.
 - **A check gives its slot back before the next plan step is in the line.** Its result is stored first, and the row of the next step
   comes after the tracker and the forge were read. A pass in between can give the slot to a new build of another item, and the
   plan then waits for that build. Nothing is lost. Found by reading; it is not repaired and no test holds it.
-- **The first commands to a new run worker can be skipped.** `run-commands-in` starts at `latest`. So on a partition where its group
-  never committed an offset, mainly on a new installation, it does not read what was sent before it got that partition. Work can
-  be sent so early in two ways: before any worker has reported, because then nothing holds it back, and right after the first
-  report, which a worker sends at its start without waiting for its partitions. A skipped run stays `queued` and counts against
-  the slots until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed (90 minutes by default). A skipped check ends as
-  `verify_could_not_run` after its time limit and 15 minutes more. v0.4.0 has the same setting. Found by reading, not reproduced. A change to `earliest` needs care: it
-  would also run old commands that no worker ever took.
+- **The first commands to a new run worker were skipped up to v0.5.0;** repaired with artyomsv/code-spire#678 (`DrainBeforeTheFirstCommandTest`). `run-commands-in` reads from
+  the start of the topic when its group has no saved place, on a new installation or after a place that expired. It then reads every command that the broker still
+  holds. One that ran is refused by its claim, one whose cancel or hold a worker read by that record, and an old check by its age. What is left is a command that no worker took, such as an old
+  `/fix` or a manual run: it runs now, late, also when it was cancelled while no worker was up. A build of an item that was stopped meanwhile costs its run and is never published.
 - **A rolling restart of the run worker.** The old and the new worker count together until the old one reports 0; 1.3 s were seen.
   A pass in that time can send as many runs too many as the old worker had slots. They wait in Kafka. It is not repaired: the
   orchestrator cannot tell a replacement from a second worker.
@@ -274,7 +746,8 @@ fake runtime, and by two held builds at once on kind. **Live-proven 2026-12-22 w
 guide gives, and on the home cluster. A build waited for a slot, a cancel freed one, and a review started beside three builds.
 
 **What is open.**
-- **No stop under a live build.** No worker was stopped or restarted while a build ran. More than three slots were not
+- **No stop under a live build.** No worker was stopped or restarted while a build ran. Since then a live run of the drain (docs/factory/DRAIN-ACCEPTANCE.md) stopped a worker with
+  one build and one manual run at work, on Kubernetes. More than three slots were not
   tried.
 - **What a real arm does with the interrupt.** The fake runtime answers as a kill does. A real one acts inside its own
   wait before the worker's guard is asked: Docker stops an agent whose wait was interrupted and removes the container of an
@@ -306,16 +779,11 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 - **Checks and gates of many builds can meet on one node.** Only a unit's proxy pod prefers a node of its own. On the home
   cluster three units ran on three nodes, and every later pod of all of them on one. What that does under load is not known.
 - **The four faults the proof found are fixed and not live-proven** (artyomsv/code-spire#690, 2026-12-23). No worker with the
-  fixes has run a build outside CI. Six limits stay:
+  fixes has run a build outside CI. Five limits stay:
   - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`. The
     publication of an approved build runs on the control channel's threads and still warns after 60 seconds.
   - An older version cannot read a stored `runtime_quota_full` result, nor load an item that has recorded it, also after a
     retry. That was read in the code, not tried.
-  - The watchdog can still end a check or a publication of a kept build that begins while its stop of that same build runs.
-    The gap is older than these fixes and is one stop call long, once per sweep (5 minutes). A check may then end as "could
-    not run" or as failed with exit code 137, and Retry build repeats it. On Docker a publication may be recorded as
-    failed, also when its push had got through. It was never seen. To close it, every user of a
-    held build would have to wait for the watchdog, with a claim already written.
   - A pod on a lost node that is already being deleted counts as stopped, so the watchdog is silent about it.
   - `runtime_quota_full` names a refusal of the checks' claim, pods or policies. The run page reads a full quota from the
     run's failure detail, by the Kubernetes arm's exact words. A quota that refuses for another reason than "exceeded quota"
@@ -324,6 +792,40 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
     Linux host.
 
 **What would settle it.** A worker restart while three builds run, and three real agents at once.
+
+---
+
+## Two run workers and one held build (2026-12-24, artyomsv/code-spire#677)
+
+**The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no
+speed yet: the topic has one partition, and nobody ran two of them live.
+
+**What tests show.** Two workers that are made by hand, on one real database with a stand-in runtime: `TwoWorkersCheckTest`,
+`TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
+answer of the database is a stand-in.
+
+**What is open.**
+- **Two workers never ran live,** not on Kubernetes and not on Docker, and not with two real processes. A worker that drains beside a new one is such a case too.
+- **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it makes anything, before each start and at each look
+  at a pod, and it removes only what is its own. When it freezes between an answer and the next call, it can still make objects of a check that another
+  worker has ended by then: a claim, a policy, a Secret with the forge credential and a pod that cannot start, or a volume and a container that is not
+  started. On Kubernetes a web proxy, which needs no claim and holds no forge credential, can even start. The worker removes all of it when it goes on. When it dies
+  first, it stays until the release of the build. On Kubernetes the next delivery already removes the pod and the policy, but not the Secret.
+  There is no fence in the API of Kubernetes or Docker for this.
+- **A silent check is ended by a worker of the arm that holds the build:** with the build lane on after 10 minutes, with the lane off after 2 hours. Tested on
+  the database only. When no worker of that arm is left, somebody moved from Docker to Kubernetes for example, the row stays as it is. The work item does not
+  wait for it: the orchestrator reports the check as `verify_could_not_run` 15 minutes after its own time limit (`WorkVerifyDeadline`), and a person can
+  stop the item. Retry build does not work there: it waits 3 minutes for the check and fails `held_build_in_use`. That comes from reading the code.
+- **A build that a dead worker of the other arm left unfinished** is called abandoned after 2 hours, and nobody stopped its agent. The watchdog of its own arm
+  stops it when a worker of that arm runs again. Tested on the database only.
+- **A worker that gives its check up while it stops** does so on an interrupted thread. That was tested with the test application only. When it
+  fails, the check is ended after 10 minutes and not in seconds.
+- **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
+  creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
+- **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
+
+**What would settle it.** Two run workers on one cluster and on one Docker host with several partitions (artyomsv/code-spire#679), a check in one of them
+while the other one sweeps, and a kill of the one that checks.
 
 ---
 
@@ -854,13 +1356,14 @@ API, a missing image, a push during a review and three reviews at once.
 - **The broker during shutdown.** It took one result one second after the stop. If the messaging channel closes first,
   the report fails, the unit and its lease stay, and the watchdog reports the run later.
 - **A review still being created when the worker stops, with the broker away, is lost.** Its unit is removed and its report
-  is not taken, so nothing names the run. The same holds for any result the broker refuses.
-- **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) is proven against fakes only
+  is not taken, so nothing names the run. Without a stop, a refused result is kept and sent again every 5 seconds (artyomsv/code-spire#678).
+- **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) was first proven against fakes
   (ShutdownBudgetTest, RunWorkerStopGraceTest). The whole stop now ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (45 s): it
   sends every report before it waits for any, and each wait, the wait for a run's own report too, gets only the time
   left. Before, with the broker away, N open runs took N times 30 s plus 20 s. Both Compose files now give the run
-  worker `stop_grace_period: 60s` (Docker's default was 10 s), as the chart does. The units' stops are not bounded: each
-  is one call to the runtime. No live stop has run with the broker away.
+  worker `stop_grace_period: 90s` (Docker's default is 10 s), as the chart does. The units' stops are not bounded: each
+  is one call to the runtime. Stops with the broker away ran live on
+  Kubernetes on 2026-12-25 (docs/factory/DRAIN-ACCEPTANCE.md), before the stop got 90 s. None ran under Compose.
 - **A second run worker.** A worker that cannot write its heartbeat for 600 s would have its running reviews stopped by the
   other one's sweep. Now (branch `fix/run-worker-heartbeat-liveness`, artyomsv/code-spire#555) a worker that has not
   written its heartbeat for `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` (5 min) is not live: Kubernetes restarts it on its
@@ -963,7 +1466,6 @@ on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, 
   step 4's question.
 - **A large repository.** The whole history is cloned within `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s; Docker allows 15 minutes)
   into a 2 GiB volume. The limit of either has not been met.
-- **Two Docker run workers** still end each other's running verifies: `WorkVerifyStore.running` names no owner.
 - **Two arms answer image questions from one group.** The Kubernetes worker reads a registry, so an image that only the
   Docker host has can be reported `IMAGE_UNAVAILABLE`.
 - **A very small stop window.** A worker that stops after a read-only run's last check and before its first object is made
@@ -981,7 +1483,8 @@ pod, made after the agent's pod has ended, gates it and pushes it. **Live-proven
 stand-in agent** (docs/factory/M5-K8S-FIX-ACCEPTANCE.md): a push, a refused path, a cancel, a stopped and a killed worker.
 
 **What is open.**
-- **No model has written a fix there.** `/fix` pays with an API key only, and the vendor refused the one at hand for Codex.
+- **No model has written a fix there.** `/fix` paid with an API key only at that time, and the vendor refused the one at hand for Codex.
+  Since artyomsv/code-spire#625 a seat can pay for it; that was not tried either.
 - **One token for both directions.** The clone's Secret can push, and was seen for 0.3 s after the agent had started. The
   agent has no way to read it.
 - **Storage classes.** A whole run on kind's `local-path` only. A Longhorn disk followed a pod to another node in 35 s, in a
@@ -1119,7 +1622,7 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   another user could not write to the tree that the prepare pod made. Not tested with such an image.
 - **A storage class that binds at once** can place the handoff claim and the verify claim on two nodes, and the prepare
   pod then never starts; the verify ends as "could not run" after the start timeout. kind has one node's disk.
-- **Two build-lane workers on one run namespace** are not supported: a sibling's watchdog can cancel a live verify.
+- **Two run workers** are in "Two run workers and one held build", with what no test shows.
 - **One user of a held build at a time** (artyomsv/code-spire#667, 2026-12-22): who is let in, and that a retry, a later
   step, a permit or a removal ends a check first, is proven on a real database with a fake runtime. On kind a build
   starts from a claim whose running check was removed by the arm, on one node: the test removes it, not the run worker.
@@ -1155,7 +1658,7 @@ local kind cluster with a stand-in agent** (docs/factory/M5-K8S-INTERNET-ACCEPTA
   so a Sites list holds names that the task did not need.
 - **`agentCidrs`** with a real internal registry. On Cilium a CIDR never matches a pod of the same cluster.
 - **An old run worker** beside a new orchestrator ignores the setting and runs as installed, so roll the run workers first.
-- **The quota** of 14 pods, 17 CPUs and 18 GiB is arithmetic from the manifests.
+- **The quota** of 27 pods, 32 CPUs and 35 GiB is arithmetic from the manifests.
 
 **What would settle it.** One look at the three screens, one run on Docker, and a build of a work item in step 4.
 
@@ -1217,8 +1720,8 @@ in the request the mock server received; no kind case makes a second start's pod
   as the `reason` field (`SignInStartFailureTest`); no deliberately failed start on a cluster has been read in the log.
 - **Seat renewal by an orchestrator in a cluster.** The orchestrator renews a seat's file; a renewal on Kubernetes ran
   against nothing.
-- **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one;
-  no test starts two.
+- **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one, and
+  two while a deploy waits for the old one; no test starts two.
 - **A log follower that fails to open its watch** fails the start with a named reason (a one-byte log read comes
   first, because the watch does not check the HTTP status); proven against the mock server only.
 - **The same pod name after a worker restart.** A start for a sign-in whose pod an earlier worker made is
@@ -2185,7 +2688,12 @@ webhook missed during downtime.
 Slice 6 adds a real PostgreSQL tracker outbox and a WireMock write that succeeds remotely before
 the client times out. A fresh dispatcher reads the durable uncertain claim and finds the exact
 comment marker, with one POST in the server journal. Missing recovery evidence leaves the effect
-uncertain; it never authorizes another write. This has not been measured against a live GitHub
+uncertain; it never authorizes another write. A read before the write that fails, or that has not ended after 20 seconds, is different: no
+write was sent and none can follow (`WriteBoundary`), so the effect is pending again (artyomsv/code-spire#621, WireMock and fakes only). Pending
+is not a promise to send: each try checks the row again. A preparation comment, a `phase` row, is refused
+(`current_policy_refused`) when the ticket still cannot be read then; a new generation refuses every row, and a takeover refuses a specification or a plan.
+A Jira transition does not say where its reads end, so it still stays uncertain, and so does a row whose
+process died after the claim. This has not been measured against a live GitHub
 token. Admission still emits only work notifications; later phase decisions enqueue tracker effects.
 
 ## Work-source GitLab label audit, hooks and writes (2026-09-13)
@@ -2346,7 +2854,8 @@ WireMock GitHub and a local origin only, unless a bullet says otherwise.
 - **Merge-queue repositories are handed over, never proven live.** A repository that requires GitHub's
   merge queue is expected to report `blocked`, which hands the item over with `land_blocked`. A ruleset
   requiring one approval was handed over that way live (#66), with no fix run. No test met a real merge
-  queue, and nothing reads the ruleset to say which rule was the cause.
+  queue. Since 2026-12-24 the hand-over reads the branch's rules (artyomsv/code-spire#655, its own entry above):
+  a merge queue then shows as a possible cause among the other rules, and the cause can still be unknown.
 - **Fork pull requests.** The factory opens its pull request from the item branch in the same repository,
   and the land read, the fix clone and the branch delete all assume that. No test lands, fixes or deletes a
   pull request whose head lives in a fork.
@@ -3062,13 +3571,27 @@ or an incomplete inventory leads to hand-off. Pattern-based filtering may miss u
 secrets or discard useful errors. Do not record log contents in the acceptance report.
 The structured facts were written from the known output of javac, Gradle, Maven, tsc, Go, Rust, pytest and
 Vitest, not from collected CI logs: another tool's failure gives no fact and the item is handed over.
-Since 2026-12-22 (artyomsv/code-spire#663) the reader takes 256 KiB, the failed steps and the annotations. Its rules were
+The 4096 KiB default still needs live verification. With the CI log limit blank, confirm that a repair finds a Java
+failure deep in a failed step of a multi-MiB job. Record the pull request, head, workflow run and outcome without
+raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261 KiB logs.
+The failed-step and annotation rules from artyomsv/code-spire#663 were
 run by hand on the collected logs of artyomsv/code-spire#650 and artyomsv/code-spire#651; no repair has started from them
 live. Open: Recheck on the items of artyomsv/code-spire#646 and artyomsv/code-spire#642 after the release. A step that
 prints its own `##[group]Run ` line hides what it printed before it, and an error further from the end than the CI log limit is not seen; the item warns of such a log, seen by tests only.
 The two queue workers, the one-minute interval, two checks with one name, a changed "Wait for" setting, a refused gate
 read, a check list over one page, a withheld job name and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
 branch rule that requires workflows, is not told apart from a passing fault: the item stays at `review_skipped`.
+
+With required-only waiting and automatic repair enabled, verify that a generic failed summary and a failed
+Java job dispatch one repair on the reviewed head. Check that the single summary target includes the safe
+test fact and verified job name. Confirm the reviewer can read the complete Git tree at that head. Confirm that an optional failure alone starts no repair. Record the pull
+request, head, run and outcome without raw logs or encrypted reports.
+
+For related job discovery, verify with the bound reviewer on a live Actions run that the check-run link,
+run ID, head and attempt agree across the job detail and latest jobs endpoints. Repeat after a partial rerun
+and confirm that the superseded job contributes no evidence. Check that a tracked failure still reaches
+the summary when four untracked diagnostics follow it in the log or precede it in the annotations.
+Record only the pull request, head, run and outcome.
 
 ### Blocked check repairs (unverified live)
 
@@ -3100,8 +3623,8 @@ HTTP calls. Confirm on a polling tracker that an active gate receives its answer
 first sweep behind 20 idle items and the idle timestamps stay unchanged. On Jira, leave a human
 comment while idle, admit the issue, then verify the new gate survives the first poll
 and accepts a fresh answer. Repeat with the old response held until readmission.
-Check that a comment during a live run or pending delivery still suspends work after
-another policy observation.
+Check that a comment during a live run or pending delivery still gets its receipt after
+another policy observation. Since artyomsv/code-spire#614 it no longer suspends work.
 
 Check that both unchanged baseline cycles show repeated idle requests from reconciliation
 before attributing a reduction to filtering. Compare the same fixture rows after the
@@ -3122,6 +3645,7 @@ scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
 
+<<<<<<< HEAD
 ## Suspended work recovery (2026-12-23)
 
 **Live proof pending.** Use the [before-and-after recording template](factory/AUTONOMY.md#live-verification-of-continue-at-review).
@@ -3176,6 +3700,29 @@ new build starts on the configured base and a different branch, with a new pull 
 success. Check that a failed close blocks competing work. The close APIs have no expected-head
 condition. A push between the final inspection and the write can leave the old request closed at
 a different head. Verify that the restart stays blocked and the human commit remains on the branch.
+=======
+## Request use of a tracker scan (2026-12-24, artyomsv/code-spire#638)
+
+Proven in CI against WireMock and PostgreSQL only. No deployment has run V179, and no account window was measured before or
+after. To close it, compare `forge_api_usage` of one bot account over comparable hours, and look at Work items after the first scan.
+
+- **`since` of the real forges.** That GitHub, GitLab and Jira list a ticket after a label change alone is taken from their
+  documents. Ten minutes of overlap is a choice, not a measurement. A forge that shows a change later than that is seen by the full pass,
+  up to six hours later; a webhook does not wait for either. The Jira query names a time in whole minutes and is
+  widened by twelve hours for the account's time zone; the `updated` time of each found issue, which has a zone, then decides.
+- **A ticket between two pages.** When a ticket is closed while a pass reads, the later ones move up by one, and one may be skipped. The next full pass reads it.
+- **A renamed label** is not known to change its tickets. It is seen at the next full pass.
+- **A source whose label audit always fails,** or with a ticket that can never be read, never gets a time, so each pass lists every ticket. It costs
+  more and loses nothing; the budget still bounds it.
+- **An item whose ticket is gone** after a failed read stopped it costs one request on every pass, and nothing ends that but a person who
+  retires the item. Going on by itself after a good read is proven for an item at verify; the other phases use the same transition.
+- **The low mark** uses the last reported count, up to about a minute old, and exists for GitHub only. GitLab and Jira have no
+  meter, so their scan stops at the budget or at a refusal. A real rate-limit answer of any of the three was not seen.
+- **The budget** (100 requests in five minutes for each source) is a constant. The scan stops at 95 (94 for Jira) and leaves the rest for the title checks. It is
+  asked before each ticket, so one ticket with a long label history, at most 22 requests, can pass both numbers. It is counted per source: several sources on one account add up.
+- **What still counts as a failure at a rate limit:** the dispatch of a build, a verify, a land read and a gate answer. A specification or a
+  plan, and the copy of a ticket as a task, wait. For a build the item then waits as `tracker_rate_limited` or is stopped, and the scan moves only the first on.
+>>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
 
 ## Work-item subscription prices
 
@@ -3196,3 +3743,68 @@ Check that a missing charge marks only its payer incomplete both while a build a
 and after the run finishes. In a test deployment,
 reassign a run before a price edit commits and verify the new owner refreshes after publication.
 Confirm a failed publication leaves spend intact and a retry delivers the queued change.
+
+### All-checks summary grouping (unverified live)
+
+On an authorized GitHub pull request with all checks counted, record the reviewed head, workflow
+run and attempt. Confirm the bound reviewer can read both parents' workflow files and GitHub returns
+the expected job and failed-step names. Check that the gate counts the summary and failing shards,
+while the repair numbers only the actionable shards when they explain the entire summary. Confirm
+an unresolved shard blocks publication and addressing every blocker allows verification and delivery.
+Record outcomes without raw logs or encrypted reports.
+
+### Recheck after a held checks-left build (unverified live)
+
+Check that a diagnostic outage allows another explicit attempt after recovery and that a completed
+same-head review can advance without replacing the held round.
+
+On a human-managed pull request with automatic review, use a small CI log limit that hides one of two
+failed tests. Confirm the fixer leaves that check unresolved and the worker holds the checkpoint without
+publishing. Raise the limit, select Recheck and resume, and confirm exactly one new repair sees the
+previously hidden test on the same head. Verify the earlier round retains its reason, unresolved numbers
+and usage, and the held build never pushes. Record the pull request, head, workflow run and outcome
+without copying raw logs or encrypted reports. Restore any temporary settings.
+
+## Factory takeover during a live scanning review
+
+During active review, have an external bot push a different commit. Confirm the open pull request
+shows that commit and the item enters `review / awaiting_input / review_fix_head_moved` on the
+original commit. Replay the push and check for one `ignored_bot` receipt and one handoff.
+
+On a suspended test item, push a new head during resume, first as a person and then
+during a separate attempt as an external bot. Check for one `ignored_bot` receipt after bot delivery
+and replay. Confirm a stale resume
+is refused and the original takeover account and action remain visible.
+
+Pending human verification on a deployed build. Record the build version, factory pull request,
+work item, scanning account and UTC times. Capture the item's phase, status and reason before
+a real code-scanning bot submits a commented review and again after the review and its inline comments.
+
+For each delivery, record the delivery ID and processing time. Check the verified sender ID, login,
+bot flag and action, and confirm one `ignored_bot` SCM receipt per delivery for the unrelated app.
+Confirm the item stayed active throughout, with no takeover event or manual resume, and that normal
+review processing continued without duplicate fix targets. Record the observations and result here.
+Omit comment bodies and credentials.
+
+On a separate test item, have a person comment on the linked pull request. Confirm the login,
+action and publication warning appear beside **Recheck and resume** with **Full history** closed.
+Have a second person leave an inline comment, then reload and confirm the original cause remains.
+Record the item, accounts, actions and UTC times. After an operator checks the head and resumes
+with a note, redeliver both webhooks and verify the item stays resumed and the cause is gone.
+
+## Items the factory prepares by itself (artyomsv/code-spire#613)
+
+An item that waits for the factory's own next step is listed as `preparing` and not under "Needs you". Tests cover the
+filter, the counts, the row and the bell against a test database, and the banner in a component test. Not proven live:
+
+- **No flash on a real item.** Label a ticket in a repository that writes its specification, with Spec and Plan on `auto`,
+  and keep Work items open from the label to the first build. The automatic waits must leave "Needs you" and the bell as
+  they were. A plan that needs a manual review, one that changes a CI workflow for example, opens a gate under `auto` too, and that
+  gate must appear in both. Repeat it in a repository that copies the ticket.
+- **The two seconds in the ticket were not reproduced.** The report names `waiting_approval`. In the code an `auto` phase
+  opens no gate that the factory then answers; the item stands at `awaiting_input / plan_to_write` until the next sweep, and
+  that is what was changed.
+- **A failed step shows again.** Switch the work source off before the specification starts and check that the item comes
+  under "Needs you" with its reason, and leaves when a later try works.
+- **A sweep that does not run at all** leaves its items at `preparing`. Only a try that failed brings them back.
+- **The banner in a browser**, with a long title, on a narrow window and in both themes.

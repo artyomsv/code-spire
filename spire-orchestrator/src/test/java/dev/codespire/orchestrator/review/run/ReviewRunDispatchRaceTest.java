@@ -197,7 +197,7 @@ class ReviewRunDispatchRaceTest {
     private void installFakes(long prId) {
         QuarkusMock.installMockForType(new RunFunding() {
             @Override
-            public Funded fund(Choice choice) {
+            public Funded fund(Choice choice, String work) {
                 duringFunding.run();
                 return new Funded(new HarnessCredentialPool.PoolMember(null, "TEST-pool", "TEST-type",
                         "https://example.invalid", "TEST-key"), "TEST-key", "TEST-image");

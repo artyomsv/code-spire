@@ -126,7 +126,7 @@ class TestTierCoverageTest {
     }
 
     private static Set<String> includedModules() throws IOException {
-        Matcher matcher = INCLUDE.matcher(Files.readString(repoRoot().resolve("settings.gradle.kts")));
+        Matcher matcher = INCLUDE.matcher(Files.readString(RootBuild.repoRoot().resolve("settings.gradle.kts")));
         Set<String> modules = new LinkedHashSet<>();
         while (matcher.find()) {
             modules.add(matcher.group(1));
@@ -135,21 +135,12 @@ class TestTierCoverageTest {
     }
 
     private static boolean hasTests(String module) throws IOException {
-        Path tests = repoRoot().resolve(module).resolve("src/test/java");
+        Path tests = RootBuild.repoRoot().resolve(module).resolve("src/test/java");
         if (!Files.isDirectory(tests)) {
             return false;
         }
         try (Stream<Path> walk = Files.walk(tests)) {
             return walk.anyMatch(path -> path.toString().endsWith(".java"));
         }
-    }
-
-    private static Path repoRoot() {
-        String root = System.getProperty("spire.repoRoot");
-        if (root == null || root.isBlank()) {
-            throw new IllegalStateException("spire.repoRoot is unset — the Gradle test task must pass it "
-                    + "(see spire-arch/build.gradle.kts)");
-        }
-        return Path.of(root);
     }
 }

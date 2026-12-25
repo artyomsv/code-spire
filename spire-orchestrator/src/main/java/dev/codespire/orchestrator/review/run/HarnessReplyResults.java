@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.review.run;
 import dev.codespire.contract.command.ActionCommand.PostHarnessReply;
 import dev.codespire.contract.command.ReplyRetry;
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.review.ReviewRunBinding;
@@ -107,7 +108,7 @@ public class HarnessReplyResults {
             return;
         }
         fail(binding, call, HarnessReviewResults.CANCELLED.equals(failed.cause())
-                ? CANCELLED : "Harness reply run failed: " + failed.cause());
+                ? CANCELLED : "Harness reply run failed: " + RunFailureCause.describe(failed.cause()));
     }
 
     /** The harness a refusal names; a faulty read says it is unrecorded rather than throwing out of accept(). */

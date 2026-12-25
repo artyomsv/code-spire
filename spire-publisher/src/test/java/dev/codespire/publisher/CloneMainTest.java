@@ -106,6 +106,29 @@ class CloneMainTest {
         assertFalse(Files.exists(dir.resolve("ws")));
     }
 
+    /** A clone that starts from a build store has a link and a key, and whatever it says of a failure must hold neither. */
+    @Test void aFailureThatQuotesTheLinkAndTheKeyIsCleaned() {
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        String link = "https://store.example.test/TEST-object" + StoreServer.QUERY;
+        Map<String, String> env = Map.of(
+                "SPIRE_REMOTE_URI", "https://forge.example.com/TEST/repo.git",
+                "SPIRE_BRANCH", "spire/work-TEST",
+                "SPIRE_BASE_COMMIT", "0123456789abcdef0123456789abcdef01234567",
+                "SPIRE_CLONE_USERNAME", "TEST-user",
+                "SPIRE_CLONE_SECRET", "TEST-secret-value",
+                "SPIRE_WORKSPACE_DIR", dir.resolve("ws").toString(),
+                StoreSettings.GET_URL, link,
+                StoreSettings.KEY, "TEST-data-key-0123456789",
+                "SPIRE_CLONE_DEPTH", "GET " + link + " with TEST-data-key-0123456789"); // Its refusal quotes the value.
+
+        assertEquals(1, CloneMain.run(env, new PrintStream(captured, true)));
+
+        String text = captured.toString();
+        assertTrue(text.contains("SPIRE_CLONE_DEPTH is not a number: GET "), text);
+        assertFalse(text.contains(StoreServer.SIGNATURE) || text.contains("X-Amz-"), text);
+        assertFalse(text.contains("TEST-data-key-0123456789"), text);
+    }
+
     /** {@code run} reports a malformed ref as CLONE_FAILED, before any network call. */
     @Test void aBadFetchRefIsCloneFailed() {
         ByteArrayOutputStream captured = new ByteArrayOutputStream();

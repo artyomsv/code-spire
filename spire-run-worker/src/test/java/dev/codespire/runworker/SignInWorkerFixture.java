@@ -34,8 +34,11 @@ final class SignInWorkerFixture {
 
     HarnessSignInWorker worker() {
         HarnessSignInWorker worker = new HarnessSignInWorker();
+        worker.hand = new WorkInHand();
         worker.runtime = runtime;
         worker.harnesses = new HarnessRegistry();
+        worker.deadline = new StopDeadline();
+        worker.deadline.budget = Duration.ofSeconds(5);
         worker.ackSeconds = 5;
         worker.results = new Capturing(sent, id -> false);
         return worker;
@@ -84,6 +87,7 @@ final class SignInWorkerFixture {
         RuntimeException findFailure;
         RuntimeException removeFailure;
         Runnable onDestroy = () -> { };
+        Duration endWindow = Duration.ZERO;
         private Consumer<String> lines;
 
         void blockStarts() {
@@ -106,6 +110,8 @@ final class SignInWorkerFixture {
         }
 
         @Override public RuntimeType type() { return RuntimeType.DOCKER; }
+
+        @Override public Duration endWindow() { return endWindow; }
 
         @Override
         public Handle start(SignInUnitSpec spec, Consumer<String> output, Consumer<SignInStep> steps) {

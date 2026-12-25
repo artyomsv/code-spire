@@ -62,14 +62,16 @@ Full texts: [`LICENSE`](LICENSE) (FSL-1.1-ALv2) and
 docker.yml publishes every image to `ghcr.io/artyomsv/`. Each carries the
 `org.opencontainers.image.licenses` label and the LICENSE of the Code Spire code
 inside it: the services, the dashboard, `spire-publisher` and `spire-model-proxy`
-are FSL-1.1-ALv2; `spire-egress-proxy` and `spire-agent-codex` are Apache-2.0.
+are FSL-1.1-ALv2; `spire-egress-proxy`, `spire-agent-codex` and the Code Spire files in
+`spire-agent-codex-java25` are Apache-2.0.
 
-The two agent images also hold a third-party harness CLI, and the two are
+The agent images also hold a third-party harness CLI, and they are
 treated differently (ADR-032, amended 2026-11-14 and 2026-11-15):
 
 | Image | Harness licence | Published |
 |---|---|---|
 | `spire-agent-codex` | `@openai/codex`, Apache-2.0 | **Public**, with the CLI's notice in `/usr/share/licenses/` (`deploy/agent/codex/NOTICE`). |
+| `spire-agent-codex-java25` | The same CLI, and Eclipse Temurin JDK 25, unmodified, GPL-2.0 with the Classpath Exception | **Public**, with both notices in `/usr/share/licenses/` (`deploy/agent/codex/NOTICE-java25`) and the JDK's own in `/opt/java/openjdk/legal`. |
 | `spire-agent-claude-code` | `@anthropic-ai/claude-code`, "All rights reserved", Anthropic's Commercial Terms | **Public**, by operator decision (2026-11-15), with the source label linking it to this repository. Those terms do not address redistribution and Anthropic has not given written permission; if Anthropic asks for its removal, the package is removed. Anyone can also build it from the recipe with `deploy/agent/build-claude-code.sh`. |
 
 ## What FSL-1.1-ALv2 lets you do

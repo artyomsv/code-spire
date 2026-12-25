@@ -9,7 +9,7 @@ import RunTaskCard from './RunTaskCard';
 import RunEventStream from './RunEventStream';
 import RunSitesCard from './RunSitesCard';
 import { keptIn } from './runKeptIn';
-import { runRefusal } from './runRefusals';
+import RunFailureBody from './RunFailureBody';
 import { ProposalCell, isRunUnfinished, runStatusLabel, runStatusPill, shortRunId } from './Runs';
 
 export default function RunDetail() {
@@ -21,7 +21,6 @@ export default function RunDetail() {
 
 function RunDetailPage({ runId }: { runId: string }) {
   const { run, loading, error } = useRunDetail(runId);
-  const refusal = run && runRefusal(run.failureCause, run.failureDetail);
   return <div className="content">
     <nav className="run-breadcrumb" aria-label="Breadcrumb"><Link to="/runs">Runs</Link> / {shortRunId(runId)}</nav>
     {error && <p role="alert">{error}</p>}
@@ -57,9 +56,7 @@ function RunDetailPage({ runId }: { runId: string }) {
               <code>{change.path}</code> <span className="prov-sub">{change.kind}</span>
             </li>)}</ul>
           </RunCard>}
-          {run.status === 'failed' && <RunCard title="Failure">
-            <p>{run.failureCause ?? 'Unknown cause'}</p>{refusal && <p>{refusal}</p>}<p className="run-task">{run.failureDetail ?? 'not recorded'}</p>
-          </RunCard>}
+          {run.status === 'failed' && <RunCard title="Failure"><RunFailureBody run={run} /></RunCard>}
         </div>
         <aside className="run-sidebar">
           <RunRuntimeCard run={run} /><RunSpendCard run={run} /><RunDefinitionCard run={run} />

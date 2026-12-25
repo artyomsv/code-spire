@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useDebounced, useListParams } from './useListParams';
+import { useListParams, useSearchText } from './useListParams';
 
 afterEach(() => {
   cleanup();
@@ -49,6 +49,22 @@ it('starts a new search at page 1 and keeps the search trimmed', () => {
 
   expect(result.current.location.search).toBe('?q=TEST-repo');
   expect(result.current.list.q).toBe('TEST-repo');
+});
+
+it('keeps an open panel when a search arrives', () => {
+  const { result } = listAt('/?page=3&decide=TEST-item', ['decide']);
+
+  act(() => result.current.list.setQuery('TEST-repo'));
+
+  expect(result.current.location.search).toBe('?decide=TEST-item&q=TEST-repo');
+});
+
+it('opens a filter without the search', () => {
+  const { result } = listAt('/?q=TEST-words&page=3&decide=TEST-item&repo=TEST-a', ['decide']);
+
+  act(() => result.current.list.setFilterOnly('failed'));
+
+  expect(result.current.location.search).toBe('?repo=TEST-a&filter=failed');
 });
 
 it('starts another repository at page 1 and leaves "all" out of the URL', () => {
@@ -106,13 +122,66 @@ it('leaves a page that is still on the list alone', () => {
   expect(result.current.list.offset).toBe(50);
 });
 
-it('lets a value through only once it stops changing', () => {
+/** The search box over a URL that holds `q`; `url` puts another search in it, as Back or a button does. */
+function searchBox(q: string) {
   vi.useFakeTimers();
-  const { result, rerender } = renderHook(({ value }) => useDebounced(value, 300), { initialProps: { value: 'a' } });
+  const setQuery = vi.fn<(q: string) => void>();
+  const { result, rerender } = renderHook((props: { q: string }) => useSearchText(props.q, setQuery), { initialProps: { q } });
+  return {
+    setQuery,
+    text: () => result.current[0],
+    type: (text: string) => act(() => result.current[1](text)),
+    url: (next: string) => rerender({ q: next }),
+    pass: (ms: number) => act(() => { vi.advanceTimersByTime(ms); }),
+  };
+}
 
-  rerender({ value: 'ab' });
-  act(() => vi.advanceTimersByTime(299));
-  expect(result.current).toBe('a');
-  act(() => vi.advanceTimersByTime(1));
-  expect(result.current).toBe('ab');
+it('lets a text through only once it stops changing', () => {
+  const box = searchBox('a');
+
+  box.type('ab');
+  box.pass(200);
+  box.type('abc');
+  box.pass(299);
+  expect(box.setQuery).not.toHaveBeenCalled();
+  box.pass(1);
+
+  expect(box.setQuery.mock.calls).toEqual([['abc']]);
+});
+
+it('sends words again that something else took out of the URL a moment ago', () => {
+  const box = searchBox('TEST-words');
+
+  box.type('');
+  box.url('');
+  box.pass(100);
+  box.type('TEST-words');
+  box.pass(300);
+
+  expect(box.setQuery.mock.calls).toEqual([['TEST-words']]);
+});
+
+it('drops words that were not sent yet when something else changes the search', () => {
+  const box = searchBox('TEST-first');
+
+  box.type('TEST-draft');
+  box.pass(100);
+  box.url('TEST-from Back');
+  expect(box.text()).toBe('TEST-from Back');
+  box.pass(1000);
+
+  expect(box.setQuery).not.toHaveBeenCalled();
+});
+
+it('keeps what is typed while the URL takes the words that were sent', () => {
+  const box = searchBox('');
+
+  box.type('TEST-a');
+  box.pass(300);
+  box.type('TEST-ab');
+  box.url('TEST-a');
+
+  expect(box.text()).toBe('TEST-ab');
+  box.pass(300);
+  expect(box.setQuery.mock.calls).toEqual([['TEST-a'], ['TEST-ab']]);
 });

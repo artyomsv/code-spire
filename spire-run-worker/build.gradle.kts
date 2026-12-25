@@ -79,9 +79,25 @@ tasks.test {
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/files/unit-sizes.yaml"))
         .withPropertyName("chartUnitSizes")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // RunAckBudgetShippedTest compares the chart's drain time with the longest run.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/values.yaml"))
+        .withPropertyName("chartValues")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // The same test holds the numbers of the guide.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/README.md"))
+        .withPropertyName("deployGuide")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // DrainTimeTest compares the chart's longest drain with the worker's.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/templates/run-worker.yaml"))
+        .withPropertyName("chartRunWorker")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // TestImages builds an agent from this script. Undeclared, a change to it takes the old result from the cache.
     inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))
         .withPropertyName("agentEntrypoint")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // DrainScriptTest runs it.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/run-worker/spire-drain.sh"))
+        .withPropertyName("drainScript")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     // Each stop of the worker needs an application of its own (WorkerStopCase), and the clients of a stopped
     // application outlive it. Gradle's 512 MB were full at the third application.

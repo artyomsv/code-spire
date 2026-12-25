@@ -130,6 +130,16 @@ class WorkPostLandEffectsTest extends WorkFixture {
         forge.verify(1,patchRequestedFor(urlEqualTo(path)).withRequestBody(equalToJson("{\"state\":\"closed\"}")));
         assertFalse(body.contains("unchanged"),"a ticket the rule closes is not told its status is unchanged: "+body);
     }
+    /** The ticket could not be read, so no close was sent: a later pass closes it. */
+    @Test void aCloseWhoseTicketReadFailedIsTriedAgain() throws Exception {
+        rule("close");land(WorkLanding.FACTORY);
+        effects.dispatch(comment());assertEquals("sent",status(comment()).state());
+        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        assertFalse(effects.dispatch(close()));
+        assertEquals("pending",status(close()).state());assertEquals(0,patches());
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().toString())));
+        assertTrue(effects.dispatch(close()));assertEquals("sent",status(close()).state());assertEquals(1,patches());
+    }
     @Test void aCloseWaitingForItsCommentWaitsOutTheRecheck() throws Exception {
         rule("close");land(WorkLanding.FACTORY);
         forge.stubFor(post(urlEqualTo(path+"/comments")).willReturn(aResponse().withStatus(500)));

@@ -42,24 +42,25 @@ record AbandonedPublication(PublishEnd end, PublisherOutcome outcome) {
      */
     RunResult resultOf(String runId, String lostDetail) {
         if (end.state() == PublishEnd.State.BESIDE) {
-            return failed(runId, RunFailureCause.SANDBOX_LOST, lostDetail);
+            return PushFacts.of(failed(runId, RunFailureCause.SANDBOX_LOST, lostDetail), null);
         }
         if (end.state() == PublishEnd.State.NOT_STARTED) {
-            return failed(runId, RunFailureCause.SANDBOX_LOST, "the worker was lost before the agent's work was published, and"
-                    + " nothing was pushed: " + end.reason());
+            return PushFacts.of(failed(runId, RunFailureCause.SANDBOX_LOST, "the worker was lost before the agent's work was"
+                    + " published, and nothing was pushed: " + end.reason()), false);
         }
         if (!outcome.publicationReported()) {
-            return failed(runId, RunFailureCause.SALVAGE_FAILED, "the worker was lost while the agent's work was published, and"
-                    + " it is not known whether it was pushed: " + end.reason());
+            return PushFacts.of(failed(runId, RunFailureCause.SALVAGE_FAILED, "the worker was lost while the agent's work was"
+                    + " published, and it is not known whether it was pushed: " + end.reason()), outcome.pushed());
         }
         if (outcome.pushedRef().isEmpty() && !outcome.refused() && outcome.failureCause().isPresent()) {
-            return failed(runId, RunFailureCause.of(outcome.failureCause().orElseThrow()), outcome.failureDetail());
+            return PushFacts.of(failed(runId, RunFailureCause.of(outcome.failureCause().orElseThrow()), outcome.failureDetail()),
+                    outcome.pushed());
         }
         return new RunResult.RunFinished(runId, outcome.pushedRef().orElse(null), outcome.changedPaths(), outcome.blocked(),
                 null, true, List.of());
     }
 
-    private static RunResult failed(String runId, RunFailureCause cause, String detail) {
+    private static RunResult.RunFailed failed(String runId, RunFailureCause cause, String detail) {
         return new RunResult.RunFailed(runId, cause.name(), RunFailures.clip(detail), cause.isRetryable(), null, List.of());
     }
 }

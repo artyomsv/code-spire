@@ -74,6 +74,18 @@ class BuildStoreMessagesTest {
         assertEquals("d".repeat(40), landFix.permit().expectedRemoteHead());
     }
 
+    /** An older orchestrator says no end, and the worker then counts from the message. */
+    @Test
+    void aCheckKeepsItsEndAndAnOlderOneHasNone() throws Exception {
+        RunCommand.VerifyWork check = new RunCommand.VerifyWork("TEST-run", WORK, UUID.randomUUID(), "b".repeat(40),
+                List.of("TEST-check"), 60).endingAt(Instant.EPOCH).withStore(STORE);
+
+        assertEquals(Instant.EPOCH, check.expiresAt(), "the store does not take the end with it");
+        assertEquals(STORE, check.endingAt(Instant.EPOCH).store());
+        assertEquals(check, JSON.readValue(JSON.writeValueAsString((RunCommand) check), RunCommand.class));
+        assertNull(older(check, "expiresAt").expiresAt());
+    }
+
     /** What an orchestrator from before this change sent, and a spec that a worker stored then. */
     @Test
     void anOlderMessageMeansTheDisk() throws Exception {
@@ -127,6 +139,21 @@ class BuildStoreMessagesTest {
         assertEquals(notice, JSON.readValue(JSON.writeValueAsString(notice), BuildStoreNotice.class));
         assertEquals(delayed, JSON.readValue(JSON.writeValueAsString(delayed), RunResult.class));
         assertEquals(new BuildStoresCurrent(List.of(), List.of()), new BuildStoresCurrent(null, null));
+    }
+
+    /** An older run worker says no cause, and it gave a permit back for a silent store. A newer one may know more causes. */
+    @Test
+    void onlyADelayWithoutACauseBlamesTheStore() throws Exception {
+        RunWorkStoreUnavailable notReady = new RunWorkStoreUnavailable("TEST-run", UUID.randomUUID(), Instant.EPOCH,
+                RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
+        ObjectNode json = JSON.valueToTree((RunResult) notReady);
+
+        assertEquals(notReady, JSON.treeToValue(json, RunResult.class));
+        assertFalse(notReady.blamesTheStore());
+        json.put("cause", "TEST_a_later_cause");
+        assertFalse(((RunWorkStoreUnavailable) JSON.treeToValue(json, RunResult.class)).blamesTheStore());
+        json.remove("cause");
+        assertTrue(((RunWorkStoreUnavailable) JSON.treeToValue(json, RunResult.class)).blamesTheStore());
     }
 
     @Test

@@ -100,6 +100,14 @@ public interface SignInRuntime {
      */
     Optional<byte[]> result(Handle handle, String resultPath);
 
+    /**
+     * How long {@link #result} and {@link #destroy} may wait together. A worker that drains waits for both. Zero on an arm
+     * where each is one call.
+     */
+    default Duration endWindow() {
+        return Duration.ZERO;
+    }
+
     /** Stops a unit nobody is going to answer. Safe to call on one that has already exited. */
     void cancel(Handle handle);
 

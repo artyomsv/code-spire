@@ -76,7 +76,7 @@ abstract class ReviewRunDispatchFixture {
     RunFunding funding() {
         return new RunFunding() {
             @Override
-            public Funded fund(Choice choice) {
+            public Funded fund(Choice choice, String work) {
                 if (fundingRefusal != null) throw new IllegalStateException(fundingRefusal);
                 if (fundingResting != null)
                     throw new SeatsRestingException("codex", fundingResting);

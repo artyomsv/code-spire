@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.test.junit.QuarkusTest;
@@ -16,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * The header fence against the real schema (V121): a run's header is written once per round, so a caller whose header
@@ -33,7 +35,7 @@ class ReviewHeaderFenceTest {
 
     private final String workspace = "TEST-" + UUID.randomUUID();
     private final RepoRef repo = new RepoRef(workspace, "TEST-repo");
-    private final String reviewId = "github:" + workspace + "/TEST-repo#7";
+    private final String reviewId = ReviewIds.reviewId(repo, 7L);
 
     @BeforeEach
     void seedReview() throws Exception {
@@ -99,6 +101,20 @@ class ReviewHeaderFenceTest {
         String later = statusAndToken();
         registerHeader(1);
         assertEquals(later, statusAndToken());
+    }
+
+    /** The review page reads the round from the detail, to leave out a run of an earlier round on the same head. */
+    @Test
+    void theDetailNamesTheRoundOfTheHeader() throws Exception {
+        assertNull(roundOnThePage(), "a row from before the round names none");
+        registerHeader(1);
+        appendRequest(2);
+        projection.markRerunStarted(reviewId, 2);
+        assertEquals(2, roundOnThePage());
+    }
+
+    private Integer roundOnThePage() {
+        return projection.loadDetail(workspace, "TEST-repo", 7L).orElseThrow().runRound();
     }
 
     private void registerHeader(int round) {

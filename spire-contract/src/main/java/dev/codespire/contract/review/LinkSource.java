@@ -1,6 +1,7 @@
 package dev.codespire.contract.review;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -40,6 +41,11 @@ public record LinkSource(Kind kind, String authorId, String authorHandle, Set<St
     /** A source whose forge says nothing about its author. */
     public LinkSource(Kind kind, String authorId, String authorHandle, Set<String> links) {
         this(kind, authorId, authorHandle, links, Vouch.UNKNOWN);
+    }
+
+    /** The sources one message keeps: the first {@link #MAX_SOURCES}, and none for null. */
+    public static List<LinkSource> boundedSources(List<LinkSource> sources) {
+        return sources == null ? List.of() : List.copyOf(sources.subList(0, Math.min(sources.size(), MAX_SOURCES)));
     }
 
     private static Set<String> bounded(Set<String> values) {

@@ -2,7 +2,10 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.runtime.Finalization;
+
+import java.util.Optional;
 
 /**
  * Shapes the interpreted result of a read-only unit, a work draft's or a review's, into its answer ({@link
@@ -37,17 +40,19 @@ final class ReadOnlyShaping {
         RunOutcomes.Observed observed = run.observed();
         ReadOnlyResults.ModelProxyView proxy = new ReadOnlyResults.ModelProxyView(observed.modelProxy(),
                 launch.modelCallPaths());
+        ReportedFailure reported = launch.adapter().reported(observed.seen().summary());
         if (launch.wrapper() instanceof RunCommand.ExecuteWorkDraftRun draft) {
             // The named read-only branch (A1), decided before the launcher destroys the unit. A failed salvage returned
             // earlier, through the same unobserved ranking as any run, and preserves the unit for inspection.
-            return new ReadOnlyResults(failures, draft, proxy).of(run.result(), observed.outcome(), run.activeWallSeconds());
+            ReadOnlyResults.Left left = new ReadOnlyResults.Left(observed.outcome(), Optional.empty(), reported);
+            return new ReadOnlyResults(failures, draft, proxy).of(run.result(), left, run.activeWallSeconds());
         }
         if (ReviewWrappers.reviewOf(launch.wrapper()) instanceof RunCommand.ExecuteReviewRun review) {
             // The same branch for a review's answer (harness reviews, step 4): its unit is destroyed like a draft's. The
             // harness's final message rides along, unless the agent tried the answer file: a reply that never did falls
             // back to it.
             ReadOnlyResults.Left left = new ReadOnlyResults.Left(observed.outcome(),
-                    observed.seen().undeliveredMessage());
+                    observed.seen().undeliveredMessage(), reported);
             return new ReadOnlyResults(failures, review, proxy).of(run.result(), left, run.activeWallSeconds());
         }
         return run.result();

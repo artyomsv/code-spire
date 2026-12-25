@@ -15,12 +15,16 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
+
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -287,6 +291,16 @@ class BitbucketCloudApiTest {
         assertEquals(429, e.status());
         assertTrue(e.isRateLimited());
         assertEquals(17, e.retryAfterSeconds());
+    }
+
+    @Test
+    void aBranchHeadThatIsLimitedUntilADateCarriesIt() {
+        String until = RFC_1123_DATE_TIME.format(Instant.now().plusSeconds(1200).atOffset(ZoneOffset.UTC));
+        server.stubFor(get(urlEqualTo("/repositories/sandbox/demo-repo/refs/branches/main"))
+                .willReturn(aResponse().withStatus(429).withHeader("Retry-After", until).withBody("rate limited")));
+        BitbucketApiException e = assertThrows(BitbucketApiException.class, () -> diffSource.fetchBranchHead(REPO, "main"));
+        assertTrue(e.isRateLimited());
+        assertTrue(e.retryAfterSeconds() > 1100 && e.retryAfterSeconds() <= 1200, "waits " + e.retryAfterSeconds());
     }
 
     @Test

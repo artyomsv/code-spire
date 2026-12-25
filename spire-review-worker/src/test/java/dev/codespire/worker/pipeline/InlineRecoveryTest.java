@@ -27,6 +27,12 @@ class InlineRecoveryTest {
         assertEquals(List.of("TEST-comment-1"), posted.stream().map(CommentsPosted.PostedInline::threadRef).toList());
     }
 
+    /** The form a review was sent in is a claim beside the posted comments (artyomsv/code-spire#727). */
+    @Test
+    void theFormOfAReviewIsNotAnInlineComment() {
+        assertFalse(InlineRecovery.isInline(ReviewForm.KEY));
+    }
+
     /** Review agents 3: a harness agent run's stored answer, verdicts and facts are not posted comments. */
     @Test
     void harnessAgentClaimsAreNotInlineComments() {

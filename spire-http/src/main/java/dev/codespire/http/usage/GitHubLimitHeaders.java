@@ -2,6 +2,8 @@ package dev.codespire.http.usage;
 
 import java.net.http.HttpHeaders;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -25,13 +27,23 @@ public final class GitHubLimitHeaders {
         }
         boolean zeroRemaining = headers.firstValue("x-ratelimit-remaining").map("0"::equals).orElse(false);
         String snippet = bodySnippet == null ? "" : bodySnippet.toLowerCase(Locale.ROOT);
-        return retryAfterSeconds(headers) != null || zeroRemaining || snippet.contains(RATE_LIMIT_TEXT);
+        return retryAt(headers, Instant.EPOCH).isPresent() || zeroRemaining || snippet.contains(RATE_LIMIT_TEXT);
     }
 
     /** The Retry-After header in seconds; null when it is absent or not a whole number. */
     public static Integer retryAfterSeconds(HttpHeaders headers) {
         Long seconds = headers.firstValue("Retry-After").map(GitHubLimitHeaders::parseOrNull).orElse(null);
         return seconds == null || seconds > Integer.MAX_VALUE || seconds < 0 ? null : seconds.intValue();
+    }
+
+    /**
+     * When the Retry-After header says to ask again: HTTP allows a number of seconds or a date there. Empty when the
+     * header is absent or is neither.
+     */
+    public static Optional<Instant> retryAt(HttpHeaders headers, Instant now) {
+        Integer seconds = retryAfterSeconds(headers);
+        return seconds != null ? Optional.of(now.plusSeconds(seconds))
+                : headers.firstValue("Retry-After").map(GitHubLimitHeaders::httpDateOrNull);
     }
 
     /** The bucket a response reported; empty when any of its five headers is missing or not a number. */
@@ -50,6 +62,14 @@ public final class GitHubLimitHeaders {
 
     private static Long number(HttpHeaders headers, String name) {
         return headers.firstValue(name).map(GitHubLimitHeaders::parseOrNull).orElse(null);
+    }
+
+    private static Instant httpDateOrNull(String raw) {
+        try {
+            return Instant.from(DateTimeFormatter.RFC_1123_DATE_TIME.parse(raw.strip()));
+        } catch (DateTimeParseException notADate) {
+            return null;
+        }
     }
 
     private static Long parseOrNull(String raw) {

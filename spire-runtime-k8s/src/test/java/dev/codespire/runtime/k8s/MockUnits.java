@@ -63,9 +63,9 @@ final class MockUnits {
     void seedAnchor(String runId) {
         client.configMaps().inNamespace(NAMESPACE).resource(new ConfigMapBuilder()
                 .withNewMetadata().withName(UnitNames.anchor(runId)).withNamespace(NAMESPACE)
-                .withLabels(UnitNames.labels(runId, KubernetesRunRuntime.ANCHOR_ROLE))
+                .withLabels(UnitNames.labels(runId, UnitAnchor.ROLE))
                 .withAnnotations(Map.of(UnitNames.RUN_ID_ANNOTATION, runId,
-                        KubernetesRunRuntime.WALL_CLOCK_ANNOTATION, "600"))
+                        UnitAnchor.WALL_CLOCK_ANNOTATION, "600"))
                 .endMetadata().build()).create();
     }
 

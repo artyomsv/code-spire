@@ -98,6 +98,10 @@ public class OrphanWatchdog {
     @Inject
     RunResultReporter results;
 
+    /** Asks for the users of a held build in every worker. The registry knows only this one's. */
+    @Inject
+    HeldStops stops;
+
     /**
      * Whether the sweep runs at all.
      *
@@ -204,12 +208,7 @@ public class OrphanWatchdog {
         if (lease.isPresent() && !isOrphaned(lease.orElseThrow(), staleBefore)) {
             return;
         }
-        if (runtime instanceof dev.codespire.runtime.PublicationRuntime publication && publication.publicationHeld(unit)) {
-            // An abandoned build may still be running, but its checkpoint remains held. No
-            // ordinary salvage, terminal failure or deletion can stand in for a delivery decision.
-            new HeldStop(publication, registry).stop(unit);
-            return;
-        }
+        if (stops.keeps(runtime, unit, Duration.ofSeconds(staleAfterSeconds))) return;
         AbandonedPublication publication = AbandonedPublication.of(runtime, unit);
         if (publication.isRunning()) return; // it needs no worker, and its own deadline ends it
         boolean preserved = lease.map(WorkspaceLeases.Lease::preserved).orElse(false);

@@ -73,7 +73,7 @@ class ContainerKillTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"agent", "publisher", "delivery-publisher", "verify"})
+    @ValueSource(strings = {"agent", "publisher", "delivery-publisher", "verify", "store-upload"})
     void aRunningContainerThatACancelStopsIsLive(String role) {
         assertTrue(ContainerKill.isLiveAndStoppable(role, "running"));
         assertTrue(ContainerKill.isLiveAndStoppable(role, "paused"));

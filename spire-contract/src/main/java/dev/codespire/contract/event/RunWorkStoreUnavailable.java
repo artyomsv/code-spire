@@ -7,19 +7,37 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * The run worker did not take a permit, because the build store that holds the build gave no answer. Nothing was claimed
- * and nothing was pushed: the build stays ready, and the delivery is tried again later. It is not the outcome of a run.
+ * A permit came to nothing. Either the build store that holds the build gave no answer: the run worker did not take the
+ * permit, or it took it and its publisher could not get the build. Or the run worker could not make the publisher ready,
+ * which says nothing about the store: {@code cause} tells the two apart. Nothing was pushed: the build is ready, and the
+ * delivery is tried again later. It is not the outcome of a run.
  *
  * @param attemptId      the delivery that the permit was for
  * @param permitIssuedAt when that permit was issued: one delivery can send several permits, and a late message about an
  *                       old one must not take back a newer one
+ * @param cause          null when the store gave no answer, and in every message of an older run worker; else why the
+ *                       publisher could not be started, {@link #PUBLISHER_NOT_READY}
  */
-public record RunWorkStoreUnavailable(String runId, UUID attemptId, Instant permitIssuedAt) implements RunResult {
+public record RunWorkStoreUnavailable(String runId, UUID attemptId, Instant permitIssuedAt, String cause)
+        implements RunResult {
+
+    /** An old network policy did not go in time, for example, or the publisher of the last permit could not be removed. */
+    public static final String PUBLISHER_NOT_READY = "publisher_not_ready";
 
     public RunWorkStoreUnavailable {
         Objects.requireNonNull(runId, "runId");
         Objects.requireNonNull(attemptId, "attemptId");
         Objects.requireNonNull(permitIssuedAt, "permitIssuedAt");
+    }
+
+    /** The store gave no answer. */
+    public RunWorkStoreUnavailable(String runId, UUID attemptId, Instant permitIssuedAt) {
+        this(runId, attemptId, permitIssuedAt, null);
+    }
+
+    /** A cause that this version does not know does not blame the store either. */
+    public boolean blamesTheStore() {
+        return cause == null;
     }
 
     /** Never charged, so it names nobody. */

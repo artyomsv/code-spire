@@ -33,6 +33,8 @@ final class LatePublish {
     private final boolean late;
     /** A held build: its late publisher is a gate, which answers with a checkpoint and can never have pushed. */
     private final boolean held;
+    /** A held build, a draft and a review: their publisher has no permit to push, beside the agent or after it. */
+    private final boolean cannotPush;
     private PublisherOutcome outcome;
     private PublishEnd end = PublishEnd.beside();
 
@@ -42,12 +44,19 @@ final class LatePublish {
         this.handle = handle;
         this.outcome = PublisherOutcome.forUnit(wrapper);
         this.held = wrapper instanceof RunCommand.ExecuteWorkRun;
+        this.cannotPush = wrapper != null;
         this.late = (wrapper == null || held) && publishesLate(runtime);
     }
 
     /** What the unit's publisher has said so far, beside the agent or after it. A second gate's words replace the first's. */
     PublisherOutcome outcome() {
         return outcome;
+    }
+
+    /** What the publisher's silence says of a push: one that was to run after the agent and never did pushed nothing. */
+    PushFacts.Silence silence() {
+        boolean neverRan = end.state() == PublishEnd.State.NOT_STARTED || (late && end.state() == PublishEnd.State.BESIDE);
+        return cannotPush || neverRan ? PushFacts.Silence.NOTHING_PUSHED : PushFacts.Silence.UNKNOWN;
     }
 
     static boolean publishesLate(RunRuntime runtime) {
@@ -159,7 +168,8 @@ final class LatePublish {
         }
         String detail = unknown ? "it is not known whether the agent's work was pushed: " + end.reason()
                 : "the agent's work was not pushed and is gone: " + end.reason();
-        return failures.of(launch.command(), RunFailureCause.SALVAGE_FAILED.name(), detail).withUsage(usageOf(result));
+        return failures.of(launch.command(), RunFailureCause.SALVAGE_FAILED.name(), detail).withUsage(usageOf(result))
+                .withFacts(result instanceof RunResult.RunFailed failed ? failed.facts() : null);
     }
 
     private static Map<String, Long> usageOf(RunResult result) {

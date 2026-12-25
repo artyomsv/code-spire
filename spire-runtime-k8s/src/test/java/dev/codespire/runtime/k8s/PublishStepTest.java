@@ -105,6 +105,22 @@ class PublishStepTest {
         assertEquals(List.of("TEST-one"), lines);
     }
 
+    /** Exit 3 says that the build store lost the build. It comes before the push, so it is an end like any other. */
+    @Test
+    void eachExitOfThePublisherItselfIsAnEndAndNoOther() {
+        for (int own = 0; own <= 3; own++) {
+            assertEquals(java.util.Optional.empty(), PublishStep.oddExit(ended(own)), "exit " + own);
+        }
+        for (int odd : new int[] {4, 137, 143, -1}) {
+            assertTrue(PublishStep.oddExit(ended(odd)).orElseThrow().contains("exit " + odd));
+        }
+    }
+
+    private static io.fabric8.kubernetes.api.model.Pod ended(int exit) {
+        return new io.fabric8.kubernetes.api.model.PodBuilder().withNewStatus()
+                .withContainerStatuses(MockUnits.ended(PublisherPod.PUBLISHER, exit)).endStatus().build();
+    }
+
     /** It may have pushed, whatever is known of its end. Only the gate of a held build is made a second time. */
     @Test
     void aPublisherThatPushesIsNeverMadeAgain() throws Exception {
@@ -140,15 +156,19 @@ class PublishStepTest {
         assertNull(secret());
     }
 
+    /**
+     * The pod never starts here, which ends the step without a read of a log. Before such a read the client opens a watch and
+     * closes it at once, and the mock server can block on that for a minute.
+     */
     @Test
     void aPodThatCannotBeRemovedMayStillPush() throws Exception {
         server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN))
                 .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
-        CompletableFuture<PublishEnd> publishing = publishing();
-        units.setStatus(UnitNames.publisherPod(RUN), new MockUnits.Status("Pending", null,
-                List.of(MockUnits.ended(PodSupport.SEAL, UnitStart.SEAL_NOT_SEALED)), List.of()));
 
-        assertEquals(State.UNREAD, publishing.get(30, TimeUnit.SECONDS).state());
+        PublishEnd end = publishing().get(30, TimeUnit.SECONDS);
+
+        assertEquals(State.UNREAD, end.state());
+        assertTrue(end.reason().contains("could not be removed"), end.reason());
     }
 
     @Test

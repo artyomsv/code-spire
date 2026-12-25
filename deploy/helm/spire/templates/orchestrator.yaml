@@ -31,6 +31,11 @@ which decrypts event payloads and provider credentials.
       name: spire-config
       key: {{ $key }}
 {{- end }}
+{{- /* The value itself, not a reference to the ConfigMap: a changed list then changes the pod template, which restarts the pod. */}}
+{{- with include "spire.toolchainImages" . }}
+- name: SPIRE_FACTORY_TOOLCHAIN_IMAGES
+  value: {{ . | quote }}
+{{- end }}
 {{- $permit := .Values.factory.publicationPermitSeconds | toString }}
 {{- if and (eq $permit "") .Values.runWorker.enabled }}{{- $permit = "300" }}{{- end }}
 {{- if ne $permit "" }}

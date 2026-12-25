@@ -205,6 +205,40 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertTrue(fixResource.get(id).stoppable());
     }
 
+    @Test void bothShardsRepairedCanPublishWithoutASeparateSummaryTarget() throws Exception {
+        String id = delivered(61);
+        failedShards(id);
+        observer.advance(id);
+        RunCommand.ExecuteWorkRun fix = dispatchedFix();
+        assertEquals("2", batchColumn(id, 1, "target_count"));
+        String prompt = fix.execution().prompt();
+        assertTrue(prompt.contains("PriceTest FAILED"));
+        assertTrue(prompt.contains("OrderTest FAILED"));
+        assertFalse(prompt.contains("T3 [blocking check]"));
+        assertFalse(prompt.contains("TEST-types"));
+        for (int job = 11; job <= 13; job++) {
+            forge.verify(1, getRequestedFor(urlEqualTo("/repos/" + scope + "/actions/jobs/" + job + "/logs")));
+            forge.verify(1, getRequestedFor(urlEqualTo("/repos/" + scope + "/check-runs/" + (job + 100)
+                    + "/annotations?per_page=100")));
+        }
+        assertEquals(HEAD, pushed(id, fix, built(id, fix, FIXED)).permit().expectedRemoteHead());
+        assertEquals(2, publications.size());
+    }
+
+    @Test void aLeftShardStillHoldsTheRenumberedBatch() throws Exception {
+        String id = delivered(61);
+        failedShards(id);
+        observer.advance(id);
+        RunCommand.ExecuteWorkRun fix = dispatchedFix();
+        assertEquals("2", batchColumn(id, 1, "target_count"));
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST second shard"))));
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        assertEquals(2, fixResource.get(id).rounds().getFirst().left().getFirst().number());
+        assertEquals(1, publications.size());
+        assertEquals(1, verifies.size());
+    }
+
     @Test void aLeftCheckNeverReachesVerifyOrPublication() throws Exception {
         String id = delivered(61);
         failedChecks(id);

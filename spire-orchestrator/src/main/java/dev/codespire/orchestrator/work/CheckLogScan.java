@@ -4,6 +4,7 @@ import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -31,6 +32,7 @@ final class CheckLogScan {
 
     private final SecretScrub scrub;
     private final String text;
+    private final UnaryOperator<String> verify;
     private final List<String> kept = new ArrayList<>();
     /** Facts inside a group whose first line is not reached yet, so whose group it is, is not known. */
     private final List<String> grouped = new ArrayList<>();
@@ -40,6 +42,11 @@ final class CheckLogScan {
     private boolean reading;
 
     CheckLogScan(SecretScrub scrub, String text) {
+        this(scrub, text, UnaryOperator.identity());
+    }
+
+    CheckLogScan(SecretScrub scrub, String text, UnaryOperator<String> verify) {
+        this.verify = verify;
         this.scrub = scrub;
         this.text = text;
     }
@@ -122,7 +129,9 @@ final class CheckLogScan {
     }
 
     private void keep(String fact) {
-        if (fact == null || fact.length() > CheckDiagnostics.MAX_LINE || kept.contains(fact) || grouped.contains(fact)) return;
+        if (fact == null || fact.length() > CheckDiagnostics.MAX_LINE) return;
+        fact = verify.apply(fact);
+        if (fact.isEmpty() || kept.contains(fact) || grouped.contains(fact)) return;
         if (!inGroup) kept.add(fact);
         else if (grouped.size() < CheckDiagnostics.MAX_LINES) grouped.add(fact);
     }

@@ -5,6 +5,8 @@ import { useLiveSocket, type LiveSocketState } from './hooks/useLiveSocket';
 import { forgeApiUsageKeys } from './forgeApiUsageApi';
 import { noticeLive } from './liveCache';
 import { usageKey } from './usageApi';
+import { workKeys } from './components/work-items/workQueries';
+import type { ItemReviewView } from './components/work-items/workReviewApi';
 
 /** `{"changed":["<reviewId>",…]}` names the reviews that changed. */
 function changedIds(frame: unknown): readonly string[] | null {
@@ -34,12 +36,27 @@ function rereadDashboard(client: QueryClient) {
   noticeLive(client, { queryKey: forgeApiUsageKeys.all });
 }
 
-/** Every list page, every review page and every review's run link, and the dashboard. Not the prompt preview's sample. */
+/** Every list page, every review page and every review's run link, every work item's review, and the dashboard. Not the prompt preview's sample. */
 function rereadAll(client: QueryClient) {
   noticeLive(client, { queryKey: reviewKeys.lists() });
   noticeLive(client, { queryKey: ['review'] });
   noticeLive(client, { queryKey: ['review-runs'] });
+  noticeLive(client, { queryKey: workKeys.reviews() });
   rereadDashboard(client);
+}
+
+/**
+ * The review a work item's Review step shows (artyomsv/code-spire#624). Its key names the item, so the answer says which
+ * review it is. One that has no review yet may be about any of the named ones: its first review is a new row.
+ */
+function rereadItemReviews(client: QueryClient, named: ReadonlySet<string>) {
+  noticeLive(client, {
+    queryKey: workKeys.reviews(),
+    predicate: query => {
+      const shown = (query.state.data as ItemReviewView | undefined)?.review;
+      return !shown || named.has(shown.id);
+    },
+  });
 }
 
 /**
@@ -62,6 +79,7 @@ export function useReviewChanges(): LiveSocketState {
         predicate: query => named.has(reviewIdOf(query.queryKey[1], query.queryKey[2], query.queryKey[3])),
       });
       for (const id of changed) noticeLive(client, { queryKey: runsForReviewKey(id) });
+      rereadItemReviews(client, named);
       rereadDashboard(client);
     },
   });

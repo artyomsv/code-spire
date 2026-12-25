@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -32,8 +33,11 @@ public class HeartbeatLiveness {
     /** Three liveness probes of 15 s (the chart's period and Kubernetes' default failure threshold), plus margin. */
     static final Duration PROBE_ALLOWANCE = Duration.ofSeconds(60);
 
-    /** The stop grace the process gets: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period. */
-    static final Duration STOP_GRACE = Duration.ofSeconds(60);
+    /**
+     * What the process gets for the stop itself: the chart's terminationGracePeriodSeconds less
+     * {@code runWorker.drainSeconds}, the terminationGracePeriodSeconds of its probes, and Compose's stop_grace_period.
+     */
+    static final Duration STOP_GRACE = Duration.ofSeconds(90);
 
     @ConfigProperty(name = "spire.run.heartbeat-liveness-limit")
     Duration limit;
@@ -53,8 +57,13 @@ public class HeartbeatLiveness {
     /** The last successful heartbeat write, or the process start before the first one; null before startup. */
     private final AtomicReference<Instant> lastWritten = new AtomicReference<>();
 
-    void check(@Observes StartupEvent event) {
+    /** Before the messaging channels start, so a worker that is refused takes no run from the one that goes on. */
+    void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
         verify(new Timings(limit, heartbeatEvery, shutdownBudget), Duration.ofSeconds(staleAfterSeconds));
+    }
+
+    /** Not with the check: a self-check of the cluster may take minutes after it, and no heartbeat is written meanwhile. */
+    void started(@Observes StartupEvent event) {
         lastWritten.compareAndSet(null, clock.instant());
     }
 

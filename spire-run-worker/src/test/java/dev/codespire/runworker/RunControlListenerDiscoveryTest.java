@@ -31,6 +31,7 @@ class RunControlListenerDiscoveryTest {
 
     private RunControlListener listener() {
         RunControlListener listener = new RunControlListener();
+        listener.hand = new WorkInHand();
         listener.runtime = runtime;
         listener.registry = new RunRegistry();
         listener.claims = new RunControlListenerTest.FakeClaims();

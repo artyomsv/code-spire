@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.jira.*;
 import dev.codespire.contract.scm.ForgeOrigin;
+import dev.codespire.http.AccessLost;
+import dev.codespire.http.HttpRateLimit;
 import dev.codespire.http.PinnedJsonWriter;
 import dev.codespire.worksource.*;
 import java.net.URI;
@@ -11,9 +13,11 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 
 /** Jira project mapping is independent of the target SCM. Only actual label deltas have authors. */
 public final class JiraWorkSource implements WorkSource {
+    private static final String UNAVAILABLE = "Tracker evidence is unavailable; check the selected account and scope.";
     private final JiraClient read;
     private final PinnedJsonWriter write;
     private final ObjectMapper mapper;
@@ -50,26 +54,36 @@ public final class JiraWorkSource implements WorkSource {
                 + "Deployments without LABEL_AUDIT support cannot attribute labels or recover transitions.";
     }
     @Override public WorkPage<WorkIssueLocation> candidates(String cursor) {
-        String query = "jql=" + encode("project = " + scope.projectId() + " ORDER BY created ASC, key ASC") + "&fields=id,key,project&maxResults=100";
+        WorkPage<ListedIssue> page = listedIssues(cursor);
+        return new WorkPage<>(page.items().stream().map(ListedIssue::issue).toList(), page.nextCursor());
+    }
+
+    @Override public WorkPage<ListedIssue> listedIssues(String cursor) { return listedIssues(cursor, null); }
+
+    @Override public WorkPage<ListedIssue> listedIssues(String cursor, Instant since) {
+        String query = "jql=" + encode(JiraListedIssues.query(scope, since)) + "&fields=id,key,project,summary,labels,updated&maxResults=100";
         JsonNode response;
         String next;
         if (cloud) {
             if (cursor != null && (cursor.isBlank() || cursor.length() > 4096)) throw failure("Invalid search cursor.");
-            response = evidence(read, "/rest/api/2/search/jql?" + query + (cursor == null ? "" : "&nextPageToken=" + encode(cursor))).body();
+            response = ticketEvidence(read, "/rest/api/2/search/jql?" + query + (cursor == null ? "" : "&nextPageToken=" + encode(cursor))).body();
             requireArray(response.path("issues"));
             if (!response.path("isLast").isBoolean()) throw failure("Search completion is unknown.");
             next = response.path("isLast").booleanValue() ? null : response.path("nextPageToken").asText("");
             if (next != null && (next.isBlank() || next.equals(cursor) || response.path("issues").isEmpty())) throw failure("Search cursor does not progress.");
         } else {
             int offset = offset(cursor);
-            response = evidence(read, "/rest/api/2/search?" + query + "&startAt=" + offset).body();
+            response = ticketEvidence(read, "/rest/api/2/search?" + query + "&startAt=" + offset).body();
             next = nextOffset(response, "issues", offset);
         }
-        List<WorkIssueLocation> result = new ArrayList<>();
-        for (JsonNode issue : response.path("issues")) result.add(location(issue));
+        List<ListedIssue> result = new ArrayList<>();
+        for (JsonNode issue : response.path("issues")) {
+            WorkIssueLocation found = location(issue);
+            if (!JiraListedIssues.isOlder(issue.path("fields").path("updated"), since))
+                result.add(JiraListedIssues.listed(found, issue.path("fields")));
+        }
         return new WorkPage<>(result, next);
     }
-
     @Override public boolean pollsActivities() {return cloud;}
     @Override public WorkPage<WorkSourceActivity> activities(WorkIssueLocation issue,String cursor) {
         if(!cloud)throw failure("Jira Data Center comment identities cannot be verified here.");
@@ -77,17 +91,30 @@ public final class JiraWorkSource implements WorkSource {
         var rows=evidence(read,issuePath(issue)+"/comment?startAt="+offset+"&maxResults=100&orderBy=created").body();
         String next=nextOffset(rows,"comments",offset);List<WorkSourceActivity> result=new ArrayList<>();
         for(var row:rows.path("comments")) {
-            String actor=row.path("author").path("accountId").asText(null);
+            String actor=writer(row);
             if(!row.path("body").isTextual())throw failure("Jira comment text could not be verified.");
-            var created=Instant.parse(row.path("created").asText().replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"));
-            result.add(WorkSourceActivity.comment(id(row.path("id")),actor,row.path("body").asText()).at(created));
+            var created=JiraListedIssues.time(row.path("created"));
+            WorkSourceActivity written=WorkSourceActivity.comment(id(row.path("id")),actor,row.path("body").asText()).at(created);
+            result.add(JiraCommentReaders.unrestricted(row)?written.withoutRestriction():written);
         }
         return new WorkPage<>(result,next);
+    }
+    /**
+     * Who wrote the text that is read now. Another person may edit a comment before the first poll, and Jira still names
+     * its first author, so a text that the author did not write last has no actor and no authority.
+     */
+    private static String writer(JsonNode row) {
+        String author=row.path("author").path("accountId").asText(null);
+        String editor=row.path("updateAuthor").path("accountId").asText(null);
+        if(editor!=null)return editor.equals(author)?author:null;
+        boolean unedited=!row.hasNonNull("updateAuthor")
+                && (!row.hasNonNull("updated") || row.path("updated").asText().equals(row.path("created").asText()));
+        return unedited?author:null;
     }
     @Override public WorkIssueLocation resolve(String issueKey) {
         if (issueKey == null || !issueKey.matches(java.util.regex.Pattern.quote(scope.name()) + "-[1-9][0-9]*"))
             throw failure("Enter an issue key in this source's project.");
-        WorkIssueLocation found = location(evidence(read, "/rest/api/2/issue/" + issueKey + "?fields=project").body());
+        WorkIssueLocation found = location(ticketEvidence(read, "/rest/api/2/issue/" + issueKey + "?fields=project").body());
         if (!issueKey.equals(found.issueKey())) throw failure("The resolved issue key changed.");
         return found;
     }
@@ -95,7 +122,7 @@ public final class JiraWorkSource implements WorkSource {
     @Override public Fetch fetch(WorkIssueLocation issue) {
         try {
             requireIssue(issue);
-            JsonNode response = evidence(read, issuePath(issue) + "?fields=project,summary,description,status,labels").body();
+            JsonNode response = ticketEvidence(read, issuePath(issue) + "?fields=project,summary,description,status,labels,updated").body();
             WorkIssueLocation found = location(response);
             if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity changed.");
             JsonNode fields = response.path("fields");
@@ -108,8 +135,11 @@ public final class JiraWorkSource implements WorkSource {
             JsonNode description = fields.path("description");
             if (!description.isMissingNode() && !description.isNull() && !description.isTextual()) throw failure("Unsupported Jira description format.");
             return new Fetch.Found(new WorkTicket(found, fields.path("summary").asText(""), description.asText(""),
-                    fields.path("status").path("name").asText(""), labels));
-        } catch (RuntimeException unavailable) { return new Fetch.Unavailable("Jira ticket unavailable; check the selected account and project scope."); }
+                    fields.path("status").path("name").asText(""), labels, TrackerTime.parse(fields.path("updated").asText(""))));
+        } catch (RuntimeException unavailable) {
+            return new Fetch.Unavailable("Jira ticket unavailable; check the selected account and project scope.",
+                    unavailable instanceof WorkSourceException safe && safe.accessLost(), WorkSourceException.retryAtOf(unavailable));
+        }
     }
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {
         requireIssue(issue);
@@ -125,7 +155,7 @@ public final class JiraWorkSource implements WorkSource {
                 Set<String> before = labels(change.path("fromString")), after = labels(change.path("toString"));
                 JsonNode actorId = history.path("author").path("accountId");
                 String actor = actorId.isTextual() && !actorId.textValue().isBlank() ? actorId.textValue() : null;
-                Instant time = Instant.parse(history.path("created").asText().replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"));
+                Instant time = JiraListedIssues.time(history.path("created"));
                 String eventId = id(history.path("id"));
                 for (String label : after) if (!before.contains(label)) result.add(event(issue, eventId, label, LabelEvent.Action.ADD, actor, time));
                 for (String label : before) if (!after.contains(label)) result.add(event(issue, eventId, label, LabelEvent.Action.REMOVE, actor, time));
@@ -151,10 +181,15 @@ public final class JiraWorkSource implements WorkSource {
         return labels;
     }
     @Override public String comment(WorkIssueLocation issue, String text, String effectId) {
-        requireFetched(issue);
-        String body = WorkEffectMarker.body(text, effectId);
-        String found = findComment(issue, text, effectId);
-        return found == null ? id(post(issuePath(issue) + "/comment", json(Map.of("body", body))).path("id")) : found;
+        return write(issue, new Reply(null, text, effectId), () -> true);
+    }
+    @Override public String reply(WorkIssueLocation issue, Reply reply) {
+        return write(issue, reply, () -> JiraCommentReaders.unrestrictedNow(read, issuePath(issue), reply.commentId()));
+    }
+    private String write(WorkIssueLocation issue, Reply said, BooleanSupplier wanted) {
+        String body = WorkEffectMarker.body(said.text(), said.effectId());
+        return CommentWrite.once(() -> findComment(issue, said.text(), said.effectId()), wanted,
+                () -> id(post(issuePath(issue) + "/comment", json(Map.of("body", body))).path("id")));
     }
     @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {
         requireFetched(issue);
@@ -207,7 +242,10 @@ public final class JiraWorkSource implements WorkSource {
         throw failure("Transition recovery audit is incomplete.");
     }
     private JsonNode changelog(WorkIssueLocation issue, int offset) { return evidence(read, issuePath(issue) + "/changelog?startAt=" + offset + "&maxResults=100").body(); }
-    private void requireFetched(WorkIssueLocation issue) { if (!(fetch(issue) instanceof Fetch.Found)) throw failure("Issue identity could not be refreshed; no write was sent."); }
+    private void requireFetched(WorkIssueLocation issue) {
+        Fetch current = fetch(issue);
+        if (!(current instanceof Fetch.Found)) throw new WorkSourceException("Issue identity could not be refreshed; no write was sent.", current.accessLost());
+    }
     private WorkIssueLocation location(JsonNode issue) {
         if (!scope.projectId().equals(id(issue.path("fields").path("project").path("id")))) throw failure("Issue is outside this Jira project.");
         String key = issue.path("key").asText();
@@ -254,7 +292,15 @@ public final class JiraWorkSource implements WorkSource {
     private static void requireArray(JsonNode value) { if (!value.isArray()) throw failure("Expected a complete array response."); }
     private static dev.codespire.http.PinnedJsonResponse evidence(JiraClient client, String path) {
         try { return client.getEvidence(path); }
-        catch (RuntimeException unavailable) { throw failure("Tracker evidence is unavailable; check the selected account and scope."); }
+        catch (RuntimeException unavailable) { throw unavailable(AccessLost.causedBy(unavailable), unavailable); }
+    }
+    /** A read of one ticket or of the ticket list, where a 410 is a refusal too. */
+    private static dev.codespire.http.PinnedJsonResponse ticketEvidence(JiraClient client, String path) {
+        try { return client.getEvidence(path); }
+        catch (RuntimeException unavailable) { throw unavailable(AccessLost.ofTickets(unavailable), unavailable); }
+    }
+    private static WorkSourceException unavailable(boolean accessLost, RuntimeException failure) {
+        return new WorkSourceException(UNAVAILABLE, accessLost, HttpRateLimit.until(failure).orElse(null));
     }
     private static WorkSourceException failure(String reason) { return new WorkSourceException(reason); }
 }

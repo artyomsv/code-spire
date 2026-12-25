@@ -27,8 +27,8 @@ final class GitHubCiReads {
 
     private static final int PAGE_SIZE = 100;
 
-    /** The app whose check runs are GitHub Actions jobs: their id is the job id, and the job has a log. */
-    private static final String ACTIONS_APP = "github-actions";
+    /** Provider-assigned slug of the Actions app. */
+    static final String ACTIONS_APP = "github-actions";
 
     /** An Actions job page; group 1 is the job id. */
     private static final Pattern JOB_PAGE = Pattern.compile("/actions/runs/[0-9]+/jobs?/([0-9]{1,20})(?:[/?#]|$)");

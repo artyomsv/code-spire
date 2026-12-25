@@ -4,23 +4,21 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.orchestrator.web.ListPage;
-import dev.codespire.orchestrator.web.PageParams;
 import dev.codespire.worksource.*;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
-import java.sql.*;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
-import javax.sql.DataSource;
+import org.jboss.logging.Logger;
 
 @Path("/api/work-items")
 @RolesAllowed({"spire-viewer", "spire-admin"})
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkItemResource {
-    @Inject DataSource dataSource;
+    private static final Logger LOG = Logger.getLogger(WorkItemResource.class);
     @Inject WorkItemSnapshot snapshot;
     @Inject WorkItemStore store;
     @Inject WorkRefusalAnswers refusals;
@@ -86,7 +84,8 @@ public class WorkItemResource {
     public record Milestone(long sequence, String type, String reason, Instant occurredAt,String phase,String workflowStatus,
                             UUID attemptId,UUID gateId,String gateState,String resolver,long generation,
                             String gateArtifact,String gateChannel,String operator,String note) {}
-    public record Build(UUID attemptId,String state,String runId,String reason,long generation) {}
+    /** @param deliveryReason why the last permit of this build came back, while its delivery is open ({@link WorkDeliveryStores}), or null */
+    public record Build(UUID attemptId,String state,String runId,String reason,long generation,String deliveryReason) {}
     public record View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl,
                        long generation, String phase, String workflowStatus, String reason, Profile profile, long revision,
                        Instant updatedAt, List<WorkPolicy.IgnoredLabel> ignoredLabels, List<Milestone> events,
@@ -107,7 +106,7 @@ public class WorkItemResource {
                         * beside the workflow reason rather than inside it: an automatic failure written
                         * into the item's own reason would stop the sweep from ever picking it up again.
                         */
-                       WorkPreparationSweep.Health preparationHealth,
+                       WorkPreparationAttempts.Health preparationHealth,
                        /** The latest land attempt of this generation (M4 land, spec §7.10); null until land is approved. */
                        LandView land,
                        /**
@@ -118,7 +117,13 @@ public class WorkItemResource {
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
                        boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
-                       FactoryQueueView.Place queue, Costs costs) {}
+                       FactoryQueueView.Place queue, Costs costs,
+                       /** The item waits for the factory's own next step, so no person is asked for anything. */
+                       boolean preparing,
+                       /** The newest pull request of this attempt, also while a later build runs; null before the first. */
+                       dev.codespire.contract.scm.PullRequestRef pullRequest,
+                       /** The ticket's title when it was last observed; null when there is none to show (docs/CONTRACT.md). */
+                       String title) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -129,10 +134,16 @@ public class WorkItemResource {
      * @param fixInProgress a land fix is running; readmit is refused then, and the screen cannot see the history that says so
      * @param handedOver land handed the item to the operator: Retry land and Stop land are the ways on
      * @param stoppable Stop land may end the item now
+     * @param threads the reviewer's open threads that approving resolves: of the open land gate, else those the
+     *     attempt shown may resolve; null when none were recorded or the approval did not show them, and none is resolved then
+     *     (artyomsv/code-spire#655)
+     * @param threadsResolved how many of them this attempt resolved
+     * @param blocks the rules that held the merge back, and those that could not be read; null when nobody asked
      */
     public record LandView(String state,String reason,String message,dev.codespire.contract.port.PullRequestLander.CheckSummary checks,
                            String method,String ticketRule,Boolean branchDeleted,String note,int attempt,int attemptsAllowed,boolean fixInProgress,
-                           boolean handedOver,boolean stoppable) {}
+                           boolean handedOver,boolean stoppable,List<dev.codespire.orchestrator.readmodel.LandThreads.Listed> threads,
+                           int threadsResolved,dev.codespire.contract.port.PullRequestLander.MergeBlocks blocks) {}
 
     /**
      * Only the people whose ids are already on this item's labels. The source's allowlist is
@@ -157,30 +168,38 @@ public class WorkItemResource {
         }
     }
 
-    public static class WorkItemListParams {
-        @QueryParam("offset") String offset;
-        @QueryParam("limit") String limit;
-        @QueryParam("status") String status;
-        @QueryParam("repo") String repo;
-
-        // Grouped filters such as "Needs you" name several workflow statuses.
-        String[] statuses() {
-            if (status == null || status.isBlank()) return null;
-            String[] values = Arrays.stream(status.split(",")).map(String::trim)
-                    .filter(value -> !value.isEmpty()).distinct().toArray(String[]::new);
-            if (values.length == 0 || values.length > 10)
-                throw new BadRequestException("Name between one and ten workflow statuses");
-            return values;
-        }
-    }
-
     @GET
     public ListPage<View> list(@BeanParam WorkItemListParams params) {
-        PageParams page = PageParams.parse(params.offset, params.limit);
-        var moment = snapshot.page(new WorkItemSnapshot.Query(page, params.statuses(), params.repo));
+        return listed(params.query(null));
+    }
+
+    /** The list, searched. It changes nothing; it is a POST because an address is logged and a body is not (docs/SECURITY.md). */
+    @POST @Path("/search")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public ListPage<View> search(WorkItemSearchRequest request) {
+        if (request == null) throw new BadRequestException("Name what to search for");
+        return listed(request.query());
+    }
+
+    private ListPage<View> listed(WorkItemSnapshot.Query query) {
+        var moment = snapshot.page(query);
         ListPage<WorkItemSnapshot.Facts> items = moment.read();
-        return new ListPage<>(items.items().stream().map(item -> view(item, moment.places())).toList(), items.total(),
+        return new ListPage<>(items.items().stream().map(item -> listed(item, moment.places())).toList(), items.total(),
                 items.offset(), items.limit(), items.counts());
+    }
+
+    /** One row of the list. A search shows the item's row when no view can be made of its history, whatever is wrong with it. */
+    private View listed(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
+        UnreadableWorkItem fallback = facts.fallback();
+        if (fallback == null) return view(facts, places);
+        if (!facts.events().isEmpty()) {
+            try { return UnreadableWorkItem.whole(view(facts, places)); }
+            catch (RuntimeException damaged) {
+                // Without the exception: its message can quote the event.
+                LOG.warnf("Work item %s has a damaged history (%s), so a search shows its row alone", facts.id(), damaged.getClass().getSimpleName());
+            }
+        }
+        return fallback.view(facts, sourceOf(fallback.sourceId()).repository().full());
     }
 
     @GET @Path("/{id}")
@@ -191,13 +210,13 @@ public class WorkItemResource {
         return view(moment.read(), moment.places());
     }
 
-    /** The names, the land row, the preparation health and the settings are read here, a moment after the snapshot. */
+    /** The names, the land row and the settings are read here, a moment after the snapshot. */
     private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
         String id = facts.id();
         List<EventEnvelope> events = facts.events();
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
-        WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
+        WorkSourceRegistry.Source source = sourceOf(item.sourceId());
         WorkPolicy.Profile selected = item.policy().selected();
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
                 item.generation(), item.phase(), item.workflowStatus(), item.reason(),
@@ -206,62 +225,17 @@ public class WorkItemResource {
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
-                sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs());
+                facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title());
+    }
+
+    private WorkSourceRegistry.Source sourceOf(UUID id) {
+        return sources.get(id).orElseThrow(NotFoundException::new);
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
 
-    @Inject WorkLandEffects landing;
-    @Inject dev.codespire.orchestrator.factory.LandSettings landSettings;
-
-    /** The latest land attempt of this generation, its detail decrypted for the operator; null before land is approved. */
-    private LandView land(String id,WorkItemEvent item,List<EventEnvelope> events) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(
-                "SELECT effect_id,state,reason,detail,method,note,ticket_note FROM work_land_effect WHERE work_item_id=? AND generation=? ORDER BY created_at DESC,effect_id LIMIT 1")) {
-            ps.setString(1,id);ps.setLong(2,item.generation());
-            try(ResultSet rs=ps.executeQuery()) {
-                boolean attempted=rs.next();
-                // A land gate with no attempt yet still says what approving it will do (spec §7.10).
-                if(!attempted && !"land".equals(item.phase()))return null;
-                LandBudget budget=landBudget(item,events);
-                dev.codespire.orchestrator.factory.LandSettings.Settings saved=budget.saved();
-                if(!attempted)return new LandView("not_started",null,null,null,dev.codespire.orchestrator.factory.LandSettings.wire(saved.mergeMethod()),
-                        dev.codespire.orchestrator.factory.LandSettings.wire(saved.ticketRule()),null,null,budget.attempt(),budget.allowed(),budget.fixing(),
-                        dev.codespire.contract.work.WorkItemLifecycle.landHandedOver(item),dev.codespire.contract.work.WorkItemLifecycle.landStoppable(item));
-                return attemptedLand(rs,item,budget);
-            }
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
-    /** The saved land settings, the counted fix attempts of this generation, the attempts it may still spend, and whether a fix runs. */
-    private record LandBudget(dev.codespire.orchestrator.factory.LandSettings.Settings saved,int attempt,int allowed,boolean fixing) {}
-    private LandBudget landBudget(WorkItemEvent item,List<EventEnvelope> events) {
-        List<WorkItemEvent> facts=WorkItemTransitions.facts(events);
-        int attempt=(int)facts.stream().filter(event->event.generation()==item.generation() && "LAND_FIX_REQUESTED".equals(event.milestone())
-                && dev.codespire.contract.work.WorkItemLifecycle.LAND_FIX_COUNTED.contains(event.reason())).count();
-        long runsLeft=Math.max(0,item.policy().limits().maxRunsPerItem()-item.progress().runs());
-        dev.codespire.orchestrator.factory.LandSettings.Settings saved=landSettings.get(item.repositoryId());
-        return new LandBudget(saved,attempt,(int)Math.min(saved.fixAttempts(),runsLeft),dev.codespire.contract.work.WorkItemLifecycle.landFixInProgress(facts));
-    }
-    /** The land row {@code rs} stands on, as the operator reads it. */
-    private LandView attemptedLand(ResultSet rs,WorkItemEvent item,LandBudget budget) throws SQLException {
-        dev.codespire.orchestrator.factory.LandSettings.Settings saved=budget.saved();
-        boolean handedOver=dev.codespire.contract.work.WorkItemLifecycle.landHandedOver(item);
-        WorkLandEffects.Detail detail=landing.detail(rs.getObject(1,UUID.class),rs.getBytes(4));
-        String state=rs.getString(2),note=rs.getString(6),method=rs.getString(5);
-        // Stop land reaches a land that sent no merge yet; the transition refuses the row of the item's own attempt.
-        boolean stoppable=dev.codespire.contract.work.WorkItemLifecycle.landStoppable(item)
-                || "land".equals(item.phase()) && "active".equals(item.workflowStatus()) && WorkLandEffects.BEFORE_MERGE.contains(state)
-                && rs.getObject(1,UUID.class).equals(item.progress().attemptId());
-        Boolean deleted="done".equals(state) && "branch_delete_failed".equals(note)?Boolean.FALSE:"done".equals(state) && note==null?Boolean.TRUE:null;
-        return new LandView(state,rs.getString(3),detail==null?null:detail.message(),detail==null?null:detail.checks(),
-                method==null?dev.codespire.orchestrator.factory.LandSettings.wire(saved.mergeMethod()):method,
-                // One note is shown: a branch that would not delete matters more than a ticket left open (A1).
-                dev.codespire.orchestrator.factory.LandSettings.wire(saved.ticketRule()),deleted,note==null?rs.getString(7):note,
-                budget.attempt(),budget.allowed(),budget.fixing(),handedOver,stoppable);
-    }
-
-    @Inject WorkPreparationSweep sweep;
+    @Inject WorkLandView land;
 
     @Inject WorkPreparationComposer composer;
 

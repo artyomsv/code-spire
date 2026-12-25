@@ -1,6 +1,7 @@
 package dev.codespire.publisher;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
@@ -28,6 +29,8 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
                          String expectedRemoteHead, String mergedBaseTip, String startHead, boolean emptyAllowed,
                          boolean forStore) {
     enum Mode { AUTOMATIC, HELD, PERMITTED, READ_ONLY }
+
+    private static final Duration LONGEST_RESERVE = Duration.ofSeconds(45);
 
     static PublicationPolicy automatic() {
         return new PublicationPolicy(Mode.AUTOMATIC, null, null, null, Clock.systemUTC(), null, null, null, false,
@@ -139,6 +142,15 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
     private static String optional(Map<String, String> env, String name) {
         String value = env.get(name);
         return value == null || value.isBlank() ? null : value;
+    }
+
+    /** When a permitted publication must have read its build: what is left after it is for the clone and the push. */
+    Instant endOfReading() {
+        if (mode != Mode.PERMITTED) {
+            throw new IllegalStateException("Only a permit has an end");
+        }
+        Duration quarter = Duration.between(issuedAt, expiresAt).dividedBy(4);
+        return expiresAt.minus(quarter.compareTo(LONGEST_RESERVE) < 0 ? quarter : LONGEST_RESERVE);
     }
 
     boolean selects(String candidate) {

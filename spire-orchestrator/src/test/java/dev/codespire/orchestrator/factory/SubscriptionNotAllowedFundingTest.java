@@ -49,7 +49,7 @@ class SubscriptionNotAllowedFundingTest {
     @Test
     void aStoredClaudeSubscriptionIsRefusedFirst() {
         IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> funding().fund(new RunFunding.Choice(CLAUDE, "TEST-model", null, true)));
+                () -> funding().fund(new RunFunding.Choice(CLAUDE, "TEST-model", null, true), "TEST-work"));
 
         assertEquals(NOT_ALLOWED, refused.getMessage());
         assertEquals(List.of(), reached, "refused before the image, the price list, the spend gate and the seat");
@@ -58,7 +58,7 @@ class SubscriptionNotAllowedFundingTest {
     @Test
     void aStoredCodexSubscriptionIsNotRefusedForIt() {
         IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> funding().fund(new RunFunding.Choice(CODEX, "TEST-model", null, true)));
+                () -> funding().fund(new RunFunding.Choice(CODEX, "TEST-model", null, true), "TEST-work"));
 
         assertEquals("subscription_unavailable", refused.getMessage());
         // No "spend": the deployment caps bind API-paid runs only (operator decision 2026-12-02).

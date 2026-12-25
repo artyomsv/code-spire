@@ -309,20 +309,37 @@ effects claim `uncertain` before HTTP and re-read current policy before a pendin
 can confirm an outcome or retain uncertainty; absent evidence never authorizes another send.
 Work-source settings select accounts, repositories and confirmed people and report capabilities.
 
-**Candidate scans.** GitHub supplies complete label names when the issue list contains a
-well-formed label array. Other sources default to unknown evidence. Under the source and
-policy locks, the scanner can omit an idle issue only if no listed label maps to a profile,
-the scoped ID and location still match, and the stored decision matches a never-admitted
-item under the current policy and actor permissions. A fully skipped page advances the
-cursor in the staging transaction. Mixed pages retain the remaining coordinates in order
-and reconcile at most ten per sweep.
-
-New issues, outstanding work, changed authority or location, uncertain labels and any
-mapped name still require verification. Even a previously rejected label can have a new
-applier. If the latest decision cannot be read, the scanner stages that candidate for
-normal verification. Earlier candidates can commit before the failed stream is retried.
-The scanner and signed deliveries still use two matching issue reads around the
+**Candidate scans.** The list decides what is read (artyomsv/code-spire#638). GitHub, GitLab and Jira
+state the label names of each listed ticket. The scanner reads a ticket itself only when a listed
+label maps to a profile, when the list does not state its labels, or when the ticket has an item, so a
+removed factory label is still seen. A ticket that no factory label ever reached gets no item. A
+label that is refused, for its person or its missing applier, does: the item is where the operator
+reads why. The scanner and signed deliveries still use two matching issue reads around the
 paginated label audit for admission. List data alone cannot authorize work.
+
+**A pass asks for changes** (`WorkScanPass`). `WorkSource.listedIssues(cursor, since)` lists the tickets that
+changed since the last complete pass began, less ten minutes. The time moves only at the end of a pass
+that read everything it had to: a crash, a failed read, a label audit that did not answer or a
+ticket set aside after three failures leaves it where it was. Another policy, account or allowlist, a
+person's "scan now" and six hours are each followed by a full pass. A "scan now" during a pass gets its own full pass
+after it. An item that a failed tracker read stopped is read again on each pass until a read answers, because its ticket did
+not change and no list names it, a full list included when the ticket is closed (`WorkScanBatch.addStopped`). The good read then
+moves the item on through the same transition as a recheck (`WorkScanRecovery`). Such a ticket gets one try per pass and holds
+neither the time nor the health: it may be gone for good. A pass that ended normally then checks the titles of 3 tickets that it did not
+return (`WorkTitleRecheck`), inside the same request budget. A round
+that had no room, or whose pass is still open or failed, goes before a scan when a new window begins or the last round is five minutes ago. Outside the scan, a label audit that did not answer is a tracker that did
+not answer: nothing is decided from it. An audit longer than one read takes is `label_audit_too_long` and is not read again.
+
+**A scan waits** (`WorkScanWaits`) when its source has sent 95 requests in five minutes (94 for Jira; the budget is 100, and the rest is for the title checks), when the account's
+REST count is under the low mark of the bell, and when a read is refused for a rate limit, a read of a stopped item's specification or plan included. The wait is
+in the source's row, with the forge account it was measured for, and the scan goes on at the same page and ticket. Only the
+scan waits; the work of the items does not. At most ten tickets are read per sweep (`WorkScanBatch`). One client serves one
+listed page and its tickets: a new page builds a new one, which checks that the scope still names the same project.
+
+**Items without a label** (`WorkIdleItems`). A full pass first leaves out (`work_item.left_out`) the items that an
+older version made for unlabelled tickets: generation 1, only observations in the history, and no
+gate, attempt, run, artifact, tracker write, person or refused label. They leave the lists and counts, keep their
+history and page, and come back with the next decision about their ticket.
 
 **Tracker activity.** `WorkActivityPoller` skips retired and completed items and removes idle
 `not_eligible` items before selecting the 20 least recently polled items (never polled first,

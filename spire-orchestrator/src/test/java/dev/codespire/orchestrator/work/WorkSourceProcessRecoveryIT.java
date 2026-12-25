@@ -43,13 +43,12 @@ class WorkSourceProcessRecoveryIT extends WorkFixture {
         var registered = sources.get(source).orElseThrow();
         var ref = new WorkIssueRef(issue.ref().type(), issue.ref().origin(), "10001", "50003");
         String id = WorkItemIds.of(registered.scm(), registered.forgeOrigin(), registered.repository(), ref);
-        extraItems.add(id);
         String idlePath = "/repos/"+scope+"/issues/44";
         forge.stubFor(get(urlEqualTo(idlePath)).willReturn(okJson(idle.toString())));
         forge.stubFor(get(urlEqualTo(idlePath+"/timeline?per_page=100&page=1")).willReturn(okJson("[]")));
         forge.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(mapper.createArrayNode().add(idle).toString())));
         assertTrue(scanner.scan(source));
-        assertEquals("not_eligible", store.load(id).workflowStatus());
+        assertNull(store.load(id), "a ticket with no factory label gets no item");
         forge.resetRequests();
         return idle;
     }

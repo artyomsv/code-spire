@@ -62,29 +62,18 @@ public interface FactoryConfig {
     long reviewWallClockMaxSeconds();
 
     /**
-     * What a {@code /fix} run uses, since nobody types it.
+     * What {@code /fix} ran with before it became a repository setting (artyomsv/code-spire#625). Only
+     * {@link FixSwitchUpgrade} may read it: the first start switches repositories on from it, and every start warns while
+     * either value is set. A fix runs on the repository's build setup.
      *
-     * <p>The REST endpoint takes the harness and the model from its request body. {@code /fix} has
-     * no request: FR-F27's premise is that the finding is the whole specification, and letting a
-     * commenter choose the model would let them choose the price. So these come from the
-     * deployment.
-     *
-     * <p><b>Optional, with no defaults, and the emptiness is the opt-in.</b> The house rule is no
-     * defaults for environment-specific values and a fail-fast when unset — but a mapping that
-     * REFUSED TO START would break every deployment that never uses {@code /fix}, which is all of
-     * them today. So the refusal moves to the command: an operator who has not named a harness and
-     * a model has not turned the feature on, and the author is told exactly which key is missing.
-     * That is the shape the spend cap already uses, where unset is a deliberate decision rather
-     * than a crash.
+     * <p>For one release only. Remove it with {@link FixSwitchUpgrade} in the release after.
      */
     Fix fix();
 
     interface Fix {
 
-        /** Must be a key of {@link FactoryConfig#configuredAgentImages()}, or the dispatch refuses before it spends. */
         Optional<String> harness();
 
-        /** Must be priceable, or the charge ledger records a run whose cost is unknowable. */
         Optional<String> model();
     }
 }

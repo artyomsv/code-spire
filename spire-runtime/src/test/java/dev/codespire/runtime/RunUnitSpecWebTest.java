@@ -47,9 +47,22 @@ class RunUnitSpecWebTest {
         assertEquals("http://spire-egress:8888", unit.environmentFor(unit.modelProxy()).get("HTTPS_PROXY"));
     }
 
+    /** A JVM reads no proxy variable, so Gradle in a plan step gets the web proxy as system properties. */
+    @Test
+    void aBuildToolOnAJvmGetsTheWebProxyToo() {
+        RunUnitSpec unit = proxied().withWeb(LISTED);
+
+        assertEquals("-Dhttp.proxyHost=spire-web -Dhttp.proxyPort=8891 -Dhttps.proxyHost=spire-web -Dhttps.proxyPort=8891"
+                        + " -Dhttp.nonProxyHosts=spire-model|localhost|127.0.0.1",
+                unit.environmentFor(unit.agent()).get("JAVA_TOOL_OPTIONS"));
+        assertFalse(unit.environmentFor(unit.modelProxy()).containsKey("JAVA_TOOL_OPTIONS"),
+                "the model proxy is a JVM too, and it is not behind the web proxy");
+    }
+
     @Test
     void withoutItTheAgentHasNoProxy() {
         assertNull(proxied().web());
+        assertFalse(proxied().environmentFor(proxied().agent()).containsKey("JAVA_TOOL_OPTIONS"));
         assertFalse(proxied().environmentFor(proxied().agent()).containsKey("HTTPS_PROXY"));
     }
 

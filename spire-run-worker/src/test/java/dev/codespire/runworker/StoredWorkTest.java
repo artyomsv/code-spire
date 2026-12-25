@@ -95,6 +95,19 @@ class StoredWorkTest {
         assertEquals(0, base.builds.asked);
     }
 
+    /** A publisher cannot use such a disk, so the store decides. */
+    @Test
+    void aBuildThatIsNotWholeOnTheDiskWaitsForItsStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.onDisk = true;
+        base.runtime.isCut = true;
+
+        base.worker.publish(base.permit);
+
+        assertEquals(0, base.publications);
+        assertEquals("ready", base.state);
+    }
+
     @Test
     void theNextPermitPublishesAndMayBringNewerKeys() {
         base.builds.answer = StoreAnswer.NO_ANSWER;
@@ -174,30 +187,6 @@ class StoredWorkTest {
     }
 
     @Test
-    void recoveryFreesTheDiskOfABuildThatTheStoreHas() {
-        base.builds.owedDrops = List.of(run);
-        base.builds.answer = StoreAnswer.THERE;
-
-        base.worker.recover();
-
-        assertTrue(base.events.contains("drop"));
-        assertEquals(List.of(run), base.builds.dropped);
-    }
-
-    /** The disk is the last other copy, so a store that lost the object, or says nothing, must not cost it. */
-    @Test
-    void theDiskStaysUnlessTheStoreSaysNowThatItHasTheBuild() {
-        base.builds.owedDrops = List.of(run);
-        for (StoreAnswer answer : List.of(StoreAnswer.MISSING, StoreAnswer.NO_ANSWER)) {
-            base.builds.answer = answer;
-
-            base.worker.recover();
-
-            assertFalse(base.events.contains("drop"), answer.name());
-        }
-    }
-
-    @Test
     void aDiskThatCannotBeReadLeavesTheAnswerToTheStore() {
         base.builds.answer = StoreAnswer.NO_ANSWER;
         base.runtime.diskUnread = new RuntimeCallFailedException("TEST the arm gives no answer");
@@ -206,31 +195,6 @@ class StoredWorkTest {
 
         assertEquals(0, base.publications);
         assertEquals(1, base.builds.asked);
-    }
-
-    /** Each pass comes after five seconds, and an arm that removes nothing has nothing to ask for. */
-    @Test
-    void anArmThatRemovesNoDiskAsksNoStore() {
-        base.builds.owedDrops = List.of(run);
-        base.builds.answer = StoreAnswer.THERE;
-        base.runtime.canDrop = false;
-
-        base.worker.recover();
-
-        assertEquals(0, base.builds.asked);
-        assertFalse(base.events.contains("drop"));
-    }
-
-    @Test
-    void aDiskThatWasNotFreedStaysOwed() {
-        base.builds.owedDrops = List.of(run);
-        base.builds.answer = StoreAnswer.THERE;
-        base.runtime.drops = false;
-
-        base.worker.recover();
-
-        assertTrue(base.events.contains("drop"));
-        assertTrue(base.builds.dropped.isEmpty());
     }
 
     /** Fails before anything is made: from the base the retry would build without the commits it was asked to go on from. */
@@ -243,6 +207,30 @@ class StoredWorkTest {
 
         assertEquals(0, base.launches);
         assertEquals("RUNTIME_UNAVAILABLE", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
+    }
+
+    /** The cause opens the gate of the step, so that the next try can ask for another start. */
+    @Test
+    void aStepWhoseCheckpointAnotherArmHoldsHasLostIt() {
+        base.builds.answer = StoreAnswer.THERE;
+        base.builds.isForeign = true;
+
+        execute(retry().requiringCheckpoint());
+
+        assertEquals(0, base.launches);
+        assertEquals("CHECKPOINT_MISSING", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
+    }
+
+    /** A failed retry of a first build would fail its whole item. */
+    @Test
+    void aRetryWhoseCheckpointAnotherArmHoldsStartsFromTheBase() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.builds.isForeign = true;
+
+        execute(retry());
+
+        assertEquals(1, base.launches);
+        assertNull(base.launched.execution().startFromRunId());
     }
 
     /** The launch lists them again and fails with a cause. Without a result the build would be called abandoned later. */

@@ -72,6 +72,7 @@ class RunWorkerStatusReporterTest {
         RunWorkerStatusReporter reporter = new RunWorkerStatusReporter();
         reporter.leases = new WorkspaceLeases();
         reporter.slots = new BuildSlots();
+        reporter.slots.hand = new WorkInHand();
         reporter.slots.setting = "3";
         reporter.slots.buildLane = BuildLaneTest.lane("on");
         reporter.runtimeName = Optional.of(runtime);

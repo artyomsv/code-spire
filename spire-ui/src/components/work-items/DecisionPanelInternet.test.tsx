@@ -44,6 +44,20 @@ it('a written plan says what approving lets the agent open', async () => {
   expect(await screen.findByText(/If you approve, the agent may open/)).toHaveTextContent('every site');
 });
 
+it('both kinds of plan decision name the agent image the builds run in', async () => {
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: { ...item.preparation, toolchain: 'test-java' } });
+  show();
+  expect((await screen.findByText('Agent image')).parentElement).toHaveTextContent('test-java');
+  cleanup();
+  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate: { ...row.gate, phase: 'plan', artifact: 'd'.repeat(64) } }]);
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, phase: 'plan', reason: 'plan_written', preparation: null });
+  vi.spyOn(draft, 'workDraft').mockResolvedValue({ specification: { text: 'TEST-outcome', sha256: 'b'.repeat(64), comment: null },
+    plan: { text: '{}', sha256: 'd'.repeat(64), comment: null, steps: [{ id: 'TEST-s1', title: 'TEST-step-1', instruction: 'TEST-instruction', doneWhen: 'TEST-done-1' }] },
+    revisions: { specification: 0, plan: 0 }, ticketLink: 'https://TEST.example/issues/42', toolchain: 'test-java' });
+  show();
+  expect(await screen.findByText(/run in the agent image/)).toHaveTextContent('test-java');
+});
+
 it('a copied plan says it too, with its hosts', async () => {
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: { ...item.preparation, agentInternet: { mode: 'HOSTS', hosts: ['registry.example.test'] } } });
   show();

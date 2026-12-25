@@ -9,6 +9,7 @@ import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.contract.scm.VerdictLabel;
 
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -20,6 +21,19 @@ import java.util.Optional;
  * — and anything further an API needs — stays inside the adapter. See SCM-MAPPING.md.
  */
 public interface CommentSink {
+
+    /**
+     * How long an adapter may wait for the answer to {@link #postReview}, longer than for a read: a forge can save every
+     * inline comment before it answers, and a review with 56 of them outlasted a read's 10 seconds
+     * (artyomsv/code-spire#727). The review worker's ack budget counts it once for each post a command may make.
+     */
+    Duration REVIEW_POST_TIMEOUT = Duration.ofSeconds(60);
+
+    /**
+     * How long an adapter may take for all page reads of one {@link #findReview}, of the threads of a review it just
+     * posted, or of one {@link #dismissOwnChangesRequested}. A read past it fails; it never answers "no review".
+     */
+    Duration REVIEW_READ_TIMEOUT = Duration.ofSeconds(60);
 
     ScmType type();
 
@@ -76,6 +90,8 @@ public interface CommentSink {
      * The review this bot already posted for {@code headCommit} whose body starts with
      * {@code review.firstLine()}, if any — the recovery read before a post (ADR-047 §5.1 step 3).
      * Its {@code inlineThreads} are read back for {@code review.comments()}.
+     *
+     * @throws ReviewThreadsUnread when the review is there but its comments could not be read
      */
     default Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
         return Optional.empty();
@@ -87,6 +103,7 @@ public interface CommentSink {
      *
      * @throws ReviewVerdictRefused when the forge refuses the verdict on this pull request (D6)
      * @throws ReviewAnchorRejected when the forge rejects the review because of an inline anchor (D7)
+     * @throws ReviewThreadsUnread  when the review was posted but its comments could not be read back
      */
     default Optional<PostedReview> postReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
         return Optional.empty();
@@ -122,6 +139,21 @@ public interface CommentSink {
     class ReviewVerdictRefused extends RuntimeException {
         public ReviewVerdictRefused(String message, Throwable cause) {
             super(message, cause);
+        }
+    }
+
+    /** The forge holds {@link #review()}, but the threads of its comments could not all be read. */
+    class ReviewThreadsUnread extends RuntimeException {
+        private final transient PostedReview review;
+
+        public ReviewThreadsUnread(PostedReview review, Throwable cause) {
+            super("review " + review.reviewRef() + " is on the forge, but its comments could not all be read", cause);
+            this.review = review;
+        }
+
+        /** The review as the forge confirmed it, with the threads that are known. */
+        public PostedReview review() {
+            return review;
         }
     }
 

@@ -103,13 +103,13 @@ class FixRunDispatcherTest extends FixRunDispatcherFixture {
     }
 
     /**
-     * The prompt is the finding, and the run is configured by the deployment.
+     * The prompt is the finding, and the run is configured by the repository's build setup.
      *
      * <p>FR-F27's premise is that the finding is a complete task specification; a command carrying a
      * location and no description would be a paid run on a line number.
      */
     @Test
-    void theRunIsToldTheFindingAndTheDeploymentsHarness() {
+    void theRunIsToldTheFindingAndTheBuildSetupsHarness() {
         dispatch();
 
         RunCommand.ExecuteRun command = launched.getFirst();
@@ -158,8 +158,10 @@ class FixRunDispatcherTest extends FixRunDispatcherFixture {
                 new Case("spend cap", () -> cap = SpendGate.Decision.of(
                         CapRefusal.callCapReached(10, 10))),
                 new Case("unpushable", () -> plan = new FixDispatch.Refused("that pull request is merged")),
-                new Case("no harness configured", () -> configuredHarness = null),
-                new Case("no model configured", () -> configuredModel = null),
+                new Case("switched off", () -> switchedOn = false),
+                new Case("no build setup", () -> setup = BuildDefaults.Defaults.none()),
+                new Case("a level the harness does not run", () -> setup = FixSetupFixtures.build("codex", "TEST-refused", "API_KEY")),
+                new Case("every seat rests", () -> setup = FixSetupFixtures.build("codex", null, "SUBSCRIPTION")),
                 new Case("unpriceable model", () -> priceable = false),
                 new Case("no machine account", () -> account = Optional.empty()),
                 new Case("no finding text", () -> spec = Optional.empty()),
@@ -240,26 +242,6 @@ class FixRunDispatcherTest extends FixRunDispatcherFixture {
         FixRunDispatcher.Refused refused =
                 assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
         assertEquals("that pull request comes from a fork", refused.why());
-    }
-
-    /**
-     * An unconfigured deployment is told WHICH key to set.
-     *
-     * <p>A generic "not configured" makes an operator read source to find out which of the two is
-     * missing, and this message is what a timeline shows them.
-     */
-    @Test
-    void anUnconfiguredDeploymentIsToldWhichSettingIsMissing() {
-        configuredHarness = null;
-        assertTrue(((FixRunDispatcher.Refused) dispatch()).why().contains("SPIRE_FACTORY_FIX_HARNESS"));
-
-        resetToTheHappyPath();
-        configuredModel = null;
-        assertTrue(((FixRunDispatcher.Refused) dispatch()).why().contains("SPIRE_FACTORY_FIX_MODEL"));
-
-        resetToTheHappyPath();
-        configuredHarness = "a-harness-with-no-image";
-        assertTrue(((FixRunDispatcher.Refused) dispatch()).why().contains("no agent image"));
     }
 
     /**

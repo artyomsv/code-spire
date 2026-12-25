@@ -13,7 +13,6 @@ import dev.codespire.contract.scm.Side;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,8 +30,6 @@ final class GitHubReviewApi {
     private static final int UNPROCESSABLE = 422;
     /** GitHub's wording for a verdict on one's own pull request, lower-cased at the comparison. */
     private static final String OWN_PULL_REQUEST = "own pull request";
-    private static final int PAGE = 100;
-    private static final int MAX_PAGES = 20;
     /** The states that carry a reviewer's standing on a pull request; COMMENTED replaces nothing. */
     private static final Set<String> STATE_REVIEWS = Set.of("APPROVED", "CHANGES_REQUESTED", "DISMISSED");
 
@@ -57,7 +54,8 @@ final class GitHubReviewApi {
         String path = reviewsPath(repo, prId);
         JsonNode created;
         try {
-            created = client.postJson(path, body);
+            created = TimedCall.within(CommentSink.REVIEW_POST_TIMEOUT, "POST " + path,
+                    () -> client.withRequestLimit(CommentSink.REVIEW_POST_TIMEOUT).postJson(path, body));
         } catch (GitHubApiException e) {
             throw classify(e, review);
         }
@@ -65,8 +63,8 @@ final class GitHubReviewApi {
         if (id.isBlank()) {
             throw new GitHubApiException(200, "POST", path, "2xx response carried no review id");
         }
-        return new PostedReview(id, review.verdict(), readBack(repo, prId, id, review.comments()),
-                created.path("html_url").asText(null));
+        PostedReview bare = new PostedReview(id, review.verdict(), Map.of(), created.path("html_url").asText(null));
+        return withThreads(reads(repo, prId), bare, review.comments());
     }
 
     /** The per-comment mapping {@code GitHubCommentSink.postInline} uses, without {@code commit_id} (top-level). */
@@ -105,65 +103,15 @@ final class GitHubReviewApi {
         return e;
     }
 
-    /**
-     * Each submitted anchor's comment id, keyed by {@link InlineAnchor#anchorKey()}, read back from the
-     * pull request's comment list filtered to this review. Not from {@code /reviews/{id}/comments}: live
-     * on 2026-10-16 that list answered in the legacy shape — {@code path} and {@code position} only,
-     * {@code line}/{@code side}/{@code start_line} null — so nothing matched and a comment that was on
-     * GitHub was reported as not posted. The pull request's list carries {@code line}, {@code side} and
-     * {@code pull_request_review_id}.
-     */
-    Map<String, String> readBack(RepoRef repo, long prId, String reviewId, List<InlineComment> comments) {
-        Map<String, String> byKey = new LinkedHashMap<>();
-        if (comments.isEmpty()) {
-            return byKey;
-        }
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            JsonNode rows = client.getJson(commentsPath(repo, prId) + "?per_page=" + PAGE + "&page=" + page);
-            for (JsonNode row : rows) {
-                if (!reviewId.equals(row.path("pull_request_review_id").asText(""))) {
-                    continue;
-                }
-                for (InlineComment comment : comments) {
-                    if (matches(row, comment.anchor())) {
-                        byKey.putIfAbsent(comment.anchor().anchorKey(), row.path("id").asText());
-                    }
-                }
-            }
-            if (rows.size() < PAGE) {
-                break;
-            }
-        }
-        return byKey;
-    }
-
-    /**
-     * GitHub's {@code line} is the END of a range and {@code start_line} its start; the anchor key is the
-     * START line ({@link InlineAnchor#anchorKey()}). So: same path, same side, and {@code start_line}
-     * when present else {@code line} equals the anchor's line.
-     */
-    static boolean matches(JsonNode row, InlineAnchor anchor) {
-        boolean old = anchor.side() == Side.OLD;
-        Integer line = old ? anchor.oldLine() : anchor.newLine();
-        // GitHub nulls line/start_line once the head moves past the comment and keeps the original
-        // pair; the anchor was resolved against the reviewed head, so the original is the match.
-        int start = row.hasNonNull("start_line") ? row.path("start_line").asInt()
-                : row.hasNonNull("original_start_line") ? row.path("original_start_line").asInt()
-                : row.hasNonNull("line") ? row.path("line").asInt()
-                : row.path("original_line").asInt(-1);
-        return line != null && line == start
-                && anchor.path().equals(row.path("path").asText(""))
-                && (old ? "LEFT" : "RIGHT").equals(row.path("side").asText(""));
-    }
-
     /** The bot's latest review of {@code headCommit} whose body starts with the submission's first line. */
     Optional<PostedReview> find(RepoRef repo, long prId, String headCommit, ReviewSubmission review, String botLogin) {
         if (botLogin == null || botLogin.isBlank()) {
             return Optional.empty();
         }
         String prefix = review.firstLine();
+        GitHubReviewReads reads = reads(repo, prId);
         JsonNode found = null;
-        for (JsonNode row : walkReviews(repo, prId)) {
+        for (JsonNode row : reads.reviews()) {
             if (botLogin.equals(row.path("user").path("login").asText(""))
                     && headCommit.equals(row.path("commit_id").asText(""))
                     && row.path("body").asText("").startsWith(prefix)) {
@@ -173,9 +121,9 @@ final class GitHubReviewApi {
         if (found == null) {
             return Optional.empty();
         }
-        String id = found.path("id").asText();
-        return Optional.of(new PostedReview(id, verdictOf(found.path("state").asText("")),
-                readBack(repo, prId, id, review.comments()), found.path("html_url").asText(null)));
+        PostedReview bare = new PostedReview(found.path("id").asText(), verdictOf(found.path("state").asText("")),
+                Map.of(), found.path("html_url").asText(null));
+        return Optional.of(withThreads(reads, bare, review.comments()));
     }
 
     static ReviewVerdict verdictOf(String state) {
@@ -210,7 +158,7 @@ final class GitHubReviewApi {
             return Optional.empty();
         }
         JsonNode latest = null;
-        for (JsonNode row : walkReviews(repo, prId)) {
+        for (JsonNode row : reads(repo, prId).reviews()) {
             if (botLogin.equals(row.path("user").path("login").asText(""))
                     && STATE_REVIEWS.contains(row.path("state").asText(""))) {
                 latest = row;
@@ -224,23 +172,26 @@ final class GitHubReviewApi {
         return Optional.of(id);
     }
 
-    private List<JsonNode> walkReviews(RepoRef repo, long prId) {
-        List<JsonNode> rows = new ArrayList<>();
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            JsonNode pageRows = client.getJson(reviewsPath(repo, prId) + "?per_page=" + PAGE + "&page=" + page);
-            pageRows.forEach(rows::add);
-            if (pageRows.size() < PAGE) {
-                break;
-            }
+    /** The reads of one look, which together take at most {@link CommentSink#REVIEW_READ_TIMEOUT}. */
+    private GitHubReviewReads reads(RepoRef repo, long prId) {
+        return new GitHubReviewReads(client, pullPath(repo, prId), CommentSink.REVIEW_READ_TIMEOUT);
+    }
+
+    /** {@code bare} with the threads of its comments. The review is on GitHub, so a failed read keeps it. */
+    private static PostedReview withThreads(GitHubReviewReads reads, PostedReview bare, List<InlineComment> comments) {
+        try {
+            return new PostedReview(bare.reviewRef(), bare.verdict(), reads.threads(bare.reviewRef(), comments),
+                    bare.reviewUrl());
+        } catch (RuntimeException unread) {
+            throw new CommentSink.ReviewThreadsUnread(bare, unread);
         }
-        return rows;
     }
 
     private static String reviewsPath(RepoRef repo, long prId) {
-        return "/repos/" + repo.full() + "/pulls/" + prId + "/reviews";
+        return pullPath(repo, prId) + "/reviews";
     }
 
-    private static String commentsPath(RepoRef repo, long prId) {
-        return "/repos/" + repo.full() + "/pulls/" + prId + "/comments";
+    private static String pullPath(RepoRef repo, long prId) {
+        return "/repos/" + repo.full() + "/pulls/" + prId;
     }
 }

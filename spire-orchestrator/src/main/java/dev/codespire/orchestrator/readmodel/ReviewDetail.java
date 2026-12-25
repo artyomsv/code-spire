@@ -87,7 +87,10 @@ public record ReviewDetail(
         /** The new findings the rounds did not post (severity ladder), the newest round first; they do not block. */
         List<DeferredFindingView> deferred,
         /** The review waits for checks that cannot start — see {@link ReviewSummary}. */
-        boolean waitsOnConflict) {
+        boolean waitsOnConflict,
+        /** The round of the run whose header the row holds (V121), null on a row from before it. The page compares it
+         *  with a run's own round, so an earlier round's failure is never shown as this round's. */
+        Integer runRound) {
 
     /** A finding a round did not post: its round, the commit it was found at, its place and its severity slug. */
     public record DeferredFindingView(int round, String commit, String path, int line, String severity, String message) {

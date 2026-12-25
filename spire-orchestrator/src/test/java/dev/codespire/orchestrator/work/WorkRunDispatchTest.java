@@ -56,6 +56,23 @@ class WorkRunDispatchTest extends WorkPreparedFixture {
         assertEquals(off.agentInternet(),heldCommands.getLast().execution().agentInternet());
         assertEquals(off.binding(),heldCommands.getLast().work().preparationBinding());
     }
+    /** The image the preparation bound is the one the build, and so every check of it, runs in (artyomsv/code-spire#634). */
+    @Test void theApprovedToolchainImageIsTheOneTheBuildRunsIn() throws Exception {
+        String id=admit("autonomous",59);var inJava=preparation("TEST-prepared-admin").withToolchain("test-java");
+        var outcome=transitions.prepare(id,store.history(id).size(),inJava);assertEquals(200,outcome.status(),outcome.reason());
+        dispatcher.drain();
+        assertEquals("TEST-java-image",heldCommands.getLast().execution().agentImage());
+        assertEquals(inJava.binding(),heldCommands.getLast().work().preparationBinding());
+    }
+    /** The operator took the name off the list: the item says so, and the build does not run in another image. */
+    @Test void aToolchainImageThatIsNoLongerListedStartsNoBuild() throws Exception {
+        String id=admit("autonomous",60);
+        var outcome=transitions.prepare(id,store.history(id).size(),preparation("TEST-prepared-admin").withToolchain("test-gone"));
+        assertEquals(200,outcome.status(),outcome.reason());
+        dispatcher.drain();
+        assertEquals(0,runCount(id));assertTrue(dispatched.isEmpty());
+        assertEquals("toolchain_unconfigured",store.load(id).reason());
+    }
     @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
     /** Approved while codex ran this model; by dispatch its image no longer does (review of PR #167). */
     @Test void aModelTheHarnessNoLongerRunsCannotStartABuild() throws Exception {

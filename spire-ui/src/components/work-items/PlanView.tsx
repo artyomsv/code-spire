@@ -20,6 +20,8 @@ interface Props {
   plan: Pick<WrittenPlan, 'sha256' | 'steps' | 'operatorActions' | 'review'>;
   /** What approving it lets the agent open; left out once the plan is registered, which binds its own. */
   internet?: string;
+  /** The agent image its builds and checks run in; left out for the harness's own, and once the plan is registered. */
+  agentImage?: string | null;
   /** Set when the build setup has no check command: what then happens to each build of this plan. */
   noChecks?: string;
 }
@@ -28,7 +30,7 @@ interface Props {
  * The plan the factory wrote (M4 slice 3, §6.10): its steps in order, each with how anyone can tell it is done. A step
  * title is model output from a ticket anyone could write, so every text is shown as written, never set as HTML.
  */
-export default function PlanView({ plan, internet, noChecks }: Props) {
+export default function PlanView({ plan, internet, agentImage, noChecks }: Props) {
   return <div>
     <p className="prov-sub">
       Plan — written by the factory · {!plan.review && <>{plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'} · </>}
@@ -51,6 +53,7 @@ export default function PlanView({ plan, internet, noChecks }: Props) {
       </ul>
     </section>}
     {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
+    {agentImage && <p className="prov-note">Its builds and their checks run in the agent image <b>{agentImage}</b>.</p>}
     {noChecks && <p className="prov-note">No check commands are set for this repository. {noChecks}</p>}
   </div>;
 }

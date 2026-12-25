@@ -4,6 +4,7 @@ import dev.codespire.contract.llm.HarnessPolicy;
 import dev.codespire.contract.review.TokenType;
 import dev.codespire.orchestrator.factory.KeyAddressChangedException;
 import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
+import dev.codespire.orchestrator.factory.ToolchainImages;
 import java.util.Set;
 
 /**
@@ -27,7 +28,7 @@ final class WorkRunAssemblyRefusals {
             // Its own token since 2026-12-02: a call cap reported as the spend cap sent the operator to the wrong field.
             "deployment_call_cap_reached",
             "model_pricing_unavailable", "model_disabled", "catalogue_unavailable",
-            "model_not_run_by_harness", "effort_not_offered", "effort_unverifiable",
+            "model_not_run_by_harness", "effort_not_offered", "effort_unverifiable", ToolchainImages.UNCONFIGURED,
             "subscription_unavailable", "subscription_unreadable", "subscription_resting",
             // A harness that may not be paid with a seat or may not build (harness reviews 3b).
             HarnessPolicy.SUBSCRIPTION_NOT_ALLOWED, HarnessPolicy.HARNESS_REVIEWS_ONLY,

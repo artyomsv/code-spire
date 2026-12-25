@@ -7,6 +7,7 @@ import dev.codespire.harness.HarnessCapabilities;
 import dev.codespire.harness.HarnessInvocation;
 import dev.codespire.harness.HarnessType;
 import dev.codespire.harness.PromptDelivery;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
@@ -143,9 +144,9 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
     @Override
     public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
         Optional<String> result = lastResult(seen);
-        if (result.isPresent() && result.orElseThrow().startsWith(ClaudeCodeEvents.ERROR_PREFIX)) {
+        if (isError(result)) {
             return TerminalOutcome.failure(FailureCause.PROVIDER_ERROR,
-                    "claude reported " + result.orElseThrow() + ", exit " + exitCode);
+                    "claude reported " + result.orElseThrow() + ", exit " + exitCode, reported(seen));
         }
         if (result.isEmpty() && !seen.sawAnyOutput()) {
             return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE, "exit " + exitCode + ", no result, no output");
@@ -171,11 +172,21 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
         return latest;
     }
 
+    /** Only of a run whose last result is an error: a success after an error result leaves nothing to report. */
+    @Override
+    public ReportedFailure reported(RunEventSummary seen) {
+        return isError(lastResult(seen)) ? HarnessAdapter.super.reported(seen) : ReportedFailure.NONE;
+    }
+
+    private static boolean isError(Optional<String> result) {
+        return result.filter(detail -> detail.startsWith(ClaudeCodeEvents.ERROR_PREFIX)).isPresent();
+    }
+
     private static Optional<String> lastResult(RunEventSummary seen) {
         String detail = null;
         for (RunEvent event : seen.events()) {
-            if (event instanceof RunEvent.StateChange state && ClaudeCodeEvents.RESULT.equals(state.state())) {
-                detail = state.detail();
+            if (event instanceof RunEvent.StateChange change && ClaudeCodeEvents.RESULT.equals(change.state())) {
+                detail = change.detail();
             }
         }
         return Optional.ofNullable(detail);

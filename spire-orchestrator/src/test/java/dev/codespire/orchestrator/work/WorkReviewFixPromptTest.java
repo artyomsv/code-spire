@@ -130,4 +130,20 @@ class WorkReviewFixPromptTest {
                 WorkReviewFixPrompt.checksLeft(summary, 2));
         assertEquals(List.of(new WorkReviewFixPrompt.Left(1, "duplicate")), WorkReviewFixPrompt.leftOf(summary, 2));
     }
+
+    @Test void checkSectionBudgetIncludesInstructionsAndTheFenceAroundRelatedEvidence() {
+        String facts = "Failed job in the same run: test ```\nWorkGateChannelsIT FAILED\n";
+        int remaining = 18_000 - WorkReviewFixPrompt.checks(checkWith(facts)).length();
+        var exact = checkWith(facts + "x".repeat(remaining));
+        String rendered = WorkReviewFixPrompt.checks(exact);
+        assertEquals(18_000, rendered.length());
+        assertTrue(rendered.contains("\n````\nsummary\n" + facts));
+        assertTrue(rendered.endsWith("\n````\n"));
+        assertTrue(WorkReviewCheckRead.fits(exact));
+        assertFalse(WorkReviewCheckRead.fits(checkWith(facts + "x".repeat(remaining + 1))));
+    }
+
+    private static List<WorkReviewFixPrompt.Target> checkWith(String facts) {
+        return List.of(new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", "summary", facts, null, true));
+    }
 }

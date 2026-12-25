@@ -71,7 +71,7 @@ abstract class HeldObjectCase extends BuildStoreCase {
 
     RunCommand.ExecuteWorkRun stored(UUID store) throws SQLException {
         RunCommand.ExecuteWorkRun build = ready(store);
-        execute("UPDATE runworker.work_run SET stored_at=now(),stored_bytes=1 WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.work_run SET stored_at=now(),stored_bytes=1,ready_sent_at=now() WHERE run_id=?", build.runId());
         return build;
     }
 

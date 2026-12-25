@@ -6,8 +6,9 @@ import * as api from '../../../api';
 import * as build from './buildDefaultsApi';
 import * as internet from './agentInternetApi';
 import * as land from './landSettingsApi';
+import * as fix from './fixSettingsApi';
 import RepositoryFactory from './RepositoryFactory';
-import { account, buildSetup, internetSetup, landSetup, policy, profile, repository, source } from './factoryFixtures';
+import { account, buildSetup, fixSetup, internetSetup, landSetup, policy, profile, repository, source } from './factoryFixtures';
 import { queryWrapper } from '../../../test/queryWrapper';
 
 /** Test setup only: the Factory tab rendered over stubbed APIs, shared by the RepositoryFactory test files. */
@@ -29,6 +30,7 @@ export function stubFactoryApis() {
   vi.spyOn(build, 'saveBuildDefaults').mockResolvedValue(buildSetup({ revision: 1, baseBranch: 'main', harness: 'codex', model: 'TEST-model' }));
   vi.spyOn(internet, 'agentInternet').mockResolvedValue(internetSetup());
   vi.spyOn(land, 'landSettings').mockResolvedValue(landSetup());
+  vi.spyOn(fix, 'fixSettings').mockResolvedValue(fixSetup());
   vi.spyOn(land, 'landOptions').mockResolvedValue({ checked: true, allowed: ['merge', 'squash', 'rebase'] });
   vi.spyOn(build, 'repositoryBranchHead').mockResolvedValue({ branch: 'main', commit: 'a'.repeat(40), account: 'FACTORY' });
   vi.spyOn(api, 'fetchLlmModels').mockResolvedValue([

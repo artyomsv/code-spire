@@ -61,6 +61,14 @@ public interface HarnessAdapter {
     UsageReport usage(RunEventSummary seen);
 
     /**
+     * What the harness said of its failure, whatever the exit was: a run that was stopped, or that exited 0 with no answer
+     * after the vendor refused it, has no {@link #classify} failure to carry it.
+     */
+    default ReportedFailure reported(RunEventSummary seen) {
+        return seen.reported().orElse(ReportedFailure.NONE);
+    }
+
+    /**
      * The bare host names this arm's agent needs to reach for this invocation, and no others: in enforce mode the
      * run's egress proxy refuses every host not named here.
      *

@@ -63,6 +63,22 @@ public final class TinyproxyConfig {
     }
 
     /**
+     * The configuration of a clone's proxy that lets the clone reach a build store too. The store's port counts for every
+     * host that the filter allows, because tinyproxy knows no other rule. A store without TLS is never asked through the
+     * corporate proxy.
+     */
+    public static String withStore(String config, StoreLink link) {
+        StringBuilder result = new StringBuilder(config);
+        if (!EgressPolicy.PORTS.contains(link.port())) {
+            result.append("\nConnectPort ").append(link.port());
+        }
+        if (link.isPlain() && config.contains("\nUpstream http ")) {
+            result.append("\nUpstream none \"").append(link.target()).append('"');
+        }
+        return result.toString();
+    }
+
+    /**
      * One anchored pattern per declared host; tinyproxy matches host names case-insensitively. Its patterns are POSIX
      * basic ones, in which {@code +} is a plain character (measured 2026-12-17 on 1.11.2).
      */

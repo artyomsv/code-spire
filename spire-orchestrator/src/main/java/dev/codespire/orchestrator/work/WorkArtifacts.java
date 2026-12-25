@@ -5,6 +5,7 @@ import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.worksource.*;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.*;
 
@@ -24,9 +25,13 @@ public class WorkArtifacts {
      * second step alike, and had to guess which one they had hit.
      *
      * @param steps every step of the plan, in order; {@code instruction} is the first one's until steps are built one by one
+     * @param retryAt when a tracker that refused a read for its rate limit answers again; null for any other result
      */
     public record Evidence(String failure,String specification,String instruction,String detail,List<Step> steps,
-                           List<String> operatorActions) {
+                           List<String> operatorActions,Instant retryAt) {
+        public Evidence(String failure, String specification, String instruction, String detail, List<Step> steps, List<String> operatorActions) {
+            this(failure, specification, instruction, detail, steps, operatorActions, null);
+        }
         public Evidence(String failure, String specification, String instruction, String detail, List<Step> steps) {
             this(failure, specification, instruction, detail, steps, List.of());
         }
@@ -37,6 +42,7 @@ public class WorkArtifacts {
         }
         public static Evidence absent() { return new Evidence(null,null,null,null); }
         static Evidence refused(String failure,String detail) { return new Evidence(failure,null,null,detail); }
+        static Evidence unavailable(Instant retryAt) { return new Evidence("artifacts_unavailable",null,null,null,List.of(),List.of(),retryAt); }
     }
     public Reference resolve(WorkSourceRegistry.Source source,String key) {
         return bounded(()-> {
@@ -75,7 +81,7 @@ public class WorkArtifacts {
                     return Evidence.refused("artifacts_changed","plan_changed");
                 return approved(preparation, specification.body(), plan.body());
             });
-        } catch(ArtifactUnavailable unavailable) { return Evidence.refused("artifacts_unavailable",null); }
+        } catch(ArtifactUnavailable unavailable) { return Evidence.unavailable(unavailable.retryAt); }
     }
 
     /** The step limit was applied at acceptance. A later limit does not unmake an approved plan. */
@@ -102,7 +108,9 @@ public class WorkArtifacts {
         if(location==null || location.ref()==null || location.ref().type()!=source.type()
                 || !source.origin().equals(location.ref().origin()) || !source.projectId().equals(location.ref().projectId()))
             throw new ArtifactUnavailable();
-        if(!(client.fetch(location) instanceof WorkSource.Fetch.Found found))throw new ArtifactUnavailable();
+        WorkSource.Fetch fetched=client.fetch(location);
+        if(fetched instanceof WorkSource.Fetch.Unavailable unavailable)throw new ArtifactUnavailable(unavailable.retryAt());
+        if(!(fetched instanceof WorkSource.Fetch.Found found))throw new ArtifactUnavailable();
         WorkTicket ticket=found.ticket();
         if(!ticket.location().ref().equals(location.ref()) || ticket.body()==null || ticket.body().isBlank() || ticket.body().length()>48*1024)
             throw new ArtifactUnavailable();
@@ -114,10 +122,17 @@ public class WorkArtifacts {
         catch(Exception failure) {
             task.cancel(true);
             if(failure instanceof InterruptedException)Thread.currentThread().interrupt();
-            throw new ArtifactUnavailable();
+            // A client reads its scope when it is built, so a limit can refuse that too, with the tracker's own exception.
+            throw failure.getCause() instanceof ArtifactUnavailable unavailable ? unavailable
+                    : new ArtifactUnavailable(WorkSourceException.retryAtOf(failure.getCause()));
         }
     }
     public static final class ArtifactUnavailable extends RuntimeException {
-        ArtifactUnavailable() { super("Tracker artifacts are unavailable; check the references and selected source account"); }
+        private final Instant retryAt;
+        ArtifactUnavailable() { this(null); }
+        ArtifactUnavailable(Instant retryAt) {
+            super("Tracker artifacts are unavailable; check the references and selected source account");
+            this.retryAt=retryAt;
+        }
     }
 }

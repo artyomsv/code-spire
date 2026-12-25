@@ -54,7 +54,7 @@ class RunFundingSeatsTest {
     @Test
     void restingSeatsRefuseWithTheTime() {
         SeatsRestingException refused = assertThrows(SeatsRestingException.class,
-                () -> funding(BACK).fund(seatChoice()));
+                () -> funding(BACK).fund(seatChoice(), "TEST-work"));
 
         assertEquals("subscription_resting", refused.getMessage());
         assertEquals(BACK, refused.returnsAt());
@@ -63,7 +63,7 @@ class RunFundingSeatsTest {
 
     @Test
     void aRestingSeatNeverFallsBackToAKey() {
-        assertThrows(SeatsRestingException.class, () -> funding(BACK).fund(seatChoice()));
+        assertThrows(SeatsRestingException.class, () -> funding(BACK).fund(seatChoice(), "TEST-work"));
 
         assertEquals(List.of(), keyAsks);
     }
@@ -73,7 +73,7 @@ class RunFundingSeatsTest {
         healthUnreadable = true;
 
         IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> funding(null).fund(seatChoice()));
+                () -> funding(null).fund(seatChoice(), "TEST-work"));
 
         assertEquals("subscription_unavailable", refused.getMessage());
         assertEquals(List.of(), keyAsks);
@@ -82,7 +82,7 @@ class RunFundingSeatsTest {
     @Test
     void noRestingSeatStaysUnavailable() {
         IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> funding(null).fund(seatChoice()));
+                () -> funding(null).fund(seatChoice(), "TEST-work"));
 
         assertEquals("subscription_unavailable", refused.getMessage());
         assertEquals(IllegalStateException.class, refused.getClass());

@@ -10,6 +10,7 @@ import dev.codespire.harness.HarnessCapabilities;
 import dev.codespire.harness.HarnessInvocation;
 import dev.codespire.harness.HarnessType;
 import dev.codespire.harness.PromptDelivery;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
@@ -38,13 +39,6 @@ import java.util.Optional;
 public final class CodexAdapter implements HarnessAdapter {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-
-    /**
-     * A tool's command line and its output are model-controlled text of unbounded length, and every
-     * event becomes a row on an operator's timeline. Truncated on the way in rather than at every
-     * later renderer.
-     */
-    private static final int MAX_SUMMARY_CHARS = 2_000;
 
     /** What this arm sets itself. A credential of the same name is a collision, not an override. */
     static final Map<String, String> OWN_SETTINGS = Map.of("CODEX_QUIET_MODE", "1");
@@ -243,46 +237,26 @@ public final class CodexAdapter implements HarnessAdapter {
         String envelope = node.path("type").asText("");
 
         return switch (envelope) {
-            case CodexOutcomes.ERROR_STATE -> CodexOutcomes.state(at, envelope, clip(node.path("message").asText("")));
-            case CodexOutcomes.THREAD_STARTED -> CodexOutcomes.state(at, envelope, clip(node.path("thread_id").asText("")));
+            case CodexOutcomes.ERROR_STATE -> CodexOutcomes.state(at, envelope, CodexItems.clip(node.path("message").asText("")));
+            case CodexOutcomes.THREAD_STARTED -> CodexOutcomes.state(at, envelope, CodexItems.clip(node.path("thread_id").asText("")));
             case "turn.completed" -> usageEvent(node.path("usage"), at);
-            case "item.started", "item.completed" -> item(node, envelope, at);
+            case "item.started", "item.completed" -> CodexItems.event(node, envelope, at);
             case "" -> Optional.empty();
             // The envelope name is model-controlled text like every other field: the agent writes
             // to the same stdout the parser reads, so it is clipped rather than trusted to be short.
-            default -> Optional.of(new RunEvent.StateChange(at, clip(envelope), ""));
+            default -> Optional.of(new RunEvent.StateChange(at, CodexItems.clip(envelope), ""));
         };
     }
 
-    /**
-     * A command_execution arrives TWICE — once started, once completed — so the two halves map to
-     * different events. Emitting the same ToolUse for both would double every shell command on the
-     * timeline and make a run look twice as busy as it was.
-     */
-    private Optional<RunEvent> item(JsonNode node, String envelope, Instant at) {
-        JsonNode item = node.path("item");
-        String itemType = item.path("type").asText("");
-        boolean completed = "item.completed".equals(envelope);
-
-        return switch (itemType) {
-            case "agent_message" -> completed
-                    ? Optional.of(new RunEvent.Output(at, clip(item.path("text").asText(""))))
-                    : Optional.empty();
-            case "reasoning" -> completed
-                    ? Optional.of(new RunEvent.Thinking(at, clip(item.path("text").asText(""))))
-                    : Optional.empty();
-            case "command_execution" -> Optional.of(completed
-                    ? new RunEvent.ToolResult(at, "shell", failed(item),
-                            clip(item.path("aggregated_output").asText("")))
-                    : new RunEvent.ToolUse(at, "shell", clip(item.path("command").asText(""))));
-            default -> Optional.of(new RunEvent.StateChange(at, clip(envelope), clip(itemType)));
-        };
+    /** An error line is also what Codex reports of its failure, whole; {@link #parse} gives the timeline its cut line. */
+    @Override
+    public List<RunEvent> parseAll(String line) {
+        return CodexOutcomes.withReport(HarnessAdapter.super.parseAll(line), line);
     }
 
-    /** A command with no exit code yet has not failed; only a non-zero one has. */
-    private static boolean failed(JsonNode item) {
-        JsonNode exitCode = item.path("exit_code");
-        return exitCode.isNumber() && exitCode.asInt() != 0;
+    @Override
+    public ReportedFailure reported(RunEventSummary seen) {
+        return CodexOutcomes.reported(seen);
     }
 
     /**
@@ -454,12 +428,5 @@ public final class CodexAdapter implements HarnessAdapter {
 
     private static long totalOf(UsageReport report) {
         return report.asMap().orElse(Map.of()).values().stream().mapToLong(Long::longValue).sum();
-    }
-
-    private static String clip(String text) {
-        if (text == null) {
-            return "";
-        }
-        return text.length() <= MAX_SUMMARY_CHARS ? text : text.substring(0, MAX_SUMMARY_CHARS) + "…";
     }
 }

@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.harness.HarnessAdapter;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
 import dev.codespire.harness.UsageReport;
@@ -33,8 +34,8 @@ final class RunOutcomes {
                     List<RunResult.EgressAttempt> egress, ModelProxyReport modelProxy) {
     }
 
-    /** The cause and detail an agent failure reports when no proxy explains it better. */
-    private record Blame(String cause, String detail) {
+    /** The cause and detail an agent failure reports when no proxy explains it better, and what the harness itself said. */
+    private record Blame(String cause, String detail, ReportedFailure reported) {
     }
 
     private final RunFailures failures;
@@ -69,7 +70,8 @@ final class RunOutcomes {
             // as much as one that ran and succeeded, and this failure is the only record of it
             // the orchestrator will ever see.
             return agentFailure(launch, new Blame(terminal.cause().orElseThrow().name(),
-                    terminal.detail() + finalization.beyondTheExit()), observed)
+                    failures.vendorText(launch.command(), terminal.detail()) + finalization.beyondTheExit(),
+                    terminal.reported()), observed)
                     .withUsage(usageOf(launch.adapter(), summary));
         }
         return new RunResult.RunFinished(launch.command().runId(), outcome.pushedRef().orElse(null),
@@ -144,17 +146,25 @@ final class RunOutcomes {
         RunFailureCause cause = finalization.overran()
                 ? RunFailureCause.AGENT_TIMEOUT
                 : RunFailureCause.SALVAGE_FAILED;
-        return agentFailure(launch, new Blame(cause.name(), finalization.detail()), observed);
+        // Stopped by the clock, the agent may still have said why it was not getting on.
+        ReportedFailure said = launch.adapter().reported(observed.seen().summary());
+        return agentFailure(launch, new Blame(cause.name(), finalization.detail(), said), observed);
     }
 
     /**
      * A run the AGENT failed: when the model proxy saw a refused credential or an undeclared path, or the egress proxy
      * refused a host, that is the likely reason and the cause says so ({@link ModelProxyResults}). Only here: a
      * publisher failure, a gate refusal or a push keeps its own outcome, with the refused hosts beside it on the result.
+     * Whichever cause wins, what the harness reported and the last model request go with it in parts.
      */
     private RunResult.RunFailed agentFailure(RunLauncher.Launch launch, Blame agents, Observed observed) {
+        return failures.reported(launch.command(), blamed(launch, agents, observed),
+                FailureReport.of(agents.reported(), observed.modelProxy(), launch.modelCallPaths()));
+    }
+
+    private RunResult.RunFailed blamed(RunLauncher.Launch launch, Blame agents, Observed observed) {
         Blame blame = new Blame(agents.cause(), agents.detail()
-                + ModelProxyResults.lastRequest(observed.modelProxy(), launch.modelCallPaths()));
+                + ModelProxyResults.lastRequest(observed.modelProxy(), launch.modelCallPaths()), agents.reported());
         // The model proxy first: a refused credential or an undeclared model path explains the failure more exactly
         // than a refused host, and a refused credential is what marks the pool member (harness reviews step 3).
         Optional<ModelProxyResults.Explained> explained = ModelProxyResults.explain(observed.modelProxy(),

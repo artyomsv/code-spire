@@ -20,7 +20,8 @@ final class HeldCancellation {
             return result;
         }
         return failures.of(command.execution(), "CANCELLED",
-                "The held run was cancelled; its unpublished workspace is retained").withUsage(usageOf(result));
+                "The held run was cancelled; its unpublished workspace is retained").withUsage(usageOf(result))
+                .withFacts(result instanceof RunResult.RunFailed failed ? failed.facts() : null);
     }
 
     private static Map<String, Long> usageOf(RunResult result) {

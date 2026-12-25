@@ -276,6 +276,101 @@ that path before the first `:` of the command. A remote daemon (`SPIRE_RUN_DOCKE
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
 
+### Builds that compile Java
+
+The harness's own agent image holds Node and git and no JDK. So by default an agent writes Java that it cannot compile, and a check
+command such as `./gradlew test` ends with `tool_missing` or a failure. The image `spire-agent-codex-java25` is the same agent with
+JDK 25, `curl` and `unzip`. Gradle and Maven are not in it: the repository's own wrapper (`./gradlew`, `./mvnw`) downloads the version
+the repository names. This repository was built in it on Docker (docs/factory/JAVA-BUILDS-ACCEPTANCE.md); what was not tried is in
+docs/UNVERIFIED.md, "The Java agent image".
+
+**1. List the image.** A repository can choose only a name that the deployment lists. Nobody can type an image reference in the
+dashboard, because the image runs beside the factory's credentials.
+
+| | Setting |
+|---|---|
+| Docker (`deploy/.env`) | `SPIRE_FACTORY_TOOLCHAIN_IMAGES=codex/java25=ghcr.io/artyomsv/spire-agent-codex-java25:<version>`. Built here: `./deploy/agent/build-codex-java25.sh`, then `codex/java25=spire-agent-codex-java25:latest` |
+| Kubernetes | Listed by default when the chart deploys the run worker: `factory.toolchainImages.codex.java25`. `null` takes it off the list |
+
+You can list your own image too, for another toolchain: `harness/name=image`, with commas between entries. It must hold the same
+harness and satisfy `docs/factory/AGENT-IMAGE-CONTRACT.md`.
+
+**2. Choose it.** Repositories → Factory → How it builds → Agent image. The choice is part of what a person approves with the plan. Every build
+of that ticket uses it: each plan step, a retry, a fix, and the check commands. A later change in the build setup changes only tickets
+prepared after it. The other runs keep the harness's own image: reviews, replies, specifications, plans and runs started by hand.
+A `/fix` runs in the agent image that the build setup names at that moment, and is refused when that name is not listed.
+When a name is taken off the list, a build that needs it does not start and its ticket stops (`toolchain_unconfigured`). A changed build
+setup alone does not change a prepared ticket. There are two ways on:
+
+- **Keep the image.** List the name again, then press **Re-admit under current policy** on the ticket. This works for every stopped ticket.
+- **Use another image.** Choose it in the build setup, then re-admit the ticket. When the factory wrote its specification and plan, tick
+  **Regenerate specification and plan** before you re-admit. A copied ticket keeps its old image when it is re-admitted: press
+  **Prepare again from the ticket** while its approval before the build is open. When its plan and build need no approval, the build starts
+  at once with the old name and stops again, so list the name again instead.
+
+The model must run in the chosen image, and the form offers that image's models. When the factory writes the specification and the plan,
+the model and its level must also run in the harness's own image, because those two runs use it.
+
+**3. Open the package hosts.** Repositories → Factory → What it may open → a list of hosts. The same list serves the agent and the check commands.
+Hosts can change; the run page's Sites list names each host that was refused.
+
+| Tool | Hosts |
+|---|---|
+| Gradle, its wrapper | `services.gradle.org`, `downloads.gradle.org`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` |
+| Gradle, plugins and libraries | `plugins.gradle.org`, `plugins-artifacts.gradle.org`, `repo.maven.apache.org`, `repo1.maven.org` |
+| Maven, its wrapper and libraries | `repo.maven.apache.org`, `repo1.maven.org` |
+
+Listing `github.com` lets the agent reach every public repository there. Leave the three GitHub hosts out when the wrapper finds its
+distribution without them.
+
+A JVM does not read `HTTPS_PROXY`. So an agent or a check that goes through the run's own egress or web proxy also gets `JAVA_TOOL_OPTIONS` with `http.proxyHost`,
+`https.proxyHost`, their ports and `http.nonProxyHosts`. Every JVM then prints "Picked up JAVA_TOOL_OPTIONS" on its error output; that line is
+not a fault. A build script that sets `JAVA_TOOL_OPTIONS` itself replaces it and downloads nothing. If Maven still cannot download, try
+`-Dmaven.resolver.transport=wagon`: some versions of its own HTTP client do not read these properties (not measured). A corporate CA
+bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the trust store of your own image.
+A corporate proxy that an agent or a check uses directly, with no proxy of the run between (Docker, with `SPIRE_RUN_EGRESS_MODE` off, or a check
+of a repository with no choice under "What it may open"), is not translated for a JVM: only programs that read `HTTPS_PROXY` use it. Set the JVM's
+proxy in your own image, or choose a list of hosts.
+
+**4. Give it room.** A run has 2 CPUs and 4 GiB. `/tmp` is in memory, up to 2 GiB, and counts against that. The checks have the same limits.
+
+| | Memory | CPU |
+|---|---|---|
+| Docker | `SPIRE_RUN_AGENT_MEMORY_MIB` (4096) | `SPIRE_RUN_AGENT_CPU_MILLIS` (2000) |
+| Kubernetes | `runWorker.runs.limits.memory` (4Gi) | `runWorker.runs.limits.cpu` (2) |
+
+On Docker an agent or a check may also have `SPIRE_RUN_AGENT_MAX_TASKS` (512) processes and threads. **Set it to 4096 for
+Java builds:** the fast tests of this repository needed 555. All programs of a host share one number (`cat /proc/sys/kernel/pid_max`), so slots
+times the limit must stay well below it. Too few threads show as
+`unable to create native thread`. On Kubernetes the cluster sets this limit.
+
+The limits are for every run of the run worker, not for one repository. On Kubernetes raise the quota in the same change, or the render
+refuses it and names the value it needs. Every slot counts twice there ("Several builds at a time", below). For 8 GiB and 4 CPUs with the default slots:
+
+```yaml
+runWorker:
+  runs:
+    limits: {cpu: "4", memory: 8Gi}
+    quota:
+      limits.cpu: "44"
+      limits.memory: 59Gi
+```
+
+Add up what the build starts: the Gradle daemon (`org.gradle.jvmargs`), one Kotlin or compiler daemon, and one JVM for each test worker.
+A project whose `gradle.properties` says `-Xmx3g` with `-XX:MaxMetaspaceSize=1g` does not fit in 4 GiB. Raise the limits, or lower
+the heap in the command: `./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1536m testFast`.
+
+**5. Write the check commands.** A step and a check may compile and run the fast tests, those that need no Docker. There is no Docker daemon
+in a run, so tests with Testcontainers fail there: leave them to the CI of the pull request.
+
+- Put all Gradle work in one command (`./gradlew compileJava testFast`). Each check command is a container of its own, so a second one
+  downloads everything again.
+- The working copy of a check is on a disk of 2 GiB, with the build output in it.
+
+**The cost.** Nothing downloaded is kept: every plan step and every check command downloads the wrapper's distribution and all libraries
+again. That takes time from the ticket's time limit and the verify time limit, and traffic. The image itself is a JDK larger than the
+agent's own, and a node or a Docker host pulls it once for each version.
+
 ### Several builds at a time
 
 The run worker does 2 reviews and 1 factory run at once by default. A specification, a plan, a build, a `/fix` and a
@@ -303,48 +398,55 @@ not wait here, but they count.
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
   in `docs/HISTORY.md`, "Upgrading from v0.4.0".
 
-**On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent, plus its helper containers. Nothing checks the host:
+**On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent (`SPIRE_RUN_AGENT_CPU_MILLIS`, `SPIRE_RUN_AGENT_MEMORY_MIB`), plus its helper containers. Nothing checks the host:
 make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
 again with the same files and profile. A build slot number that is not a number stops the worker, with a message that
 names `smallrye.messaging.worker.build-runs.max-concurrency`.
 
-**On Kubernetes**, raise the quota of the run namespace (`runWorker.runs.quota`) in the same change. For one more build
-slot, add to what you have now:
+**On Kubernetes**, raise the quota of the run namespace (`runWorker.runs.quota`) in the same change. The quota holds every
+slot twice, because a deploy lets the old run worker finish beside the new one ("A deploy waits for running work", below). For one
+more build slot, add to what you have now:
 
 | Quota key | Add for one more build slot | Default (2 reviews, 1 build) | For 2 reviews, 2 builds |
 |---|---|---|---|
-| `pods` | 3 | 14 | 17 |
-| `requests.cpu` | 450m | 2 | 2450m |
-| `requests.memory` | 1376Mi | 5Gi | 6496Mi |
-| `limits.cpu` | 4500m | 17 | 21500m |
-| `limits.memory` | 5184Mi | 18Gi | 23616Mi |
-| `persistentvolumeclaims` | 2 | 13 | 15 |
-| `requests.storage` | 4Gi (`runWorker.runs.disk.size`, and once more the larger of it and 2Gi) | 26Gi | 30Gi |
+| `pods` | 6 | 27 | 33 |
+| `requests.cpu` | 900m | 4 | 4900m |
+| `requests.memory` | 2752Mi | 10Gi | 12992Mi |
+| `limits.cpu` | 9000m | 32 | 41 |
+| `limits.memory` | 10368Mi | 35Gi | 46208Mi |
+| `persistentvolumeclaims` | 4 | 13 | 17 |
+| `requests.storage` | 8Gi (two times `runWorker.runs.disk.size`, and two times the larger of it and 2Gi) | 26Gi | 34Gi |
 
 ```yaml
 runWorker:
   buildConcurrency: 2
   runs:
     quota:
-      pods: "17"
-      requests.cpu: 2450m
-      requests.memory: 6496Mi
-      limits.cpu: 21500m
-      limits.memory: 23616Mi
-      persistentvolumeclaims: "15"
-      requests.storage: 30Gi
+      pods: "33"
+      requests.cpu: 4900m
+      requests.memory: 12992Mi
+      limits.cpu: "41"
+      limits.memory: 46208Mi
+      persistentvolumeclaims: "17"
+      requests.storage: 34Gi
 ```
 
-- The requests are for the default `runWorker.runs.requests` (250m, 1Gi). If you raise those, add the difference for every
-  slot and once for the sign-in.
+- The limits are for the default `runWorker.runs.limits` (2 CPUs, 4Gi). If you raise those, add twice the difference to `limits.cpu` and
+  `limits.memory` for every slot, reviews included ("Builds that compile Java", above).
+- The requests are for the default `runWorker.runs.requests` (250m, 1Gi). If you raise those, add twice the difference for every
+  slot and once the difference for the sign-in.
 - A build slot can hold two disks at once. A build that starts from an earlier build's checkpoint (a later plan step
   or an ordinary retry) has its own disk and the earlier build's, each of `runWorker.runs.disk.size`. A land fix and its retries
   clone the approved branch head, so they mount only their own disk; the disk of a failed fix is kept, like that of a build that waits. A check has the build's disk and one of
-  its own, always 2Gi. So with `disk.size: 5Gi` a slot needs 10Gi, and with `1Gi` it needs 3Gi. A build that waits needs one
-  disk more.
+  its own, always 2Gi. So with `disk.size: 5Gi` a slot needs 10Gi, and with `1Gi` it needs 3Gi, each of them twice in the quota. A build that
+  waits needs one disk more.
 - One more review slot needs the first five rows, and no claim and no storage.
 - The cluster itself must have that much free. The quota is a limit and reserves nothing.
-- The render refuses a quota that is too small for the slots and one seat sign-in. It names each key and the smallest value
+- With `runWorker.drainSeconds: 0` there is no second run worker at work, and half of the column "Add" is enough. The render then asks
+  for each slot once, and not for the self-check. But a deploy still starts the new worker beside the old one, and its self-check makes four pods. With a
+  quota of exactly the smallest values, deploy when nothing runs. Or add 4 pods, 200m and 256Mi of requests, and 2 CPUs and 1Gi of limits.
+- The render refuses a quota that is too small for the slots of both run workers, one seat sign-in and the four pods of the new
+  worker's self-check. It names each key and the smallest value
   that fits. It reads only these forms: pods and claims as `14`, CPU as `2` or `500m`, memory and storage as `5Gi` or
   `512Mi`. A quota key in another form (`0.5`, `1.5Gi`, `18G`) is not checked. `requests.cpu` and `requests.memory` are
   also not checked when that value of `runWorker.runs.requests` is in another form, and `requests.storage` is not checked
@@ -355,27 +457,140 @@ runWorker:
 - Set the numbers of the sum only with chart values. The render refuses these names in `runWorker.extraEnv`, also with a
   profile in front (`_PROD_SMALLRYE_...`): `SPIRE_RUN_BUILD_CONCURRENCY`, `SPIRE_RUN_REVIEW_CONCURRENCY`,
   `SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY`, `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY`,
-  `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`, `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE`.
+  `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`, `SPIRE_RUN_K8S_REQUEST_MEMORY`, `SPIRE_RUN_AGENT_CPU_MILLIS`, `SPIRE_RUN_AGENT_MEMORY_MIB`,
+  `SPIRE_RUN_K8S_DISK_SIZE` and `SPIRE_RUN_DRAIN_SECONDS`.
 - The render cannot see such a setting in two other places, so never put it there, or the worker needs more than the quota
-  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of the
-  eight with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
+  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of
+  these names with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
   (`JAVA_TOOL_OPTIONS`, `QUARKUS_CONFIG_LOCATIONS`, `SMALLRYE_CONFIG_LOCATIONS`).
 
 **A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
 `requests.storage` for the builds that may wait, not only for those that run: one claim of
-`runWorker.runs.disk.size` for each of them, on top of the two for each slot. A full quota fails a new run with
+`runWorker.runs.disk.size` for each of them, on top of the two for each build slot, or the four
+with a drain (`runWorker.drainSeconds` above 0). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
 `quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
 
-**Update the run worker when no build runs.** A restart loses every running build, `/fix` and check, and with more slots
-that is more of them. A person must then resume each item, and ask again for each `/fix`.
+**Let the run worker finish before you update or restart it.** A restart loses every running build, `/fix` and check, and with
+more slots that is more of them. A person must then resume each item, and ask again for each `/fix`. So the worker can
+drain first: it takes no new work, finishes what it has, and says when nothing is left. On Kubernetes a deploy asks for this by itself. On
+Docker you ask.
+
+On Docker:
+
+```bash
+docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory exec run-worker spire-drain 4260
+```
+
+The number is how many seconds to wait at most. 4260 covers one run at the default time limits with one image pull; without a build
+store 3600 is enough. A run can take longer, for example when it waits for a check, pulls several images, or its build store or the message broker is slow. The command then ends
+with 1: call it again before you update. If you raised a time limit of the runs, raise it here too. The command ends with one of these:
+
+| Exit code | Means | Do |
+|---|---|---|
+| 0 | nothing is left | update or restart at once |
+| 1 | the worker is not drained. The text says why: the time is over, or the worker cannot go on | when the time is over, run the command again to wait longer, or accept the loss. The worker's log names the runs |
+| 2 | the text says which: the worker did not answer in 10 seconds, or in the time you gave when that is shorter (the command took its question back, so the worker does not drain later); it started again meanwhile and does not drain; it is not ready yet; or the command ran as another user than the worker, root for example | look at the log of the worker. When it is still starting, run the command again. As another user nothing was asked: run the command as it is above |
+| 64 | the command was called with anything but one whole number from 1 to 99999. Nothing was asked | correct the number |
+
+- **A drain cannot be taken back.** A drained worker takes nothing until it starts again. If you do not update, run the same
+  `docker compose` command with `restart run-worker` in place of `exec run-worker spire-drain 4260`.
+- When the reason after exit code 1 is a heartbeat that the worker cannot write, the worker also stops by itself, usually within about
+  30 seconds, and Docker starts it again. The runs in hand are lost and the new worker takes new work, so ask for the drain again before the update.
+  When the text says that nothing was drained, the worker still takes new work.
+- A result that the message broker has not taken counts as work, so the drain waits for it. The worker's log names such a run with "its answer is not sent". When the
+  broker stays away, the command ends with 1 at its time limit. The next worker sends the result of a build, a delivery or a check, because it is stored. The result of a
+  `/fix`, a run that you started by hand, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it. A run with a lost result keeps
+  saying "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started). A cancel does not end it.
+- After exit code 0 you can ask again at any time, and each call gets an answer of its own. If a delivery began meanwhile, the new call waits for it.
+- With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
+  meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.
+  The cancel of a seat sign-in is the exception: it waits for the next worker, and the drain waits for that sign-in. A person has 14 minutes
+  at most to approve it, and its result and its clean-up come after that.
+- The container can read `unhealthy` in a drain, because its health check asks whether it takes new work. Nothing is wrong. A tool that
+  restarts unhealthy containers would end the drain, so switch it off first.
+- To stop waiting, press Ctrl+C. The worker goes on with its drain. To end the command from another terminal, use the same `docker compose`
+  command with `exec run-worker pkill -f bin/spire-drain`. It ends every call that waits, each with exit code 143.
+- A `/fix` that you ask for in a drain of more than 30 minutes may be reported as failed, when a review fix takes its place. It is then cancelled, and the new
+  worker does not run it, or ends it a moment after its start. Ask for it again after the update.
+- A check that was sent just as the drain began, and that waits longer than its own time limit plus 15 minutes, is reported as
+  `verify_could_not_run`. A person must then answer its gate. The next worker does not begin the old check.
+- The stop itself does not change: work that is left when the container stops is lost, as before.
+
+**A deploy waits for running work** on Kubernetes. The new run worker starts beside the old one. When it is ready, the old pod gets its
+stop, and it first drains for up to `runWorker.drainSeconds` (6000). It ends as soon as nothing is left. The new worker takes all new work meanwhile.
+Work that is left after that time is lost. The drain also ends early, and loses what still runs, when the old worker cannot write its heartbeat.
+A new worker that refuses to start is never ready, so the old one goes on.
+
+- **The old pod can stay for up to 102 minutes** in `Terminating`: 6000 seconds for the drain, and 90 for its stop. This shows it:
+
+  ```bash
+  kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker
+  ```
+
+- **6000 covers one run at the default time limits.** The longest run is 5973 seconds: a work item's build, with its image pulls, its wait for a check, the questions to a build store and the
+  removal of its pods. If you raise a limit, raise this too, or the new run worker refuses to
+  start and its log names both numbers. Each second counts once for `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, twice for
+  `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` and `SPIRE_RUN_K8S_INIT_TIMEOUT`, four times for `SPIRE_RUN_K8S_SEAL_DEADLINE` and five times for
+  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3750 is enough. It is never less than 1005, because of a seat sign-in: 14 minutes
+  for its person, 75 seconds for its end, and three times `SPIRE_RUN_RESULT_ACK_SECONDS` (30). That last one, the wait for the message broker, counts once
+  for a work item's build, two times for a review and three times for a `/fix` too. Up to 57 seconds there need no other change. With more, raise `runWorker.drainSeconds`, and above 105 a record age too
+  (docs/HISTORY.md, "Upgrading from v0.6.0").
+- **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
+  worker's run ends. Reviews and `/fix` do not wait for it.
+- **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
+- **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once. That took 8 to 15 seconds in the live test. It takes longer
+  when the message broker is away: 36 seconds were measured, and 75 with a specification run at work too. The pod has 90 seconds for its
+  stop. When they are over, Kubernetes kills the worker, most likely while it closes its connections to the broker. The builds are cut before. A result that was still being sent again can be lost:
+
+  ```bash
+  kubectl -n <namespace> exec <old pod> -- pkill -f bin/spire-drain
+  ```
+
+- **A message broker that is away keeps the old pod** until `runWorker.drainSeconds` is over: a result that is not sent counts as work. The new worker
+  can send a stored one too, and then the old pod ends. When the time is over, the result of a `/fix`, a run that you started by hand, a specification, a plan or a review is lost, because it
+  is not stored. The result of a work item's build, a check or a delivery is stored.
+- **A run with a lost result keeps saying "running".** Nothing runs any more, and a cancel does not end it. When it was a `/fix`, a run that you started by hand, a
+  specification or a plan, it also holds a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started; chart value `factory.slotHoldLimit`). With one build slot, no
+  specification, plan, build or check starts before that. Its branch may be pushed, without a pull request.
+  A result that the broker refuses each time, for example because it is too large, does the same for its own run. It holds no other result back.
+- **To lower the quota together with the slots, do it in two deploys.** The chart sees only the new values, and the old worker still has pods for its old ones. A quota that is lowered
+  too early refuses the pods that its runs still need, and the self-check of the new worker. So first deploy the smaller `reviewConcurrency`, `buildConcurrency`, `runs.limits`, `runs.requests` or `runs.disk.size`, or `buildLane: "off"`, with the old
+  quota written in your values. When the old pod is gone, deploy the smaller quota. Builds that wait for a decision, and builds that failed or were stopped, keep their claims, at the old size. So before you lower
+  `persistentvolumeclaims` or `requests.storage`, look at what is in use: `kubectl -n <run namespace> describe resourcequota`. The same holds for a smaller quota with `runWorker.drainSeconds: 0`.
+- **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
+  while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
+  older chart nothing drains.
+- **A scale to 0 and the drain of a node wait too.** Before `helm uninstall`, `runWorker.enabled: false`, or a change of `runWorker.runs.namespace` or
+  `runWorker.runs.createNamespace`, scale the run worker to 0 and wait until its pod is gone. Each of them takes away the rights that the worker needs to
+  finish. When the chart made the run namespace, the disks of builds that wait for a decision go with it. A cluster or a tool that gives a pod less time than this still loses its builds.
+- **The pod's own token must outlive the drain.** Kubernetes does not renew the token of a pod that is ending. So the chart asks for one
+  that lives six times as long as the whole ending, 36540 seconds. If your API server gives tokens a shorter life
+  (`--service-account-max-token-expiration`), a drain can lose its rights in the middle, and its builds with them.
+- **A restart by a liveness or startup probe has 90 seconds in all.** When the worker's own liveness is down, or the worker does not answer the hook, it does
+  not drain and the stop gets that time (about 10 seconds less when it did not answer). When the probe failed only because answers were slow, the worker
+  drains inside those 90 seconds. A run that needs longer is cut about 2 seconds after them, and another check of the leases reports it about 10 minutes later.
+  A result that only the worker's memory holds then (a `/fix`, a run that you started by hand, a specification, a plan or a review) is lost.
+
+**After the message broker was away, restart the orchestrator and the run worker.** This is a known fault and the drain does not cause it
+(artyomsv/code-spire#749). In the live test, after each of three broker restarts, one or more channels of the orchestrator or the run worker read nothing more, and
+their health still said UP. Then no new work is sent, a finished check is not heard, or an approved delivery ends with `publication_permit_expired`. A
+channel shows it only when its next message comes, so do not wait for a sign. On Kubernetes:
+
+```bash
+kubectl -n <namespace> rollout restart deployment spire-orchestrator
+kubectl -n <namespace> rollout status deployment spire-orchestrator
+kubectl -n <namespace> rollout restart deployment spire-run-worker
+```
+
+The old run worker finishes its runs first, but it may not hear a cancel or a delivery any more. On Docker let the run worker drain before you restart it.
 
 ### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
 (`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. Since 2026-12-17 it
 also runs the factory's specification and plan runs (live-proven on a local kind cluster), and `/fix` and manual runs (live-proven on a local
-kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FIX-ACCEPTANCE.md). Since 2026-12-18 it runs a work item's first build too, holds it until you approve, and checks it with the repository's check commands (verify): a build that passes is pushed and gets its pull request. The check commands have **no internet access** on Kubernetes while the repository has no internet setting, so a command that downloads packages fails there: choose a list of hosts or Open under Repositories → Factory → What it may open, and the checks download through a web proxy pod of their own (behind a corporate proxy that choice is refused, and the check shows as "could not run"). Since 2026-12-19 a later plan step, a retried build and a land fix run there too (Retry build live-proven on a local kind cluster with a stand-in agent, docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md): the new build's clone reads the disk of the build before, and both of its pods are scheduled on the node that can mount that disk, so with storage that is tied to a node that node needs room for them. Do not run two Kubernetes run workers that build in one run namespace: one can stop the other's check. Merging a pull request is the orchestrator's call to the forge and needs no run worker.
+kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FIX-ACCEPTANCE.md). Since 2026-12-18 it runs a work item's first build too, holds it until you approve, and checks it with the repository's check commands (verify): a build that passes is pushed and gets its pull request. The check commands have **no internet access** on Kubernetes while the repository has no internet setting, so a command that downloads packages fails there: choose a list of hosts or Open under Repositories → Factory → What it may open, and the checks download through a web proxy pod of their own (behind a corporate proxy that choice is refused, and the check shows as "could not run"). Since 2026-12-19 a later plan step, a retried build and a land fix run there too (Retry build live-proven on a local kind cluster with a stand-in agent, docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md): the new build's clone reads the disk of the build before, and both of its pods are scheduled on the node that can mount that disk, so with storage that is tied to a node that node needs room for them. Two run workers may work in one run namespace, and a deploy makes that happen ("A deploy waits for running work", above). A second one all the time gives no more speed. Merging a pull request is the orchestrator's call to the forge and needs no run worker.
 
 **A run that pushes needs a disk.** It keeps the agent's work on a claim of its own (`runWorker.runs.disk`, 2 GiB, the
 cluster's default storage class) until a publisher pod has pushed it, and the claim goes with the run. Name the class in `runWorker.runs.disk.storageClass`
@@ -392,7 +607,8 @@ namespace but a ConfigMap and its claim: no pod, no Secret, no policy. The claim
 and for `runWorker.runs.heldRetention` (7 days; `0` keeps it for ever) after a build that failed, was replaced, or whose
 ticket was closed or taken over by a person. A build that you stop at a gate, or whose item fails or is no longer
 selected, is ended too and then counts the same time; the orchestrator tells the run worker so for an hour. A build
-whose run worker read nothing in that hour keeps its claim; closing its ticket tells the run worker again, for another hour. So size the quota for the builds that may
+whose run worker read nothing in that hour keeps its claim; closing its ticket tells the run worker again, for another hour. With S3 selected (["Build storage"](#build-storage)) a build that is in the bucket has no claim: it is deleted when
+the build is ready, and only the ConfigMap stays. So size the quota for the builds on disks that may
 wait or fail within that time, plus the `/fix` runs at work: the default is 13 claims and 26 GiB, and a full quota refuses
 `/fix` and new builds (`kubectl get pvc -n <run namespace> -l dev.codespire/publication-hold` lists the builds' claims).
 **Which storage class.** Network storage (Longhorn, a cloud's block storage) lets a waiting build outlive its node: the next
@@ -413,20 +629,24 @@ this long after an item was stopped.
 mounts a build's disk. When units end with "did not start" on such storage, raise the waits through
 `runWorker.extraEnv`, and keep these numbers in step: `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (300 s) and
 `SPIRE_RUN_K8S_SEAL_DEADLINE` (60 s); `runWorker.startupSeconds`, at least 120 plus those two; the record age of the
-control channel (`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 1,500,000), at least
+control channel (`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 1,800,000), at least
 the start timeout, the seal deadline, `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s) and 5 minutes together; and
 `factory.publicationPermitSeconds`, which must cover a publisher pod's start, attach, seal, clone and push. The run
 worker refuses to start, and says which number, when a record age is too low for the waits. The record age of the build lane
 (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 6,300,000) needs this sum:
 the longest run (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`), five times the start timeout, four times the seal deadline, twice the publish timeout,
-twice `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s), and 6 minutes. That is 5,700 s at the defaults. The gate of a build is in it two times, because it may be made a second time.
+twice `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s), and 633 seconds. That is 5,973 s at the defaults. The gate of a build is in it two times, because it may be made a second time.
+A longer `SPIRE_RUN_RESULT_ACK_SECONDS` than 30 adds to it. Raise `runWorker.drainSeconds` with the same limits: it needs the same sum. The default is 6,000 s.
+The record age of the review lane (`MP_MESSAGING_INCOMING_REVIEW_RUNS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 3,900,000) must cover the longest review, 3,750 s at the defaults.
 
 **Looking after builds on the cluster.** In the run namespace a build is a ConfigMap `unit-<id>` (its anchor) and a
-claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs.
+claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs. A build that is in the bucket has only its ConfigMap.
+To see every build that waits, also those in the bucket:
+`SELECT run_id, stored_at FROM runworker.work_run WHERE state = 'ready' AND released_at IS NULL`.
 
 | To see | Command |
 |---|---|
-| builds that wait, with their age | `kubectl -n <run namespace> get pvc -l dev.codespire/publication-hold` |
+| builds that wait on a disk, with their age | `kubectl -n <run namespace> get pvc -l dev.codespire/publication-hold` |
 | every claim, with its unit and what it is for | `kubectl -n <run namespace> get pvc -L dev.codespire/unit,dev.codespire/role` |
 | the run of a unit | `kubectl -n <run namespace> get configmap unit-<id> -o jsonpath='{.metadata.annotations.dev\.codespire/run-id}'` |
 | how full the quota is | `kubectl -n <run namespace> describe resourcequota spire-run-units` |
@@ -437,7 +657,7 @@ claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something
 | `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish; free the claim of a stopped one (below); raise `runWorker.runs.quota`; lower `heldRetention`. Then start the work again |
 | `runtime_quota_full` at the verify gate | the same, for the checks of a build | the same, then Retry build |
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
-| `CHECKPOINT_MISSING` | a plan step could not read the build before it | Retry build starts from the base |
+| `CHECKPOINT_MISSING` | a plan step could not read the build before it; or a delivery found that the object is gone from the bucket | after a plan step, Retry build starts from the base. After a delivery nothing is built again by itself: the run fails with `PUBLISHER_FAILED`, with this word in its detail, and the item stops with `publication_failed` until you act. Readmit builds it again from the base |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
 | `publication_permit_expired` | the publisher pod did not push in time | raise `factory.publicationPermitSeconds`; see Slow storage |
 
@@ -456,8 +676,8 @@ paid for. A build that passes is pushed and gets its pull request. After a faile
 | Kubernetes and Docker | `"off"` on the Kubernetes one | specifications, plans, builds and `/fix` on Docker; reviews on either |
 
 Left `"on"`, the two share the build lane: a build is kept where it ran, so a later step or a retry that the other arm
-takes cannot read the build before it (a step fails `CHECKPOINT_MISSING`, a retry starts from the base), and the
-Kubernetes worker ends the Docker worker's running verifies as "could not run". With `"off"` and no Docker worker, a build waits in the queue and nothing
+takes cannot read the build before it (a step fails `CHECKPOINT_MISSING`, a retry starts from the base), and a check
+that the other arm takes is answered `checkpoint_missing` and does not run. With `"off"` and no Docker worker, a build waits in the queue and nothing
 refuses it. Quote the value: a bare `off` is YAML's `false`, and the render fails. Both workers also need their agent
 images from a registry: the Kubernetes one reads image labels there, and would report one that only the Docker host has
 as missing.
@@ -475,15 +695,15 @@ What the chart renders when enabled:
   `pod-security.kubernetes.io/enforce: restricted` and a `default-deny` policy. Set `runWorker.runs.createNamespace:
   false` to use one that exists; then put the label on it yourself. Each unit adds two policies and removes them.
 - A **ResourceQuota** `spire-run-units` in the run namespace (`runWorker.runs.quota`; every key is required, an
-  empty one fails the render). The default is sized for `reviewConcurrency: 2` and `buildConcurrency: 1`: one unit at its limits is about
+  empty one fails the render). The default is sized for `reviewConcurrency: 2` and `buildConcurrency: 1`, each slot twice because of the drain: one unit at its limits is about
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, and a
   seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose
-  agent may open the web has one more pod (0.5 CPU / 256 MiB). So 3 units, the
-  self-check and a sign-in fit in 14 pods, 17 CPUs and 18 GiB of limits. Claims are counted too: 13 of them and 26 GiB
+  agent may open the web has one more pod (0.5 CPU / 256 MiB). So 6 units, the
+  self-check and a sign-in fit in 27 pods, 32 CPUs and 35 GiB of limits. Claims are counted too: 13 of them and 26 GiB
   (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with
   `reviewConcurrency` and `buildConcurrency`** ("Several builds at a time", above), in a values file or with
-  the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
+  the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=41'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
 - A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
   opens only after its cluster self-check returns, which may take the unit start timeout plus the seal deadline
@@ -497,6 +717,10 @@ What the chart renders when enabled:
   the orchestrator, so a new harness is a value and not a template. A name with no value (`codex` by default) is the
   registry's `spire-agent-<name>` at the chart's tag when the run worker is enabled, because this arm refuses an image
   with no version; an image you set wins, and `null` renders nothing for that name.
+- `factory.toolchainImages`, a map from harness name to name to image, rendered as `SPIRE_FACTORY_TOOLCHAIN_IMAGES` on the
+  orchestrator: the agent images with a toolchain that a repository may choose ("Builds that compile Java", above). A name with no
+  value is the registry's `spire-agent-<harness>-<name>` at the chart's tag when the run worker is enabled, and is left out when that tag
+  is `latest`. A changed list restarts the orchestrator.
 
 To turn it on:
 
@@ -575,14 +799,15 @@ A cluster must have:
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
 | `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
 | `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
+| `runWorker.drainSeconds` | `SPIRE_RUN_DRAIN_SECONDS` | 6000 | how long a replaced run worker may finish its work; a whole number, 0 for no drain, or the render fails. Not set: 0. The worker refuses to start when it is above 0 and shorter than its longest run. See "A deploy waits for running work" |
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |
 | `runWorker.runs.egress.store` | `SPIRE_RUN_K8S_EGRESS_STORE_PORT` with `SPIRE_RUN_K8S_EGRESS_STORE_CIDR`, or with `SPIRE_RUN_K8S_EGRESS_STORE_NAMESPACE` and `SPIRE_RUN_K8S_EGRESS_STORE_POD_LABELS` (`key=value`, with commas between) | empty | the way to a build store that is not on a public address on port 443 or 80; see [Build storage](#build-storage). Set the variables yourself only for a run worker outside the cluster |
-| `runWorker.extraEnv` | `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` | 600 s | how long the publisher pod may clone, check and push. Raising it needs a higher record age on `run-commands-in`, by twice as much; the worker refuses to start without it and names the setting |
+| `runWorker.extraEnv` | `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` | 600 s | how long the publisher pod may clone, check and push. Raising it needs a higher record age on `run-commands-in` and a higher `runWorker.drainSeconds`, each by twice as much; the worker refuses to start without it and names the setting |
 | not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it, and the render fails if `runWorker.extraEnv` names it (an `extraEnvFrom` Secret or ConfigMap cannot be read at render time; keep it out of those). Any other value refuses startup. |
 | (the chart's pod labels) | `SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS` | the chart's labels | how the self-check's probe policy finds the run worker pod |
-| `runWorker.extraEnv` | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`, `SPIRE_RUN_K8S_SEAL_DEADLINE` | 300 s, 60 s | raising either needs a matching `startupSeconds`; `tests/render.sh` checks the rendered probe against the values set here (not against `extraEnvFrom`) |
+| `runWorker.extraEnv` | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`, `SPIRE_RUN_K8S_SEAL_DEADLINE` | 300 s, 60 s | raising either needs a matching `startupSeconds`, and a higher `drainSeconds`; `tests/render.sh` checks the rendered probe against the values set here (not against `extraEnvFrom`) |
 | `runWorker.extraEnv` | `SPIRE_RUN_REVIEW_CLONE_DEPTH` | 100 | how deep a review run first clones the pull request and its target branch; init deepens it until the merge base is whole (docs/factory/RUN-TOPOLOGY.md §6B). `0` clones every branch whole, as builds do |
 
 **The run worker refuses to start: reasons and fixes.** Before it takes a run, the run worker checks the cluster. A
@@ -622,11 +847,12 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 | `IMAGE_UNAVAILABLE`, after about two minutes | a node could not pull an image of the unit | check the image name, the tag and the registry's access |
 | `SANDBOX_LOST` with a reason such as `Evicted` | the cluster removed the pod (a drain, pressure on the node, a preemption) | nothing; automatic restart runs the review again. If it repeats, check the node's memory and disk. A unit that filled its own volume is not in this row: the detail says so, and no restart follows |
 | `quota_exceeded` in the detail | the run namespace is full | raise `runWorker.runs.quota`, or lower `reviewConcurrency` or `buildConcurrency` |
-| `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a deploy, a drain or a restart) | nothing; automatic restart runs the review again |
+| `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a restart, or a deploy that did not wait long enough) | nothing; automatic restart runs the review again |
 
-A deploy of the run worker ends its open reviews. The pod gets 60 s for it (`terminationGracePeriodSeconds`; Compose
-sets `stop_grace_period: 60s`). The worker ends its reviews within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`), and then
-interrupts its builds, which takes up to 7 s more. Keep the budget below 53 s, or the worker refuses to start. Within the
+A stop of the run worker ends its open reviews. On Kubernetes a deploy drains first, so its reviews end by themselves; what is left when that time is over is
+ended too. The stop has 90 s for it (on Kubernetes `terminationGracePeriodSeconds` is the drain and these 90 s; Compose
+sets `stop_grace_period: 90s`). The worker ends its reviews within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`), and then
+interrupts its builds, which takes up to 7 s more. 30 s are kept for the close of its connections to the broker. Keep the budget below 52.5 s, or below 49.5 s on Kubernetes with a drain, or the worker refuses to start. Within the
 budget it stops every open review's unit, sends every `worker_stopped` report, then waits for the broker with the time left. A review that is already finished reports its own result: the worker waits for that report
 too, within the same budget. A report not taken by then is left to the next worker's watchdog.
 
@@ -642,10 +868,10 @@ counts when the database ran it. The timings, all before the 10-minute horizon:
 |---|---|
 | Heartbeat | every 30 s |
 | Liveness limit | 5 min since the last heartbeat written, or since start |
-| Kubernetes: the probe fails 3 times, 15 s apart | about 45 s later |
-| The stop (`SPIRE_RUN_SHUTDOWN_BUDGET`) | 45 s, inside the 60 s stop grace |
+| Kubernetes: the probe fails 3 times, 15 s apart; no answer in 5 s is a failure | about 45 s later |
+| The stop (`SPIRE_RUN_SHUTDOWN_BUDGET`) | 45 s, inside the 90 s stop grace |
 
-On Kubernetes the liveness probe restarts the pod. Under Compose nothing probes, so the worker ends itself
+On Kubernetes the liveness probe restarts the pod. When the heartbeat is the cause, the worker does not drain and has 90 s for the stop. Under Compose nothing probes, so the worker ends itself
 (`SPIRE_RUN_HEARTBEAT_SELF_EXIT=exit`, the default): it logs one ERROR naming the age and the limit, stops through the
 normal shutdown (the open reviews are ended within the budget) with exit code 3, and the service's
 `restart: unless-stopped` starts it again. The chart sets `SPIRE_RUN_HEARTBEAT_SELF_EXIT=off`, because an exit of its own
@@ -653,9 +879,9 @@ would race the kubelet. A new process gets the whole limit again, so a worker wh
 writes (read-only, say) restarts at most about once every 6 minutes. A database that cannot be reached at all
 fails the start at once (Flyway migrates at start), so the restart rate is then Docker's restart delay or
 Kubernetes' CrashLoopBackOff, not the limit. The worker refuses to start unless the limit + the time
-to notice it + the shutdown budget + 60 s of stop grace is below the stale horizon (300 + 60 + 45 + 60 = 465 s by
+to notice it + the shutdown budget + 90 s of stop grace is below the stale horizon (300 + 60 + 45 + 90 = 495 s by
 default). The time to notice it is the larger of 60 s of probes and `SPIRE_RUN_LEASE_HEARTBEAT`, because under Compose
-the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 60 − 1 = 344 s.
+the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 90 − 1 = 314 s.
 
 **Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → AI providers → Harnesses
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
@@ -693,10 +919,11 @@ Role. **The Role does not grow.** What you do and see:
 | `sign_in_unit_failed` | The pod or the tool failed after the pod was made. | Read the run worker log for the `reason` field. |
 | `sign_in_not_started` | No run worker showed a code in six minutes. | Check the run worker runs and has the agent image. |
 | `worker_lost` | The run worker sent no sign of life for 90 seconds. | Check the run worker. The row ends 90 to 120 seconds after the last sign; the pod goes when a worker reads the cancel. |
-| `worker_stopped` | The run worker stopped (a deploy, a drain or a restart). | Start the sign-in again. |
+| `worker_stopped` | The run worker stopped (a restart, or a deploy that did not wait). | Start the sign-in again. |
 
-**A deploy ends an open sign-in.** Rolling the run worker stops the old pod, and it ends each open sign-in as
-`worker_stopped`. The key is in the old worker's memory and is lost. Roll the run worker when no sign-in is open.
+**A deploy waits for an open sign-in,** as it does for a run ("A deploy waits for running work"). With `runWorker.drainSeconds: 0`, and at a
+restart, the old pod ends each open sign-in as `worker_stopped`: the key is in its memory and is lost. Then roll the run worker when no
+sign-in is open.
 
 The sign-in pod reaches **DNS and TCP 443 to public addresses, and nothing else**: not port 80, not a private range,
 nothing in the cluster. The result leaves the pod only as ciphertext in the node's log; the key is in the run worker's
@@ -753,10 +980,29 @@ docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
 needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
 
-With S3 selected, a run worker on Kubernetes puts an encrypted copy of each finished build in the bucket. The build stays on its
-disk too, and everything still reads the disk, so this does not free disk space yet. When a copy cannot be made, the build goes on
-and the run page says why. A store that is down later does not stop a delivery either. The time of a copy does not count against
-the time limit of the ticket. A run worker on Docker does not use the bucket yet.
+With S3 selected, a run worker sends each finished build to the bucket, encrypted. When the bucket is known to have the whole build, the
+disk of the build is deleted (on Docker its containers, volumes and networks), and checks, later steps and deliveries read the bucket. When the upload fails, the build stays on its disk,
+goes on from there, and the run page says why. The time of an upload does not count against the time limit of the ticket. The build holds its slot
+during an upload. In the live test on Kubernetes, a store that gave no answer added about 4.5 minutes, and a slow upload ran for about nine minutes. The longest time
+comes from `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s, set in `runWorker.extraEnv`).
+
+- **The bucket then has the only copy.** Do not delete the bucket or its objects while builds wait, and set no rule that deletes objects by age.
+  A bucket that is gone answers as a build that is gone: the build is lost and must be made again.
+- **When the store is down,** a delivery waits and goes on when the store answers; the page of the item says so. A check says that it could not run, and can be
+  repeated. **Retry build** is refused, says that the store gives no answer, and the decision stays open; press it again later. The next plan
+  step, and a retry that already waits for a slot, are sent when the store answers. One answer of the store counts for a minute.
+  An `/approve` comment on the ticket is not taken then, and a reply on the ticket says so: write a new comment when the store answers. `/reject` works as always.
+- **An item waits, and the store answers.** The publisher has about 4 minutes on Docker and 2 on Kubernetes to download and open the build. A build that needs longer, or an object that is damaged,
+  is tried again each minute and is not delivered. The log of the run worker names the cause. On Docker, `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS=540` on the orchestrator gives the longest time, 8 minutes; a push may then
+  also land that long after a stop. If that is not enough, stop the item and build it again with **Disk** selected.
+- **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
+  of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
+- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works, or four with a drain (`runWorker.drainSeconds` above 0). Leave room for builds whose
+  upload failed.
+- **A store with `http://` keeps each disk longer.** The disk goes only after the link of the upload has ended, 45 minutes or more after the
+  build was stored, and after the run worker has read and opened the whole object. Until then the build counts in the quota. With `https://` the disk goes at once.
+- **A run worker on Kubernetes that this chart did not install** needs `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS=300` on the orchestrator. Its own
+  default is 30, which is too short for a pod that starts and reads the store.
 
 A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
 work item has a build there. The run worker needs the keys to delete the objects of ended work items, and it only starts
@@ -797,6 +1043,17 @@ look into the bucket before you delete the place: what is there at that moment s
    `https://s3.<region>.amazonaws.com`, with "Path-style address" off. Most other stores want it on.
 4. Press **Test**. It writes, reads and deletes one small file, and asks for one that does not exist. Then save.
 
+**On Docker, look at the way to the store too.** The containers that write and read the bucket are on Docker's default bridge. The store must answer
+there, and not only on the host or in the network of a Compose project.
+
+- **Behind a company proxy,** a store with `http://` needs a direct way from the default bridge: an upload, a check and a delivery never use the proxy for it. Only the clone of a build that starts from a stored one goes through the
+  proxy, as a tunnel. When the proxy refuses that tunnel, name the store in `SPIRE_RUN_NO_PROXY`.
+- **Use one Docker host for each database.** A second one finds nothing of a build that the first one keeps on its disk. It can still take the build's permit.
+  artyomsv/code-spire#680 is to change that.
+- **What is left of a stopped item.** With Disk, the workspace volume of its build can be read on the host until the retention ends. With S3 the same is
+  true for a build whose disk was not deleted before the stop, for example in the 45 minutes after an `http://` upload. After the disk is deleted only the encrypted file is left.
+- **Test does not prove this way.** Look at "Kept in when finished" on the page of the next finished build.
+
 **On Kubernetes, look at the way to the store too.** The pods of a run may open public addresses on port 443 and 80. A store on another
 address or port needs one value of the chart. Give one of the two shapes:
 
@@ -813,14 +1070,23 @@ runWorker:
 - The chart refuses a block that holds a whole private range, and one that is loopback or link-local. A label needs a value. The setting
   holds no key.
 - The rule is for the pods that run trusted code only. An agent and its checks do not get it.
+- When you correct the rule, a delivery that waits for the store gets the new one at a next try: the run worker deletes the old network policy and makes
+  it again. Some network plugins hold an old policy with a finalizer. When it is not gone within 20 seconds, or the API server did not make the policy in time, nothing is published, the delivery waits and is tried
+  again each minute, and the page of the item and the bell say that the publisher could not be made ready. The log of the run worker then names the policy or the answer of the API server. When it names the policy, look for a finalizer on it.
+  Other items do not wait for this. A build that is still on its disk
+  keeps the old policy, because it does not need the store, and waits 5 seconds at most. Upgrade while no delivery is running: a restart of the run
+  worker during one can stop that item with `publication_permit_expired`.
 - **Test does not prove this.** It runs in the orchestrator, and that pod has another network. Look at "Kept in when finished" on the page of the
   next finished build: it says S3, or why not.
 
 - The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
   `SPIRE_ENCRYPTION_KEYSET`.
-- `http://` works only for a private address. The builds are encrypted before they leave the pod, so nobody on the network can read
+- `http://` works only for a private address. A build that starts from another one needs an IPv4 address of the store. A disk is freed only when the
+  store has one, on Kubernetes and on Docker, so a store with `http://` and IPv6 only keeps every disk. Leave room in the quota, or use `https://`. The builds are encrypted before they leave the pod, so nobody on the network can read
   them. The rest of each request is not hidden: the address, the size, the access key without its secret, and the signed link. Who sees a
-  link can use it while it is valid, to replace that one object. An object that was replaced does not open with the key of the build.
+  link can use it while it is valid, to download that one encrypted object or to replace it. An object that was replaced does not open with the
+  key of the build, so the disk of the build stays until the link has ended and the object has opened. An upload that somebody started with the link just before
+  its end, and that is still being sent 15 minutes later, can replace the object after that. Use `https://` if you can: it hides the link.
 - The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
   addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
 - Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.
@@ -875,6 +1141,7 @@ cosign verify ghcr.io/artyomsv/spire-run-worker:<version> \
 | `ghcr.io/artyomsv/spire-model-proxy` | Run unit: holds the model credential | FSL-1.1-ALv2 | public |
 | `ghcr.io/artyomsv/spire-egress-proxy` | Run unit: the agent's only way out | Apache-2.0 | public |
 | `ghcr.io/artyomsv/spire-agent-codex` | Reference Codex agent, model catalogue baked in | Apache-2.0 (Codex CLI: Apache-2.0) | public |
+| `ghcr.io/artyomsv/spire-agent-codex-java25` | The Codex agent with JDK 25, for Java builds and their checks | Apache-2.0 (Codex CLI: Apache-2.0; JDK: GPL-2.0 with the Classpath Exception) | public |
 | `ghcr.io/artyomsv/spire-agent-claude-code` | Reference Claude Code agent, reviews only | Apache-2.0 recipe; the CLI is Anthropic's | public |
 
 The Claude Code CLI is "All rights reserved", under Anthropic's Commercial Terms, which say nothing
@@ -893,7 +1160,7 @@ tag (a new tag is a new image, so it is pulled), or, on `edge`, pull the unit im
 daemon at every upgrade:
 
 ```bash
-for image in spire-publisher spire-model-proxy spire-egress-proxy spire-agent-codex; do
+for image in spire-publisher spire-model-proxy spire-egress-proxy spire-agent-codex spire-agent-codex-java25; do
   docker pull "ghcr.io/artyomsv/$image:edge"
 done
 ```
@@ -901,8 +1168,8 @@ done
 ### Operator steps after merge
 
 docker.yml pushes the factory images for the first time on the first master build after the PR that
-added them. No manual visibility step remains: each of the six images (`spire-run-worker`,
-`spire-publisher`, `spire-model-proxy`, `spire-egress-proxy`, `spire-agent-codex`,
+added them. No manual visibility step remains: each of the seven images (`spire-run-worker`,
+`spire-publisher`, `spire-model-proxy`, `spire-egress-proxy`, `spire-agent-codex`, `spire-agent-codex-java25`,
 `spire-agent-claude-code`) carries the `org.opencontainers.image.source` label, so GHCR links it to this
 public repository, the workflow's token may create it, and it is created **public**. Once the build is green,
 pull each anonymously to check.

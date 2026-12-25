@@ -132,6 +132,32 @@ public interface DiffSource {
         return List.of();
     }
 
+    /** Paths of tracked files at the exact commit for verifying related diagnostics. Null when unavailable or incomplete. */
+    default List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+        return null;
+    }
+
+    /**
+     * Discover current failed jobs in the exact check's execution without reading diagnostics or changing the gate.
+     * Unsupported sources have no expansion. An attempted lookup that cannot establish membership or finish
+     * returns incomplete evidence.
+     */
+    default RelatedFailures fetchRelatedFailures(RepoRef repo, String head, PullRequestLander.FailedCheck check) {
+        return RelatedFailures.NONE;
+    }
+
+    /** Name is untrusted. aggregated means the provider proves the original check aggregates this job. */
+    record RelatedJob(String name, String logRef, String runRef, boolean aggregated) {}
+
+    record RelatedFailures(List<RelatedJob> jobs, boolean complete) {
+        public static final RelatedFailures NONE = new RelatedFailures(List.of(), true);
+        public static final RelatedFailures INCOMPLETE = new RelatedFailures(List.of(), false);
+
+        public RelatedFailures {
+            jobs = List.copyOf(jobs);
+        }
+    }
+
     /**
      * The last {@code maxBytes} of a check's log, or null when it has none. Implementations bound what they read, in
      * bytes and in time: a log can be many megabytes, and its host can stall after the headers.

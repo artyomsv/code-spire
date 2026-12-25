@@ -114,6 +114,8 @@ final class RunEventStream implements Consumer<RunEvent>, RunNotes {
                     new RunEventRecord(runId, next, e.at(), "STATE_CHANGE", e.state() + ": " + e.detail(), false);
             // Money, and it has a durable home already. See the class note.
             case RunEvent.Usage ignored -> null;
+            // The run's failure carries it, scrubbed. A viewer reads the transcript, so it is not repeated here.
+            case RunEvent.Reported ignored -> null;
         };
     }
 

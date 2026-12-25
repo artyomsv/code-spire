@@ -4,6 +4,7 @@ import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunUnitSpec;
 import java.util.Map;
 
 /**
@@ -45,6 +46,14 @@ public interface RunObserver {
     /** Asked right before the sandbox is created. An implementation throws when this run may no longer start one. */
     default void beforeUnit() {
         // any run may start
+    }
+
+    /**
+     * The unit to create, asked after {@link RunLauncher} saved the one it was given. What is only here is in no saved unit:
+     * a link to the build store. An implementation throws when the unit cannot start.
+     */
+    default RunUnitSpec startUnit(RunUnitSpec saved) {
+        return saved;
     }
 
     /**

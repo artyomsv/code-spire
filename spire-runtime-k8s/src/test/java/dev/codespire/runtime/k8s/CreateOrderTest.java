@@ -148,7 +148,7 @@ class CreateOrderTest {
         String runId = "TEST-run-twice";
         ConfigMap existing = new ConfigMapBuilder()
                 .withNewMetadata().withName(UnitNames.anchor(runId)).withNamespace(NAMESPACE)
-                .withLabels(UnitNames.labels(runId, KubernetesRunRuntime.ANCHOR_ROLE)).endMetadata()
+                .withLabels(UnitNames.labels(runId, UnitAnchor.ROLE)).endMetadata()
                 .build();
         client.configMaps().inNamespace(NAMESPACE).resource(existing).create();
 
@@ -182,7 +182,7 @@ class CreateOrderTest {
         assertEquals(1, anchors.size(), "the anchor is still listed by the unit label");
         assertEquals(runId, anchors.getFirst().getMetadata().getAnnotations().get(UnitNames.RUN_ID_ANNOTATION));
         assertEquals(String.valueOf(TestUnits.proxiedReview(runId).wallClock().toSeconds()),
-                anchors.getFirst().getMetadata().getAnnotations().get(KubernetesRunRuntime.WALL_CLOCK_ANNOTATION));
+                anchors.getFirst().getMetadata().getAnnotations().get(UnitAnchor.WALL_CLOCK_ANNOTATION));
         assertEquals(null, client.pods().inNamespace(NAMESPACE).withName(UnitNames.unitPod(runId)).get(),
                 "no unit pod before the proxies start");
     }

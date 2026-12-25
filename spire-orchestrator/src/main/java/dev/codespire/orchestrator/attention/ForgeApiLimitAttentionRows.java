@@ -44,7 +44,6 @@ public class ForgeApiLimitAttentionRows {
     private static final String REST = "core";
     private static final String GRAPHQL = "graphql";
     private static final String SECONDARY = "unknown";
-    private static final int PERCENT = 100;
     private static final DateTimeFormatter AT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
 
@@ -71,9 +70,8 @@ public class ForgeApiLimitAttentionRows {
     /** When the rows are read, and under which share of its limit a bucket is low. */
     record Mark(Instant now, int lowPercent) {
 
-        /** Low only while the bucket has not reset: after its reset the stored numbers are no longer true. */
         boolean isLow(LimitRow limit) {
-            return limit.resetAt().isAfter(now) && limit.remaining() * PERCENT < limit.limit() * lowPercent;
+            return limit.isLow(now, lowPercent);
         }
 
         boolean isOpen(RefusalRow refusal) {

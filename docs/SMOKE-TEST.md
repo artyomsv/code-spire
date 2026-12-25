@@ -55,8 +55,9 @@ For supported journey checks, use the existing repository/source/policy screens 
 phase, gate, decision and run fields. Suggest stops before BUILD; assisted opens PLAN approval;
 autonomous admits a prepared build. Missing artifacts, unavailable capabilities and suspended
 items must remain visible. Tracker answers require `/approve <gate-id> <generation> <artifact>`
-or `/reject` with the same bindings; `-` explicitly binds no artifact. Ordinary comments do not
-approve. A suspended item's resume needs a note and fresh evidence; a retired item cannot resume.
+or `/reject` with the same bindings; `-` explicitly binds no artifact. The word alone answers the only open decision
+when the comment is more than 30 seconds newer than it. Ordinary comments do not
+approve and do not suspend. A suspended item's resume needs a note and fresh evidence; a retired item cannot resume.
 Any new live TEST canary requires its exact identity and cleanup to be recorded before insertion.
 
 ## M3 repository cutover upgrade (slices 1–2)

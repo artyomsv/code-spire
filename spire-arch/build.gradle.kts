@@ -146,6 +146,8 @@ tasks.test {
             exclude("**/build/**")
             exclude("**/node_modules/**")
         },
+        // DrainScriptIsInTheImageTest reads it: an ignored script breaks every service image.
+        rootProject.file(".dockerignore"),
         rootProject.file(".github/workflows/docker.yml")
     ).withPropertyName("imageBuilds").withPathSensitivity(PathSensitivity.RELATIVE)
 }

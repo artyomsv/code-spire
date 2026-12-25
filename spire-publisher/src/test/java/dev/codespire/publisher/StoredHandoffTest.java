@@ -145,6 +145,45 @@ class StoredHandoffTest extends StoredHandoffCase {
         assertEquals(head, git.out(git.bare, "git", "rev-parse", "refs/heads/spire/TEST"));
     }
 
+    /** The end of a permit stops a delivery for good, and a silent store must not be the reason for that. */
+    @Test
+    void aSilentStoreEndsBeforeThePermitAndNotWithIt() throws Exception {
+        store.silent = true;
+        // 300 seconds of life keep 45 in reserve, so 2 to 3 seconds are left to read in.
+        Instant end = Instant.now().plusSeconds(48);
+
+        assertEquals(ANY_FAILURE, publishedBefore(end, Duration.ofSeconds(300)));
+
+        assertTrue(Instant.now().isBefore(end.minusSeconds(30)), "it waited into the reserve");
+        assertEquals(1, store.requests);
+        assertTrue(output().contains("\"cause\":\"" + StoredHandoff.UNAVAILABLE + "\""), output());
+        assertTrue(output().contains(StoreUnavailableException.NO_TIME), output());
+        assertFalse(output().contains("PUBLICATION_PERMIT_EXPIRED"), output());
+    }
+
+    @Test
+    void aPermitWithNothingLeftToReadInAsksNoStore() throws Exception {
+        assertEquals(ANY_FAILURE, publishedBefore(Instant.now().plusSeconds(40), Duration.ofSeconds(300)));
+
+        assertEquals(0, store.requests);
+        assertTrue(output().contains(StoreUnavailableException.NO_TIME), output());
+    }
+
+    /** The shortest permit in use lives 30 seconds. A fixed reserve would leave it nothing. */
+    @Test
+    void aShortPermitStillHasTimeToRead() throws Exception {
+        assertEquals(0, HandoffStoreMain.run(upload(), stdout));
+
+        assertEquals(0, publishedBefore(Instant.now().plusSeconds(30), Duration.ofSeconds(30)), output());
+    }
+
+    private int publishedBefore(Instant end, Duration life) throws Exception {
+        PublisherConfig config = new PublisherConfig(git.originUri(), "main", git.base, "spire/TEST", List.of(), 1 << 20,
+                null, dir.resolve("publish-bundles"), null);
+        PublicationPolicy permit = PublicationPolicy.permitted(git.agentHead(), end.minus(life), end, Clock.systemUTC());
+        return PublisherMain.publishPermitted(download(), new PublisherMain.Permitted(config, permit), new OutcomeWriter(stdout));
+    }
+
     /** Every reader has the same boundary: a wrong setting of the store is not a failed clone. */
     @Test
     void aWrongSettingOfTheStoreIsNamedAsTheStoreByEveryReader() throws Exception {

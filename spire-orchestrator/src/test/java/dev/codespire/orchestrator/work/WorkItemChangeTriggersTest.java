@@ -88,6 +88,16 @@ class WorkItemChangeTriggersTest extends WorkFixture {
         }
     }
 
+    /** V172: a title is on the list and on the detail, so it is no bookkeeping column. */
+    @Test
+    void aChangedTicketTitleNotifiesItsItem() throws Exception {
+        try (NoticeTap tap = NoticeTap.listen()) {
+            tap.drain(QUIET);
+            executeWith("UPDATE work_item SET title=? WHERE id=?", new byte[]{1}, itemId);
+            assertEquals(List.of(itemId), tap.drain(QUIET));
+        }
+    }
+
     @Test
     void aRolledBackWriteNotifiesNothing() throws Exception {
         try (NoticeTap tap = NoticeTap.listen()) {
@@ -152,7 +162,8 @@ class WorkItemChangeTriggersTest extends WorkFixture {
 
     @ParameterizedTest
     @ValueSource(strings = {"activity poll", "slot reservation", "scanner cursor", "source health", "tracker retry",
-            "land re-check", "provider health", "unchanged row"})
+            "land re-check", "provider health", "unchanged row", "ticket changed elsewhere", "ticket title checked",
+            "ticket read", "ticket seen", "ticket list refused"})
     void bookkeepingAloneNotifiesNothing(String write) throws Exception {
         Write bookkeeping = bookkeeping(write);
         try (NoticeTap tap = NoticeTap.listen()) {
@@ -170,11 +181,24 @@ class WorkItemChangeTriggersTest extends WorkFixture {
         return switch (write) {
             // WorkActivityPoller, 20 items per pass every 30 s.
             case "activity poll" -> new Write("UPDATE work_item SET activity_polled_at=now() WHERE id=?", itemId);
+            // WorkItemTitles: the ticket changed, its title did not (V172).
+            case "ticket changed elsewhere" -> new Write("UPDATE work_item SET title_changed_at=now() WHERE id=?", itemId);
+            // WorkItemTitles, for every listed or read ticket of a scan (V172).
+            case "ticket title checked" -> new Write("UPDATE work_item SET title_checked_at=now() WHERE id=?", itemId);
+            // WorkItemTitles, for every read that gives the stored title and labels again (V180).
+            case "ticket read" -> new Write("UPDATE work_item SET title_read_at=now(),labels_read_at=now(),labels_changed_at=now() WHERE id=?", itemId);
+            // WorkTitleAccess, for every read. The title is shown before and after; WorkTitleVisibilityTest has the other case.
+            case "ticket seen" -> new Write("UPDATE work_item SET title_seen_at=now() WHERE id=?", itemId);
+            // A refusal that began before the item's last good read, so it hides nothing.
+            case "ticket list refused" -> new Write("UPDATE work_source SET titles_refused_at='1970-01-01T00:00:00Z' WHERE id=?", source);
             // WorkItemStore.reserve.
             case "slot reservation" -> new Write("UPDATE work_item SET slot_reserved=NOT slot_reserved WHERE id=?", itemId);
             // WorkSourceScanner, every 30 seconds per source.
             case "scanner cursor" -> new Write("UPDATE work_source SET scan_cursor=?,scan_requested=?,scan_batch=NULL,scan_next_cursor=NULL,"
-                    + "health='healthy',checked_at=now() WHERE id=?", "TEST-cursor-" + UUID.randomUUID(), false, source);
+                    + "health='healthy',checked_at=now(),scan_pass_started_at=now(),scan_pass_since=now(),scan_pass_basis='TEST-basis',"
+                    + "scan_incomplete=NOT scan_incomplete,scan_watermark=now(),scan_watermark_basis='TEST-basis',scan_full_at=now(),"
+                    + "scan_full_requested_at=now(),scan_bot='TEST-bot',"
+                    + "scan_resume_at=now(),scan_spent=scan_spent+1,scan_spent_since=now() WHERE id=?", "TEST-cursor-" + UUID.randomUUID(), false, source);
             // WorkSourceRegistry health.
             case "source health" -> new Write("UPDATE work_source SET health=?,checked_at=now() WHERE id=?", "TEST-unhealthy", source);
             // WorkSourceEffects.touch: a failed tracker row deferred.

@@ -13,8 +13,10 @@ import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,8 @@ class WorkStepStoreIT extends WorkStepsFixture {
 
     @Test
     void theNextStepReadsTheOldStoreAndWritesTheSelectedOne() throws Exception {
+        // The step waits while the store of the build before it is silent, and nothing listens at the address of this one.
+        WorkBuildStoreCase.silentStores(Set.of(), new ArrayList<>());
         SelectedStores stores = new SelectedStores(dataSource);
         UUID old = stores.select("a");
         String id = building("autonomous", 201, 2);

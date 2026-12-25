@@ -3,12 +3,16 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.attention.StoredTime;
+import dev.codespire.worksource.WorkSourceType;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.List;
 
 /** Current workflow conditions; a superseded policy observation cannot keep an attention row alive. */
 public final class WorkAttentionRows {
+    static final String PUBLISHER_NOT_READY = "WORK_PUBLISHER_NOT_READY";
+
     private WorkAttentionRows() {}
 
     public static void collect(Connection c, List<AttentionView> rows) throws SQLException {
@@ -37,6 +41,18 @@ public final class WorkAttentionRows {
                         open?"/approvals":"/work-items/"+rs.getString(1)).withSince(StoredTime.of(rs,"since")));
             }
         }
+        // Only a reason that is no fault of a build store: BuildStoreAttentionRows has one row for a silent store.
+        try(var ps=c.prepareStatement("""
+                SELECT w.id,w.issue_key FROM work_item w WHERE EXISTS (SELECT 1 FROM work_delivery_effect d
+                WHERE d.work_item_id=w.id AND d.state IN ('pending','publishing') AND d.reason=?) ORDER BY w.id
+                """)) {
+            ps.setString(1,WorkDeliveryStores.NOT_READY);
+            try(var rs=ps.executeQuery()) {
+                while(rs.next())rows.add(new AttentionView(PUBLISHER_NOT_READY,AttentionView.Severity.WARNING,rs.getString(2),
+                        "A finished build is not delivered, because the run worker could not make its publisher ready. It is tried again each minute."
+                                +" The log of the run worker names the cause.","/work-items/"+rs.getString(1)));
+            }
+        }
         // Land handed these to the operator (spec §7.6): no gate is open, so the approval rows above do not list them.
         try(var ps=c.prepareStatement("""
                 SELECT w.id,w.issue_key,w.updated_at FROM work_item w WHERE w.phase='land' AND w.workflow_status='awaiting_input' AND w.reason=ANY(?)
@@ -49,11 +65,19 @@ public final class WorkAttentionRows {
             }
         }
         try(var ps=c.prepareStatement("""
-                SELECT s.name FROM work_source s JOIN scm_provider a ON a.id=s.account_id JOIN repository r ON r.id=s.repository_id
-                WHERE s.enabled AND (NOT a.enabled OR NOT r.enabled OR s.health NOT IN ('healthy','not_checked')) ORDER BY s.id
-                """);var rs=ps.executeQuery()) {
-            while(rs.next())rows.add(new AttentionView("WORK_SOURCE_UNAVAILABLE",AttentionView.Severity.WARNING,rs.getString(1),
-                    "The tracker or its serving account needs attention before work can continue.","/settings/work-sources"));
+                SELECT s.name,a.enabled AND r.enabled AND s.health=? AS limited
+                  FROM work_source s JOIN scm_provider a ON a.id=s.account_id JOIN repository r ON r.id=s.repository_id
+                 WHERE s.enabled AND (NOT a.enabled OR NOT r.enabled OR s.health NOT IN ('healthy','not_checked') AND NOT (s.health=? AND s.type=ANY(?)))
+                 ORDER BY s.id
+                """)) {
+            // Where requests are counted, the bell already names the account that is limited (ForgeApiLimitAttentionRows).
+            ps.setString(1,WorkRateWait.REASON);ps.setString(2,WorkRateWait.REASON);
+            ps.setArray(3,c.createArrayOf("text",Arrays.stream(WorkSourceType.values()).filter(WorkSourceType::countsRequests).map(Enum::name).toArray(String[]::new)));
+            try(var rs=ps.executeQuery()) {
+                while(rs.next())rows.add(new AttentionView("WORK_SOURCE_UNAVAILABLE",AttentionView.Severity.WARNING,rs.getString(1),
+                        rs.getBoolean(2)?"The tracker limits the requests of this account. The scan goes on by itself when the limit ends."
+                                :"The tracker or its serving account needs attention before work can continue.","/settings/work-sources"));
+            }
         }
     }
 }

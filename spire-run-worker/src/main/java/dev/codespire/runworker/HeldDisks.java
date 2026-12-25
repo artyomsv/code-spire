@@ -23,7 +23,12 @@ public class HeldDisks {
     /** PostgreSQL's code for a lock that was not free within {@code lock_timeout}. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
-    private static final String OWED = "stored_at IS NOT NULL AND handoff_dropped_at IS NULL AND state='ready'";
+    /**
+     * A removal may take minutes, so it waits until the orchestrator has the ready of the build. A ready that was not sent is
+     * sent again by each pass, also one of an older worker.
+     */
+    private static final String OWED = "stored_at IS NOT NULL AND handoff_dropped_at IS NULL AND state='ready'"
+            + " AND ready_sent_at IS NOT NULL";
 
     @Inject
     DataSource dataSource;
@@ -32,14 +37,21 @@ public class HeldDisks {
     @Inject
     RunRuntime runtime;
 
-    /** Builds of this arm: the least recently tried first, each stamped as tried now. */
+    /**
+     * Builds of this arm: the least recently tried first, each stamped as tried now. One that was tried less than a minute
+     * ago waits, because a try may read a whole object. The builds of one pass get the same stamp and the pass may end
+     * before the last of them, so the order among them is a new one each time.
+     */
     List<String> owed() {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 WITH due AS (
-                    SELECT run_id FROM runworker.work_run WHERE %s AND held_by=?
-                    ORDER BY release_checked_at NULLS FIRST LIMIT ? FOR UPDATE SKIP LOCKED)
-                UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id
-                RETURNING w.run_id
+                    SELECT run_id,release_checked_at AS tried FROM runworker.work_run WHERE %s AND held_by=?
+                        AND (release_checked_at IS NULL OR release_checked_at < now() - interval '1 minute')
+                    ORDER BY release_checked_at NULLS FIRST,random() LIMIT ? FOR UPDATE SKIP LOCKED),
+                stamped AS (
+                    UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id
+                    RETURNING w.run_id,due.tried)
+                SELECT run_id FROM stamped ORDER BY tried NULLS FIRST,random()
                 """.formatted(OWED))) {
             ps.setString(1, runtime.type().name());
             ps.setInt(2, HeldObjects.BATCH);
@@ -86,8 +98,18 @@ public class HeldDisks {
     private static boolean isUnused(Connection c, String runId) throws SQLException {
         HeldBuildRows.limitLockWaits(c, LOCK_WAIT);
         HeldBuildRows.lock(c, runId);
-        return HeldBuildRows.isReady(c, runId) && HeldBuildRows.owedChecks(c, runId).isEmpty()
+        return isOwed(c, runId) && HeldBuildRows.owedChecks(c, runId).isEmpty()
                 && !HeldBuildRows.hasSuccessor(c, runId);
+    }
+
+    /** Asked before the removal: the disk of a build that no store confirmed is its only copy. */
+    private static boolean isOwed(Connection c, String runId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM runworker.work_run WHERE run_id=? AND " + OWED)) {
+            ps.setString(1, runId);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
     }
 
     private static boolean isRecorded(Connection c, String runId) throws SQLException {

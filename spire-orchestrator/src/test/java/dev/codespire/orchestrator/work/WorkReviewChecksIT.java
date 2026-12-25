@@ -6,6 +6,7 @@ import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import java.util.List;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -162,6 +163,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         requires("TEST-passing");
         observer.advance(id);
         untouched(id);
+        noRepairDiagnostics();
     }
 
     @Test void aPullRequestClosedOnTheForgeIsNotRepaired() throws Exception {
@@ -227,6 +229,8 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         observer.advance(id);
         assertEquals("failed", runs.find(manual).orElseThrow().status());
         assertEquals("build", store.load(id).phase());
+        dispatchedFix();
+        assertEquals(List.of(manual), withdrawn, "its command may still be on the topic");
         assertEquals("checks", batchColumn(id, 1, "target_kind"));
     }
 
@@ -239,5 +243,26 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals("review", store.load(id).phase());
         assertEquals("active", store.load(id).workflowStatus());
         assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aMissingRequiredCheckStillHoldsTheGateWithoutReadingRepairDiagnostics() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        requires("TEST-types", "TEST-missing");
+        observer.advance(id);
+        untouched(id);
+        noRepairDiagnostics(11);
+    }
+
+    private void noRepairDiagnostics(int... failedGateChecks) {
+        // The gate lists /actions/runs to check whether a cancelled run was superseded.
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/jobs/.*")));
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/runs/.*")));
+        // The REST gate summarizes each counted failure even when a missing check keeps the gate pending.
+        String checks = "/repos/" + scope + "/check-runs/";
+        forge.verify(failedGateChecks.length, getRequestedFor(urlPathMatching(checks + ".*")));
+        for (int check : failedGateChecks) {
+            forge.verify(1, getRequestedFor(urlEqualTo(checks + check + "/annotations?per_page=5")));
+        }
     }
 }

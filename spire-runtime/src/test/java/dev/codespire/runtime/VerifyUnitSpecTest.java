@@ -52,6 +52,19 @@ class VerifyUnitSpecTest {
                 List.of(Mount.writable("handoff", "/handoff"), Mount.writable(volume, "/workspace")));
         assertThrows(IllegalArgumentException.class, () -> spec(writableHandoff, List.of()));
     }
+    @Test void prepareWithALinkToTheStoreMountsTheVerifyVolumeAlone() {
+        Map<String, String> link = Map.of(StoreLink.VARIABLE, "https://test-store.example/TEST");
+        Mount workspace = Mount.writable(volume, "/workspace");
+        Mount handoff = Mount.readOnly("handoff", "/handoff");
+
+        assertEquals(1, spec(prepare(link, List.of(workspace)), List.of()).prepare().mounts().size());
+        assertThrows(IllegalArgumentException.class, () -> spec(prepare(link, List.of(handoff, workspace)), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> spec(prepare(link, List.of()), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> spec(prepare(Map.of(), List.of(workspace)), List.of()));
+    }
+    private static ContainerSpec prepare(Map<String, String> environment, List<Mount> mounts) {
+        return new ContainerSpec("TEST-publisher", List.of("spire-verify-prepare"), environment, mounts);
+    }
     @Test void aForeignRunMountIsReadOnly() {
         assertThrows(IllegalArgumentException.class, () -> new Mount("handoff", "/checkpoint", false, "TEST-previous"));
         assertTrue(Mount.ofRun("TEST-previous", "handoff", "/checkpoint").readOnly());

@@ -29,9 +29,14 @@ public final class CheckProxyEnvironment {
         }
         environment.put("NO_PROXY", DIRECT);
         environment.put("no_proxy", DIRECT);
-        environment.put(JAVA_TOOL_OPTIONS, "-Dhttp.proxyHost=" + host + " -Dhttp.proxyPort=" + port
-                + " -Dhttps.proxyHost=" + host + " -Dhttps.proxyPort=" + port
-                + " -Dhttp.nonProxyHosts=localhost|127.0.0.1");
+        environment.put(JAVA_TOOL_OPTIONS, javaOptions(host, port, "localhost|127.0.0.1"));
         return environment;
+    }
+
+    /** The proxy as system properties; {@code http.nonProxyHosts} is what the JDK reads for https too. */
+    static String javaOptions(String host, int port, String direct) {
+        return "-Dhttp.proxyHost=" + host + " -Dhttp.proxyPort=" + port
+                + " -Dhttps.proxyHost=" + host + " -Dhttps.proxyPort=" + port
+                + " -Dhttp.nonProxyHosts=" + direct;
     }
 }

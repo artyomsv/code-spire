@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.work.FactoryActivity.Webhook;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -20,6 +21,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkLandWebhookIT extends WorkLandFixture {
     static final String PERSON="900123";
     @Inject WorkGateChannels channels;
+    @Inject WorkActivityConsumer consumer;
+
+    @Test void botMergeStillRecordsTheConfirmedMerger() throws Exception {
+        String id=atLandGate();mergedBy(PERSON);branchAt(HEAD,204);
+        var activity=new FactoryActivity(this,consumer,id);
+        activity.replay(activity.webhook(Webhook.MERGE,FactoryActivity.Sender.BOT,1));
+        landed(id);
+        assertEquals(PERSON,store.load(id).progress().execution().landing().mergedBy());
+        assertEquals(1,landings(id));
+        assertFalse(takenOver(id));
+    }
+
+    @Test void botCloseStillStopsTheItem() throws Exception {
+        String id=atLandGate();branchAt(HEAD,204);
+        var activity=new FactoryActivity(this,consumer,id);
+        activity.replay(activity.webhook(Webhook.CLOSE,FactoryActivity.Sender.BOT,1));
+        assertEquals("stopped",store.load(id).workflowStatus());
+        assertEquals("PULL_REQUEST_CLOSED",store.load(id).milestone());
+        assertFalse(takenOver(id));
+    }
 
     /** What GitHubIngress makes of a pull request closed on GitHub: the sender stays the actor, merged_by is the merger. */
     IntegrationEvent.RepositoryActivity closedOnGitHub(String id,String kind,String sender,String mergedBy) {

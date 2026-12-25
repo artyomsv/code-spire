@@ -63,6 +63,34 @@ class TinyproxyConfigTest {
         assertTrue(config.contains("Allow 127.0.0.1"), config);
     }
 
+    private static String withStore(String link, EnterpriseEnvironment enterprise) {
+        ContainerSpec clone = new ContainerSpec("TEST-image:TEST", List.of(),
+                Map.of(StoreLink.VARIABLE, link, StoreLink.ADDRESS, "10.0.0.5"), List.of());
+        String config = TinyproxyConfig.configFor(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("test-store.example")),
+                enterprise, new TinyproxyConfig.Listener(8889, null));
+        String extended = TinyproxyConfig.withStore(config, StoreLink.of(clone).orElseThrow());
+        assertTrue(extended.startsWith(config), extended);
+        assertFalse(extended.contains("TEST-signature"), extended);
+        return extended.substring(config.length());
+    }
+
+    @Test
+    void onlyAStoreOnItsOwnPortOpensOneMore() {
+        assertEquals("", withStore("https://test-store.example/TEST?X=TEST-signature", EnterpriseEnvironment.NONE));
+        assertEquals("", withStore("http://test-store.example/TEST?X=TEST-signature", EnterpriseEnvironment.NONE));
+        assertEquals("\nConnectPort 9000",
+                withStore("http://test-store.example:9000/TEST?X=TEST-signature", EnterpriseEnvironment.NONE));
+    }
+
+    /** A store without TLS is asked directly, by the address that the clone names. */
+    @Test
+    void aPlainStoreIsNeverAskedThroughTheCorporateProxy() {
+        EnterpriseEnvironment corporate = new EnterpriseEnvironment(List.of(), Map.of("HTTPS_PROXY", "http://TEST-proxy:3128"));
+
+        assertEquals("\nUpstream none \"10.0.0.5\"", withStore("http://test-store.example/TEST?X=TEST-signature", corporate));
+        assertEquals("", withStore("https://test-store.example/TEST?X=TEST-signature", corporate));
+    }
+
     @Test
     void theFilterAnchorsEachDeclaredHostExactly() {
         assertEquals("^api\\.openai\\.com$\n^chatgpt\\.com$", TinyproxyConfig.filterFor(

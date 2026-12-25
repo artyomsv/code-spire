@@ -73,6 +73,9 @@ public class WorkspaceLeases {
     @Inject
     HeartbeatLiveness liveness;
 
+    @Inject
+    CheckHeartbeat checks;
+
     /** This process's identity, as written into every lease it takes. */
     public String ownerId() {
         return ownerId;
@@ -131,10 +134,15 @@ public class WorkspaceLeases {
      * stops being heartbeated, so it ages instead of looking alive forever. Skipping the delete
      * without this was the defect a review caught: the sweep refreshed the row every thirty seconds
      * and the preservation was invisible again.
+     *
+     * <p>Only a lease that this worker holds: the run may be another worker's by now (artyomsv/code-spire#677).
      */
     public void preserve(String runId) {
-        update("UPDATE runworker.run_lease SET preserved_at = now() WHERE run_id = ?",
-                "mark the preserved unit for", runId, statement -> statement.setString(1, runId));
+        update("UPDATE runworker.run_lease SET preserved_at = now() WHERE run_id = ? AND owner_id = ?",
+                "mark the preserved unit for", runId, statement -> {
+                    statement.setString(1, runId);
+                    statement.setString(2, ownerId);
+                });
     }
 
     /** Give up the lease. A run whose unit was destroyed no longer owns anything. */
@@ -144,7 +152,7 @@ public class WorkspaceLeases {
     }
 
     /**
-     * Advance the heartbeat on every lease this replica holds for a run still in flight.
+     * Advance the heartbeat on every lease this replica holds for a run still in flight, and on every check it runs.
      *
      * <p>One sweep rather than a thread per run: a per-run heartbeat needs a thread per run that only says "here".
      *
@@ -161,7 +169,8 @@ public class WorkspaceLeases {
         if (update("""
                 UPDATE runworker.run_lease SET heartbeat_at = now()
                  WHERE owner_id = ? AND preserved_at IS NULL
-                """, "heartbeat the leases of", ownerId, statement -> statement.setString(1, ownerId))) {
+                """, "heartbeat the leases of", ownerId, statement -> statement.setString(1, ownerId))
+                && checks.isWritten(ownerId)) {
             liveness.written();
         }
     }

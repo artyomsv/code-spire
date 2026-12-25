@@ -40,18 +40,30 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
+<<<<<<< HEAD
             "WorkResumeResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource");
+=======
+            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
+            "WorkItemReviewResource");
+>>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");
 
+    /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
+<<<<<<< HEAD
             "work_check_log_notice", "work_restart_close", "factory_run", "llm_charge");
+=======
+            "work_check_log_notice", "factory_run", "llm_charge", "work_delivery_effect");
+>>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
     private static final String QUEUE = "covered: FactoryQueue sends '*' when the view of the queue changes (FactoryQueueNotices)";
+    private static final String REVIEW = "covered: WorkItemReviewResource reads it, and the page re-reads that on the reviews feed"
+            + " (ReviewChangeNotices, useReviewChanges); no other work-item GET does";
     private static final Map<String, String> EXEMPT = exempt();
 
     @Inject DataSource dataSource;
@@ -151,18 +163,40 @@ class WorkItemChangeCoverageTest {
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
         exempt.put("run_worker", QUEUE);
+        exempt.put("review_status", REVIEW);
+        exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
+                + " screens show the list stored on work_item_gate and work_land_effect");
+        exempt.put("review_deferred_finding", REVIEW);
+        exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
+        exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"
+                + " AttentionBroadcaster; no work-item screen shows the switch");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
                     + " screen shows an account's requests");
         }
+<<<<<<< HEAD
         for (String table : List.of("harness_credential", "context_provider",
                 "provider_author", "repository_fix_actor", "work_activity_interval", "work_activity_receipt",
                 "review_checks_wait", "review_thread", "review_event", "review_deferred_finding",
+=======
+        for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
+                "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
+                "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
+                "work_phase_attempt",
+                // Explicit Recheck checks the skipped review under lock before starting another review attempt.
+                "review_checks_wait",
+                // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
+                "work_run_hold_outbox",
+>>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
+<<<<<<< HEAD
                 "app_setting", "dlq_entry", "review_status")) {
+=======
+                "app_setting", "dlq_entry")) {
+>>>>>>> spire-base-c86da9396b1a804f7346a955684046723c0c6d1a
             exempt.put(table, ACTION_ONLY);
         }
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping",

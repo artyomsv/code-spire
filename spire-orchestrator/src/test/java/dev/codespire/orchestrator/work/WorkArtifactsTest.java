@@ -58,6 +58,14 @@ class WorkArtifactsTest {
     @Test void aBlankBodyCannotSupplyEvidence(){valid();ticket(spec,spec,"  ");assertThrows(WorkArtifacts.ArtifactUnavailable.class,()->artifacts.resolve(source,"TEST-spec"));}
     @Test void anOversizedBodyCannotSupplyEvidence(){valid();ticket(spec,spec,"x".repeat(48*1024+1));assertThrows(WorkArtifacts.ArtifactUnavailable.class,()->artifacts.resolve(source,"TEST-spec"));}
     @Test void missingArtifactsAreUnavailable(){var value=valid();tickets.put(spec,new WorkSource.Fetch.Deleted());assertEquals("artifacts_unavailable",artifacts.observe(source,value).failure());}
+    @Test void aRateLimitedReadSaysWhenTheTrackerAnswersAgain(){
+        var value=valid();var reset=java.time.Instant.parse("2026-12-24T10:20:00Z");
+        tickets.put(plan,new WorkSource.Fetch.Unavailable("TEST-limited",reset));
+        assertEquals("artifacts_unavailable",artifacts.observe(source,value).failure());
+        assertEquals(reset,artifacts.observe(source,value).retryAt());
+        tickets.put(plan,new WorkSource.Fetch.Unavailable("TEST-outage"));
+        assertNull(artifacts.observe(source,value).retryAt());
+    }
     void wrongScope(WorkIssueRef ref){var value=valid();var wrong=new WorkIssueLocation(ref,"TEST-spec",spec.link());ticket(wrong,wrong,"TEST-specification");var rebound=new WorkPreparation(new WorkPreparation.Artifact(wrong,value.specification().sha256()),value.plan(),value.baseBranch(),value.baseCommit(),value.harness(),value.model(),value.registeredBy());assertEquals("artifacts_unavailable",artifacts.observe(source,rebound).failure());assertEquals(0,reads,"Reject the foreign source before a permissive adapter can fetch it");}
     @Test void aDifferentTrackerTypeIsNotTheSelectedSource(){wrongScope(new WorkIssueRef(WorkSourceType.GITLAB,source.origin(),source.projectId(),"TEST-spec"));}
     @Test void aDifferentOriginIsNotTheSelectedSource(){wrongScope(new WorkIssueRef(source.type(),"https://other.example.test",source.projectId(),"TEST-spec"));}

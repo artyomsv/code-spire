@@ -42,7 +42,7 @@ class RunFundingBudgetTest {
     @Test
     void aSpentBudgetRefusesWithTheDate() {
         KeyBudgetReachedException refused = assertThrows(KeyBudgetReachedException.class,
-                () -> funding(new HarnessCredentialPool.Selection.OverBudget(RESETS)).fund(keyChoice()));
+                () -> funding(new HarnessCredentialPool.Selection.OverBudget(RESETS)).fund(keyChoice(), "TEST-work"));
 
         assertEquals("key_budget_reached", refused.getMessage());
         assertEquals("No openai key can be used now, and at least one has reached its budget."
@@ -55,7 +55,7 @@ class RunFundingBudgetTest {
     @Test
     void aKeyThatWaitsForACheckRefusesWithWhatToPress() {
         KeyAddressChangedException refused = assertThrows(KeyAddressChangedException.class,
-                () -> funding(new HarnessCredentialPool.Selection.AddressChanged(1)).fund(keyChoice()));
+                () -> funding(new HarnessCredentialPool.Selection.AddressChanged(1)).fund(keyChoice(), "TEST-work"));
 
         assertEquals("key_address_changed", refused.getMessage());
         assertEquals("No openai key can be used now: the address of its provider changed, and a key is not sent to a new"
@@ -68,7 +68,7 @@ class RunFundingBudgetTest {
                 new HarnessCredentialPool.Selection.Resting(RESETS, 0),
                 new HarnessCredentialPool.Selection.AllRejected(1))) {
             IllegalStateException refused = assertThrows(IllegalStateException.class,
-                    () -> funding(other).fund(keyChoice()));
+                    () -> funding(other).fund(keyChoice(), "TEST-work"));
             assertEquals("harness_credential_unavailable", refused.getMessage(), other.toString());
         }
     }

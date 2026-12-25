@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunVerification;
+import dev.codespire.contract.work.VerifyWait;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkVerification;
@@ -17,6 +18,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -84,13 +86,22 @@ public class WorkVerifyDispatcher {
         if (command == null || command.commands().isEmpty()) return command;
         try (Connection c = dataSource.getConnection()) {
             slots.requireFree(c, turn);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now(),sent_limit_seconds=? WHERE attempt_id=?")) {
-                ps.setLong(1, command.timeoutSeconds());
-                ps.setObject(2, turn.attemptId());
-                ps.executeUpdate();
-            }
-            return command.withStore(stores.holding(c, command.runId(), command.runId()).orElse(null));
+            return command.endingAt(claimed(c, command)).withStore(stores.holding(c, command.runId(), command.runId()).orElse(null));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    /** @return when nobody waits for the check any more, as it is stored: {@link WorkVerifyDeadline} and the run worker both use it */
+    private static Instant claimed(Connection c, RunCommand.VerifyWork command) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now(),"
+                + "sent_limit_seconds=?,expires_at=now()+make_interval(secs => ?) WHERE attempt_id=? RETURNING expires_at")) {
+            ps.setLong(1, command.timeoutSeconds());
+            ps.setDouble(2, VerifyWait.of(command.timeoutSeconds()).toSeconds());
+            ps.setObject(3, command.attemptId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new IllegalStateException("The check " + command.attemptId() + " has no row");
+                return rs.getTimestamp(1).toInstant();
+            }
+        }
     }
 
     /** Locks the item and the row to the end of the transaction. @return the check if it still waits; a stale one is refused */

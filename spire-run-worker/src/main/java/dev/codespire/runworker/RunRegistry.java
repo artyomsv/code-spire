@@ -80,9 +80,16 @@ public class RunRegistry {
      * finished, a duplicate, or one for a run another replica owns. All three are harmless and none
      * is an error — a control channel that failed on a late cancel would stop delivering the ones
      * that still matter.
+     *
+     * @return the run as it was before, so a caller can tell the first cancel from one that was sent again
      */
     public Optional<LiveRun> cancel(String runId) {
-        return Optional.ofNullable(live.computeIfPresent(runId, (id, run) -> run.asCancelled()));
+        AtomicReference<LiveRun> before = new AtomicReference<>();
+        live.computeIfPresent(runId, (id, run) -> {
+            before.set(run);
+            return run.asCancelled();
+        });
+        return Optional.ofNullable(before.get());
     }
 
     /**

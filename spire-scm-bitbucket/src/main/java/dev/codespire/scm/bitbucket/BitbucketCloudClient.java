@@ -2,6 +2,7 @@ package dev.codespire.scm.bitbucket;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.http.HttpRateLimit;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -13,6 +14,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 
 /**
@@ -120,17 +122,8 @@ public class BitbucketCloudClient {
 
     private static BitbucketApiException failure(int status, String method, String path,
                                                  HttpResponse<String> response) {
-        Integer retryAfter = response.headers().firstValue("Retry-After")
-                .map(BitbucketCloudClient::parseSecondsOrNull).orElse(null);
+        Integer retryAfter = HttpRateLimit.retryAfterSeconds(response.headers(), Instant.now());
         return new BitbucketApiException(status, method, path, bodySnippet(response.body()), retryAfter);
-    }
-
-    private static Integer parseSecondsOrNull(String raw) {
-        try {
-            return Integer.parseInt(raw.trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     /**

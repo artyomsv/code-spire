@@ -55,6 +55,7 @@ final class VerdictLabelWorkerFixture {
         worker.inlinePostThrottleMs = 0;
         worker.rateLimitRetryCapSeconds = 0;
         worker.rateLimitBudgetSeconds = 180;
+        worker.uncertain = new UncertainPost(0, System::nanoTime); // looks without the waits
         worker.idempotency = idempotency;
         worker.results = new ResultsEmitter() {
             @Override

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.time.ZoneOffset;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
@@ -23,6 +24,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -353,6 +355,18 @@ class GitLabApiTest {
         assertEquals(429, e.status());
         assertTrue(e.isRateLimited());
         assertEquals(42, e.retryAfterSeconds());
+    }
+
+    /** The date wins over the reset of the window, which can be earlier. */
+    @Test
+    void aBranchHeadThatIsLimitedUntilADateCarriesIt() {
+        Instant now = Instant.now();
+        server.stubFor(get(urlEqualTo("/projects/sandbox%2Fdemo-repo/repository/branches/main")).willReturn(aResponse()
+                .withStatus(429).withHeader("Retry-After", RFC_1123_DATE_TIME.format(now.plusSeconds(1200).atOffset(ZoneOffset.UTC)))
+                .withHeader("RateLimit-Reset", String.valueOf(now.getEpochSecond() + 60)).withBody("{}")));
+        GitLabApiException e = assertThrows(GitLabApiException.class, () -> diffSource.fetchBranchHead(REPO, "main"));
+        assertTrue(e.isRateLimited());
+        assertTrue(e.retryAfterSeconds() > 1100 && e.retryAfterSeconds() <= 1200, "waits " + e.retryAfterSeconds());
     }
 
     @Test

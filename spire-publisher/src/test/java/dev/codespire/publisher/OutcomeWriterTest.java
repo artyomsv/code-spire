@@ -35,6 +35,21 @@ class OutcomeWriterTest {
         assertTrue(line.contains("https://bot:" + SecretScrub.REDACTED + "@host/x"), line);
     }
 
+    /** The line of an earlier push can be lost, so a failure says itself whether there was one, whichever writer wrote it. */
+    @Test
+    void aFailureSaysWhetherSomethingWasPushedBefore() {
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        OutcomeWriter writer = new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8));
+
+        writer.failed("PUSH_REJECTED", "TEST first");
+        writer.pushed("refs/heads/TEST", java.util.List.of());
+        writer.hiding(java.util.List.of()).failed("PUSH_REJECTED", "TEST second");
+
+        java.util.List<String> lines = captured.toString(StandardCharsets.UTF_8).lines().toList();
+        assertTrue(lines.getFirst().contains("\"pushedBefore\":false"), lines.getFirst());
+        assertTrue(lines.getLast().contains("\"pushedBefore\":true"), lines.getLast());
+    }
+
     @Test
     void theCredentialIsScrubbedInTheFormsATransportErrorRendersIt() {
         // JGit speaks HTTP Basic: a message can carry the token percent-encoded inside a URI, or

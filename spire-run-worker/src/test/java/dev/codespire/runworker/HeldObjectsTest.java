@@ -9,7 +9,10 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.BuildStoresCurrent;
 import dev.codespire.contract.store.HeldObjectName;
+import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.RuntimeType;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -17,11 +20,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /** The object of a build in the tables: named with the claim, and owed until it is deleted. */
 @QuarkusTest
 class HeldObjectsTest extends HeldObjectCase {
+
+    @Inject
+    RunRuntime arm;
 
     @Test
     void theClaimNamesTheObjectBeforeAnythingExists() {
@@ -54,6 +61,18 @@ class HeldObjectsTest extends HeldObjectCase {
                 assertFalse(new String(row.getBytes(1), StandardCharsets.ISO_8859_1).contains(key));
             }
         }
+    }
+
+    @Test
+    void aBuildInAStoreBelongsToTheArmThatHoldsIt() throws SQLException {
+        String build = ready(knownStore()).runId();
+        RuntimeType other = arm.type() == RuntimeType.DOCKER ? RuntimeType.KUBERNETES : RuntimeType.DOCKER;
+        assertFalse(objects.isOfAnotherArm(build, other), "no store has it");
+
+        execute("UPDATE runworker.work_run SET stored_at=now(),stored_bytes=1 WHERE run_id=?", build);
+
+        assertTrue(objects.isOfAnotherArm(build, other));
+        assertFalse(objects.isOfAnotherArm(build, arm.type()));
     }
 
     /** Every command of an orchestrator from before this change. */
@@ -112,9 +131,58 @@ class HeldObjectsTest extends HeldObjectCase {
         assertEquals(List.of(inStore), owed);
         assertFalse(owed.contains(onDisk));
         assertFalse(disks.drop(inStore, () -> false), "the arm did not remove it");
+        assertEquals(List.of(), ofThisTest(disks.owed()), "a try may read a whole object, so the next one waits a minute");
+        aMinutePasses(inStore);
         assertEquals(List.of(inStore), ofThisTest(disks.owed()));
         assertTrue(disks.drop(inStore, () -> true));
+        aMinutePasses(inStore);
         assertEquals(List.of(), ofThisTest(disks.owed()));
+    }
+
+    private void aMinutePasses(String build) throws SQLException {
+        execute("UPDATE runworker.work_run SET release_checked_at=now()-interval '61 seconds' WHERE run_id=?", build);
+    }
+
+    /** A pass may end before the last disk, so the order of the list decides which one waits again. */
+    @Test
+    void theDiskThatWaitedLongestIsTheFirstOfThePass() throws SQLException {
+        UUID store = knownStore();
+        for (int build = 0; build < 6; build++) {
+            stored(store);
+        }
+        for (int build = 0; build < 6; build++) {
+            execute("UPDATE runworker.work_run SET release_checked_at=timestamp '1970-01-01' - interval '" + build
+                    + " days' WHERE run_id=?", ids.get(build));
+        }
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("ANALYZE runworker.work_run")) {
+            ps.execute(); // Then the plan is the one of a table that has been in use.
+        }
+
+        assertEquals(ids.reversed(), ofThisTest(disks.owed()));
+    }
+
+    /** Its object is the only copy from here, so it lives exactly as long as the build. */
+    @Test
+    void theObjectOfABuildWithoutADiskIsDeletedAfterTheRelease() throws SQLException {
+        String build = stored(knownStore()).runId();
+        assertTrue(disks.drop(build, () -> true));
+        runs.terminal(new RunResult.RunFailed(build, "CANCELLED", "TEST", false, null, List.of()));
+        assertEquals(List.of(), owedDeletes());
+
+        runs.released(build);
+
+        assertEquals(List.of(build), owedDeletes());
+    }
+
+    /** The one copy of a build: neither the sweep's list nor the time of the call may be what protects it. */
+    @Test
+    void theDiskOfABuildThatNoStoreConfirmedIsNeverRemoved() {
+        String onDisk = ready(knownStore()).runId();
+        AtomicInteger removals = new AtomicInteger();
+
+        assertFalse(disks.drop(onDisk, () -> removals.incrementAndGet() > 0));
+
+        assertEquals(0, removals.get());
     }
 
     /** Both ways in which a build is marked released; every place in the worker uses one of them. */

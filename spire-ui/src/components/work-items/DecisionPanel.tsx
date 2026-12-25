@@ -1,13 +1,14 @@
-import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getWorkItem, type WorkItemDetail } from '../../api';
+import { useQuery } from '@tanstack/react-query';
+import type { WorkItemDetail } from '../../api';
+import LandThreads from './LandThreads';
 import VerifyResult, { AcceptUnverifiedNote, isAcceptableUnverified, isVerifyResultGate, noChecksOutcome, retryCannotChangeResult } from './VerifyResult';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import SidePanel from '../SidePanel';
 import { DecisionClosed, DecisionReplaced } from './DecisionReplaced';
 import { useDecisionAnswers } from './useDecisionAnswers';
+import { useDecisionReads } from './useDecisionReads';
 import SettingField from '../SettingField';
 import RefusalEvidence from './RefusalEvidence';
 import RefusalActions from './RefusalActions';
@@ -50,6 +51,7 @@ function LandPreview({ item }: { item: WorkItemDetail }) {
     <h4>What land will do</h4>
     <p>Merges {target} with {METHOD_WORDS[land.method] ?? land.method}, then deletes its branch.</p>
     <TicketRuleSentence rule={land.ticketRule} />
+    <LandThreads threads={land.threads} />
     {land.checks && <p>Checks when last read: {land.checks.done} of {land.checks.total} checks done
       {land.checks.failed.length > 0 && <> · not passed: {land.checks.failed.map(check => check.name).join(', ')}</>}</p>}
   </section>;
@@ -57,13 +59,11 @@ function LandPreview({ item }: { item: WorkItemDetail }) {
 
 interface Props {
   itemId: string;
-  /** The ticket title the list already read, so the panel does not read the tracker a second time. */
+  /** A ticket title the page already shows; without one the panel shows the title the server keeps on the item. */
   title: string | null;
   onClose: () => void;
   onDecided: (notice: string) => void;
 }
-
-interface Loaded { approval: approvalsApi.Approval | null; item: WorkItemDetail }
 
 /**
  * One open decision, beside the list it came from. It shows what the gate binds — the specification,
@@ -86,37 +86,11 @@ function headingFor(resultGate: boolean, phase: string | undefined): string {
   return phase ? `Approve the ${phase}` : 'Decision';
 }
 
-export default function DecisionPanel({ itemId, title, onClose, onDecided }: Props) {
+export default function DecisionPanel({ itemId, title: shown, onClose, onDecided }: Props) {
   const { me } = useMe();
   const admin = canAdminister(me);
-  // The open decisions and the item are read apart, and the item under the key the detail page keeps it under. On the
-  // list the change feed re-reads both while the panel is open; Approve follows the binding checks below, so a newer
-  // read can only take Approve away, never offer it for something the operator did not see.
-  // This item's open decision is asked for by its id: the whole list stops at 100, so a missing row would prove nothing.
-  const approval = useQuery({ queryKey: workKeys.openApproval(itemId), queryFn: () => approvalsApi.approvals(false, itemId),
-    select: open => open.find(row => row.workItemId === itemId) ?? null });
-  const itemRead = useQuery({ queryKey: workKeys.item(itemId), queryFn: () => getWorkItem(itemId) });
-  // The two are read at different moments, and the item may come from the cache: they can name different gates. The
-  // words, the evidence and the binding checks follow the item while the answer goes to the decision's gate, so an old
-  // verify item beside a new land gate would offer Retry build and approve the land (review of PR 357, H-1). Only a
-  // pair that names one gate is loaded; a pair that does not is read again, once, and offers no answer meanwhile.
-  const bothRead = approval.data !== undefined && itemRead.data !== undefined;
-  const itemGate = itemRead.data?.gate ?? null;
-  const sameGate = !approval.data || itemRead.data?.workflowStatus === 'waiting_approval'
-    && itemGate?.state === 'OPEN' && approval.data.gate.state === 'OPEN' && itemGate.id === approval.data.gate.id && itemGate.version === approval.data.gate.version;
-  // Loaded once both answered: "no open decision" answers null, and a failed re-read keeps the last answer.
-  const loaded: Loaded | null = bothRead && sameGate ? { approval: approval.data ?? null, item: itemRead.data! } : null;
-  const apart = bothRead && !sameGate
-    ? `${approval.data?.gate.id}:${approval.data?.gate.version}/${itemGate?.id}:${itemGate?.version}` : null;
-  const reading = approval.isFetching || itemRead.isFetching;
-  const client = useQueryClient(), rereadFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!apart || reading || rereadFor.current === apart) return;
-    rereadFor.current = apart;
-    void client.invalidateQueries({ queryKey: workKeys.openApproval(itemId), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.item(itemId), exact: true });
-  }, [apart, reading, client, itemId]);
-  const readFailure = approval.error ?? itemRead.error;
+  const { loaded, apart, reading, itemGate, readFailure, storedTitle } = useDecisionReads(itemId);
+  const title = shown ?? storedTitle;
 
   // The ticket texts are an admin read, loaded beside the decision rather than before it: the session
   // answers after the panel opens, and waiting for it must not blank a decision already on screen.
@@ -221,7 +195,9 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
         {admin && retryOffered && verification.reason === 'runtime_quota_full' && <p className="prov-note">Make room in the run namespace first, then press Retry build.</p>}</section>}
       {draftBound && written && <section className="decision-sec" aria-label="What you approve">
         <h4>What you approve</h4>
-        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} internet={agentInternetLabel(draft.value.agentInternet)} noChecks={draft.value.checksDeclared === false ? noChecksOutcome(loaded.item.effectiveModes) : undefined} />
+        {draft.value?.setupChanged && <p className="prov-error" role="alert">The build setup of this repository was saved after the factory began to write this {draftName}. Approving it starts no build: answer this decision, then readmit the item to have it written again.</p>}
+        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} {...(draft.value.setupChanged ? {} : { internet: agentInternetLabel(draft.value.agentInternet), agentImage: draft.value.toolchain,
+          noChecks: draft.value.checksDeclared === false ? noChecksOutcome(loaded.item.effectiveModes) : undefined })} />
           : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} />}
         {admin && <ReviseLine used={revisionsUsed} />}</section>}
       {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}

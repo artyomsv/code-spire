@@ -1,8 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Bot } from 'lucide-react';
-import { getRuns, runsForReviewKey } from '../api';
-import { isReviewRoundKind, runKindLabel, runStatusLabel, runStatusPill, shortRunId } from './Runs';
+import { useReviewRoundRun } from '../hooks/useReviewRoundRun';
+import { runKindLabel, runStatusLabel, runStatusPill, shortRunId } from './Runs';
 
 interface Props {
   reviewId: string;
@@ -13,14 +12,7 @@ interface Props {
  * away: the current round's run, a first review or a re-review. An API review has no such run, and shows nothing.
  */
 export default function HarnessRunLink({ reviewId }: Props) {
-  // A change notice naming the review re-reads this (`useReviewChanges`): a run's progress changes its review.
-  const read = useQuery({ queryKey: runsForReviewKey(reviewId), queryFn: () => getRuns({ reviewId, limit: 20 }) });
-  // The server lists a review's runs newest first, so the first review-round run is the current round's. A fix run of
-  // the same review is not the review's own run. An answer that is not a list shows nothing: this link must never take
-  // the review page down with it.
-  const items = read.data?.items;
-  const runs = Array.isArray(items) ? items : [];
-  const run = runs.find(candidate => isReviewRoundKind(candidate.kind));
+  const run = useReviewRoundRun(reviewId);
   if (!run) return null;
   return <p className="posted-as">
     <Bot size={12} aria-hidden="true" /> <span>{runKindLabel(run.kind)}</span>{' '}

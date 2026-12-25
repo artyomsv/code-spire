@@ -35,6 +35,10 @@ class WorkRunWorkerTest {
     List<WorkRunStore.Held> awaiting=List.of();
     /** A teardown that removed the containers and then stopped: the daemon lists no unit, but holds its volumes. */
     boolean volumesSurvive;
+    /** Runs while the result of a build is stored. */
+    Runnable whenStored=()->{};
+    /** Whether the row of a build that a pass listed as unfinished is ready by now. */
+    boolean readySinceListed;
     /** The command the fake launcher was given. */
     RunCommand.ExecuteWorkRun launched;
     List<String> publisherLines=List.of("{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST-held\"}");
@@ -44,15 +48,16 @@ class WorkRunWorkerTest {
         @Override public boolean revoked(RunCommand.ExecuteWorkRun execution){return revoked;}
         @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution){events.add("claim");if(claimFails)throw new IllegalStateException("TEST store unavailable");return claim?HeldClaim.claimed(List.of()):HeldClaim.REDELIVERED;}
         @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,null,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
-        @Override public void buildResult(RunResult result){events.add("build-result");pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
+        @Override public void buildResult(RunResult result){events.add("build-result");whenStored.run();pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
         @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
+        @Override boolean isUnsent(String id){return pending.stream().anyMatch(result->result.runId().equals(id));}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
         @Override public void released(String id){events.add("released");}
         @Override public List<Held> unfinished(){return List.of(find(command.runId()).orElseThrow());}
         @Override public List<Held> awaitingRelease(){return awaiting;}
         @Override public boolean claimPublicationRecovery(String id,Instant stale){return permitAllowed;}
-        @Override public void abandonBuild(RunResult.RunFailed result){terminal(result);}
+        @Override public boolean abandonBuild(RunResult.RunFailed result,Instant staleBefore,Runnable stop){if(readySinceListed)return false;stop.run();terminal(result);return true;}
         // Answered here: a launch that creates a unit records it, and the parent would open a database.
         @Override public void recordUnit(String id,String unitId){events.add("record-unit");}
         // Answered for the same reason: a launch saves its topology just before creating.
@@ -75,7 +80,7 @@ class WorkRunWorkerTest {
         // No check runs in these cases; HeldBuildUsersTest and HeldBuildClaimsTest prove the rule on a real database.
         worker.users=new HeldBuildUsers(){@Override boolean endChecks(String id,Duration limit){return true;}};
         worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed)state="publishing";return permitAllowed;}};
-        worker.declined=declined;worker.stored=builds;worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
+        worker.hand=new WorkInHand();worker.declined=declined;worker.stored=builds;worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.claims=new RunClaimStore(){@Override public boolean taken(String id,String slot){return cancelled;}};
         worker.launcher=new RunLauncher(){@Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution,RunObserver observer,Consumer<RunUnitSpec> saved){
             launches++;launched=execution;
@@ -83,9 +88,9 @@ class WorkRunWorkerTest {
             if(attemptsCreation){try{saved.accept(null);}catch(RuntimeException saveFailed){return new RunResult.RunFailed(execution.runId(),"RUNTIME_UNAVAILABLE","TEST save failed",true,null, List.of());}}
             if(createsUnit)observer.unitCreated("TEST-unit",RunNotes.IGNORING);
             if(lateCancel)cancelled=true;return buildResult;}};
-        worker.successors=new HeldUnitSuccessors(){@Override public RunUnitSpec publication(RunUnitSpec original,RunCommand.ExecuteWorkRun execution,RunCommand.PublishWorkRun request){return null; /* TEST runtime does not consume topology. */}};
+        worker.successors=new HeldUnitSuccessors(){@Override public RunUnitSpec publication(RunUnitSpec original,RunCommand.ExecuteWorkRun execution,RunCommand.PublishWorkRun request){return HeldBuildFixture.unit(request.runId()); /* The TEST runtime reads nothing of it. */}};
         worker.failures=new FakeRunFailures(); // The focused publication tests below decrypt credentials.
-        worker.results=new RunResultReporter(){@Override public boolean report(RunResult result){reported.add(result);return reportAccepted;}};
+        worker.results=new RunResultReporter(){@Override public boolean report(RunResult result){reported.add(result);return reportAccepted;}@Override public void post(RunResult result){report(result);}};
     }
     // LiveSecrets is static and every case uses one run id: a leftover entry would let a case pass for another.
     @BeforeEach void noHeldSecrets(){LiveSecrets.forget(command.runId());}
@@ -134,7 +139,7 @@ class WorkRunWorkerTest {
         worker.execute(Message.of((RunCommand)retry,()->CompletableFuture.completedFuture(null)),retry).toCompletableFuture().join();
         assertNull(launched.execution().startFromRunId(),"a vanished checkpoint must not refuse the whole build");
         // Review of PR #184 (I4): its prompt said it continues from the last commit; it must say otherwise now.
-        assertTrue(launched.execution().prompt().endsWith(WorkRunWorker.BASE_FALLBACK_NOTE));
+        assertTrue(launched.execution().prompt().endsWith(CheckpointStart.BASE_FALLBACK_NOTE));
         assertTrue(launched.execution().prompt().startsWith(retry.execution().prompt()));
     }
     /** A plan step's start is required (M4 slice 3, A2): a vanished checkpoint fails the step, never rebases it on the base. */
@@ -249,6 +254,7 @@ class WorkRunWorkerTest {
     @Test void durableHoldRecoversReadyRunWithoutM1Cancel(){revoked=true;assertFalse(cancelled);worker.recover();assertEquals("CANCELLED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertEquals(0,publications);assertEquals(1,runtime.cancelled.size());}
     @Test void aFailedLeaseBuysNoHarnessCall(){leaseAvailable=false;execute();assertEquals(0,launches);assertEquals("WORKER_FAILED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());}
     @Test void cancellationAfterTheBuildRetainsItsMeasuredUsage(){lateCancel=true;execute();var failure=assertInstanceOf(RunResult.RunFailed.class,terminal);assertEquals("CANCELLED",failure.cause());assertEquals(ready.tokenUsage(),failure.tokenUsage());}
+    @Test void aBuildWhoseResultTheBrokerRefusedStaysInHand(){reportAccepted=false;execute();assertFalse(worker.hand.isEmpty());reportAccepted=true;worker.flushResults();assertTrue(worker.hand.isEmpty());}
     @Test void aBrokerRefusalKeepsTheResultPending(){reportAccepted=false;execute();assertEquals(List.of(ready),pending);assertFalse(events.contains("ack-result"));}
     @Test void anotherDaemonCannotClaimPublication(){present=false;assertDoesNotThrow(()->worker.publish(permit));assertEquals(0,publicationClaims);assertEquals(0,publications);}
     @Test void anUnheldUnitCannotClaimPublication(){held=false;worker.publish(permit);assertEquals(0,publicationClaims);assertEquals(0,publications);}
@@ -260,6 +266,11 @@ class WorkRunWorkerTest {
     @Test void aRefusedPublisherRetainsItsBlockedPaths(){publisherLines=List.of("{\"event\":\"gate_refused\",\"blocked\":[{\"path\":\"TEST-file\",\"kind\":\"MODIFY\"}]}");worker.publish(permit);var finished=assertInstanceOf(RunResult.RunFinished.class,terminal);assertTrue(finished.refused());assertEquals(List.of(new RunResult.BlockedChange("TEST-file","MODIFY")),finished.blocked());assertEquals(0,deletions);}
     @Test void aCancelledReadyRunIsRecoveredWithoutPublishing(){cancelled=true;worker.recover();assertEquals("CANCELLED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertEquals(ready.tokenUsage(),((RunResult.RunFailed)terminal).tokenUsage());assertEquals(0,publications);assertEquals(0,deletions);assertEquals(1,runtime.cancelled.size());}
     @Test void anAbandonedBuildIsNeverRebuilt(){state="building";worker.recover();assertEquals("SALVAGE_FAILED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertNull(((RunResult.RunFailed)terminal).tokenUsage());assertEquals(0,launches);assertEquals(0,publications);assertEquals(0,deletions);assertEquals(1,runtime.cancelled.size());}
+    /** Its builder finished between the list and the change, so a check may use the unit by now. */
+    @Test void aBuildThatBecameReadyAfterTheListIsNotStopped(){state="building";readySinceListed=true;worker.recover();assertNull(terminal);assertTrue(runtime.cancelled.isEmpty());}
+    /** The build is reported as over, so its agent must not go on. The next pass tries again. */
+    @Test void aBuildThatDoesNotStopIsNotAbandoned(){state="building";runtime.stillRuns=true;worker.recover();assertNull(terminal);assertEquals(1,runtime.cancelled.size());runtime.stillRuns=false;worker.recover();assertInstanceOf(RunResult.RunFailed.class,terminal);}
+    @Test void aBuildThatNobodyCanLookAtIsNotAbandoned(){state="building";runtime.lookFails=new IllegalStateException("TEST daemon away");worker.recover();assertNull(terminal);}
     @Test void anExecutingRunIsNotRecoveredAsAnOrphan(){state="building";worker.registry.register(command.runId(),"TEST-harness",new RunHandle(command.runId(),"TEST-unit"),RunNotes.IGNORING);worker.recover();assertNull(terminal);assertTrue(runtime.cancelled.isEmpty());}
     @Test void publisherFailuresRedactTheRotatedCredentialBeforeReporting(){
         publicationFailureCredentials(false);worker.publish(permit);

@@ -22,7 +22,7 @@ final class ContainerKill {
 
     /** The roles a cancel stops after the agent and the publisher. */
     private static final Set<String> BESIDE_THE_BUILD = Set.of(DockerRunRuntime.DELIVERY, DockerRunRuntime.VERIFY,
-            DockerRunNetworks.PROXY, ModelProxyContainer.ROLE, DockerRunNetworks.WEB);
+            DockerRunNetworks.PROXY, ModelProxyContainer.ROLE, DockerRunNetworks.WEB, DockerKeptWork.UPLOAD);
 
     /** The daemon's words for a container whose process exists. */
     private static final Set<String> LIVE_STATES = Set.of("running", "paused", "restarting");

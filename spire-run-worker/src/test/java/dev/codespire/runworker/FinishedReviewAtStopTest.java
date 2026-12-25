@@ -53,7 +53,8 @@ class FinishedReviewAtStopTest {
         bean.results = new WatchdogFixture.Reporter(reportedByTheStop);
         bean.leases = leases;
         bean.claims = claims;
-        bean.budget = Duration.ZERO;
+        bean.deadline = new StopDeadline();
+        bean.deadline.budget = Duration.ZERO;
         return bean;
     }
 
@@ -80,6 +81,8 @@ class FinishedReviewAtStopTest {
 
     private void reviewWith(Runnable beforeTheTeardown) {
         ReviewRunDispatcher lane = new ReviewRunDispatcher();
+        lane.hand = new WorkInHand();
+        lane.owed = DispatcherFixture.owedTo(lane.hand, results);
         lane.claims = claims;
         lane.runtime = runtime;
         lane.launcher = new EndedAgent(beforeTheTeardown);
@@ -150,7 +153,7 @@ class FinishedReviewAtStopTest {
     void theStopWaitsUntilTheResultIsOut() throws InterruptedException {
         registry.begin(REVIEW.runId());
         registry.answer(REVIEW.runId());
-        shutdown.budget = LONG;
+        shutdown.deadline.budget = LONG;
         Thread stop = Thread.ofPlatform().start(() -> shutdown.stop(null));
 
         assertFalse(stop.join(Duration.ofMillis(300)), "the process would end under a finished review");
@@ -162,7 +165,7 @@ class FinishedReviewAtStopTest {
     @Test
     void theStopDoesNotWaitForAReviewItAnsweredFor() throws InterruptedException {
         registry.begin(REVIEW.runId());
-        shutdown.budget = LONG;
+        shutdown.deadline.budget = LONG;
         Thread stop = Thread.ofPlatform().start(() -> shutdown.stop(null));
 
         assertTrue(stop.join(LONG.dividedBy(2)));

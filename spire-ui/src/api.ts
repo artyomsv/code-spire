@@ -3,92 +3,19 @@ import type { ReviewChecksState, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
-import type { Preparation, WorkBuild, WorkExecution } from './components/work-items/workPreparationApi';
+import type { WorkItemDetail } from './components/work-items/workItemDetailTypes';
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
 import type { RunPublication } from './runPublication';
+import type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
+export type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
 export type { WorkItemSummary } from './components/work-items/workItemTypes';
 
-export interface WorkItemDetail extends WorkItemSummary {
-  control?: { operator: string | null; note: string | null; observedHead: string | null } | null;
-  preparation?: Preparation | null;
-  /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
-  generated?: boolean;
-  builds?: WorkBuild[];
-  /** Null when the item does not wait for a build slot; absent from an older server. */
-  queue?: import('./components/work-items/factoryQueueApi').QueuePlace | null;
-  progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
-  effectiveLimits?: import('./components/work-items/workPolicyApi').Limits;
-  admittedLimits?: import('./components/work-items/workPolicyApi').Limits;
-  gate?: import('./components/work-items/approvalsApi').Gate | null;
-  refusalDecision?: import('./components/work-items/refusalApi').RefusalDecision | null;
-  effectiveModes: Record<string, string>;
-  admittedModes: Record<string, string>;
-  policyReason: string;
-  ceiling: WorkItemSummary['profile'];
-  appliedLabels: { label: string; actorId: string; origin: string; eventId: string; profileId: string; profileVersion: number }[];
-  /** The source's allowed people, so a label's stored id can be shown as the handle the tracker knows. */
-  people?: { providerUserId: string; handle: string | null; displayName: string | null }[];
-  /**
-   * Why the factory has not composed this item's task yet, when it has tried. Separate from the
-   * workflow reason: an automatic failure written into that would stop the sweep retrying for ever.
-   */
-  preparationHealth?: { reason: string; attempts: number; lastAt: string; retryAfter: string } | null;
-  /** The latest land attempt of this generation (M4 land); absent until land is approved. */
-  land?: LandView | null;
-  ignoredLabels: { label: string; reason: string; actorId: string | null; origin: string }[];
-  /**
-   * Each entry of the history. A resolved gate carries what it approved (`gateArtifact`, the head for land) and the
-   * channel its resolver answered on; a land command (Stop land, Retry land) carries its operator and note.
-   */
-  events: WorkItemMilestone[];
-  /** The operators this item names, as they last signed in: never an email (live land acceptance, issue #62). */
-  operators?: WorkOperator[];
-}
-
-export interface WorkItemMilestone {
-  sequence: number; type: string; reason: string; occurredAt: string; phase?: string; workflowStatus?: string;
-  attemptId?: string | null; gateId?: string | null; gateState?: string | null; resolver?: string | null; generation?: number;
-  gateArtifact?: string | null; gateChannel?: string | null; operator?: string | null; note?: string | null;
-}
-
-/** A signed-in operator: the stable OIDC subject and the names they last signed in with. */
-export interface WorkOperator { subject: string; username: string; displayName: string }
-
-/** One failed or not-code check, as GitHub reported it. */
-export interface LandFailedCheck { name: string; conclusion: string; title: string; summary: string; annotations: string[] }
-
-/** The head's checks reduced to one verdict; `done` of `total` have finished. */
-export interface LandChecks { state: 'PASSED' | 'PENDING' | 'FAILED' | 'NOT_CODE'; done: number; total: number; failed: LandFailedCheck[] }
-
-/**
- * Where the land of an approved pull request stands. `message` is GitHub's own words when it refused;
- * `branchDeleted` is false once deleting the branch gave up (note `branch_delete_failed`), null before.
- */
-export interface LandView {
-  state: string;
-  reason: string | null;
-  message: string | null;
-  checks: LandChecks | null;
-  method: string;
-  ticketRule: string;
-  branchDeleted: boolean | null;
-  note: string | null;
-  /** Counted fix attempts of this generation (a branch behind its base is not counted). */
-  attempt: number;
-  /** The smaller of the repository's fix attempts and the runs this item has left. */
-  attemptsAllowed: number;
-  /** A land fix is building, verifying, delivering or being reviewed; readmit would open a second pull request. */
-  fixInProgress: boolean;
-  /** Land handed the item to the operator: Retry land and Stop land are the ways on. The server decides, from its own reasons. */
-  handedOver: boolean;
-  /** Stop land may end the item now: handed over, waiting at land with nothing to move it, or a land that has sent no merge yet. */
-  stoppable: boolean;
-}
+export type { LandBlock, LandBlockRule, LandBlocks, LandChecks, LandFailedCheck, LandThread, LandView, WorkItemDetail, WorkItemMilestone, WorkOperator } from './components/work-items/workItemDetailTypes';
 
 /** What a recheck reached. `detail` names the rule when a moved or invalid ticket stopped it. */
 export interface WorkItemOutcome { reason: string; detail?: string }
@@ -127,7 +54,7 @@ export async function stopLand(item: WorkItemSummary, note: string): Promise<Wor
   return landCommand(item, 'stop-land', note);
 }
 
-/** Fetched for the current detail request; these fields are never workflow projection columns. */
+/** Fetched from the forge for the current detail request. Of these the server keeps only the title (ADR-043). */
 export interface WorkItemTracker {
   /**
    * The digest a specification composed from THIS ticket text would carry, so a screen can say the
@@ -379,6 +306,7 @@ export interface ReviewDetail
   errorDetail: string | null; // technical error behind a terminal failure (e.g. the LLM provider's message)
   events: ReviewEvent[];
   restart?: ReviewRestart | null; // only for a failed review; absent from an orchestrator before V139
+  runRound?: number | null; // the round this review is on (V121); null on an older row, absent from an older server
   deferred?: DeferredFinding[]; // new findings the rounds did not post (V147); absent from an older orchestrator
 }
 
@@ -1331,17 +1259,6 @@ export type RunStatus =
 export type RunKind = 'BUILD' | 'FIX' | 'SPEC' | 'PLAN' | 'REVIEW' | 'RECONCILE' | 'FOLLOWUP';
 
 /**
- * What a run cost, or the honest statement that nobody knows.
- *
- * `millicents` is null when unknown — not charged yet, not priceable, or no usage reported. The
- * server refuses to collapse that into zero (ADR-023) and `formatCost` renders it as an em dash,
- * so the distinction survives all the way to the screen.
- */
-export interface RunCost {
-  millicents: number | null;
-}
-
-/**
  * One row of the runs list. `reviewId` is set for a fix and for a review run (`REVIEW`, `RECONCILE`, `FOLLOWUP`);
  * `findingRef` only for a fix. Both are null for anything else.
  *
@@ -1404,13 +1321,6 @@ export const runKeys = {
   list: (params: RunPageParams) => ['runs', 'list', params] as const,
 };
 
-export interface RunSpend {
-  priced: number;
-  unpricedLines: number;
-  tokensByType: Record<string, number>;
-  listCost?: RunCost | null;
-}
-
 /** Rich detail read model; the list's common fields retain the same names and meaning. */
 export interface RunView extends RunListEntry {
   // Which pool member paid for this run. Null on a run dispatched before a credential was recorded.
@@ -1430,6 +1340,10 @@ export interface RunView extends RunListEntry {
   taskSummary: string | null;
   blocked: { path: string; kind: string }[];
   failureDetail: string | null;
+  /** Absent from an older server, null for a run with no failure cause. */
+  failure?: RunFailure | null;
+  /** The round of the review a review run answers; null for any other run, absent from an older server. */
+  reviewRound?: number | null;
   spend: RunSpend;
 }
 
@@ -1438,15 +1352,6 @@ export async function getRun(runId: string): Promise<RunView | null> {
   if (res.status === 404) return null;
   if (!res.ok) return throwResponse(res, 'Failed to load run');
   return res.json();
-}
-
-export interface RunEvent {
-  runId: string;
-  sequence: number;
-  at: string;
-  kind: string;
-  text: string;
-  error: boolean;
 }
 
 export async function getRunTranscript(runId: string): Promise<RunEvent[]> {

@@ -4,11 +4,12 @@ import SettingField from './SettingField';
 
 const MIN_KIB = 16;
 const MAX_KIB = 4096;
+const DEFAULT_KIB = 4096;
 
 /** The server's refusal, word for word, so the form and the server say the same thing. */
-export const CHECK_LOG_LIMIT_REFUSED = 'CI log limit must be a whole number of KiB from 16 to 4096, or empty for 256.';
+export const CHECK_LOG_LIMIT_REFUSED = `CI log limit must be a whole number of KiB from ${MIN_KIB} to ${MAX_KIB}, or empty for ${DEFAULT_KIB}.`;
 
-/** Blank when unset, so the default round-trips as blank rather than as 256. */
+/** Blank when unset, so the default round-trips as blank rather than as a number. */
 export function checkLogLimitText(stored: CheckLogLimit): string {
   return stored.limitKib == null ? '' : String(stored.limitKib);
 }
@@ -28,7 +29,8 @@ export function checkLogLimitPayload(text: string): CheckLogLimit {
 
 const HINT =
   'When CI fails on a factory pull request, the factory reads this much from the end of each failed job’s log to find ' +
-  'the error, from 16 to 4096 KiB. A work item shows a warning when a log is longer. A larger limit takes more time.';
+  `the error. Enter ${MIN_KIB} to ${MAX_KIB} KiB or leave blank for ${DEFAULT_KIB} KiB. ` +
+  'A work item shows a warning when a log is longer. A larger limit takes more time.';
 
 interface Props {
   value: string;
@@ -48,14 +50,14 @@ export default function CheckLogLimitField({ value, disabled, invalidStored, onC
           id={inputId}
           type="text"
           inputMode="numeric"
-          placeholder="256"
+          placeholder={String(DEFAULT_KIB)}
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
         />
       </SettingField>
-      <p className="prov-sub">Read from the end of each failed job’s log. Empty means 256.</p>
-      {invalidStored && <p className="prov-error">The stored value is invalid; save to clear it or enter a new number</p>}
+      <p className="prov-sub">Read from the end of each failed job’s log. Empty means {DEFAULT_KIB} KiB.</p>
+      {invalidStored && <p className="prov-error">The stored value is invalid. Repairs use {DEFAULT_KIB} KiB. Save to clear it or enter a new number.</p>}
     </div>
   );
 }

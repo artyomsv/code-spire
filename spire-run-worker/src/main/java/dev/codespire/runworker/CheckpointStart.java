@@ -15,7 +15,8 @@ import org.jboss.logging.Logger;
  * does: a refused build fails the item, and starting from the base keeps the retry the operator asked for.
  *
  * <p>A build store counts only on an arm that frees disks ({@link PublicationRuntime#dropsKeptWork}). Every other arm
- * mounts the disk of the earlier build, so an object in a store does not help it.
+ * mounts the disk of the earlier build, so an object in a store does not help it. Nor does an object of a build that another
+ * arm holds: only its own workers read it, so here it is a checkpoint that cannot be read, as its disk would be.
  */
 final class CheckpointStart {
     private static final Logger LOG = Logger.getLogger(CheckpointStart.class);
@@ -39,7 +40,7 @@ final class CheckpointStart {
      */
     boolean isUnanswered(RunCommand.ExecuteWorkRun command) {
         String previous = command.execution().startFromRunId();
-        return previous != null && readsStores() && !isOnDisk(command)
+        return previous != null && readsStores() && !isOnDisk(command) && !isOfAnotherArm(previous)
                 && stored.askAgain(previous) == StoreAnswer.NO_ANSWER;
     }
 
@@ -65,7 +66,7 @@ final class CheckpointStart {
         if (isOnDisk(command)) {
             return true;
         }
-        if (!readsStores()) {
+        if (!readsStores() || isOfAnotherArm(command.execution().startFromRunId())) {
             return false;
         }
         return switch (stored.ask(command.execution().startFromRunId())) {
@@ -73,6 +74,10 @@ final class CheckpointStart {
             case THERE, NO_ANSWER -> true;
             case MISSING, ON_DISK -> false;
         };
+    }
+
+    private boolean isOfAnotherArm(String previous) {
+        return stored.isOfAnotherArm(previous, runtime.type());
     }
 
     private boolean readsStores() {

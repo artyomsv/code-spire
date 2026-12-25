@@ -16,9 +16,7 @@ public final class LikePattern {
     }
 
     public static String contains(String text) {
-        if (text.length() > MAX_LENGTH) {
-            throw new BadRequestException(Response.status(Response.Status.BAD_REQUEST).entity(REFUSAL).build());
-        }
+        requireShort(text);
         StringBuilder pattern = new StringBuilder(text.length() + 2).append('%');
         for (char c : text.toCharArray()) {
             if (c == '\\' || c == '%' || c == '_') {
@@ -27,5 +25,12 @@ public final class LikePattern {
             pattern.append(c);
         }
         return pattern.append('%').toString();
+    }
+
+    /** The one limit of every search text; the refusal does not repeat the text. */
+    static void requireShort(String text) {
+        if (text.length() > MAX_LENGTH) {
+            throw new BadRequestException(Response.status(Response.Status.BAD_REQUEST).entity(REFUSAL).build());
+        }
     }
 }

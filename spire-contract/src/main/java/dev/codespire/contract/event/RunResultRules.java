@@ -40,6 +40,28 @@ final class RunResultRules {
         return Map.copyOf(tokenUsage);
     }
 
+    /** A result written before the list existed reads as empty. */
+    static List<RunResult.EgressAttempt> egress(List<RunResult.EgressAttempt> egress) {
+        return egress == null ? List.of() : List.copyOf(egress);
+    }
+
+    static void requireOneEnd(String pushedRef, List<RunResult.BlockedChange> blocked) {
+        if (pushedRef != null && !blocked.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "a run cannot have both pushed and been refused: " + pushedRef + " / " + blocked);
+        }
+    }
+
+    /**
+     * "Read the logs" is not a failure cause (FR-F9). A failure with no named cause reaches an operator as a row that says
+     * only that something went wrong.
+     */
+    static void requireCause(String cause) {
+        if (cause == null || cause.isBlank()) {
+            throw new IllegalArgumentException("a failed run must name its cause");
+        }
+    }
+
     static void requireTime(long activeWallSeconds) {
         if (activeWallSeconds < 0) {
             throw new IllegalArgumentException("Active wall time cannot be negative");

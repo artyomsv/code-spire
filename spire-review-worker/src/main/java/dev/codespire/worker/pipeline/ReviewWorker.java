@@ -94,10 +94,11 @@ public class ReviewWorker {
      *  Budgeted against the ack threshold, NOT max.poll.interval.ms: SmallRye pauses fetching
      *  rather than polling, so a long hold cannot trip the poll interval or cause a rebalance —
      *  what it can do is age the record past throttled.unprocessed-record-max-age.ms and fail the
-     *  channel. LlmTimeoutBudget.NON_LLM_OVERHEAD_MS covers this sleep and refuses a pairing that
-     *  does not leave room for it. */
+     *  channel. LlmTimeoutBudget.NON_LLM_OVERHEAD_MS covers this sleep and refuses a pairing without room for it. */
     @ConfigProperty(name = "spire.scm.rate-limit-budget-seconds", defaultValue = "180")
     long rateLimitBudgetSeconds;
+    /** Settles a review whose post the forge did not confirm; tests replace it to skip the waits. */
+    UncertainPost uncertain = new UncertainPost();
 
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";
@@ -306,7 +307,7 @@ public class ReviewWorker {
                             return ref;
                         });
                 Optional<NativeReviewPost.Outcome> nativeOutcome = new NativeReviewPost(
-                        new NativeReviewPost.Ports(idempotency, commentSink, rendering), command, diff).run();
+                        new NativeReviewPost.Ports(idempotency, commentSink, rendering, uncertain), command, diff).run();
                 if (nativeOutcome.isPresent()) {
                     NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
                     List<CommentsPosted.PostedInline> posted = new ArrayList<>(outcome.inline());
@@ -585,8 +586,7 @@ public class ReviewWorker {
             }
             case CommentIdempotencyStore.Claim.Post ignored -> {
                 try {
-                    String body = renderSummary(review, unanchored, failed, command.commit(),
-                            command.suppressedCount())
+                    String body = renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
                             + DeclinedSection.after(command);
                     CommentRef summary = updateOrPost(commentSink, command, body);
                     // The THREAD, matching what inline slots record: it is what core needs as the

@@ -58,27 +58,29 @@ public class WorkDeliveryPermits {
     /** Claims the delivery. The caller holds the item and the row. @return what is sent to the run worker */
     RunCommand.PublishWorkRun claim(Connection c, Wanted wanted) throws SQLException, IOException {
         WorkDelivery.Effect effect = wanted.effect();
-        RunCommand.PublishWorkRun permitted = permitted(wanted);
-        // The wait for a build store stays named until the push: the run worker may have no answer either.
+        RunCommand.PublishWorkRun permitted = permitted(c, wanted);
+        // Why the last permit came back stays named until the push: this one may come back too.
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,"
-                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason=? THEN reason END WHERE attempt_id=?")) {
+                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason IN (?,?) THEN reason END WHERE attempt_id=?")) {
             // Without the build store: its keys must be gone when an admin deletes it, and this row stays.
             ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(permitted), AAD + effect.attempt()));
             ps.setTimestamp(2, Timestamp.from(permitted.permit().expiresAt()));
             ps.setString(3, WorkDeliveryStores.REASON);
-            ps.setObject(4, effect.attempt());
+            ps.setString(4, WorkDeliveryStores.NOT_READY);
+            ps.setObject(5, effect.attempt());
             ps.executeUpdate();
         }
         return permitted.withStore(stores.holding(c, effect.run(), effect.run()).orElse(null));
     }
 
-    private RunCommand.PublishWorkRun permitted(Wanted wanted) {
+    private RunCommand.PublishWorkRun permitted(Connection c, Wanted wanted) throws SQLException {
         WorkDelivery.Effect effect = wanted.effect();
         WorkExecution execution = wanted.item().progress().execution();
         // PostgreSQL stores microseconds. Use the same exact boundary in storage and on the wire.
         Instant issued = clock.now().truncatedTo(ChronoUnit.MICROS);
+        Instant expires = isInAStore(c, effect.run()) ? lifetime.expiryOfStored(issued) : lifetime.expiryOf(issued);
         WorkPublicationPermit permit = new WorkPublicationPermit(execution.build(), effect.attempt(), execution.head(),
-                issued, lifetime.expiryOf(issued),
+                issued, expires,
                 wanted.item().policy().limits().protectedPaths().stream().sorted().toList());
         // The push may land only while the item branch is still at the approved head, and excuses only the base tip the
         // land effect read.
@@ -88,6 +90,16 @@ public class WorkDeliveryPermits {
         ScmProvider account = wanted.account();
         return new RunCommand.PublishWorkRun(effect.run(), permit,
                 credentials.packScm(effect.run(), account.botUsername(), account.secret()));
+    }
+
+    private static boolean isInAStore(Connection c, String runId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM factory_run WHERE run_id = ? AND held_store_id IS NOT NULL")) {
+            ps.setString(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     /** Whether the delivery still waits for the permit that this message names. The row is held if it does. */

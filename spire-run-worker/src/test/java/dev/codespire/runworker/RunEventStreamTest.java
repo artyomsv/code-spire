@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunEventRecord;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.UsageReport;
 import dev.codespire.secrets.SecretScrub;
@@ -41,6 +42,14 @@ class RunEventStreamTest {
         return new RunEventStream(RUN_ID,
                 SecretScrub.of(List.of(new SecretScrub.Credential("TEST-bot", MODEL_KEY))),
                 published::add);
+    }
+
+    /** The report's text is not cut and names an account, and a viewer reads the transcript: the run's failure has it. */
+    @Test
+    void whatTheHarnessReportedOfItsFailureIsNotInTheTranscript() {
+        stream().accept(new RunEvent.Reported(Instant.EPOCH, new ReportedFailure("TEST_code", "TEST message", "")));
+
+        assertEquals(List.of(), published);
     }
 
     @Test

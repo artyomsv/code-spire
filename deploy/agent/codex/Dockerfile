@@ -6,16 +6,29 @@
 #
 #   docker build -f deploy/agent/codex/Dockerfile -t spire-agent-codex:latest deploy/agent
 #
+# Two images come from this file. The last stage is the agent itself, so the command above still builds it. The
+# stage java25 is the same agent with a JDK, published as spire-agent-codex-java25 and built by build-codex-java25.sh:
+#
+#   docker build -f deploy/agent/codex/Dockerfile --target java25 -t spire-agent-codex-java25:latest deploy/agent
+#
+# One file, and not a second one FROM the published image: release.yml builds each image on its own runner, where
+# the other image of the same version does not exist yet. Another toolchain is another stage and another matrix entry.
+#
 # This image holds NO credential. The model key is injected per run (OPENAI_API_KEY) and the git
 # token never enters this container at all — `docker image history` and `docker inspect` on a run's
 # agent container must show neither, and the runbook checks both.
 # Debian 13 (trixie), not 12 (bookworm): on 2026-11-24 Trivy reported about 120 HIGH and CRITICAL
 # findings in this image on bookworm packages with no fix released for bookworm.
-FROM node:22-trixie-slim
+FROM node:22-trixie-slim AS agent
 
 # ca-certificates is NOT optional: without it every TLS call fails "invalid peer certificate:
 # UnknownIssuer", and Codex retries silently rather than saying why.
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+#
+# The upgrade takes the fixes Debian has released since the base image was tagged. Its layer must not be cached for
+# ever, so the RUN echoes a value that differs per build (ApkUpgradeIsNotCachedTest); a build by hand sends none.
+ARG APK_UPGRADE_BUST=local
+RUN echo "package refresh: ${APK_UPGRADE_BUST}" \
+    && apt-get update -qq && apt-get upgrade -y -qq && apt-get install -y -qq --no-install-recommends \
         ca-certificates git openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
@@ -93,3 +106,29 @@ ENV HOME=/home/agent \
 WORKDIR /workspace
 
 ENTRYPOINT ["/usr/local/bin/spire-agent-entrypoint"]
+
+# The agent with a JDK: a plan step can compile and test what it wrote, and the check commands of the build run in the
+# same image. Gradle and Maven are NOT here: a repository brings its own version through its wrapper, and a second one
+# in the image would hide a broken wrapper. What a wrapper needs beside a JDK is here: a downloader and unzip.
+FROM agent AS java25
+
+USER 0:0
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=eclipse-temurin:25-jdk /opt/java/openjdk /opt/java/openjdk
+# Links and not a longer PATH: a harness starts login shells, and Debian's /etc/profile replaces PATH there.
+RUN ln -s /opt/java/openjdk/bin/* /usr/local/bin/ \
+    && java -version && javac -version
+COPY codex/NOTICE-java25 /usr/share/licenses/code-spire/
+
+LABEL org.opencontainers.image.title="spire-agent-codex-java25" \
+      org.opencontainers.image.description="Code Spire reference agent image: the Codex CLI, the factory entrypoint and JDK 25" \
+      org.opencontainers.image.licenses="Apache-2.0 AND GPL-2.0-only WITH Classpath-exception-2.0"
+LABEL dev.codespire.agent.toolchain=java25
+
+ENV JAVA_HOME=/opt/java/openjdk
+USER 1001:1001
+
+# Last, so that a build with no --target is the agent without a toolchain.
+FROM agent

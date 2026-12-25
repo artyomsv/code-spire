@@ -85,7 +85,7 @@ class RedirectHandlingHasOneHomeTest {
     void theAllowlistCarriesNoStaleEntries() {
         List<String> stale = new ArrayList<>();
         for (String relative : ALLOWED.keySet()) {
-            Path source = repoRoot().resolve(relative);
+            Path source = RootBuild.repoRoot().resolve(relative);
             if (!Files.isRegularFile(source)) {
                 stale.add(relative + " — file no longer exists");
             } else if (!followsRedirects(source)) {
@@ -105,7 +105,7 @@ class RedirectHandlingHasOneHomeTest {
         List<Path> sources = moduleSources();
         assertTrue(sources.stream().anyMatch(p -> relative(p).equals(ONE_HOME)),
                 "the shared client was not scanned — has " + ONE_HOME + " moved?");
-        assertTrue(followsRedirects(repoRoot().resolve(ONE_HOME)),
+        assertTrue(followsRedirects(RootBuild.repoRoot().resolve(ONE_HOME)),
                 "the shared client no longer looks like a redirect follower — the detector below is "
                         + "matching on something that has changed, so every other file now looks clean");
         assertTrue(sources.size() > 200, "expected the repo's sources, scanned only " + sources.size());
@@ -146,19 +146,10 @@ class RedirectHandlingHasOneHomeTest {
         return message.toString();
     }
 
-    private static Path repoRoot() {
-        String root = System.getProperty("spire.repoRoot");
-        if (root == null || root.isBlank()) {
-            throw new IllegalStateException("spire.repoRoot is unset — the Gradle test task must pass it "
-                    + "(see spire-arch/build.gradle.kts)");
-        }
-        return Path.of(root);
-    }
-
     /** Every module's production sources — a copy is worth catching wherever it appears. */
     private static List<Path> moduleSources() {
         List<Path> sources = new ArrayList<>();
-        try (Stream<Path> modules = Files.list(repoRoot())) {
+        try (Stream<Path> modules = Files.list(RootBuild.repoRoot())) {
             for (Path module : modules.filter(Files::isDirectory).toList()) {
                 Path main = module.resolve("src/main/java");
                 if (!Files.isDirectory(main)) {
@@ -175,7 +166,7 @@ class RedirectHandlingHasOneHomeTest {
     }
 
     private static String relative(Path source) {
-        return repoRoot().relativize(source).toString().replace('\\', '/');
+        return RootBuild.repoRoot().relativize(source).toString().replace('\\', '/');
     }
 
     private static String read(Path source) {

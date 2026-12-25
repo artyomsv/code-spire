@@ -13,7 +13,7 @@ import java.util.UUID;
 public record WorkPreparation(Artifact specification, Artifact plan, String baseBranch, String baseCommit,
                               String harness, String model, String registeredBy, int bindingVersion,
                               String effort, String payWith, List<String> verifyCommands, long verifyTimeoutSeconds,
-                              AgentInternet agentInternet) {
+                              AgentInternet agentInternet, String toolchain) {
 
     /** Where an artifact's approved bytes live. Absent in stored history means {@link Origin#TRACKER}. */
     public enum Origin {
@@ -98,13 +98,22 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
                            String registeredBy, int bindingVersion, String effort, String payWith,
                            List<String> verifyCommands, long verifyTimeoutSeconds) {
         this(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion, effort, payWith,
-                verifyCommands, verifyTimeoutSeconds, null);
+                verifyCommands, verifyTimeoutSeconds, null, null);
     }
 
     /** The same preparation under the repository's internet setting; null runs as installed. */
     public WorkPreparation withAgentInternet(AgentInternet setting) {
         return new WorkPreparation(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion,
-                effort, payWith, verifyCommands, verifyTimeoutSeconds, setting);
+                effort, payWith, verifyCommands, verifyTimeoutSeconds, setting, toolchain);
+    }
+
+    /**
+     * The same preparation in a toolchain image the deployment lists by this name; null or blank is the harness's own
+     * image. It decides what the build and its checks can run, so the approval covers it.
+     */
+    public WorkPreparation withToolchain(String name) {
+        return new WorkPreparation(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion,
+                effort, payWith, verifyCommands, verifyTimeoutSeconds, agentInternet, name);
     }
 
     /** Every preparation written before M4 carries no verify commands. */
@@ -168,6 +177,9 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
         }
         if (agentInternet != null && bindingVersion < VERIFY_BINDING)
             throw new IllegalArgumentException("An internet setting needs binding version " + VERIFY_BINDING);
+        toolchain = toolchain == null || toolchain.isBlank() ? null : toolchain.strip();
+        if (toolchain != null && bindingVersion < VERIFY_BINDING)
+            throw new IllegalArgumentException("A toolchain image needs binding version " + VERIFY_BINDING);
     }
 
     /** Length-delimited fields keep distinct references and build coordinates distinct. */
@@ -206,6 +218,8 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
                     .append(agentInternet.hosts().size()).append('#');
             for (String host : agentInternet.hosts()) value.append(host.length()).append(':').append(host);
         }
+        // Only when set, for the same reason. The word before it keeps it apart from a host of the setting above.
+        if (toolchain != null) value.append("toolchain").append(toolchain.length()).append(':').append(toolchain);
         return digest(value.toString());
     }
 

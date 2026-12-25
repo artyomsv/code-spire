@@ -143,8 +143,7 @@ class WorkDraftAdmissionIT extends WorkPreparedFixture {
     void aScannedTicketLabelledLaterIsDrafted() throws Exception {
         preparingWith(BuildDefaults.GENERATED);
         String id = observe(62, null);
-        assertEquals("not_eligible", store.load(id).workflowStatus());
-        assertNull(store.load(id).admittedProfile());
+        assertNull(store.load(id), "a ticket with no factory label has no item yet");
 
         observe(62, "TEST-autonomous");
 
@@ -190,7 +189,7 @@ class WorkDraftAdmissionIT extends WorkPreparedFixture {
         draftSweep.sweep();
 
         assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
-        assertEquals("build_defaults_missing", copySweep.health(id, 1).map(WorkPreparationSweep.Health::reason).orElse(null));
+        assertEquals("build_defaults_missing", resource.get(id).preparationHealth().reason());
         assertEquals(0, effects(id));
     }
 
@@ -296,7 +295,7 @@ class WorkDraftAdmissionIT extends WorkPreparedFixture {
         assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
         assertNull(store.load(id).progress().attemptId());
         assertEquals(0, effects(id));
-        assertEquals("source_unavailable", copySweep.health(id, 1).map(WorkPreparationSweep.Health::reason).orElse(null));
+        assertEquals("source_unavailable", resource.get(id).preparationHealth().reason());
     }
 
     /** The label was removed after the last observation: the start selects from the tracker as it reads now. */

@@ -20,6 +20,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   preparation_failed: 'The factory could not prepare this task. The log names what failed; it will try again shortly.',
   already_prepared: 'This task is already prepared.',
   work_item_unknown: 'That work item no longer exists.',
+  history_unreadable: 'The stored history of this item cannot be read, so only its ticket and its status are shown. The log of the orchestrator names the item.',
   specification_required: 'A specification is required before work can continue.',
   // Generated preparation (M4 slice 3): the factory writes these itself, so nobody is asked to prepare the task.
   specification_to_write: 'The factory will write the specification with the build model, from this ticket and the repository.',
@@ -60,6 +61,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   effort_unverifiable: 'The models this harness runs are not known yet, so the thinking level cannot be checked. Use the model default, or wait for the list.',
   model_pricing_unavailable: 'That model has no price for input and output tokens, so a run with it would be refused.',
   harness_unconfigured: 'This deployment has no agent image for that harness. Choose one of the offered names.',
+  toolchain_unconfigured: 'This deployment does not list the agent image this build needs. List the name again in the deployment, then re-admit the ticket if it stopped. Another agent image in the build setup does not change a ticket that is already prepared. To move a stopped ticket to it, re-admit first: with Regenerate if the factory wrote its plan, or else prepare it again while its approval before the build is open. With no such approval, the name must be listed again.',
   model_unknown: 'That model is not in the catalogue, or it is switched off. Choose an enabled model.',
   build_defaults_changed: 'Someone else saved the build setup while this form was open. Reload it and try again.',
   preparation_invalid: 'Choose how the specification and plan are made: copy the ticket as one step, or write them with the build model.',
@@ -68,12 +70,21 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   merge_method_invalid: 'The merge method must be merge, squash or rebase.',
   ticket_rule_invalid: 'The ticket rule must be comment or close.',
   fix_attempts_invalid: 'Fix attempts must be a whole number from 0 to 10.',
+  fix_settings_changed: 'Someone else saved the /fix setting while this form was open. Reload it and try again.',
+  fix_settings_required: 'The request to save /fix was empty. Reload the page and try again.',
+  fix_setting_invalid: 'Choose whether /fix is on or off.',
   repository_unknown: 'That repository is not registered.',
+  human_takeover: 'A person acted on this item, so the factory stopped working on it.',
   operator_identity_required: 'Your sign-in did not carry a verified identity, so this change was not saved.',
   branch_head_unconfirmed: 'The forge did not confirm this branch. Check the branch name, and that the repository account can read it.',
   artifacts_registered: 'The prepared task references were registered.',
   specification_supplied: 'The registered specification was fetched and validated.',
   plan_supplied: 'The registered single-step plan was fetched and validated.',
+  tracker_unavailable: 'The tracker did not answer. It is asked again.',
+  tracker_rate_limited: 'The tracker takes no more requests from this account until its rate limit resets. The factory waits for that and then goes on.',
+  tracker_rate_limit_persisted: 'The rate limit of the tracker did not end in six waits, so the factory stopped. Readmit the item when the account can send requests again.',
+  label_audit_too_long: 'The history of this ticket is too long to read who applied its label. Use a new ticket for this work.',
+  tracker_changed_during_read: 'The ticket changed while it was read. It is read again.',
   artifacts_changed: 'The tracker artifacts changed. Register their current versions before continuing.',
   artifacts_unavailable: 'The tracker artifacts could not be read. Check the references and source account.',
   single_step_plan_required: 'The plan must contain one step and reference this specification version.',
@@ -83,6 +94,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   publication_dispatch_uncertain: 'Publication was not acknowledged. Its outcome is still being checked.',
   publication_dispatch_missed: 'Publication could not be dispatched. The current policy will be checked before retrying.',
   build_store_unavailable: 'The build store that has this build gives no answer. Delivery goes on when it answers.',
+  publisher_not_ready: 'The run worker could not make the publisher of this build ready. Delivery is tried again each minute. The log of the run worker names the cause.',
   publication_failed: 'The publisher did not report a successful delivery.',
   held_run_not_ready: 'The build has no observed checkpoint ready for publication.',
   verified_build_required: 'Delivery requires verification of this build.',
@@ -155,7 +167,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   land_head_moved: 'The pull request changed after its merge was approved. Retry land to decide on what is there now, or stop.',
   land_checks_timeout: 'The checks on the pull request did not finish in time. Look at them on GitHub, then retry land or stop.',
   land_checks_not_code: 'A check failed for a reason a code change cannot fix, such as a cancelled or stale run. Look at it on GitHub, then retry land or stop.',
-  land_blocked: 'GitHub requires something only a person can give, such as an approving review or a resolved conversation. Give it on GitHub, then retry land or stop.',
+  land_blocked: 'GitHub requires something only a person can give, such as an approving review or a resolved conversation. The Land step names what was found. Give it on GitHub, then retry land or stop.',
   land_pr_draft: 'The pull request is a draft, so GitHub will not merge it. Mark it ready for review, then retry land or stop.',
   land_merge_refused: 'GitHub refused the merge. Its message is shown with the item; fix the cause, then retry land or stop.',
   land_merge_method_not_allowed: 'This repository does not allow the saved merge method. Choose an allowed one in the land setup, then retry land or stop.',
@@ -220,8 +232,7 @@ export function workRefusal(reason: string, detail: string | null): string {
 }
 
 /**
- * Why land hands an item to the operator, for copy only: whether an item was handed over is the server's to say
- * (`land.handedOver`). workReasons.test.ts reads WorkItemLifecycle.LAND_HANDOFF_REASONS so this list cannot drift.
+ * Why land hands an item over, for copy only: `land.handedOver` says whether. A test reads WorkItemLifecycle, so this list cannot drift.
  */
 export const LAND_HANDOFF_REASONS: readonly string[] = ['land_head_moved', 'land_checks_timeout', 'land_checks_not_code', 'land_blocked', 'land_pr_draft',
   'land_merge_refused', 'land_merge_method_not_allowed', 'land_fix_attempts_exhausted', 'land_item_limit_reached', 'land_fix_review_blocked',

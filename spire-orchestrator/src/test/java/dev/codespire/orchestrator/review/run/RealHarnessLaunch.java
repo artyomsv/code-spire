@@ -140,7 +140,7 @@ public final class RealHarnessLaunch {
     private static RunFunding funding() {
         return new RunFunding() {
             @Override
-            public Funded fund(Choice choice) {
+            public Funded fund(Choice choice, String work) {
                 return new Funded(new HarnessCredentialPool.PoolMember(POOL_MEMBER, "TEST-pool", "TEST-type",
                         "https://example.invalid", "TEST-harness-key"), "TEST-harness-key", "TEST-image");
             }

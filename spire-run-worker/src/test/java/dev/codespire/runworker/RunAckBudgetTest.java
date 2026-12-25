@@ -1,6 +1,9 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.LaneWork;
+import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
+import jakarta.interceptor.Interceptor;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -280,5 +283,13 @@ class RunAckBudgetTest {
         IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
 
         assertTrue(refusal.getMessage().contains("run-commands-in"), refusal.getMessage());
+    }
+
+    @Test
+    void aWorkerThatIsRefusedHasTakenNoRun() throws NoSuchMethodException {
+        Priority priority = RunAckBudget.class.getDeclaredMethod("check", StartupEvent.class).getParameters()[0]
+                .getAnnotation(Priority.class);
+
+        assertTrue(priority.value() < Interceptor.Priority.LIBRARY_BEFORE);
     }
 }

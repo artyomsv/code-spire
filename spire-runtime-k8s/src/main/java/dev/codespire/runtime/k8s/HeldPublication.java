@@ -27,6 +27,7 @@ import java.util.function.Consumer;
  */
 final class HeldPublication {
     static final String ANOTHER_PERMIT = "The publisher instance does not match its permit";
+    static final String PUBLISHER_NOT_ENDED = "the publisher of this permit has not ended";
     static final String BUILD_NOT_ENDED = "a pod of the build has not ended";
     static final String CLAIM_GONE = "the claim is gone";
     static final String CLAIM_LOST = "the claim lost its volume";
@@ -56,11 +57,17 @@ final class HeldPublication {
     }
 
     /** One call: where the publisher's lines go, whether the build may still publish, and when the call gives up. */
-    private record Call(Consumer<String> lines, BooleanSupplier mayStart, long deadline) {
+    private record Call(Consumer<String> lines, BooleanSupplier mayStart, long deadline, boolean needsClaim) {
+    }
+
+    /** Whether this publisher reads the build from its disk. One that reads the build store loses nothing with the claim. */
+    static boolean needsClaim(RunUnitSpec publication) {
+        return publication.publisher().mounts().stream().anyMatch(mount -> CheckpointClaim.HANDOFF.equals(mount.volume()));
     }
 
     Finalization publish(Permit permit, Consumer<String> lines, BooleanSupplier mayStart) {
-        Call call = new Call(lines, mayStart, System.nanoTime() + config.publishWindow().toNanos());
+        Call call = new Call(lines, mayStart, System.nanoTime() + config.publishWindow().toNanos(),
+                needsClaim(permit.publication()));
         LatePod.Target target = new LatePod.Target(permit.runId(), LatePublisher.PERMITTED);
         Optional<String> marked = UnitAnchor.permitOf(permit.anchor());
         if (marked.isPresent() && !marked.orElseThrow().equals(permit.id().toString())) {
@@ -91,18 +98,19 @@ final class HeldPublication {
     private Optional<Finalization> created(Permit permit, Call call) {
         String runId = permit.runId();
         LatePod.Target target = new LatePod.Target(runId, LatePublisher.PERMITTED);
-        Optional<Finalization> refused = refusedBeforeTheMark(runId, call);
+        UnitContext unit = new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor()));
+        Optional<Finalization> refused = refusedBeforeTheMark(runId, call)
+                .or(() -> withoutNetwork(unit, call)).or(() -> revoked(call));
         if (refused.isPresent()) {
             return refused;
         }
         try {
             anchors.markPermit(runId, permit.id());
-            pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
-                    LatePublisher.PERMITTED);
+            pods.create(unit, LatePublisher.PERMITTED);
         } catch (KubernetesClientException notMade) {
             PublishEnd end = pods.withdrawn(target,
                     "the publisher pod could not be created: " + ApiServerFault.describe(notMade));
-            return Optional.of(notStarted(target, end, call.lines()));
+            return Optional.of(notStarted(target, end, call));
         }
         // A revoke between the first answer and the create found no pod to stop. The seal still runs, so the
         // publisher has not started.
@@ -114,13 +122,44 @@ final class HeldPublication {
         return Optional.empty();
     }
 
+    /**
+     * Only after this permit's publisher said that it could not get the build. The mark goes before the pod: a mark without
+     * its pod reads as "may have pushed" for ever, and a pod without a mark is removed by the next permit.
+     */
+    void takeBack(String runId, ConfigMap anchor, UUID permitId) {
+        if (UnitAnchor.permitOf(anchor).filter(permitId.toString()::equals).isEmpty()) {
+            return;
+        }
+        LatePod.Target target = new LatePod.Target(runId, LatePublisher.PERMITTED);
+        Pod pod = pods.podOf(target.podName(), System.nanoTime() + UnitTeardown.PARK_WAIT.toNanos());
+        if (pod != null && !UnitOutcome.hasEnded(pod)) {
+            throw new IllegalStateException(PUBLISHER_NOT_ENDED);
+        }
+        anchors.clearPermit(runId);
+        pods.removed(target).ifPresent(kept -> {
+            throw new RuntimeCallFailedException(kept);
+        });
+    }
+
+    /** The publisher of a permit that was taken back, when the worker died before it removed the pod: the name is taken. */
+    private Optional<Finalization> leftPublisher(String runId, long deadline) {
+        LatePod.Target target = new LatePod.Target(runId, LatePublisher.PERMITTED);
+        Pod pod = pods.podOf(target.podName(), deadline);
+        if (pod == null) {
+            return Optional.empty();
+        }
+        return (UnitOutcome.hasEnded(pod) ? pods.removed(target) : Optional.of(PUBLISHER_NOT_ENDED))
+                .map(Finalization::faulted);
+    }
+
     /** Nothing exists yet, so a read that fails here ends nothing: the permit is tried again. */
     private Optional<Finalization> refusedBeforeTheMark(String runId, Call call) {
-        if (!call.mayStart().getAsBoolean()) {
-            return Optional.of(PublicationEnds.cancelled(call.lines()));
+        Optional<Finalization> revoked = revoked(call);
+        if (revoked.isPresent()) {
+            return revoked;
         }
         try {
-            Optional<String> lost = lostClaim(runId);
+            Optional<String> lost = call.needsClaim() ? lostClaim(runId) : Optional.empty();
             if (lost.isPresent()) {
                 return Optional.of(PublicationEnds.handoffLost(lost.orElseThrow(), call.lines()));
             }
@@ -130,12 +169,29 @@ final class HeldPublication {
             // A verify pod that a failed removal left on another node holds the claim, and the publisher pod would
             // wait for the volume. A removal that fails here leaves the permit unmarked, so it is tried again.
             verifyLeftovers.remove(runId, null);
-            return Optional.empty();
+            return leftPublisher(runId, call.deadline());
         } catch (KubernetesClientException unreadable) {
             return Optional.of(Finalization.faulted("could not read the claim of run " + runId + ": "
                     + ApiServerFault.describe(unreadable)));
         } catch (RuntimeCallFailedException unreadable) {
             return Optional.of(Finalization.faulted(unreadable.getMessage()));
+        }
+    }
+
+    /** Asked at first, and again after the wait for the network: no permit is marked for a build that may not publish. */
+    private static Optional<Finalization> revoked(Call call) {
+        return call.mayStart().getAsBoolean() ? Optional.empty() : Optional.of(PublicationEnds.cancelled(call.lines()));
+    }
+
+    /**
+     * Before the mark too: this can wait, and a worker that stops then must leave a permit that is tried again. An old
+     * policy that does not go in time gives the permit back: another one is sent, and no permit ends while it waits.
+     */
+    private Optional<Finalization> withoutNetwork(UnitContext unit, Call call) {
+        try {
+            return pods.renewNetwork(unit).map(reason -> PublicationEnds.notReady(reason, call.lines()));
+        } catch (RuntimeCallFailedException failed) {
+            return Optional.of(Finalization.faulted(failed.getMessage()));
         }
     }
 
@@ -167,16 +223,17 @@ final class HeldPublication {
         if (early.isEmpty()) {
             return PublicationEnds.of(pods.ended(target, call.deadline(), call.lines()), call.lines());
         }
-        return notStarted(target, early.orElseThrow(), call.lines());
+        return notStarted(target, early.orElseThrow(), call);
     }
 
     /** Only a pod that never started, and was deleted, leaves the permit free to be tried again. */
-    private Finalization notStarted(LatePod.Target target, PublishEnd end, Consumer<String> lines) {
+    private Finalization notStarted(LatePod.Target target, PublishEnd end, Call call) {
         if (end.state() != PublishEnd.State.NOT_STARTED) {
-            return PublicationEnds.of(end, lines);
+            return PublicationEnds.of(end, call.lines());
         }
-        if (PublicationEnds.isClaimTrouble(end.reason())) {
-            return PublicationEnds.handoffLost(end.reason(), lines);
+        // The scheduler names volumes for other reasons too, and those say nothing about a build in the build store.
+        if (call.needsClaim() && PublicationEnds.isClaimTrouble(end.reason())) {
+            return PublicationEnds.handoffLost(end.reason(), call.lines());
         }
         try {
             anchors.clearPermit(target.runId());
@@ -184,6 +241,6 @@ final class HeldPublication {
             // The mark stays, so the next call finds it with no pod and ends the publication as not known. That is
             // the safe side of the two.
         }
-        return PublicationEnds.of(end, lines);
+        return PublicationEnds.of(end, call.lines());
     }
 }

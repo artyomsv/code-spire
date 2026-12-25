@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.provider.ProviderClients;
@@ -37,8 +38,9 @@ public class WorkReviewChecks {
     @Inject ProviderClients clients;
     @Inject CheckLogLimit logLimit;
 
-    /** @param red the checks that hold the review, as the review gate read them; no other check is looked at */
-    Evidence read(WorkItemEvent item, List<FailedCheck> red) {
+    /** @param red the checks that hold the review, as the review gate read them
+     * @param scope the actual counted set, which can be ALL even when REQUIRED was requested */
+    Evidence read(WorkItemEvent item, List<FailedCheck> red, CheckScope scope) {
         try {
             var source = sources.get(item.sourceId()).orElseThrow();
             if (!item.repositoryId().equals(source.repositoryId())) return new Evidence(Outcome.INSUFFICIENT);
@@ -46,7 +48,7 @@ public class WorkReviewChecks {
             var scrub = SecretScrub.of(List.of(new SecretScrub.Credential(reviewer.authUsername(), reviewer.secret())));
             return WorkReviewCheckRead.read(clients.diffSource(reviewer),
                     new WorkReviewCheckRead.Ask(source.repository(), item.progress().execution().head(), red, scrub, BUDGET,
-                            logLimit.current()));
+                            logLimit.current(), scope));
         } catch (RuntimeException unavailable) {
             // The type only: a forge error can quote its response.
             LOG.warnf("work item %s: the failed checks could not be read (%s)", item.workItemId(), unavailable.getClass().getSimpleName());

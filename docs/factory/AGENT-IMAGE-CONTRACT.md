@@ -206,7 +206,9 @@ verified.
 ### `toolchain` — `dev.codespire.agent.toolchain`
 
 What the image can build. The reference Codex image declares `node`; an image for a Java repository would
-declare something else. An image that declares nothing is reported as `(no label)` and still conforms — nothing checked it either way.
+declare something else. The published `spire-agent-codex-java25` declares `java25`. An operator lists such
+an image by name in `SPIRE_FACTORY_TOOLCHAIN_IMAGES`, and a repository's build setup picks the name (deploy/README.md, "Builds that compile Java"); the
+orchestrator does not compare the name with this label. An image that declares nothing is reported as `(no label)` and still conforms — nothing checked it either way.
 
 *Why it cannot be verified:* "carries the repository's toolchain" is a claim about a pairing of an
 image and a repository. The checker has the image and no repository, so any generic check it could

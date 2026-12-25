@@ -8,13 +8,13 @@ import { createQueryClient } from '../queryClient';
 import { field, ON_DISK, ON_S3, open, press, typeAStore, typeIn } from '../test/buildStoreCard';
 import { renderWithQuery } from '../test/queryWrapper';
 
-it('starts on disk, with no store fields, nothing to save and a word on what is not used yet', async () => {
+it('starts on disk, with no store fields, nothing to save and a word on where the only copy is', async () => {
   await open(ON_DISK);
   expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Disk (default)' }).checked).toBe(true);
   expect(screen.queryByLabelText('Address')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Save build storage' })).toBeDisabled();
-  expect(screen.getByText(/everything still reads the disk/)).toBeInTheDocument();
+  expect(screen.getByText(/The bucket has the only copy/)).toBeInTheDocument();
   expect(screen.getByText(/builds that wait already stay where they are/)).toBeInTheDocument();
 });
 

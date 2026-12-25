@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkItemIntakeIT extends WorkSourceParityCases {
     @Override WorkSourceType type() { return WorkSourceType.GITHUB; }
     private ListPage<WorkItemResource.View> list(String limit, String status) {
-        WorkItemResource.WorkItemListParams params = new WorkItemResource.WorkItemListParams();
+        WorkItemListParams params = new WorkItemListParams();
         params.offset = "0";
         params.limit = limit;
         params.status = status;
@@ -39,10 +39,11 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
     /** "Needs you" spans approval, input and suspension, so one filter names several statuses. */
     @Test void aFilterMayNameSeveralStatuses() throws Exception {
         intake.accept(signed("900123"));
-        String status=resource.get(itemId).workflowStatus();
+        // A new ticket waits for the copy sweep, which the list files apart from awaiting_input (artyomsv/code-spire#613).
+        String status=WorkItemListQuery.PREPARING;assertTrue(resource.get(itemId).preparing());
         var page=list("100","waiting_approval, "+status+" ,suspended");
         assertTrue(page.items().stream().anyMatch(item->item.id().equals(itemId)));
-        assertTrue(page.items().stream().allMatch(item->java.util.Set.of("waiting_approval",status,"suspended").contains(item.workflowStatus())));
+        assertTrue(page.items().stream().allMatch(item->java.util.Set.of("waiting_approval",status,"suspended").contains(item.preparing()?status:item.workflowStatus())));
         assertFalse(list("100","TEST-no-such-status").items().stream().anyMatch(item->item.id().equals(itemId)));
         assertTrue(page.counts().getOrDefault(status,0L)>=1,"counts cover every page, not just this one");
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->list("100"," , "));
@@ -51,6 +52,14 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
     @Test void aLimitOf200IsAnsweredAndAbove200IsRefused() {
         assertEquals(200,list("200",null).limit(),"the old 100-row ceiling is gone");
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->list("201",null));
+    }
+    /** Without a hint nothing says who applied the label, so the delivery leaves the item as it is. */
+    @Test void aDeliveryWithoutAHintWhoseAuditFailedChangesNothing() throws Exception {
+        intake.accept(signed("900123"));
+        forge.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
+        assertNull(intake.reconcile(sources.get(source).orElseThrow(),issue,null,"TEST-no-hint"));
+        assertEquals(1,store.history(itemId).size());
+        assertEquals("tracker_unavailable",sources.get(source).orElseThrow().health());
     }
     @Test void aRescanUsesTheSamePolicyAndDoesNotDuplicateTheItem() throws Exception {
         intake.accept(signed("900123"));

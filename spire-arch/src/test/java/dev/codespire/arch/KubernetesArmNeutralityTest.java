@@ -16,7 +16,7 @@ import java.util.stream.Stream;
 import static dev.codespire.arch.CoreIsProviderNeutralTest.HARNESS_NAME;
 import static dev.codespire.arch.CoreIsProviderNeutralTest.read;
 import static dev.codespire.arch.CoreIsProviderNeutralTest.relative;
-import static dev.codespire.arch.CoreIsProviderNeutralTest.repoRoot;
+import static dev.codespire.arch.RootBuild.repoRoot;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;

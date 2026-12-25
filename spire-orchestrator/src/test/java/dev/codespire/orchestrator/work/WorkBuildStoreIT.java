@@ -15,6 +15,7 @@ import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.HeldIn;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -217,6 +218,32 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
         assertEquals(1, effects(attempt, "state = 'publishing'"), "a late message took back a newer permit");
         assertEquals(Set.of(), silent, "a late message says nothing about the store as it is now");
         assertTrue(cancelled.isEmpty());
+    }
+
+    /** Seen live on 2026-12-24: the bell named the silent store and the item said only that the phase has started. */
+    @Test
+    void theItemSaysThatItsDeliveryWaitsForTheStore() throws Exception {
+        UUID store = select("a");
+        RunCommand.ExecuteWorkRun command = dispatch(55);
+        UUID attempt = deliverable(command, store);
+        delivery.advance(attempt);
+        shownOnItem(command, null);
+
+        try (NoticeTap tap = NoticeTap.listen()) {
+            saga.on(new RunWorkStoreUnavailable(command.runId(), attempt, permits.getLast().permit().issuedAt()));
+            assertTrue(tap.drain(Duration.ofMillis(500)).contains(itemOf(command)), "an open page is not told");
+            shownOnItem(command, "build_store_unavailable");
+            delivery.advance(attempt);
+            assertFalse(tap.drain(Duration.ofMillis(500)).contains(itemOf(command)), "one more try changes nothing on the page");
+        }
+
+        silent.clear();
+        delivery.advance(attempt);
+        assertEquals(1, effects(attempt, "state = 'publishing'"));
+        shownOnItem(command, "build_store_unavailable"); // Until the push: the run worker may have no answer either.
+        pushed(command);
+        delivery.advance(attempt);
+        shownOnItem(command, null);
     }
 
     /** Otherwise a store that never comes back keeps the bell on for work that nobody wants. */

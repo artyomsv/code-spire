@@ -1,6 +1,13 @@
 import { apiFetch } from '../../auth';
 import { workRefusal } from './workReasons';
 
+export interface WorkControl {
+  operator: string | null;
+  note: string | null;
+  observedHead: string | null;
+  takeover?: { login: string | null; action: string } | null;
+}
+
 export interface Artifact {
   /** Where the text came from. A composed artifact keeps the ticket it was composed from. */
   location: { ref: { type: string; origin: string; projectId: string; issueId: string }; issueKey: string; link: string };
@@ -18,13 +25,19 @@ export interface Preparation {
   verifyTimeoutSeconds?: number;
   /** What the build's agent may open on the internet; bound when it is set. */
   agentInternet?: import('./agentInternet').AgentInternet | null;
+  /** The agent image the build and its checks run in, by its listed name; bound when it is set. */
+  toolchain?: string | null;
   /** 6 for a plan the factory wrote and builds step by step (M4 slice 3); absent on an older server. */
   bindingVersion?: number;
 }
 /** The preparation binding of a plan the factory wrote and builds step by step (M4 slice 3, WorkPreparation.STEPS_BINDING). */
 export const STEPS_BINDING = 6;
 export interface ArtifactReference { artifact: Artifact; title: string }
-export interface WorkBuild { attemptId: string; state: string; runId: string | null; reason: string | null; generation: number }
+export interface WorkBuild {
+  attemptId: string; state: string; runId: string | null; reason: string | null; generation: number;
+  /** Why the delivery of this build waits, or null; absent from an older server. */
+  deliveryReason?: string | null;
+}
 /** One verify attempt's result (M4). Only PASSED ever renders as a pass. */
 export interface WorkVerification {
   attemptId: string;

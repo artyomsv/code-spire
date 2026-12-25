@@ -169,12 +169,14 @@ public class WorkPublicationClaims {
     /** @return false when the permit ended, or was cancelled or revoked, since {@link #isAllowedNow} was asked */
     private boolean publishing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now() WHERE run_id=? AND
+                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,permit_issued_at=?,
+                    publish_from=NULL,publisher_started_at=NULL,updated_at=now() WHERE run_id=? AND
                 """ + ALLOWED_NOW)) {
             ps.setBytes(1, store.encode(request.runId(), "permit", request.withStore(null)));
             ps.setObject(2, request.permit().deliveryAttemptId());
-            ps.setString(3, request.runId());
-            bindAllowedNow(ps, 4, request);
+            ps.setTimestamp(3, Timestamp.from(request.permit().issuedAt()));
+            ps.setString(4, request.runId());
+            bindAllowedNow(ps, 5, request);
             return ps.executeUpdate() == 1;
         }
     }

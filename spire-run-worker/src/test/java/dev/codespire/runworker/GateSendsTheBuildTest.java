@@ -25,6 +25,9 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
 
     private static final String SECOND_GATE = "second gate";
 
+    private static final String REFUSED =
+            "{\"event\":\"gate_refused\",\"blocked\":[{\"path\":\"TEST-file\",\"kind\":\"MODIFIED\"}]}";
+
     /** The checkpoint first, then what the gate said about the store. */
     private final class GateArm extends HeldRunLauncherTest.HeldRuntime {
         private final List<String> prints;
@@ -173,8 +176,7 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
     @Test
     void whatTheSecondGateRefusesIsRefused() {
         GateArm arm = killed(new GateArm("plain text"));
-        arm.secondPrints = List.of(HeldRunLauncherTest.CHECKPOINT,
-                "{\"event\":\"gate_refused\",\"blocked\":[{\"path\":\"TEST-file\",\"kind\":\"MODIFIED\"}]}");
+        arm.secondPrints = List.of(HeldRunLauncherTest.CHECKPOINT, REFUSED);
 
         assertTrue(assertInstanceOf(RunResult.RunFinished.class,
                 launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT)).refused());
@@ -190,6 +192,19 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
 
         assertFalse(neverRan.lifecycle.contains(SECOND_GATE));
         assertFalse(hasNoBuild.lifecycle.contains(SECOND_GATE));
+    }
+
+    /** A second gate would only say the same again, and hold the write credential for it. */
+    @Test
+    void aRefusalAndAFailureAreAnswersWithoutACheckpoint() {
+        for (String says : List.of(REFUSED, "{\"event\":\"failed\",\"cause\":\"PUBLISHER_FAILED\",\"detail\":\"TEST-clone\"}")) {
+            GateArm arm = new GateArm(List.of(says));
+
+            launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT);
+
+            assertTrue(arm.lifecycle.contains("gate"), says);
+            assertFalse(arm.lifecycle.contains(SECOND_GATE), says);
+        }
     }
 
     /** The second gate holds the write credential too. */
@@ -254,22 +269,24 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
         assertFalse(arm.wereScrubbed);
     }
 
-    /** What the gate said may be cut short by the stop, so nothing is asked, recorded or parked. */
+    /** Killed or not: what the gate said may be cut short by the stop, so nothing is asked, recorded or parked. */
     @Test
     void aWorkerThatStopsDuringTheGateRecordsNothing() {
-        GateArm arm = killed(new GateArm(STORED));
         sizes = List.of(OptionalLong.of(4096));
         registry = new RunRegistry() {
             @Override public boolean isAbandoned(String runId) {
                 return isAbandoned;
             }
         };
-        arm.duringTheGate = () -> isAbandoned = true;
+        for (GateArm arm : List.of(killed(new GateArm(STORED)), new GateArm(STORED))) {
+            isAbandoned = false;
+            arm.duringTheGate = () -> isAbandoned = true;
 
-        assertThrows(WorkerStopped.class, () -> launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT));
+            assertThrows(WorkerStopped.class, () -> launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT));
 
-        assertEquals(0, asked);
-        assertFalse(arm.lifecycle.contains(SECOND_GATE));
-        assertFalse(arm.lifecycle.contains("park"));
+            assertEquals(0, asked);
+            assertFalse(arm.lifecycle.contains(SECOND_GATE));
+            assertFalse(arm.lifecycle.contains("park"));
+        }
     }
 }

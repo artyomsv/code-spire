@@ -90,9 +90,6 @@ public class RunUnitBuilder {
     /** An agent can write an object bomb; the publisher refuses one larger than this. */
     static final long BUNDLE_MAX_BYTES = 256L * 1024 * 1024;
 
-    /** The chart's files/unit-sizes.yaml repeats this, {@link #NANO_CPUS} and {@link #DISK_BYTES} (ChartAgentLimitsTest). */
-    static final long MEMORY_BYTES = 4L * 1024 * 1024 * 1024;
-
     /**
      * The disk budget a run unit declares. <b>How much of it an arm can actually spend differs.</b>
      *
@@ -109,16 +106,19 @@ public class RunUnitBuilder {
      *
      * <p>So on Docker a large clone goes to the UNBOUNDED {@code /workspace} and can fill the daemon's disk.
      *
-     * <p>Sized against {@link #MEMORY_BYTES} because a tmpfs is charged to the container's memory
+     * <p>Sized against the default of {@link AgentLimits} because a tmpfs is charged to the container's memory
      * cgroup: 2 GiB of scratch inside a 4 GiB container leaves the agent process the other half. Note
      * the limit is PER CONTAINER, so a unit's worst case is not 4 GiB but three times it.
+     *
+     * <p>The chart's files/unit-sizes.yaml repeats it (ChartAgentLimitsTest).
      */
     static final long DISK_BYTES = 2L * 1024 * 1024 * 1024;
 
-    static final long NANO_CPUS = 2_000_000_000L;
-
     @Inject
     Credentials credentials;
+
+    @Inject
+    AgentLimits limits = new AgentLimits();
 
     /** The arm that will place the unit, asked only what it gives an agent; nothing is created here. */
     @Inject
@@ -242,7 +242,7 @@ public class RunUnitBuilder {
         RunUnitSpec unit = new RunUnitSpec(command.runId(), RunUnitContainers.init(command, scm, publisherImage),
                 RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(),
                 internet.egress(deployment, credential),
-                MEMORY_BYTES, NANO_CPUS, DISK_BYTES, Duration.ofSeconds(command.maxWallClockSeconds()));
+                limits.memoryBytes(), limits.nanoCpus(), DISK_BYTES, Duration.ofSeconds(command.maxWallClockSeconds()));
         RunUnitSpec proxied = credential.attachModelProxy(unit, modelProxyImage);
         return new BuiltUnit(keepsInstalledInternet(topology) ? internet.attachWebKeepingInstalled(proxied)
                 : internet.attachWeb(proxied), credential.modelCallPaths(), internet.sharedWith(deployment, credential));

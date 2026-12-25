@@ -86,6 +86,55 @@ public interface PullRequestLander {
         record Uncertain(String cause) implements MergeOutcome {}
     }
 
+    /** A rule of the forge that holds a merge back until a person acts. */
+    enum BlockRule {
+        /** Conversations on the pull request that nobody resolved. */
+        UNRESOLVED_THREADS,
+        /** A reviewer asked for changes and has not approved since. */
+        CHANGES_REQUESTED,
+        /** An approving review that counts is missing. */
+        MISSING_APPROVAL,
+        /** A code owner's approval may be missing. */
+        CODE_OWNER,
+        /** A required check that failed, or that never reported on the head. */
+        REQUIRED_CHECK,
+        /** Another rule of the target branch; the forge does not say whether the pull request meets it. */
+        BRANCH_RULES
+    }
+
+    /** What a block names: a thread, a person, a check or a rule. {@code url} is null when there is nothing to open. */
+    record BlockItem(String name, String url) {}
+
+    /** The most items a {@link Block} names; {@code have} still counts every thread. */
+    int MAX_BLOCK_ITEMS = 20;
+
+    /**
+     * One rule that stands in the way. {@code required} is false when the forge did not say that the target branch
+     * requires it, or that the pull request lacks it: it may be the cause and is not known to be. {@code have} counts the open threads, or the approvals
+     * given; {@code need} is the approvals asked for. Both are null when they are not known.
+     */
+    record Block(BlockRule rule, boolean required, Integer have, Integer need, List<BlockItem> items) {
+        public Block {
+            items = List.copyOf(items.size() > MAX_BLOCK_ITEMS ? items.subList(0, MAX_BLOCK_ITEMS) : items);
+        }
+    }
+
+    /**
+     * Why the forge does not merge. {@code unread} names the rules nobody could read: they are never evidence that the
+     * rule is met. Both lists empty means that no rule read here explains the refusal, not that nothing blocks.
+     */
+    record MergeBlocks(List<Block> found, List<BlockRule> unread) {
+        public MergeBlocks {
+            found = List.copyOf(found);
+            unread = List.copyOf(unread);
+        }
+
+        /** Nothing could be read: the honest answer of a forge or a call that cannot say. */
+        public static MergeBlocks unreadable() {
+            return new MergeBlocks(List.of(), List.of(BlockRule.values()));
+        }
+    }
+
     enum BranchDeletion { DELETED, ABSENT, STILL_PRESENT, MOVED }
 
     default boolean available() { return false; }
@@ -124,6 +173,14 @@ public interface PullRequestLander {
      */
     default ReviewChecks readForReview(ReviewRead read) {
         return new ReviewChecks(read(read.repo(), read.pullRequest()), CheckScope.ALL, List.of());
+    }
+
+    /**
+     * Which rules hold back a pull request the forge reports as blocked, {@code state} being that report. Only reads. A
+     * rule that cannot be read is in {@link MergeBlocks#unread}, and this never throws for one.
+     */
+    default MergeBlocks blocks(RepoRef repo, long pullRequest, LandState state) {
+        return MergeBlocks.unreadable();
     }
 
     default AllowedMethods allowedMethods(RepoRef repo) {

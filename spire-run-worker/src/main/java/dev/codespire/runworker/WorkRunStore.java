@@ -142,19 +142,20 @@ public class WorkRunStore {
                         && !finished.agentUnobserved(), result.runId());
     }
 
+    /** Only the arm that holds a build can say anything about its publication, so another one gets no such row. */
     public List<Held> unfinished() {
         List<Held> held = new ArrayList<>();
         try (Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
                 """
-                SELECT * FROM runworker.work_run WHERE state IN ('building','publishing')
+                SELECT * FROM runworker.work_run WHERE state='building' OR (state='publishing' AND held_by=?)
                     OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
                         WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
                     OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                         WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
                 ORDER BY updated_at LIMIT 20
-                """);
-             ResultSet rows=ps.executeQuery()) {
-            while(rows.next())held.add(read(rows));
+                """)) {
+            ps.setString(1,arm());
+            try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         } catch(SQLException e){throw database(e);}
         return List.copyOf(held);
     }
@@ -202,32 +203,42 @@ public class WorkRunStore {
         update("UPDATE runworker.work_run SET release_pending=false,released_at=now() WHERE run_id=? AND final_result IS NOT NULL",runId);
     }
 
-    /** Only a stale/preserved owner can be replaced; the claimed publisher itself is never recreated. */
+    /**
+     * Only a stale/preserved owner can be replaced; the claimed publisher itself is never recreated. Under the build's
+     * lock, like the claim of a permit, so it cannot begin while a watchdog stops the build.
+     */
     public boolean claimPublicationRecovery(String runId, java.time.Instant staleBefore) {
-        return update("""
-                INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,unit_id)
-                SELECT run_id,?,now(),unit_id FROM runworker.work_run WHERE run_id=? AND state='publishing'
-                ON CONFLICT(run_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),
-                    unit_id=EXCLUDED.unit_id,preserved_at=NULL
-                WHERE runworker.run_lease.preserved_at IS NOT NULL OR runworker.run_lease.heartbeat_at < ?
-                """, leases.ownerId(),runId,Timestamp.from(staleBefore))==1;
+        try {
+            return BuildTransaction.underTheLock(dataSource, runId, c -> changed(c, """
+                    INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,unit_id)
+                    SELECT run_id,?,now(),unit_id FROM runworker.work_run WHERE run_id=? AND state='publishing'
+                    ON CONFLICT(run_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),
+                        unit_id=EXCLUDED.unit_id,preserved_at=NULL
+                    WHERE runworker.run_lease.preserved_at IS NOT NULL OR runworker.run_lease.heartbeat_at < ?
+                    """, leases.ownerId(),runId,Timestamp.from(staleBefore))==1);
+        } catch (SQLException e) { throw database(e); }
     }
 
-    public void abandonBuild(RunResult.RunFailed failure) {
-        update("""
-                UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now()
-                WHERE run_id=? AND state='building'
-                """,encode(failure.runId(),"final",failure),failure.runId());
+    /** @param stop runs only when the build is unfinished and {@link HeldBuildRows#MAY_BE_ABANDONED}; when it throws, the build stays as it was. */
+    public boolean abandonBuild(RunResult.RunFailed failure, java.time.Instant staleBefore, Runnable stop) {
+        byte[] result = encode(failure.runId(), "final", failure);
+        try {
+            return BuildTransaction.committed(dataSource, c -> {
+                if (changed(c, "UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now() WHERE run_id=?"
+                        + " AND state='building' AND " + HeldBuildRows.MAY_BE_ABANDONED, result, failure.runId(),
+                        Timestamp.from(staleBefore), arm(), Timestamp.from(staleBefore), Timestamp.from(staleBefore)) != 1) return false;
+                stop.run();
+                return true;
+            });
+        } catch (SQLException e) { throw database(e); }
     }
 
     public List<RunResult> pendingResults() {
         List<RunResult> results = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
-                WHERE (ready_result IS NOT NULL AND ready_sent_at IS NULL)
-                   OR (final_result IS NOT NULL AND final_sent_at IS NULL)
-                ORDER BY updated_at LIMIT 20
-                """); ResultSet rows = ps.executeQuery()) {
+                WHERE %s ORDER BY random() LIMIT 20
+                """.formatted(HeldBuildRows.UNSENT)); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");
                 if (rows.getTimestamp("ready_sent_at") == null && rows.getBytes("ready_result") != null)
@@ -237,6 +248,10 @@ public class WorkRunStore {
             }
         } catch (SQLException e) { throw database(e); }
         return List.copyOf(results);
+    }
+
+    boolean isUnsent(String runId) {
+        try (Connection c = dataSource.getConnection()) { return HeldBuildRows.isUnsent(c, runId, leases.ownerId()); } catch (SQLException e) { throw database(e); }
     }
 
     public void acknowledged(RunResult result) {
@@ -268,10 +283,15 @@ public class WorkRunStore {
     }
 
     private int update(String sql, Object... args) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+        try (Connection c = dataSource.getConnection()) { return changed(c, sql, args); }
+        catch (SQLException e) { throw database(e); }
+    }
+
+    private static int changed(Connection c, String sql, Object... args) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i=0;i<args.length;i++) ps.setObject(i+1,args[i]);
             return ps.executeUpdate();
-        } catch (SQLException e) { throw database(e); }
+        }
     }
 
     private static IllegalStateException database(SQLException e) {

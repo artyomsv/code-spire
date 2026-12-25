@@ -18,6 +18,8 @@ final class StoreSettings {
     static final String PUT_URL = "SPIRE_STORE_PUT_URL";
     static final String GET_URL = "SPIRE_STORE_GET_URL";
     static final String KEY = "SPIRE_STORE_KEY";
+    /** An address of the store that the run worker checked, for a container that can look up no name ({@link StoreRoute}). */
+    static final String ADDRESS = "SPIRE_STORE_ADDRESS";
     /** The SHA-256 of the bundle that is uploaded, as the gate reported it ({@link StoreBundle}). */
     static final String BUNDLE = "SPIRE_STORE_BUNDLE";
     /** The run whose work the object is: not always the run of this container, because a build may start from another. */

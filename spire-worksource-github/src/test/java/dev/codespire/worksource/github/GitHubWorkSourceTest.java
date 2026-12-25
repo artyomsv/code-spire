@@ -90,6 +90,32 @@ class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
         WorkPage<WorkIssueLocation> page=source.candidates(null);
         assertEquals(List.of(issue),page.items());assertNull(page.nextCursor());
     }
+    @Test void aListOfChangesNamesTheTimeOnEveryPage() {
+        String since = "&since=2026-12-24T10:00:00Z";
+        api.stubFor(get(urlEqualTo(listing(1) + since)).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())
+                .withHeader("Link", "<" + api.baseUrl() + listing(2) + since + ">; rel=\"next\"")));
+        api.stubFor(get(urlEqualTo(listing(2) + since)).willReturn(okJson("[]")));
+        java.time.Instant changed = java.time.Instant.parse("2026-12-24T10:00:00.987Z");
+        var first = source.listedIssues(null, changed);
+        TicketTitle title = new TicketTitle("TEST-ticket", java.time.Instant.parse("2026-09-13T12:00:00Z"));
+        assertEquals(List.of(WorkSource.ListedIssue.known(issue, Set.of("TEST-suggest")).titled(title)), first.items());
+        assertNull(source.listedIssues(first.nextCursor(), changed).nextCursor());
+    }
+    @Test void aRateLimitNamesWhenTheTrackerAnswersAgain() {
+        java.time.Instant reset = java.time.Instant.ofEpochSecond(java.time.Instant.now().getEpochSecond() + 1800);
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(403).withHeader("x-ratelimit-remaining", "0")
+                .withHeader("x-ratelimit-reset", Long.toString(reset.getEpochSecond()))));
+        assertEquals(reset, assertInstanceOf(WorkSource.Fetch.Unavailable.class, source.fetch(issue)).retryAt());
+        assertEquals(reset, assertThrows(WorkSourceException.class, () -> source.labelEvents(issue, null)).retryAt());
+        assertEquals(reset, assertThrows(WorkSourceException.class, () -> source.listedIssues(null, null)).retryAt());
+        assertEquals(reset, assertThrows(WorkSourceException.class,
+                () -> new GitHubWorkSource(config(), mapper, "10001", scope)).retryAt());
+    }
+    @Test void anotherRefusalNamesNoTime() {
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(403)));
+        assertNull(assertInstanceOf(WorkSource.Fetch.Unavailable.class, source.fetch(issue)).retryAt());
+        assertNull(assertThrows(WorkSourceException.class, () -> source.listedIssues(null, null)).retryAt());
+    }
     @Test void aPullRequestCannotBeFetchedAsAWorkTicket() {
         ObjectNode pr=ticket();pr.putObject("pull_request");api.stubFor(get(urlEqualTo(path)).willReturn(okJson(pr.toString())));
         assertInstanceOf(WorkSource.Fetch.Unavailable.class,source.fetch(issue));
@@ -155,6 +181,31 @@ class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
         api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(okJson("{\"id\":70001}")));
         assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect"));
         api.verify(0,postRequestedFor(urlEqualTo(path+"/comments")));
+    }
+    /** No comment on GitHub has readers of its own, so a reply costs the requests of an ordinary comment. */
+    @Test void aReplyCostsNoMoreThanAComment() {
+        api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(okJson("{\"id\":70001}")));
+        api.resetRequests();
+        assertEquals("70001",source.comment(issue,"TEST-comment","TEST-effect"));
+        int comment=api.getAllServeEvents().size();
+        api.resetRequests();
+        assertEquals("70001",source.reply(issue,new WorkSource.Reply("17","TEST-comment","TEST-effect")));
+        assertEquals(comment,api.getAllServeEvents().size());
+        api.verify(1,postRequestedFor(urlEqualTo(path+"/comments")));
+    }
+    /** Only a failed read before the write proves that nothing was written. */
+    @Test void onlyAFailureBeforeTheWriteSaysNothingWasWritten() {
+        api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(aResponse().withStatus(500)));
+        api.stubFor(patch(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+        assertFalse(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        assertFalse(assertThrows(WorkSourceException.class,()->source.transition(issue,"closed","TEST-effect")).nothingWritten());
+        api.resetRequests();
+        api.stubFor(get(urlEqualTo(path+"/comments?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        api.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        assertTrue(assertThrows(WorkSourceException.class,()->source.transition(issue,"closed","TEST-effect")).nothingWritten());
+        api.verify(0,postRequestedFor(urlEqualTo(path+"/comments")));api.verify(0,patchRequestedFor(urlEqualTo(path)));
     }
     @Test void aCommentNeedsAStableAcknowledgement() {
         api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(okJson("{}")));

@@ -73,9 +73,34 @@ class WorkPermitLifetimeIT extends WorkPreparedFixture {
             permitLifetime.use(PublicationPermitLifetime.FLOOR_SECONDS);
         }
 
+        assertLasts(300, attempt);
+    }
+
+    private void assertLasts(long seconds, UUID attempt) throws Exception {
         WorkPublicationPermit permit = permits.getFirst().permit();
-        assertEquals(Duration.ofSeconds(300), Duration.between(permit.issuedAt(), permit.expiresAt()));
+        assertEquals(Duration.ofSeconds(seconds), Duration.between(permit.issuedAt(), permit.expiresAt()));
         assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND permit_expires_at=?",
                 attempt, Timestamp.from(permit.expiresAt())), "the stored expiry is the one the publisher checks");
+    }
+
+    /** Its publisher downloads and opens the build first, and the configured 30 seconds leave no time for that. */
+    @Test
+    void aBuildInABuildStoreGetsAtLeastFiveMinutes() throws Exception {
+        UUID attempt = verifiedBuild();
+        execute("UPDATE factory_run SET held_in='STORE',held_store_id='00000000-0000-0000-0000-000000000675' WHERE run_id=?",
+                heldCommands.getLast().runId());
+
+        delivery.advance(attempt);
+
+        assertLasts(300, attempt);
+    }
+
+    @Test
+    void aBuildOnTheDiskGetsTheConfiguredTime() throws Exception {
+        UUID attempt = verifiedBuild();
+
+        delivery.advance(attempt);
+
+        assertLasts(PublicationPermitLifetime.FLOOR_SECONDS, attempt);
     }
 }

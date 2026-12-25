@@ -19,8 +19,8 @@ export function mockRepositoryReads() {
   vi.spyOn(sources, 'fetchWorkSources').mockResolvedValue([]);
 }
 
-/** The first page of running items in repository TEST-a, as the list asks for it. */
-export const running = { offset: 0, limit: 50, statuses: ['active'], repo: 'TEST-a' };
+/** The first page of the Running filter in repository TEST-a, as the list asks for it. */
+export const running = { offset: 0, limit: 50, statuses: ['active', 'preparing'], repo: 'TEST-a' };
 
 export function page(repo: string, active: number, offset = 0): api.WorkItemPage {
   return {
