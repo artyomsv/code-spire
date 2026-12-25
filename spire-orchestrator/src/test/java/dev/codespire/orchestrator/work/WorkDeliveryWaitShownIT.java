@@ -9,6 +9,7 @@ import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,16 @@ class WorkDeliveryWaitShownIT extends WorkBuildStoreCase {
         assertEquals(1, effects(attempt, "state = 'pending'"));
 
         shownOnItem(command, null);
+    }
+
+    /** The run worker on Kubernetes gives a permit back also when it could not make the network of its publisher. */
+    @Test
+    void aBuildOnItsDiskIsNotShownAsWaitingForAStore() throws Exception {
+        execute("UPDATE factory_run SET held_in = 'DISK', held_store_id = NULL WHERE run_id = ?", command.runId());
+        assertEquals(1, effects(attempt, "state = 'pending' AND reason = 'build_store_unavailable'"));
+
+        shownOnItem(command, null);
+        assertEquals(List.of(), bell());
     }
 
     /** Each next permit does this, and the page goes on to say the same. */

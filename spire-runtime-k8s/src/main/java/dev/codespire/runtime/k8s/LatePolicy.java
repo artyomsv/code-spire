@@ -72,22 +72,33 @@ final class LatePolicy {
         NetworkPolicy wanted = UnitPolicies.late(unit, unit.runId(), LatePublisher.PERMITTED);
         String name = wanted.getMetadata().getName();
         long deadline = System.nanoTime() + renewWait.toNanos();
+        boolean isOldSeen = false;
         try {
             while (leftUntil(deadline).isPositive()) {
-                if (isCreated(wanted, deadline) || isUsable(unit, wanted, deadline)) {
+                if (isCreated(wanted, deadline)) {
+                    return Optional.empty();
+                }
+                isOldSeen = true;
+                if (isUsable(unit, wanted, deadline)) {
                     return Optional.empty();
                 }
                 pause(name, deadline);
             }
         } catch (RuntimeCallFailedException failed) {
-            // A request that was cut at the deadline is the same end as an old policy that stayed.
+            // A request that failed until the deadline ends as an old policy that stayed does: the permit is given back.
             boolean isTimeOver = leftUntil(deadline).compareTo(TransientReads.PAUSE) <= 0;
             if (Thread.currentThread().isInterrupted() || !isTimeOver) {
                 throw failed;
             }
+            return Optional.of((isOldSeen ? notReplaced(name) + "; the last answer: " : "") + failed.getMessage());
         }
-        return Optional.of("the old network policy " + name + " was not replaced within " + renewWait.toSeconds()
-                + " s; look for a finalizer on it");
+        return Optional.of(notReplaced(name));
+    }
+
+    /** Only after an old policy was seen: a finalizer is no cause of a server that fails. */
+    private String notReplaced(String name) {
+        return "the old network policy " + name + " was not replaced within " + renewWait.toSeconds()
+                + " s; look for a finalizer on it";
     }
 
     private boolean isCreated(NetworkPolicy wanted, long deadline) {

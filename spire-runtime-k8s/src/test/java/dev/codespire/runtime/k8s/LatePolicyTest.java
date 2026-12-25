@@ -106,6 +106,7 @@ class LatePolicyTest {
         String reason = policies(SHORT).renewed(unit).orElseThrow();
 
         assertTrue(reason.contains(LatePublisher.PERMITTED.policyName(RUN)), reason);
+        assertTrue(reason.contains("finalizer"), reason);
         assertTrue(isWrong(LatePublisher.PERMITTED));
     }
 
@@ -173,10 +174,11 @@ class LatePolicyTest {
                      .withMasterUrl("http://127.0.0.1:" + silent.getLocalPort()).withNamespace(NAMESPACE).build()).build()) {
             long began = System.nanoTime();
 
-            Optional<String> reason = new LatePolicy(waiting, NAMESPACE, SHORT).renewed(unit(StoredUnits.permitted(RUN)));
+            String reason = new LatePolicy(waiting, NAMESPACE, SHORT).renewed(unit(StoredUnits.permitted(RUN))).orElseThrow();
 
             Duration took = Duration.ofNanos(System.nanoTime() - began);
-            assertTrue(reason.isPresent());
+            assertTrue(reason.contains("the API server"), reason);
+            assertFalse(reason.contains("finalizer"), reason);
             assertTrue(took.compareTo(SHORT.multipliedBy(2)) < 0, "took " + took);
         }
     }
@@ -185,6 +187,35 @@ class LatePolicyTest {
     void aPauseNearTheDeadlineIsShorter() {
         assertEquals(Duration.ofSeconds(1), LatePolicy.pauseWithin(Duration.ofSeconds(20)));
         assertEquals(Duration.ofMillis(300), LatePolicy.pauseWithin(Duration.ofMillis(300)));
+    }
+
+    /** A webhook on network policies that is down, for example. No old policy was seen, so none is to blame. */
+    @Test
+    void aServerThatFailsEachCreateIsNamedAndNoFinalizer() {
+        server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_INTERNAL_ERROR, failed()).always();
+
+        String reason = policies(SHORT).renewed(unit(StoredUnits.permitted(RUN))).orElseThrow();
+
+        assertTrue(reason.contains("500"), reason);
+        assertFalse(reason.contains("finalizer"), reason);
+    }
+
+    /** Both are named: the old policy may be what an operator can remove. */
+    @Test
+    void aServerThatFailsAfterAnOldPolicyWasSeenNamesBoth() {
+        UnitContext unit = unit(StoredUnits.permitted(RUN));
+        seedHeldByAPlugin(wrong(unit, LatePublisher.PERMITTED));
+        server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_CONFLICT, conflict()).once();
+        server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_INTERNAL_ERROR, failed()).always();
+
+        String reason = policies(SHORT).renewed(unit).orElseThrow();
+
+        assertTrue(reason.contains("500"), reason);
+        assertTrue(reason.contains("finalizer"), reason);
+    }
+
+    private static Object failed() {
+        return new StatusBuilder().withCode(HttpURLConnection.HTTP_INTERNAL_ERROR).withReason("InternalError").build();
     }
 
     /** The second gate follows the first at once, in one worker, so what is there is right. A delete could only lose time. */

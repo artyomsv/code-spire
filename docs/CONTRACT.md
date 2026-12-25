@@ -106,7 +106,7 @@ disk although a store was asked for: a cause of the upload such as `unreachable`
 `RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome. Nothing was pushed under this permit. Either the
 run worker asked the store before it claimed the permit and got no answer, or it claimed the permit and the publisher could not read the
 store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675), or on Kubernetes an old network policy of the publisher did not go in
-time and none was started (artyomsv/code-spire#676). The orchestrator takes back that one permit, found by its
+time, or the API server did not make the policy in time, and none was started (artyomsv/code-spire#676). The orchestrator takes back that one permit, found by its
 `issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The first permit of
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
 this message the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it; both arms do. The run worker

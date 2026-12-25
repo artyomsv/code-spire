@@ -893,7 +893,7 @@ run id, so its end is still reported (`HeldUnits.recoverable`). In a row without
 when the permit ends. When the permit ended longer ago than the stale time and no living worker has the lease, the run worker ends the row as
 `PUBLISHER_FAILED` (`UnstartedPublication`), and the retention can release what is left. A mark that comes at the same moment wins or finds the row ended.
 
-A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The Kubernetes arm says it for a publisher that it did not start, when an old network policy was not replaced in 20 seconds (`LatePolicy`). The row goes back to `ready` and the report is owed, in one transaction; then
+A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The Kubernetes arm says it for a publisher that it did not start, when an old network policy was not replaced in 20 seconds, or the API server did not make the policy in time (`LatePolicy`). The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
 permit does it, the next permit before it is claimed.
 

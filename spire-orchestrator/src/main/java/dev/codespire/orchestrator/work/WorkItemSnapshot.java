@@ -29,11 +29,15 @@ import org.jboss.logging.Logger;
 class WorkItemSnapshot {
     private static final Logger LOG = Logger.getLogger(WorkItemSnapshot.class);
 
-    /** The states and the reason are those of the bell's row ({@link BuildStoreAttentionRows}), so the item and the bell agree. */
+    /**
+     * The states, the reason and the store are those of the bell's row ({@link BuildStoreAttentionRows}), so the item and the
+     * bell agree. A build that is on its disk can have the reason too, and it waits for no store.
+     */
     private static final String BUILDS = """
             SELECT b.attempt_id, b.state, b.run_id, b.reason, b.generation,
               (SELECT max(d.reason) FROM work_delivery_effect d WHERE d.run_id = b.run_id AND d.generation = b.generation
-                AND d.state IN ('pending', 'publishing') AND d.reason = ?)
+                AND d.state IN ('pending', 'publishing') AND d.reason = ?
+                AND EXISTS (SELECT 1 FROM factory_run r WHERE r.run_id = d.run_id AND r.held_store_id IS NOT NULL))
             FROM work_run_effect b WHERE b.work_item_id = ? ORDER BY b.created_at, b.attempt_id
             """;
 

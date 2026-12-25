@@ -992,8 +992,10 @@ runWorker:
   holds no key.
 - The rule is for the pods that run trusted code only. An agent and its checks do not get it.
 - When you correct the rule, a delivery that waits for the store gets the new one at a next try: the run worker deletes the old network policy and makes
-  it again. Some network plugins hold an old policy with a finalizer. When it is not gone within 20 seconds, nothing is published, the delivery waits and is tried
-  again, and the page of the item says the same as for a silent store. The log of the run worker then names the policy: look for a finalizer on it. A build that is still on its disk
+  it again. Some network plugins hold an old policy with a finalizer. When it is not gone within 20 seconds, or the API server did not make the policy in time, nothing is published, the delivery waits and is tried
+  again, and the page of the item says the same as for a silent store. The log of the run worker then names the policy or the answer of the API server. When it names the policy, look for a finalizer on it.
+  While that lasts, the store also counts as silent for other items for about a minute after each try: Retry build is refused, builds that start
+  from a stored one wait, and an `/approve` on a ticket must be written again. A build that is still on its disk
   keeps the old policy, because it does not need the store. Upgrade while no delivery is running: a restart of the run
   worker during one can stop that item with `publication_permit_expired`.
 - **Test does not prove this.** It runs in the orchestrator, and that pod has another network. Look at "Kept in when finished" on the page of the
