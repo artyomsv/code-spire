@@ -79,7 +79,8 @@ class WorkRunWorkerTest {
     @BeforeEach void wire(){
         // No check runs in these cases; HeldBuildUsersTest and HeldBuildClaimsTest prove the rule on a real database.
         worker.users=new HeldBuildUsers(){@Override boolean endChecks(String id,Duration limit){return true;}};
-        worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed)state="publishing";return permitAllowed;}};
+        worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed)state="publishing";return permitAllowed;}
+                @Override void logRefusal(RunCommand.PublishWorkRun request){/* It reads the row, and there is no database here. */}};
         worker.hand=new WorkInHand();worker.declined=declined;worker.stored=builds;worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.claims=new RunClaimStore(){@Override public boolean taken(String id,String slot){return cancelled;}};
         worker.launcher=new RunLauncher(){@Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution,RunObserver observer,Consumer<RunUnitSpec> saved){

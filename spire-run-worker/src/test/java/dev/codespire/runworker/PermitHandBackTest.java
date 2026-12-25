@@ -57,6 +57,30 @@ class PermitHandBackTest extends PermitCase {
         assertGivenBack();
     }
 
+    /**
+     * What the last permit left must go before the next one is claimed. A stopping worker may not be able to remove it, and
+     * then the permit is declined at once, for everybody. So it asks for nothing before a sibling had its time.
+     */
+    @Test
+    void aStoppingWorkerThatCannotClearTheLastPermitStillWaitsForItsSibling() {
+        assertTrue(publications.claim(permit));
+        assertTrue(declined.giveBack(permit, null));
+        RunCommand.PublishWorkRun next = later(permit);
+        fixture.runtime.takesBack = attempt -> {
+            throw new IllegalStateException("TEST the arm was interrupted");
+        };
+        fixture.builds.handBacks.pause = wait -> {
+            fixture.runtime.takesBack = attempt -> { };
+            assertTheSiblingPublishes(next);
+        };
+        stops();
+
+        controlOf(fixture).onControl(next);
+
+        assertFalse(declined.isDeclined(next));
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+    }
+
     /** What comes before the claim asks a build store and the runtime. */
     @Test
     void aStopBeforeTheClaimClaimsNothing() {
@@ -79,8 +103,11 @@ class PermitHandBackTest extends PermitCase {
         assertGivenBack();
     }
 
+    /** At once: to prepare a publisher asks the build store for its link, and that can take what is left of the stop. */
     @Test
     void aStopDuringTheClaimGivesThePermitBack() {
+        List<String> prepared = new CopyOnWriteArrayList<>();
+        whileThePublisherIsPrepared(() -> prepared.add(held.runId()));
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override public boolean claim(RunCommand.PublishWorkRun request) {
                 boolean isClaimed = publications.claim(request);
@@ -91,6 +118,7 @@ class PermitHandBackTest extends PermitCase {
 
         controlOf(fixture).onControl(permit);
 
+        assertEquals(List.of(), prepared);
         assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
         assertGivenBack();
     }

@@ -131,7 +131,7 @@ public class WorkRunWorker {
     /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until the arm was asked. */
     private boolean answered(RunCommand.PublishWorkRun request,HeldPublication held) {
         try {
-            if(registry.isStopping())return false;
+            if(registry.isStopping())return false; // Before any question: a decline by one of them would not wait for a sibling.
             Optional<RunHandle> unit=units().publishable(request.runId());
             return unit.isPresent() && active.enterAlone(request.runId()) && published(request,held,unit.orElseThrow());
         } catch(RuntimeException failure) {
@@ -165,11 +165,11 @@ public class WorkRunWorker {
     private boolean claimed(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
         if(!held.clearsTheLastPermit(request,unit) || registry.isStopping())return false; // That may have taken half a minute.
         if(!publications.claim(request)) {
-            LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
+            publications.logRefusal(request);
             return false;
         }
         try {
-            if(handBacks.gaveBack(request))return false; // The claim may have waited minutes for a check.
+            if(handBacks.gaveBack(request))return false; // The claim may have waited minutes, and a link to the build can take the time of the stop.
             held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
         } catch(RuntimeException failure) {
             if(!handBacks.mayGoBack(held))throw failure;
