@@ -171,7 +171,7 @@ public class WorkRunWorker {
         } catch(RuntimeException failure) {
             if(!handBacks.mayGoBack(held)) {if(!held.isAsked())handBacks.letGo(request.runId());throw failure;} // Here, where no other thread of this worker has the run.
             LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its permit",request.runId());
-            handBacks.gaveBack(request); // Also when only the answer of the claim was lost.
+            handBacks.givesUp(request); // Also when only the answer of the claim was lost.
             return false; // A build that waits still is declined next, and one of another worker is left alone.
         }
         return !handBacks.mayGoBack(held) || !handBacks.gaveBack(request);

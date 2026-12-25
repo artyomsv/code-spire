@@ -54,9 +54,10 @@ final class HeldPublication {
         return isAsked;
     }
 
-    private void asks() {
+    private boolean asks() {
         isAsked = true;
         worker.handBacks.ends(this);
+        return true;
     }
 
     /**
@@ -130,10 +131,7 @@ final class HeldPublication {
         }
     }
 
-    /**
-     * A publisher may run in a later process than the build did, so its secrets are held again here, and the permit's
-     * forge credential with them, which may have been rotated since the build.
-     */
+    /** A publisher may run in a later process than the build did. The permit's forge credential may be newer than the build's. */
     private void holdSecrets(WorkRunStore.Held held) {
         String id = held.execution().runId();
         LiveSecrets.register(id, () -> worker.failures.scrubFor(held.execution().execution()));
@@ -286,11 +284,12 @@ final class HeldPublication {
                 + outcome.failureDetail(), outcome.pushed()));
     }
 
-    /** The start is one step against the stop: that finds a permit that may still go back, or a publisher that may push. */
+    // A stop finds a permit that may still go back, or a publisher that may push. A mark in the row comes first: when it fails,
+    // nothing was started, and a give-back looks at it. The mark of an arm nobody can look at, so there the claim stays before it.
     private HeldStart startOf(WorkRunStore.Held held, Publisher publisher, Earlier earlier) {
         return new HeldStart(() -> publisher.mayStart() && worker.publicationAllowed(held.execution()),
-                () -> worker.registry.unlessStopping(this::asks)
-                        && (publication.unitOutlivesItsWork() || worker.places.starts(held.permit())),
+                () -> publication.unitOutlivesItsWork() ? worker.registry.unlessStopping(this::asks)
+                        : !worker.registry.isStopping() && worker.places.starts(held.permit()) && asks(),
                 () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK, this::asks);
     }
 

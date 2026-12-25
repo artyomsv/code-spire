@@ -584,7 +584,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
   too early refuses the pods that its runs still need, and the self-check of the new worker. So first deploy the smaller `reviewConcurrency`, `buildConcurrency`, `runs.limits`, `runs.requests` or `runs.disk.size`, or `buildLane: "off"`, with the old
   quota written in your values. When the old pod is gone, deploy the smaller quota. Builds that wait for a decision, and builds that failed or were stopped, keep their claims, at the old size. So before you lower
   `persistentvolumeclaims` or `requests.storage`, look at what is in use: `kubectl -n <run namespace> describe resourcequota`. The same holds for a smaller quota with `runWorker.drainSeconds: 0`.
-- **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
+- **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and with one run worker the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
   older chart nothing drains.
 - **A scale to 0 and the drain of a node wait too.** Before `helm uninstall`, `runWorker.enabled: false`, or a change of `runWorker.runs.namespace` or
@@ -627,7 +627,7 @@ of the dead one: a build is reported as failed after about 10 minutes ("When a b
 
 The lost build keeps its claim for `runWorker.runs.heldRetention`, and the claim counts in the quota.
 
-**First raise the quota, in the same change.** Each run worker counts twice, because a deploy lets the old one finish beside the new one. For one more run worker with 2 reviews and 1 build, add to what you have now:
+**First raise the quota, in the same change.** Each run worker counts twice, because a deploy lets the old one finish beside the new one. For one more run worker with 2 reviews and 1 build, add to what you have now. When your quota counts the slots once, because it was made without a drain, take the last column:
 
 | Quota key | Add for one more run worker | For two run workers |
 |---|---|---|
@@ -655,7 +655,7 @@ runWorker:
 
 - The render refuses a quota that is too small and names each key. With more slots, or with other `runs.limits`, `runs.requests` or `runs.disk.size`, the numbers grow as in "Several builds at a time", once for each run worker.
 - **With `runWorker.drainSeconds: 0`** the numbers are the same. A run worker that a deploy stops leaves the pods of its runs, and another one removes them about 10 minutes later. The deploy does not wait for that, so the new run workers need
-  room beside those pods.
+  room beside those pods. Before you deploy again or lower the quota, wait until they are gone from the run namespace too, not only the pods of the old run workers.
 - **If you come from a version without `runWorker.replicas`, deploy two times.** First the new version with one run worker, while nothing runs. When the old pod is gone, deploy again with the
   replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.0"). The second deploy does not replace the run worker that is there.
 - **To have fewer run workers, deploy two times too.** First lower `replicas`. The pods that go finish their work first, as in a deploy. When they are gone, lower the quota.

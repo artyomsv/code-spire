@@ -7,8 +7,8 @@ The checks ran on 2026-12-25, 19:14 to about 20:53 UTC, on the operator's machin
 because its worker was killed. One delivery stopped its item although its push had landed, which was known before. The run found one thing that the guide said wrong: a person cannot
 always resume the item of a lost build (fault 1).
 
-- **Code:** commit `6ca52e9d2`. **The repairs of the review came after it and did not run live:** `35afb258f`, `7f99decda`, `304d1db20` and `7242221a6`. They change the last step before a publisher, the
-  way back of a takeover that a stop ends, the end of `spire-drain`, one log line, and the quota without a drain. Tests cover them.
+- **Code:** commit `6ca52e9d2`. **The repairs of the review came after it and did not run live:** `35afb258f`, `7f99decda`, `304d1db20`, `7242221a6`, `137866de2` and the commit after it. They change the last step before a publisher, the
+  way back of a takeover that a stop ends, the end of `spire-drain`, one log line, the quota without a drain, and what a stop does when the database fails. Tests cover them.
 - **Cluster:** a local kind cluster with 3 nodes (one control plane, two workers), Calico, and disks that are tied to their node. The chart had its own namespaces.
 - **The chart:** 1 review slot and 2 build slots for each run worker, the drain on, and the quota that the guide asks for: 27 pods for one run worker, 47 for two. Finished builds stayed on disk.
 - **The agent:** a stand-in. No model was called. The items were paid with an API key.

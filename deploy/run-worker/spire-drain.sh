@@ -34,11 +34,17 @@ mine=$(mktemp -d "$dir/spire-drain.XXXXXX") || exit 2
 # No name that the worker looks for: it would take the question of a call that is over.
 over="$dir/.withdrawn-${mine##*/}"
 
+# From where the end of this call is certain: a signal would replace it, also inside the trap below.
+ignore_signals() {
+    trap '' HUP INT QUIT TERM
+}
+
 # The rename first: from there on the worker finds no directory, so it knows that this call hears nothing any more. In one
 # that is only being deleted it could still leave an answer that nobody reads. One that came before the rename counts,
 # whatever ended this call: after "drained" the worker takes no permit any more, and somebody must know.
 finish() {
     code=$?
+    ignore_signals
     mv "$mine" "$over" 2>/dev/null
     last=$(cat "$over/answer" 2>/dev/null)
     rm -rf "$mine" "$over" 2>/dev/null
@@ -49,15 +55,15 @@ finish() {
     exit "$code"
 }
 trap finish EXIT
-# A second signal must not end the look at the answer.
-trap 'trap "" HUP INT QUIT TERM; exit 129' HUP
-trap 'trap "" HUP INT QUIT TERM; exit 130' INT
-trap 'trap "" HUP INT QUIT TERM; exit 131' QUIT
-trap 'trap "" HUP INT QUIT TERM; exit 143' TERM
+trap 'ignore_signals; exit 129' HUP
+trap 'ignore_signals; exit 130' INT
+trap 'ignore_signals; exit 131' QUIT
+trap 'ignore_signals; exit 143' TERM
 
 # One read: the worker puts the whole answer there at once, and never takes it back.
 end_with_the_answer() {
     answer=$(cat "$mine/answer" 2>/dev/null) || return 0
+    ignore_signals
     [ "$answer" = drained ] && exit 0
     echo "$answer" >&2
     exit 1
@@ -81,6 +87,7 @@ while :; do
         fi
     fi
     if [ "$waited" -ge "$1" ]; then
+        ignore_signals
         # The worker may have answered after the look above. After the rename it cannot, so this look is the last.
         mv "$mine" "$over" 2>/dev/null && mine="$over"
         end_with_the_answer

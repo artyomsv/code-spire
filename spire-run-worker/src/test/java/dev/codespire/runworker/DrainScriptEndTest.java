@@ -67,6 +67,26 @@ class DrainScriptEndTest extends DrainScriptCase {
         assertNothingIsLeft();
     }
 
+    /** The answer was read, and the script only cleans up. */
+    @Test
+    void aSignalDuringTheCleanUpDoesNotReplaceTheAnswer() throws Exception {
+        Path cleansUp = scripts.resolve("cleans-up");
+        shadow("rm", """
+                #!/bin/sh
+                touch 'BEGUN'
+                sleep 2
+                exec /bin/rm "$@"
+                """.replace("BEGUN", cleansUp.toString()));
+        Process script = startWithShadows(LONG);
+        worker.answer(taken(), WorkerDrain.DRAINED);
+        BuildSlotsCase.await(() -> Files.exists(cleansUp));
+
+        script.toHandle().destroy();
+
+        assertEquals(new Ended(0, ""), end(script));
+        assertNothingIsLeft();
+    }
+
     @Test
     void aCallThatIsInterruptedHearsNoSuccessInAnotherAnswer() throws Exception {
         theWorkerAnswersBeforeTheRename("TEST the worker cannot go on");

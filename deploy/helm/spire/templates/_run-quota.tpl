@@ -161,7 +161,8 @@ deploy with it. There is no such quota for more than one.
 What is not counted:
 - The gate and publisher pod of a run in its slot, and a check's pods. They come after the agent's pod and are no larger.
 - The self-check's one claim. When it is refused, the worker logs a warning and starts.
-- The run workers of a deploy that comes before all the old pods of the one before it are gone.
+- A deploy that comes before all the old pods of the one before it are gone: its run workers, and the pods of the runs that
+  they left.
 - The self-checks of several run workers that start together, at the first install or when runWorker.replicas is raised by
   more than one. A worker whose check is refused starts again.
 - The publisher pod of an approved delivery (requests 100m and 256Mi, limits 1 CPU and 2Gi). It takes no slot, so it can
@@ -225,7 +226,8 @@ lane off there are no build slots.
 {{- $each := ternary (printf ", for each of the %d run workers (runWorker.replicas)" $replicas) "" (gt $replicas 1) -}}
 {{- $twice := ternary ", with every slot counted twice, because a run worker that a deploy stops leaves its pods for some minutes" "" (gt $replicas 1) -}}
 {{- if $drains -}}
-{{- $twice = ", with every slot counted twice, because the old run worker finishes its runs beside the new one (runWorker.drainSeconds; 0 switches that off)" -}}
+{{- $off := ternary "" "; 0 switches that off" (gt $replicas 1) -}}
+{{- $twice = printf ", with every slot counted twice, because the old run worker finishes its runs beside the new one (runWorker.drainSeconds%s)" $off -}}
 {{- end -}}
 {{- fail (printf "The run namespace's quota is too small for %d review slots (runWorker.reviewConcurrency), %d build slots (runWorker.buildConcurrency)%s and a seat sign-in%s: %s. See deploy/README.md, \"Several builds at a time\"." $reviews $builds $each $twice (join "; " $small)) -}}
 {{- end -}}

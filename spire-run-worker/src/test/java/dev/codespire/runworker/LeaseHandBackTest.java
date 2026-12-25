@@ -80,6 +80,22 @@ class LeaseHandBackTest extends TwoWorkersPublicationCase {
         assertEquals(List.of(other.leases.ownerId()), owners);
     }
 
+    /** A database that hangs holds up each try for seconds, and the process has only so many. */
+    @Test
+    void aStopWhoseTimeIsOverTriesNoLeaseMore() {
+        int[] tries = {0};
+        givesLeasesBackWhen(() -> tries[0]++ < 0);
+        theArmFailsBeforeAPublisher();
+        fixture.builds.recover();
+        fixture.builds.registry.stop();
+        fixture.builds.deadline.budget = Duration.ZERO;
+        tries[0] = 0;
+
+        fixture.builds.awaitHandBacks(null);
+
+        assertEquals(0, tries[0]);
+    }
+
     /** The same worker took the publication over once more, and its publisher may push. */
     @Test
     void aStopLeavesTheLeaseOfAPublisherAtWork() {

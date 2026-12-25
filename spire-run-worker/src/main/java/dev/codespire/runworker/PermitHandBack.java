@@ -133,6 +133,18 @@ final class PermitHandBack {
         });
     }
 
+    /** {@link #gaveBack}, or else the lease at least: then a living worker goes on with the claim at once. */
+    void givesUp(RunCommand.PublishWorkRun request) {
+        boolean isBack = false;
+        try {
+            isBack = gaveBack(request);
+        } finally {
+            if (!isBack) {
+                letGo(request.runId());
+            }
+        }
+    }
+
     /**
      * This worker does nothing more for the run, so another one may take it at once. Also from a thread that the stop
      * interrupted. When the database does not answer, a stop tries again until its time is over ({@link #awaitAll}).
@@ -146,8 +158,15 @@ final class PermitHandBack {
     }
 
     /** Only in a stop: nothing takes a run in hand any more, and one that is in hand since its lease failed keeps it. */
-    private boolean areLeasesBack() {
-        owed.removeIf(runId -> worker.registry.isExecuting(runId) || worker.leases.preserve(runId));
+    private boolean areLeasesBack(StopDeadline deadline) {
+        for (String runId : owed) {
+            if (!deadline.timeLeft().isPositive()) {
+                return false; // A database that hangs takes seconds for each one.
+            }
+            if (worker.registry.isExecuting(runId) || worker.leases.preserve(runId)) {
+                owed.remove(runId);
+            }
+        }
         return owed.isEmpty();
     }
 
@@ -167,7 +186,7 @@ final class PermitHandBack {
      * that is reported, or before the lease of a takeover is back.
      */
     void awaitAll(StopDeadline deadline) {
-        while ((!open.isEmpty() || !areLeasesBack()) && deadline.timeLeft().isPositive()) {
+        while ((!open.isEmpty() || !areLeasesBack(deadline)) && deadline.timeLeft().isPositive()) {
             try {
                 TimeUnit.NANOSECONDS.sleep(Math.min(POLL.toNanos(), deadline.timeLeft().toNanos()));
             } catch (InterruptedException stopped) {

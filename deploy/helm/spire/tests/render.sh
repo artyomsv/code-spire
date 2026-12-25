@@ -1170,6 +1170,10 @@ check_run_replicas_quota() {
     done
     quota pods=40
     too_small "a quota too small for two run workers" 'for each of the 2 run workers (runWorker.replicas)' "${QUOTA_ARGS[@]}" "${two[@]}"
+    # Only for one run worker does no drain need less.
+    too_small "a quota with a drain for two run workers" 'beside the new one (runWorker.drainSeconds)' "${QUOTA_ARGS[@]}" "${two[@]}"
+    quota pods=22
+    too_small "a quota with a drain for one run worker" '(runWorker.drainSeconds; 0 switches that off)' "${QUOTA_ARGS[@]}"
     # With no drain too: a run worker that a deploy stops leaves its pods, and the deploy does not wait until they are gone.
     check_run_replicas_no_drain "${two[@]}" --set runWorker.drainSeconds=0
 }
@@ -2287,6 +2291,8 @@ self_test() {
         'without a drain for two run workers with pods 40 is not refused' "$rq" 's/{{- if \$isTwice -}}/{{- if $drains -}}/' || broken=1
     breaks "a refusal that does not name the pods of the stopped run workers" check_run_replicas_quota \
         'drain that is too small is not refused with' "$rq" 's/, with every slot counted twice, because a run worker that a deploy stops[^"]*//' || broken=1
+    breaks "a refusal that promises several run workers a smaller quota" check_run_replicas_quota \
+        'a drain for two run workers is not refused with' "$rq" 's/ternary "" "; 0 switches that off"/ternary "; 0 switches that off" "; 0 switches that off"/' || broken=1
     breaks "a refusal that does not name the run workers" check_run_replicas_quota 'too small for two run workers is not refused with' "$rq" \
         's/\$reviews \$builds \$each \$twice/$reviews $builds "" $twice/' || broken=1
     breaks "a self-check beside a sibling that is not counted" check_run_replicas_quota 'without a drain for two run workers with pods 40 is not refused' "$rq" \

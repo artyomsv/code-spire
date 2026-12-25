@@ -164,6 +164,60 @@ class PermitDuringTheStopTest extends PermitCase {
         assertGivenBack();
     }
 
+    /** As Docker: the row has the mark of a started publisher, and the arm keeps nothing. */
+    private void theMarkIsInTheRow() {
+        fixture.runtime.isUnitKept = false;
+        fixture.runtime.takesBack = attempt -> { };
+    }
+
+    @Test
+    void aStopBeforeTheMarkInTheRowGivesThePermitBack() {
+        theMarkIsInTheRow();
+        fixture.runtime.beforeTheMark = this::stops;
+
+        controlOf(fixture).onControl(permit);
+
+        assertEquals(List.of(false), fixture.runtime.marks);
+        assertGivenBack();
+    }
+
+    /** Nothing was started, because the arm starts a publisher only after its mark. */
+    @Test
+    void aMarkThatFailsInTheStopGivesThePermitBack() {
+        theMarkIsInTheRow();
+        fixture.builds.places = new PublicationPlaces() {
+            @Override
+            boolean starts(RunCommand.PublishWorkRun request) {
+                stops();
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+        fixture.builds.places.dataSource = places.dataSource;
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+
+    /** The permit stays claimed then, and its lease must not keep the living workers away. */
+    @Test
+    void aGiveBackThatFailsLeavesTheClaimToALivingWorker() {
+        fixture.builds.declined = new DeclinedPermits() {
+            @Override
+            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+        fixture.builds.declined.dataSource = declined.dataSource;
+        fixture.builds.declined.runtime = fixture.runtime;
+        theClaimFailsInTheStop(true);
+
+        controlOf(fixture).onControl(permit);
+
+        assertTheSiblingRecovers();
+    }
+
     private void theClaimFailsInTheStop(boolean isCommitted) {
         theClaimFails(isCommitted, this::stops);
     }
