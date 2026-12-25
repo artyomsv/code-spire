@@ -1,0 +1,83 @@
+package dev.codespire.orchestrator.work;
+
+import static dev.codespire.orchestrator.work.SlotCountTest.REPOSITORY;
+import static dev.codespire.orchestrator.work.SlotCountTest.RUN;
+import static dev.codespire.orchestrator.work.SlotCountTest.count;
+import static dev.codespire.orchestrator.work.SlotCountTest.handover;
+import static dev.codespire.orchestrator.work.SlotCountTest.holds;
+import static dev.codespire.orchestrator.work.SlotCountTest.left;
+import static dev.codespire.orchestrator.work.SlotCountTest.load;
+import static dev.codespire.orchestrator.work.SlotCountTest.open;
+import static dev.codespire.orchestrator.work.SlotCountTest.pastTheLimit;
+import static dev.codespire.orchestrator.work.SlotCountTest.stopped;
+import static dev.codespire.orchestrator.work.SlotCountTest.worker;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import dev.codespire.orchestrator.work.SlotCount.Holder;
+import dev.codespire.orchestrator.work.SlotCount.Worker;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** Which commands count as on their way to a worker, and which ones count against the total only. */
+class SlotCountPlaceTest {
+
+    /** Nobody names a partition then, so only its 0 slots keep it out. */
+    @Test
+    void aDrainingWorkerThatIsAloneIsNoWorkerThatTakesWork() {
+        FactorySlots.Usage usage = count(List.of(worker("TEST-old", 0, List.of(), holds(RUN))), open(RUN, "TEST-old"));
+
+        assertEquals(List.of(), usage.workers());
+        assertEquals(0, usage.inUse(), "its slot is not one of the slots on the screen");
+        assertEquals(0, usage.free());
+    }
+
+    @Test
+    void aRunOnItsWayCountsAgainstTheWorkerItWasSentTo() {
+        FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))), open(RUN, "TEST-a"));
+
+        assertEquals(1, load(usage, "TEST-a").sent());
+        assertEquals(0, usage.unplaced());
+        assertEquals("TEST-b", usage.target(RUN).workerId());
+        assertEquals(2, count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))),
+                pastTheLimit(RUN, "TEST-a")).free());
+    }
+
+    @Test
+    void aRunThatNobodyCanPlaceCountsAgainstTheTotal() {
+        List<Worker> workers = List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-drains", 0, List.of()),
+                worker("TEST-lost-them", 1, List.of()));
+
+        assertEquals(1, count(workers, open(RUN, null)).unplaced(), "sent by key");
+        assertEquals(1, count(workers, open(RUN, "TEST-gone")).unplaced());
+        assertEquals(1, count(workers, open(RUN, "TEST-drains")).unplaced());
+        assertEquals(1, count(workers, open(RUN, "TEST-lost-them")).unplaced());
+        assertEquals(0, count(workers, open(RUN, null)).free());
+        assertEquals(1, count(workers, pastTheLimit(RUN, null)).free());
+    }
+
+    /** The build was too short for a status. It is done, so it is not on its way to its worker any more. */
+    @Test
+    void aFinishedBuildThatNoWorkerListedIsNotOnItsWay() {
+        FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))),
+                new Holder(RUN, REPOSITORY, "TEST-a", false, true));
+
+        assertEquals(1, usage.unplaced());
+        assertEquals(0, load(usage, "TEST-a").sent());
+    }
+
+    /** Its result came late: the two minutes for its item count from the result, not from the time it left its worker. */
+    @Test
+    void aFinishedBuildKeepsItsSlotWhenItLeftItsWorkerLongAgo() {
+        assertEquals(1, count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 300))), handover(RUN)).unplaced());
+    }
+
+    /** The broker gave the partition to a worker that took the command and died. The worker it was sent to never had it. */
+    @Test
+    void aRunThatADeadWorkerTookIsNotOnItsWayToTheOneItWasSentTo() {
+        FactorySlots.Usage usage = count(List.of(stopped("TEST-dead", holds(RUN)), worker("TEST-a", 1, List.of(0)),
+                worker("TEST-b", 1, List.of(1))), open(RUN, "TEST-a"));
+
+        assertEquals(1, usage.unplaced());
+        assertEquals(0, load(usage, "TEST-a").sent());
+    }
+}
