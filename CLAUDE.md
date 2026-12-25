@@ -425,7 +425,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   files of its own in `/tmp/spire-drain`, which only the worker's user can enter (`DrainRequests`: change them there and in the script together, and never keep an answer for a later call). A drain is not a stop: never call `RunRegistry.stop()` in it. What is not in `WorkInHand` is cut by the stop that follows: a new consumer of new work
   must `enter` before its claim and leave the command unacked when refused, and long work outside the two dispatchers needs its own `during`. An answer that the broker has not taken stays in hand: `UnsentAnswers` and `UnsentChecks` for a stored one, `OwedResults` (memory only) for the others. Anything new that a worker can owe needs a
   row in the table of docs/factory/RUN-TOPOLOGY.md §6B and a test. `RunChannels` closes an
-  internal class of the messaging library; `LeaveGroupTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
+  internal class of the messaging library; `LeaveGroupTest`, `LeaveGroupPartitionsTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
   once, with the claim, and never counted again. Cancel a manual run or a `/fix` through `RunCancels` (V181): a `CancelRun` that is only sent is lost when no worker is up, and the cancel of a review run still is. In a transaction use
   `RunCancels.record`, and send after the commit: never wait for the broker under a lock,
   nor in the consumer of `cs.run-results` or the factory's queue (`sendSoon`). A list that is sent again must change its order after a failure, or one that is always refused starves the rest.
@@ -435,7 +435,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   **Work goes to a free worker** (artyomsv/code-spire#679, V183; built, not live-proven): `SlotCount` is the one rule for whose slot a command takes, pure and with one test for each
   case: never count slots another way. A listing is stronger than the row. The runs of a stopped or silent worker count against the total until their rows close, because their
   pods still fill the quota. The claim chooses the worker and writes `dispatched_partition` in its own transaction; the slot is that of the partition's present owner, and
-  `dispatched_to` is for a person only. Ask `WorkTopic` for the partitions before a claim, never under the queue lock. No broker text or setting value in a log line: `RunTopics.kindsOf`. Read the workers and their lists in one statement. In the run
+  `dispatched_to` is for a person only. Ask for the partitions (`FactoryTurn.topic`) after the remote reads and before the claim opens, never inside it. No broker text or setting value in a log line: `RunTopics.kindsOf`. Read the workers and their lists in one statement. In the run
   worker, `BuildLaneWork` is what holds a slot: enter before the claim, leave after the result. `WorkPartitions` runs on the thread that polls: it must not throw or wait. A null list
   is an older worker and an empty one is none: never mix them. `RunTopics` raises the partitions and never stops the start.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day

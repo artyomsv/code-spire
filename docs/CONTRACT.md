@@ -186,7 +186,7 @@ no slot for its row ends the sending of that pass, so nothing goes out of order;
 only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
 row and item checks. Each worker's slots are counted apart
 (`SlotCount`; the table is in docs/factory/RUN-TOPOLOGY.md §6B): a run that a worker at work lists counts against that worker until it leaves the list, or until workers seen later have all its partitions, and a run on its way
-counts against the worker it was sent to. Capacity is the sum of the slots of the workers seen in the last 90 s; while one of them reads a partition, one that reads none gives no slots. In use are the runs that are
+counts against the worker at work that reads its partition (`dispatched_partition`) now, or against the total when no worker at work reads it or it went by its key. Capacity is the sum of the slots of the workers seen in the last 90 s; while one of them reads a partition, one that reads none gives no slots. In use are the runs that are
 `queued`, `running` or `dispatch_uncertain` and not reviews, each one that no worker at work lists for at most `spire.factory-slot-hold-limit` (90 min) from its
 agent's start or else its own, the builds at `awaiting_delivery` whose item has not gone on yet (their attempt is `started` and
 `ready_processed` is false), each for at most 2 minutes from `work_ready_at`, because the row of their check comes with it, and the checks that are `sent` or `uncertain`, which their deadline ends. No worker ever seen: no limit.
