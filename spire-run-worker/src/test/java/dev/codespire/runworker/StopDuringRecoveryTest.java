@@ -11,6 +11,8 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunUnitSpec;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.lang.reflect.Proxy;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +22,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -216,9 +219,28 @@ class StopDuringRecoveryTest extends TwoWorkersPublicationCase {
         assertAThirdWorkerGoesOnAtOnce();
     }
 
-    /** The connection pool refuses an interrupted thread, and the end of the process interrupts it. */
+    /**
+     * A database that never has a connection for an interrupted thread. The real pool refuses one only when it must wait for a
+     * connection, and in a test one is idle.
+     */
+    private DataSource refusingTheInterrupted() {
+        return (DataSource) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {DataSource.class},
+                (proxy, method, arguments) -> {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new SQLException("TEST interrupted");
+                    }
+                    return method.invoke(dataSource, arguments);
+                });
+    }
+
+    /** The end of the process interrupts the thread. */
     @Test
     void anInterruptedTakeoverGivesItsLeaseBackToo() throws Exception {
+        WorkRunStore store = new WorkRunStore();
+        uses(store);
+        store.leases = new WorkspaceLeases(); // The owner of the takeover is the one that gives the lease back.
+        store.leases.dataSource = refusingTheInterrupted();
+        fixture.builds.leases = store.leases;
         whileThePublisherIsPrepared(() -> {
             stops();
             Thread.currentThread().interrupt();
