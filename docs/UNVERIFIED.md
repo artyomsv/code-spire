@@ -51,7 +51,7 @@ the slots of each worker apart and sends a build, a check, a specification or a 
   past its end opens the gate with `verify_could_not_run`, and a person must answer it.
 - **A command that goes by its key can wait behind a full worker:** beside a worker of an older version, or when no worker had a partition for about a minute.
 - **A topic that was made again with fewer partitions.** A send can block that channel for up to 60 seconds, and its end is then not known.
-- **The way back to v0.5.0 or older** (docs/HISTORY.md, "Upgrading from v0.5.0") was not tried.
+- **The way back to v0.6.0, and to v0.5.0 or older** (docs/HISTORY.md, "Upgrading from v0.6.0") was not tried.
 - **A worker that reads nothing more after a broker restart** (artyomsv/code-spire#749) still reports its partitions and its slots. So work can go to it and wait there, also while another worker is
   free, until it is restarted. This comes from reading the code.
 - **More than two workers,** an uneven spread of partitions, and a worker that is frozen and not dead.

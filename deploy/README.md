@@ -396,8 +396,8 @@ not wait here, but they count.
 - An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
 - To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
-  in `docs/HISTORY.md`, "Upgrading from v0.4.0". When `cs.run-commands` has more than one partition (always on Kubernetes), first give each one a saved
-  place while no run worker runs. Else the older worker can skip a `/fix` without a word (same file, "Upgrading from v0.5.0", "Work goes to a run worker with a free slot").
+  in `docs/HISTORY.md`, "Upgrading from v0.4.0". To go back to v0.5.0 or older when `cs.run-commands` has more than one partition (always on Kubernetes), first give each one a saved
+  place while no run worker runs. Else the older worker can skip a `/fix` without a word (same file, "Upgrading from v0.6.0", "Work goes to a run worker with a free slot").
 
 **Each run worker gets only what it has room for.** It reports the runs that it has, and the orchestrator sends new work to the one with the most free slots. While an old
 run worker finishes its work beside a new one, the new one takes work at once. For this the topics of the runs need at least one partition for each run worker.
@@ -551,7 +551,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
   `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3750 is enough. It is never less than 1005, because of a seat sign-in: 14 minutes
   for its person, 75 seconds for its end, and three times `SPIRE_RUN_RESULT_ACK_SECONDS` (30). That last one, the wait for the message broker, counts once
   for a work item's build, two times for a review and three times for a `/fix` too. Up to 57 seconds there need no other change. With more, raise `runWorker.drainSeconds`, and above 105 a record age too
-  (docs/HISTORY.md, "Upgrading to the chart with `runWorker.drainSeconds`").
+  (docs/HISTORY.md, "Upgrading from v0.6.0").
 - **The old worker's runs do not hold back the new one.** They count against the old worker only, so the new one takes work at once. They take slots of the new
   worker in two cases: the old one is of a version that does not report its runs, or it stopped or went silent with work left. Then they count until
   each run is closed or `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed.
