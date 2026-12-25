@@ -161,10 +161,14 @@ final class LatePolicy {
         return Duration.ofNanos(deadline - System.nanoTime());
     }
 
+    /** A whole second near the deadline would go past it. */
+    static Duration pauseWithin(Duration left) {
+        return left.compareTo(POLL) < 0 ? left : POLL;
+    }
+
     private static void pause(String name, long deadline) {
-        Duration left = leftUntil(deadline);
         try {
-            Thread.sleep(left.compareTo(POLL) < 0 ? left : POLL);
+            Thread.sleep(pauseWithin(leftUntil(deadline)));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RuntimeCallFailedException("interrupted while the old network policy " + name + " was removed");

@@ -98,11 +98,12 @@ class WorkDeliveryWaitShownIT extends WorkBuildStoreCase {
         }
     }
 
-    /** A page reads this for each build, and the table keeps every delivery. The planner may still scan a small table. */
+    /** A page reads this for each build, and the table keeps every delivery. The planner may still scan a small table. The filter is that of {@link WorkItemSnapshot}. */
     @Test
     void theReadOfAPageHasAnIndex() throws Exception {
         assertEquals(1, count("SELECT count(*) FROM pg_indexes WHERE tablename = 'work_delivery_effect' AND indexname = ?"
-                + " AND indexdef LIKE '%(run_id, generation) WHERE%'", "work_delivery_open_run"));
+                + " AND indexdef LIKE '%(run_id, generation) WHERE (state = ANY (ARRAY[''pending''::text, ''publishing''::text]))'",
+                "work_delivery_open_run"));
     }
 
     /**

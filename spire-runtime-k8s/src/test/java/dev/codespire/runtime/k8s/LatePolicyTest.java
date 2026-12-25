@@ -181,6 +181,12 @@ class LatePolicyTest {
         }
     }
 
+    @Test
+    void aPauseNearTheDeadlineIsShorter() {
+        assertEquals(Duration.ofSeconds(1), LatePolicy.pauseWithin(Duration.ofSeconds(20)));
+        assertEquals(Duration.ofMillis(300), LatePolicy.pauseWithin(Duration.ofMillis(300)));
+    }
+
     /** The second gate follows the first at once, in one worker, so what is there is right. A delete could only lose time. */
     @Test
     void aGateKeepsThePolicyThatIsThere() {
