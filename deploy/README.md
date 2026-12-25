@@ -403,7 +403,7 @@ not wait here, but they count.
 run worker finishes its work beside a new one, the new one takes work at once. For this the topics of the runs need at least one partition for each run worker.
 
 - On Kubernetes the chart sets 12 (`SPIRE_RUN_TOPIC_PARTITIONS`), and the run worker makes or raises them when it starts. On Docker the default is 1 and
-  the worker asks the broker nothing. One run worker needs no more.
+  the worker asks the broker nothing. One run worker needs no more. How to have more on Kubernetes: "Several run workers", below.
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
   has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
   `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews.
@@ -458,10 +458,11 @@ runWorker:
   waits needs one disk more.
 - One more review slot needs the first five rows, and no claim and no storage.
 - The cluster itself must have that much free. The quota is a limit and reserves nothing.
-- With `runWorker.drainSeconds: 0` there is no second run worker at work, and half of the column "Add" is enough. The render then asks
+- This is all for one run worker (`runWorker.replicas: 1`). With more, take each number of the column "Add" once for every run worker.
+- With `runWorker.drainSeconds: 0` a deploy leaves no old run worker at work, and half of the column "Add" is enough. With one run worker the render then asks
   for each slot once, and not for the self-check. But a deploy still starts the new worker beside the old one, and its self-check makes four pods. With a
   quota of exactly the smallest values, deploy when nothing runs. Or add 4 pods, 200m and 256Mi of requests, and 2 CPUs and 1Gi of limits.
-- The render refuses a quota that is too small for the slots of both run workers, one seat sign-in and the four pods of the new
+- The render refuses a quota that is too small for the slots of the new and the old run workers, one seat sign-in and the four pods of the new
   worker's self-check. It names each key and the smallest value
   that fits. It reads only these forms: pods and claims as `14`, CPU as `2` or `500m`, memory and storage as `5Gi` or
   `512Mi`. A quota key in another form (`0.5`, `1.5Gi`, `18G`) is not checked. `requests.cpu` and `requests.memory` are
@@ -555,7 +556,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **The old worker's runs do not hold back the new one.** They count against the old worker only, so the new one takes work at once. They take slots of the new
   worker in two cases: the old one is of a version that does not report its runs, or it stopped or went silent with work left. Then they count until
   each run is closed or `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed.
-- **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
+- **Do not deploy again before every old pod is gone.** The quota has room for the new and the old run workers of one deploy. A full quota fails a run.
 - **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once. That took 8 to 15 seconds in the live test. It takes longer
   when the message broker is away: 36 seconds were measured, and 75 with a specification run at work too. The pod has 90 seconds for its
   stop. When they are over, Kubernetes kills the worker, most likely while it closes its connections to the broker. The builds are cut before. A result that was still being sent again can be lost:
@@ -602,12 +603,60 @@ kubectl -n <namespace> rollout restart deployment spire-run-worker
 
 The old run worker finishes its runs first, but it may not hear a cancel or a delivery any more. On Docker let the run worker drain before you restart it.
 
+### Several run workers
+
+On Kubernetes the chart can run up to 12 run workers side by side (`runWorker.replicas`, 1 by default). Nobody ran two of them live yet
+(docs/UNVERIFIED.md, "Several run workers on Kubernetes").
+
+**What you get.** Each run worker has all the slots of `reviewConcurrency` and `buildConcurrency`, so two of them do twice as much. When one dies, the other ones go on. They end the runs
+of the dead one: a build is reported as failed after about 10 minutes, and a person resumes its item. A delivery that was at work is taken over too, and usually ends with
+`publication_permit_expired`, although its push may have landed. So look at the branch before you try again. To do more at once on one node, raise the slots instead: that costs less.
+
+**First raise the quota, in the same change.** Each run worker counts twice, because a deploy lets the old one finish beside the new one. For one more run worker with 2 reviews and 1 build, add to what you have now:
+
+| Quota key | Add for one more run worker | For two run workers |
+|---|---|---|
+| `pods` | 18 | 45 |
+| `requests.cpu` | 2700m | 6700m |
+| `requests.memory` | 8256Mi | 18496Mi |
+| `limits.cpu` | 27 | 59 |
+| `limits.memory` | 31104Mi | 66944Mi |
+| `persistentvolumeclaims` | 4 | 17 |
+| `requests.storage` | 8Gi | 34Gi |
+
+```yaml
+runWorker:
+  replicas: 2
+  runs:
+    quota:
+      pods: "45"
+      requests.cpu: 6700m
+      requests.memory: 18496Mi
+      limits.cpu: "59"
+      limits.memory: 66944Mi
+      persistentvolumeclaims: "17"
+      requests.storage: 34Gi
+```
+
+- The render refuses a quota that is too small and names each key. With more slots, or with other `runs.limits`, `runs.requests` or `runs.disk.size`, the numbers grow as in "Several builds at a time", once for each run worker.
+- **If you come from a version without `runWorker.replicas`, deploy two times.** First the new version with one run worker, while nothing runs. When the old pod is gone, deploy again with the
+  replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.0"). The second deploy does not replace the run worker that is there.
+- **To have fewer run workers, deploy two times too.** First lower `replicas`. The pods that go finish their work first, as in a deploy. When they are gone, lower the quota.
+- **12 is the most.** Each run worker reads at least one partition of its own, and the chart gives the topics 12. To have none, set `runWorker.enabled: false`.
+- **They go to different nodes when they can.** This is a wish and not a rule, so two of them can also be on one node. The units have a wish of their own: a node with no other unit.
+- **The kept work of a build is on a disk in the run namespace,** so any run worker can go on with it. With storage that is tied to a node, the pods of that build still go to that node.
+- **When several run workers start at once** beside running work, the quota may have no room for all their startup checks. A check that gets no room fails, and Kubernetes starts that worker again.
+- **A review waits in the line of its own run worker,** also when another one is free. Builds, checks, specifications and plans go to a worker with room.
+- **A run worker that has finished its drain takes no delivery any more.** It gives the permit back, and the orchestrator sends another about a minute later. When no other run worker is up, the next one gets it after its start.
+
+On Docker, Compose runs one run worker. Raise its slots there.
+
 ### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
 (`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. Since 2026-12-17 it
 also runs the factory's specification and plan runs (live-proven on a local kind cluster), and `/fix` and manual runs (live-proven on a local
-kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FIX-ACCEPTANCE.md). Since 2026-12-18 it runs a work item's first build too, holds it until you approve, and checks it with the repository's check commands (verify): a build that passes is pushed and gets its pull request. The check commands have **no internet access** on Kubernetes while the repository has no internet setting, so a command that downloads packages fails there: choose a list of hosts or Open under Repositories → Factory → What it may open, and the checks download through a web proxy pod of their own (behind a corporate proxy that choice is refused, and the check shows as "could not run"). Since 2026-12-19 a later plan step, a retried build and a land fix run there too (Retry build live-proven on a local kind cluster with a stand-in agent, docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md): the new build's clone reads the disk of the build before, and both of its pods are scheduled on the node that can mount that disk, so with storage that is tied to a node that node needs room for them. Two run workers may work in one run namespace, and a deploy makes that happen ("A deploy waits for running work", above). A second one all the time gives no more speed. Merging a pull request is the orchestrator's call to the forge and needs no run worker.
+kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FIX-ACCEPTANCE.md). Since 2026-12-18 it runs a work item's first build too, holds it until you approve, and checks it with the repository's check commands (verify): a build that passes is pushed and gets its pull request. The check commands have **no internet access** on Kubernetes while the repository has no internet setting, so a command that downloads packages fails there: choose a list of hosts or Open under Repositories → Factory → What it may open, and the checks download through a web proxy pod of their own (behind a corporate proxy that choice is refused, and the check shows as "could not run"). Since 2026-12-19 a later plan step, a retried build and a land fix run there too (Retry build live-proven on a local kind cluster with a stand-in agent, docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md): the new build's clone reads the disk of the build before, and both of its pods are scheduled on the node that can mount that disk, so with storage that is tied to a node that node needs room for them. Two run workers may work in one run namespace, and a deploy makes that happen ("A deploy waits for running work", above). You can also have several all the time ("Several run workers", below). Merging a pull request is the orchestrator's call to the forge and needs no run worker.
 
 **A run that pushes needs a disk.** It keeps the agent's work on a claim of its own (`runWorker.runs.disk`, 2 GiB, the
 cluster's default storage class) until a publisher pod has pushed it, and the claim goes with the run. Name the class in `runWorker.runs.disk.storageClass`
@@ -726,7 +775,7 @@ What the chart renders when enabled:
   opens only after its cluster self-check returns, which may take the unit start timeout plus the seal deadline
   (`SPIRE_RUN_K8S_UNIT_START_TIMEOUT` 300 s + `SPIRE_RUN_K8S_SEAL_DEADLINE` 60 s) after a JVM start of up to
   120 s. Raise `startupSeconds` with either of those two.
-- A run worker Deployment (one replica), Service and ServiceAccount in the release namespace, and a **Role and
+- A run worker Deployment (`runWorker.replicas`, one by default), Service and ServiceAccount in the release namespace, and a **Role and
   RoleBinding in the run namespace only**: `pods` create, get, list, watch, delete; `pods/log` get; `configmaps`
   create, get, list, patch, delete; `configmaps/finalizers` update; `secrets` create and delete (no get, list or
   watch); `networkpolicies` create, list, delete; `persistentvolumeclaims` create, list, delete. No `pods/exec`, no cluster-wide role.
@@ -814,6 +863,7 @@ A cluster must have:
 | `runWorker.buildLane` | `SPIRE_RUN_BUILD_LANE` | `"on"` | `"on"` or `"off"`, quoted; see the table above. Anything else fails the render. |
 | not a chart value | `SPIRE_RUN_CREDENTIAL_PROXY_MODE` | `ALL` | set by the chart: this arm runs no agent that holds a model credential. The render fails if `runWorker.extraEnv` names it. |
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
+| `runWorker.replicas` | (the Deployment) | 1 | how many run workers; a whole number from 1 to 12, or the render fails. Not set: 1. Raise the quota with it. See "Several run workers" |
 | `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
 | `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
 | `runWorker.drainSeconds` | `SPIRE_RUN_DRAIN_SECONDS` | 6000 | how long a replaced run worker may finish its work; a whole number, 0 for no drain, or the render fails. Not set: 0. The worker refuses to start when it is above 0 and shorter than its longest run. See "A deploy waits for running work" |

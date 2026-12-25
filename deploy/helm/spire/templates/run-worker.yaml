@@ -185,12 +185,8 @@ would stop the worker at its start, far from the cause.
   value: {{ include "spire.runWorker.slots" (dict "worker" .Values.runWorker "key" "reviewConcurrency") | quote }}
 - name: SPIRE_RUN_BUILD_CONCURRENCY
   value: {{ include "spire.runWorker.slots" (dict "worker" .Values.runWorker "key" "buildConcurrency") | quote }}
-{{- /*
-One partition for each run worker that a deployment may ever have; a draining one beside a new one needs its own too. No
-value of the chart: a topic's partitions can never be lowered again.
-*/}}
 - name: SPIRE_RUN_TOPIC_PARTITIONS
-  value: "12"
+  value: {{ include "spire.runWorker.partitions" . | quote }}
 {{- /*
 A worker that cannot write its lease heartbeat is restarted by the liveness probe here; its own exit would race the
 kubelet (deploy/README.md, "The run worker's liveness"). Quoted: a bare off is YAML's false.
@@ -224,8 +220,8 @@ metadata:
     {{- include "spire.labels" . | nindent 4 }}
     app.kubernetes.io/component: run-worker
 spec:
-  replicas: 1
-  # The old pod is stopped only when the new one is ready, so a new worker that refuses to start costs no running work.
+  replicas: {{ include "spire.runWorker.replicas" . }}
+  # One at a time: an old pod is stopped only when a new one is ready, so a new worker that refuses to start costs no running work.
   strategy:
     type: RollingUpdate
     rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
@@ -238,6 +234,16 @@ spec:
       labels:
         {{- include "spire.runWorker.podLabels" . | nindent 8 }}
     spec:
+      # A node that is lost should not take every run worker with it. Only a wish: one node, or a full one, must still start
+      # them. The hash leaves the pods of an older version out, which drain for a long time where the new ones may not go.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              {{- include "spire.runWorker.podLabels" . | nindent 14 }}
       serviceAccountName: spire-run-worker
       # With a drain the pod has the token below in its place.
       automountServiceAccountToken: {{ eq $drain 0 }}
