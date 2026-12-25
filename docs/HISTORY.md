@@ -5320,7 +5320,8 @@ Two faults were found and repaired:
   with no pod. The worker asks after the wait whether the build may still be published. A second gate keeps the policy of the first.
 
 The first form of the second repair ran live. The code review found that it started a publisher with a policy that was being removed: the policy can go during the
-push, and then nobody knows the end. It also found that it made the policy again for each publisher. The form above came after the live run.
+push, and then nobody knows the end. It also found that it made the policy again for each publisher. The form above came after that run.
+It ran live on 2026-12-25 on the local kind cluster: a corrected rule reached a waiting delivery, an old policy with a finalizer gave each permit back, and no other item was refused.
 
 The second review round found three more. The permit went back as for a silent store, so other items waited for a store that answered: the message now has a cause (run worker V11), and
 the item and the bell name the publisher and no store. A publisher that reads the disk could lose 20 seconds of a permit of 30: its whole step now ends after 5 seconds. And the

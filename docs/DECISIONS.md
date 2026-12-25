@@ -115,7 +115,7 @@ everything reads it" above.
   there with the rule of its run worker. An equal one stays. A different one is deleted and made again, before the permit is marked. When the old one does not go within
   20 seconds, or the API server did not make the policy in time, no publisher is started and the permit is given back with the cause `publisher_not_ready`: the store does not count as silent for other items, and the item and the bell do not blame it.
   A publisher that reads the disk keeps a policy that is there, and its whole step ends after 5 seconds, because its permit may live for 30. The delete names the version that was compared, so a repeated one cannot remove a policy that was corrected meanwhile. Rejected: to go on with the old policy (it can go during the push, and then the end is not known),
-  a patch (the Role of the chart gets no new right), and to let the permit end (the item would stop).
+  a patch (the Role of the chart gets no new right), and to let the permit end (the item would stop). Live-proven 2026-12-25 on kind for a publisher that reads the store; the 5 seconds for the disk and an API server that fails were not run live.
 - **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
   leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
   the disk. Rejected: to open the gate again when the run has failed, which needs more state.
