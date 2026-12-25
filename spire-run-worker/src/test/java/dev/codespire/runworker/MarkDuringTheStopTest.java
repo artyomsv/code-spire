@@ -2,8 +2,10 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -131,9 +133,12 @@ class MarkDuringTheStopTest extends PermitCase {
         assertTrue(isLeaseBack(), "it would keep a living worker away");
     }
 
-    /** Else the database is closed under it, and the permit has no answer. */
+    /**
+     * Else the database is closed under it. The mark stays in the row and nothing was started, so a living worker goes on at
+     * once with the publisher that was made.
+     */
     @Test
-    void theStopWaitsForTheCommitOfTheMark() {
+    void theStopWaitsForTheCommitOfTheMarkAndNothingIsStartedAfterIt() {
         fixture.builds.deadline = new StopDeadline();
         fixture.builds.deadline.budget = Duration.ofMillis(300);
         boolean[] isOverEarly = {true};
@@ -147,9 +152,16 @@ class MarkDuringTheStopTest extends PermitCase {
         controlOf(fixture).onControl(permit);
 
         assertFalse(isOverEarly[0], "the stop did not wait");
-        assertEquals(List.of(true), fixture.runtime.marks);
-        assertEquals(List.of(leases.ownerId()), owners);
+        assertEquals(List.of(false), fixture.runtime.marks);
+        assertEquals(List.of(), owners, "no publisher may start in a stop");
+        assertEquals("publishing", rowOf(held).state());
         assertFalse(declined.isDeclined(permit));
+        assertTrue(isLeaseBack(), "it would keep a living worker away");
+
+        other.worker.builds.recover();
+
+        assertEquals(List.of(other.leases.ownerId()), owners);
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
     }
 
     private void commitsTheMark(Commit commit) {
