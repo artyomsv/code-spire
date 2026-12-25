@@ -191,7 +191,7 @@ export default function DecisionPanel({ itemId, title: shown, onClose, onDecided
     {loaded && !gate && <p className="prov-note">This item has no open decision. <Link to={`/work-items/${encodeURIComponent(itemId)}`}>View the item and its available actions</Link>.</p>}
     {loaded && gate && <>
       {resultGate && verification && <section className="decision-sec" aria-label="What the checks found">
-        <h4>What the checks found</h4><VerifyResult verification={verification} />
+        <h4>What the checks found</h4><VerifyResult verification={verification} reason={resultReason(loaded.item)} />
         {admin && retryOffered && verification.reason === 'runtime_quota_full' && <p className="prov-note">Make room in the run namespace first, then press Retry build.</p>}</section>}
       {draftBound && written && <section className="decision-sec" aria-label="What you approve">
         <h4>What you approve</h4>

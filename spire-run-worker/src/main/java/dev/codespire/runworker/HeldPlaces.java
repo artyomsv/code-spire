@@ -24,9 +24,10 @@ import org.jboss.logging.Logger;
 /**
  * Tells the orchestrator where the finished builds can be read, because what it knows can be old (artyomsv/code-spire#680).
  *
- * <p><b>The rule:</b> a worker names its own host for a build whose disk is here, and every host of its arm for a build whose disk
- * was dropped because a store has it; of any other build it says nothing. A build has one disk or none, so two hosts never say
- * two things about it.
+ * <p><b>The rule:</b> while the disk of a build is here, its host says who can read the build: every host of the arm when a store
+ * has it too, else this host. When the disk was dropped, each worker of the arm says that every host can. Of any other build a
+ * worker says nothing, so two hosts never write over each other. Under another name than the row has, a worker says only its own
+ * host: another host that finds the object broken would give the work back to the old name.
  *
  * <p>Two states need this. The host got a new name, or its old one back, and the orchestrator looks for a host that no worker
  * names. Or work was given back while the store was silent, so only the host of the disk was named, and then the disk was
@@ -90,7 +91,7 @@ public class HeldPlaces {
 
     private void tellOfThisDisk(List<Held> builds) {
         List<Held> open = builds.stream().filter(build -> !isReadByEachHost(build))
-                .filter(build -> !build.isOfThisHost() || !isTold(build, host.id())).toList();
+                .filter(build -> !build.isOfThisHost() || !isTold(build, placeOnThisDisk(build))).toList();
         if (open.isEmpty()) {
             return; // The runtime is not asked for its units when there is nothing to say.
         }
@@ -98,10 +99,14 @@ public class HeldPlaces {
                 .collect(Collectors.toMap(RunHandle::runId, Function.identity(), (first, second) -> first));
         for (Held build : open) {
             RunHandle unit = units.get(build.runId());
-            if (unit != null && HeldHosts.isMadeHere(runtime, unit, build.isStored()) && !tell(build, host.id())) {
+            if (unit != null && HeldHosts.isMadeHere(runtime, unit, build.isStored()) && !tell(build, placeOnThisDisk(build))) {
                 return;
             }
         }
+    }
+
+    private String placeOnThisDisk(Held build) {
+        return build.isOfThisHost() ? host.placeOf(build.isStored()) : host.id();
     }
 
     /** The object is the only copy, and this arm reads it from any host. On another arm its unit stays, and says where. */
