@@ -518,24 +518,24 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 - The stop itself does not change: work that is left when the container stops is lost, as before.
 
 **A deploy waits for running work** on Kubernetes. The new run worker starts beside the old one. When it is ready, the old pod gets its
-stop, and it first drains for up to `runWorker.drainSeconds` (5640). It ends as soon as nothing is left. The new worker takes all new work meanwhile.
+stop, and it first drains for up to `runWorker.drainSeconds` (6000). It ends as soon as nothing is left. The new worker takes all new work meanwhile.
 Work that is left after that time is lost. The drain also ends early, and loses what still runs, when the old worker cannot write its heartbeat.
 A new worker that refuses to start is never ready, so the old one goes on.
 
-- **The old pod can stay for up to 96 minutes** in `Terminating`: 5640 seconds for the drain, and 90 for its stop. This shows it:
+- **The old pod can stay for up to 102 minutes** in `Terminating`: 6000 seconds for the drain, and 90 for its stop. This shows it:
 
   ```bash
   kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker
   ```
 
-- **5640 covers one run at the default time limits,** with its image pulls and its wait for a check. If you raise a limit, raise this too, or the new run worker refuses to
+- **6000 covers one run at the default time limits.** The longest run is 5868 seconds: a work item's build, with its image pulls, its wait for a check, the questions to a build store and the
+  removal of its pods. If you raise a limit, raise this too, or the new run worker refuses to
   start and its log names both numbers. Each second counts once for `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, twice for
   `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` and `SPIRE_RUN_K8S_INIT_TIMEOUT`, four times for `SPIRE_RUN_K8S_SEAL_DEADLINE` and five times for
-  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3510 is enough. It is never less than 1005, because of a seat sign-in: 14 minutes
+  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3660 is enough. It is never less than 1005, because of a seat sign-in: 14 minutes
   for its person, 75 seconds for its end, and three times `SPIRE_RUN_RESULT_ACK_SECONDS` (30). That last one, the wait for the message broker, counts once
-  for a review and two times for a `/fix` too, so with more than 600 seconds there 5640 is not enough.
-  Not counted are the removal or parking of a run's pods (2 minutes at most) and the questions to a build store (about 2 minutes at most). There is room for them, because the start, seal and init of
-  the unit pod are counted two times (about 11 minutes at the defaults) and overlap, unless the cluster schedules the pod late.
+  for a work item's build, two times for a review and three times for a `/fix` too. Up to 150 seconds there need no other change. With more, raise `runWorker.drainSeconds` and two record ages
+  (docs/HISTORY.md, "Upgrading to the chart with `runWorker.drainSeconds`").
 - **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
   worker's run ends. Reviews and `/fix` do not wait for it.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
@@ -565,7 +565,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
   `runWorker.runs.createNamespace`, scale the run worker to 0 and wait until its pod is gone. Each of them takes away the rights that the worker needs to
   finish. When the chart made the run namespace, the disks of builds that wait for a decision go with it. A cluster or a tool that gives a pod less time than this still loses its builds.
 - **The pod's own token must outlive the drain.** Kubernetes does not renew the token of a pod that is ending. So the chart asks for one
-  that lives six times as long as the whole ending, 34380 seconds. If your API server gives tokens a shorter life
+  that lives six times as long as the whole ending, 36540 seconds. If your API server gives tokens a shorter life
   (`--service-account-max-token-expiration`), a drain can lose its rights in the middle, and its builds with them.
 - **A restart by a liveness or startup probe has 90 seconds in all.** When the worker's own liveness is down, or the worker does not answer the hook, it does
   not drain and the stop gets that time (about 10 seconds less when it did not answer). When the probe failed only because answers were slow, the worker
@@ -636,7 +636,7 @@ worker refuses to start, and says which number, when a record age is too low for
 (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 6,300,000) needs this sum:
 the longest run (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`), five times the start timeout, four times the seal deadline, twice the publish timeout,
 twice `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s), and 6 minutes. That is 5,700 s at the defaults. The gate of a build is in it two times, because it may be made a second time.
-Raise `runWorker.drainSeconds` with the same limits: it needs the same sum with 5 minutes in place of the 6, which is 5,640 s.
+Raise `runWorker.drainSeconds` with the same limits: it needs the same sum with 528 seconds in place of the 6 minutes, which is 5,868 s. The default is 6,000 s.
 
 **Looking after builds on the cluster.** In the run namespace a build is a ConfigMap `unit-<id>` (its anchor) and a
 claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs. A build that is in the bucket has only its ConfigMap.
@@ -798,7 +798,7 @@ A cluster must have:
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
 | `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
 | `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
-| `runWorker.drainSeconds` | `SPIRE_RUN_DRAIN_SECONDS` | 5640 | how long a replaced run worker may finish its work; a whole number, 0 for no drain, or the render fails. Not set: 0. The worker refuses to start when it is above 0 and shorter than its longest run. See "A deploy waits for running work" |
+| `runWorker.drainSeconds` | `SPIRE_RUN_DRAIN_SECONDS` | 6000 | how long a replaced run worker may finish its work; a whole number, 0 for no drain, or the render fails. Not set: 0. The worker refuses to start when it is above 0 and shorter than its longest run. See "A deploy waits for running work" |
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |

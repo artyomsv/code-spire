@@ -26,7 +26,7 @@ import java.util.function.Consumer;
  */
 final class UnitTeardown {
 
-    private static final Duration DROP_FETCH_SECRET = Duration.ofSeconds(10);
+    static final Duration DROP_FETCH_SECRET = Duration.ofSeconds(10);
 
     static final String CANCELLED_ANNOTATION = "dev.codespire/cancelled";
 

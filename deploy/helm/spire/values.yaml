@@ -237,13 +237,14 @@ runWorker:
   #   drainSeconds >= SPIRE_RUN_MAX_WALL_CLOCK_SECONDS (1800) + 5 x SPIRE_RUN_K8S_UNIT_START_TIMEOUT (300)
   #     + 4 x SPIRE_RUN_K8S_SEAL_DEADLINE (60) + 2 x SPIRE_RUN_K8S_INIT_TIMEOUT (300)
   #     + 2 x SPIRE_RUN_K8S_PUBLISH_TIMEOUT (600) + 300 (the last log lines, and the checks of an earlier build)
-  # and at least each of these, which are smaller at the defaults (A is SPIRE_RUN_RESULT_ACK_SECONDS, 30):
-  #   a /fix or a manual run: 4440 + 2 x A; a review, a specification or a plan: 3480 + A
+  #     + 198 (128 for the questions to a build store, 70 for removals) + SPIRE_RUN_RESULT_ACK_SECONDS (30) = 5868
+  # and at least each of these, which are smaller at the defaults (A is SPIRE_RUN_RESULT_ACK_SECONDS):
+  #   a /fix or a manual run: 4570 + 3 x A; a review, a specification or a plan: 3600 + 2 x A
   #   a seat sign-in: 840 for its person + 75 for its end + 3 x A = 1005
   # The pod gets 90 seconds more for its stop. The old and the new run worker are at work together, so the quota below
   # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once. A
   # missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
-  drainSeconds: 5640
+  drainSeconds: 6000
   extraEnv: []
   extraEnvFrom: []
   runs:

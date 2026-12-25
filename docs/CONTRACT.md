@@ -309,9 +309,9 @@ ends with no bundle prints `{"event":"nothing_to_publish"}` beside its agent as 
 it carries `x-codex-*` numbers that differ from the last line written. A pair is `retry-after`, `retry-after-ms` or an
 `x-codex-*` header, with a plain-number value; at most 16 pairs; no token, account id or body is ever in it. The run
 worker counts 429s from that line's status and keeps the last line. `RunCredentialObserved(runId, observedAt,
-numbers)` is sent once, before the terminal result, with the same run id as key. The run worker does not wait for the broker's
-answer to it. The producer is idempotent (`acks: all`), so a retry inside the client keeps the order, but the messaging library's
-own new try after a failure can still put it behind the result. It holds at most 16 numbers, names
+numbers)` is sent once, before the terminal result, with the same run id as key. The run worker waits for the broker's
+answer to it, for `SPIRE_RUN_RESULT_ACK_SECONDS` at most, and only then sends the result. When that wait ends with no answer, the
+numbers can still arrive behind the result. It holds at most 16 numbers, names
 `[a-z0-9-]{1,64}`, values finite and not negative. An old orchestrator drops it as an unknown type, and an old run
 worker ignores the log line, so every upgrade order is safe. `RunFailureCause.CREDENTIAL_RATE_LIMITED` (not retryable by
 the worker; V126 adds it to the closed set) is set only when the agent failed and a 429 was seen on a model call path;

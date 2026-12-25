@@ -135,8 +135,9 @@ public class RunAckBudget {
     }
 
     /**
-     * What a drain must wait for. It has waits that the budgets here leave to {@link #ACK_ALLOWANCE}. That covers the wait for
-     * the broker ({@link #resultAckSeconds}) only up to 5 minutes: with more, the record ages must be raised by hand.
+     * What a drain must wait for. It has waits that the budgets here leave to {@link #ACK_ALLOWANCE}. For a review these are
+     * the removal of its unit and two waits for the broker, so the allowance covers {@link #resultAckSeconds} up to 90. The
+     * shipped record ages cover it up to 150. With more they must be raised by hand.
      */
     Duration longestRun() {
         return new LongestWork(this).length();

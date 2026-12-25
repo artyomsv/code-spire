@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -18,7 +19,10 @@ import java.util.concurrent.CompletionStage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-/** A run waits for the broker only with its result: {@link LongestWork} counts no other wait. */
+/**
+ * A run waits for the broker with its limit numbers and with its result, and with nothing else: {@link LongestWork} counts
+ * no other wait.
+ */
 class PostedReportsTest {
 
     private static final String RUN = RunDispatcherTest.EXECUTE.runId();
@@ -30,15 +34,24 @@ class PostedReportsTest {
 
     private static final RunCredentialObserved OBSERVED = new RunCredentialObserved(RUN, Instant.EPOCH, Map.of());
 
+    private static final RunResult FAILED = HeldBuildUsers.inUse(RUN);
+
     private final List<RunResult> asked = Collections.synchronizedList(new ArrayList<>());
 
-    /** It answers for a result, and never for anything before it. */
+    /** The broker's answer to the limit numbers of a run. */
+    private final CompletableFuture<Void> takesTheNumbers = new CompletableFuture<>();
+
+    /** It answers for a result, for the limit numbers when the test says so, and never for anything else. */
     private final RunDispatcherTest.FakeEmitter broker = new RunDispatcherTest.FakeEmitter() {
         @Override
         public CompletionStage<Void> send(Record<String, RunResult> record) {
             asked.add(record.value());
-            return record.value() instanceof RunResult.RunFinished ? CompletableFuture.completedFuture(null)
-                    : new CompletableFuture<>();
+            return switch (record.value()) {
+                case RunResult.RunFinished finished -> CompletableFuture.completedFuture(null);
+                case RunResult.RunFailed failed -> CompletableFuture.completedFuture(null);
+                case RunCredentialObserved numbers -> takesTheNumbers;
+                default -> new CompletableFuture<>();
+            };
         }
     };
 
@@ -49,6 +62,18 @@ class PostedReportsTest {
 
     private static void endsSoon(Runnable part) throws InterruptedException {
         assertTrue(Thread.ofPlatform().daemon().start(part).join(MARGIN), "it waited for the broker");
+    }
+
+    /** @param part sends the limit numbers, and then {@link #FAILED} */
+    private void failsOnlyAfterTheNumbers(Runnable part) throws InterruptedException {
+        Thread run = Thread.ofPlatform().daemon().start(part);
+
+        assertFalse(run.join(Duration.ofSeconds(1)), "it did not wait for the broker");
+        assertEquals(List.of(OBSERVED), asked);
+
+        takesTheNumbers.complete(null);
+        assertTrue(run.join(MARGIN), "it still waits for the broker");
+        assertEquals(List.of(OBSERVED, FAILED), asked);
     }
 
     @Test
@@ -65,12 +90,14 @@ class PostedReportsTest {
     }
 
     @Test
-    void theLimitNumbersOfARunHoldNothingUp() throws InterruptedException {
-        RunLeaseKeeper keeper = new RunLeaseKeeper(null, new LaneResults(broker, ACK_SECONDS), RunDispatcherTest.EXECUTE);
+    void theFailureOfARunWaitsForItsLimitNumbers() throws InterruptedException {
+        LaneResults results = new LaneResults(broker, ACK_SECONDS);
+        RunLeaseKeeper keeper = new RunLeaseKeeper(null, results, RunDispatcherTest.EXECUTE);
 
-        endsSoon(() -> keeper.credentialObserved(OBSERVED));
-
-        assertEquals(List.of(OBSERVED), asked);
+        failsOnlyAfterTheNumbers(() -> {
+            keeper.credentialObserved(OBSERVED);
+            results.emit(FAILED);
+        });
     }
 
     /** The real reporter, on the broker that does not answer. */
@@ -104,11 +131,12 @@ class PostedReportsTest {
     }
 
     @Test
-    void theLimitNumbersOfAHeldBuildHoldNothingUp() throws InterruptedException {
+    void theFailureOfAHeldBuildWaitsForItsLimitNumbers() throws InterruptedException {
         WorkRunWorker worker = buildWorker();
 
-        endsSoon(() -> new HeldBuildObserver(worker, null).credentialObserved(OBSERVED));
-
-        assertEquals(List.of(OBSERVED), asked);
+        failsOnlyAfterTheNumbers(() -> {
+            new HeldBuildObserver(worker, null).credentialObserved(OBSERVED);
+            worker.results.report(FAILED);
+        });
     }
 }

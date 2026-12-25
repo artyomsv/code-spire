@@ -50,7 +50,7 @@ class StopTimeTest {
     @Test
     void theAnswerToADrainCountsWhenOneIsSet() {
         List<StopTime.PoolStop> pools = List.of(SHIPPED, SHIPPED);
-        Duration answer = StopTime.drainAnswer(5640);
+        Duration answer = StopTime.drainAnswer(6000);
 
         assertDoesNotThrow(() -> StopTime.verify(Duration.ofMillis(49_499), answer, pools));
         assertThrows(IllegalStateException.class, () -> StopTime.verify(Duration.ofMillis(49_500), answer, pools));
@@ -60,7 +60,7 @@ class StopTimeTest {
     @Test
     void theCheckItselfCountsTheAnswerToADrain() {
         assertDoesNotThrow(() -> withDrain(0).check(null));
-        assertThrows(IllegalStateException.class, () -> withDrain(5640).check(null));
+        assertThrows(IllegalStateException.class, () -> withDrain(6000).check(null));
     }
 
     private static StopTime withDrain(long drainSeconds) {

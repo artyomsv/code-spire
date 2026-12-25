@@ -47,7 +47,7 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
 past the time limit; a cancel; a stop by hand with the broker away, alone and with a specification run at work; a broker that went away and came back; the delete of a pod; a scale to 0; a heartbeat that could not be written; the end by hand; and `spire-drain` on Docker.
 
 **What is open.**
-- **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 94 minutes (the longest took about 9.5), `kubectl drain` of a
+- **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 100 minutes (the longest took about 9.5), `kubectl drain` of a
   node, `docker compose`, and the full update of a release. No CI job runs the worker as a container or a pod.
 - **Changed after the live run:** the 90 seconds of a stop (it was 60), and the token that lives at least 600 seconds. With the broker away a stop took 35.9 seconds, and 75.3 with a specification run at work: one measurement each, and
   no pod was killed in them, because their drains were not over. Stopped sign-ins share the deadline of the reviews, and no sign-in was stopped live. A run that pushes was cut 8 seconds after such a stop began, but the report of it by the next worker was not seen. By the sum of all limits a stop can still use more than 90, and the kill then comes while the connections close. A result that was being sent again, the result of a
@@ -56,15 +56,14 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
   the same channels. Permits, cancels, results and slot reports are then not heard until a restart. The drain does not cause it. The likely place is between the Kafka client 4.2.1 and the broker: the first read got
   `FENCED_LEADER_EPOCH`, and the later ones came back empty. Not proven, and not tried on master alone or with another broker.
 - **On Kubernetes, CI checks only the rendered chart** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). `helm --wait` returned after 54 seconds in the live run: it does not wait for the old pod.
-- **The token's life.** The API server of kind gave the 34200 seconds that the chart asked for then (34380 now). No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
+- **The token's life.** The API server of kind gave the 34200 seconds that the chart asked for then (36540 now). No call was made near their end. That it is not renewed comes from reading Kubernetes: the kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
   that gives tokens a shorter life than the chart asks for was not tried.
 - **A restart by a probe in a drain-enabled pod.** Each probe has 90 seconds of its own for the whole ending, and the hook runs in that time too. That
   comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds, because the worker does not tell such a restart from a deploy.
   Its runs are then cut and reported about 10 minutes later, and results that only its memory holds are lost. A probe that counts its own failures could tell the two apart; it was
   not chosen (docs/DECISIONS.md, ADR-050).
-- **Not in the least time of a drain:** the removal or parking of a run's pods before its result is stored or sent (2 minutes at most), and the questions to a build store (about 2 minutes at most). There is room for them: the start, seal and init of the
-  unit pod are counted two times (about 11 minutes at the defaults), and the two overlap, unless the cluster schedules the pod late. Then a run that uses all of its time limits can be cut. That comes from reading the code. A call to Docker or to the API server that does not answer is not counted either, and nothing bounds it.
-- **The limit numbers of a run can arrive behind its failure.** Nobody waits for the broker's answer to them, and the messaging library can send them again after a failure. The seat then rests for the default 15 minutes, and not until the vendor's reset. Not seen.
+- **The least time of a drain is a sum of limits, read from the code** (`LongestWork`). No run came near it. A call to Docker, to the API server or to the database that does not answer is not in it, and neither is a slow lookup of a store's name for a clone: nothing bounds them. The default has 132 seconds more than the sum.
+- **The limit numbers of a run can still arrive behind its failure,** when the wait for the broker's answer to them ends with no answer. The seat then rests for the default 15 minutes, and not until the vendor's reset. Not seen.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
 - **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record
@@ -95,7 +94,7 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
 - **A drain while the broker is away** waits for each result that this worker still has to send, until the time of the caller is over. The stop then comes. The next worker sends the stored
   results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again, one try every 5 seconds until the broker takes one, so the stop loses it, and the
   worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
-  result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 94 minutes. Live, a broker that came back after 7 minutes got the result, and the drain ended by itself.
+  result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 100 minutes. Live, a broker that came back after 7 minutes got the result, and the drain ended by itself.
   A lost result leaves its run "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`; a cancel does not free it.
 - **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.

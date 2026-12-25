@@ -84,7 +84,8 @@ final class HeldBuildObserver implements RunObserver {
 
     @Override
     public void credentialObserved(RunCredentialObserved observed) {
-        worker.results.post(observed); // Never throws.
+        // It waits: the failure that needs these numbers must not come before them. It never throws: it answers false.
+        worker.results.report(observed);
     }
 
     @Override

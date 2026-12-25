@@ -23,6 +23,8 @@ final class UnitRefusals {
 
     static final String ENVIRONMENT_TOO_LARGE = "environment_too_large_for_kubernetes";
 
+    static final String CANNOT_BUILD = "kubernetes_cannot_build";
+
     static final String INIT_SETS_A_PROXY_VARIABLE = "init_sets_a_proxy_variable";
 
     static final String CREDENTIAL_PROXY_REQUIRED = "kubernetes_requires_credential_proxy";
@@ -118,7 +120,7 @@ final class UnitRefusals {
     private static Optional<String> buildRefusal(RunUnitSpec spec) {
         boolean known = runs(spec, READ_ONLY_PUBLISHER) || writesToTheClaim(spec);
         return known && CheckpointClaim.isTheOnlyForeignMount(spec) ? Optional.empty()
-                : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
+                : Optional.of(CANNOT_BUILD);
     }
 
     /**

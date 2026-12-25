@@ -83,7 +83,12 @@ final class RunLeaseKeeper implements RunObserver {
 
     @Override
     public void credentialObserved(RunCredentialObserved observed) {
-        results.post(observed);
+        try {
+            results.emit(observed); // It waits: the failure that needs these numbers must not come before them.
+        } catch (RuntimeException e) {
+            LOG.warnf("run %s: its credential observation could not be published (%s)", runId,
+                    e.getClass().getSimpleName());
+        }
     }
 
     /**

@@ -8,7 +8,7 @@ too long, one thing that the guide did not say, and one fault that is older than
 
 - **Cluster:** a local kind cluster with a release of its own: its own database, message broker (one node, Redpanda v26.1.12) and identity provider.
 - **Code:** commit `5f95b9766` of this change together with the branch of artyomsv/code-spire#748, before both were merged. Two image tags held the same images, so an upgrade changed only the tag.
-- **The chart:** 2 review slots, 2 build slots, the quota of the guide's table for 2 builds, and `runWorker.drainSeconds` as shipped (5640).
+- **The chart:** 2 review slots, 2 build slots, the quota of the guide's table for 2 builds, and `runWorker.drainSeconds` as shipped then (5640). The default is higher now (6000).
 - **The agent:** a stand-in. No model was called.
 - **The work:** tickets of a test repository, and runs that were started by hand.
 

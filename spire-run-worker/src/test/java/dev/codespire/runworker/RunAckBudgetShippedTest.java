@@ -63,13 +63,29 @@ class RunAckBudgetShippedTest {
         assertDoesNotThrow(() -> budget.check(null));
     }
 
-    /** Equal, and not only enough: every second more is one that a deploy may wait for nothing. */
     @Test
-    void theChartsDrainTimeCoversTheLongestRun() throws IOException {
-        JsonNode chart = Serialization.unmarshal(Files.readString(VALUES), JsonNode.class);
+    void theChartsDrainTimeCoversTheLongestRunThatTheGuideNames() throws IOException {
+        long longest = budget(clusterArm()).longestRun().toSeconds();
 
-        assertEquals(budget(clusterArm()).longestRun().toSeconds(),
-                chart.path("runWorker").path("drainSeconds").asLong());
+        assertEquals(5868, longest);
+        assertTrue(Files.readString(GUIDE).contains("The longest run is 5868 seconds"));
+        assertTrue(chartsDrain() >= longest, "the worker would refuse to start");
+    }
+
+    /** The guide and the upgrade notes name 150 seconds as the most that needs no other change. */
+    @Test
+    void aWaitOf150SecondsForTheBrokerNeedsNoOtherChange() throws IOException {
+        RunAckBudget budget = budget(clusterArm());
+        budget.resultAckSeconds = 150;
+        assertTrue(chartsDrain() >= budget.longestRun().toSeconds(), "the worker would refuse to start");
+
+        budget.buildLane = BuildLaneTest.lane("off");
+        assertEquals(Duration.ofMillis(budget.reviewMaxAgeMs), budget.longestRun(), "a review that waits for a slot that long");
+    }
+
+    private static long chartsDrain() throws IOException {
+        JsonNode chart = Serialization.unmarshal(Files.readString(VALUES), JsonNode.class);
+        return chart.path("runWorker").path("drainSeconds").asLong();
     }
 
     /** The numbers that deploy/README.md gives for a worker that only reviews, and as the least of all. */
@@ -79,8 +95,8 @@ class RunAckBudgetShippedTest {
         RunAckBudget budget = budget(clusterArm());
         budget.buildLane = BuildLaneTest.lane("off");
 
-        assertEquals(3510, budget.longestRun().toSeconds());
-        assertTrue(guide.contains("`runWorker.buildLane: \"off\"` 3510 is enough"));
+        assertEquals(3660, budget.longestRun().toSeconds());
+        assertTrue(guide.contains("`runWorker.buildLane: \"off\"` 3660 is enough"));
 
         budget.runtime = new ArmFakeRuntime();
         budget.maxWallClockSeconds = 1;

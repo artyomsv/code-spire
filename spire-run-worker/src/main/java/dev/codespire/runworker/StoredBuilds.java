@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.objectstore.HostLookup;
+import dev.codespire.objectstore.ObjectStore;
 import dev.codespire.objectstore.StoreAddressCheck;
 import dev.codespire.runtime.RuntimeType;
 import dev.codespire.secrets.WithoutText;
@@ -24,6 +25,20 @@ public class StoredBuilds {
 
     static final int TRIES = 3;
 
+    /** Between two tries. */
+    static final Duration QUESTION_PAUSE = Duration.ofSeconds(2);
+
+    /** For a store that is asked until it answers, at most {@link #TRIES} times. */
+    private static final Duration LONGEST_ASK =
+            ObjectStore.CALL_LIMIT.multipliedBy(TRIES).plus(QUESTION_PAUSE.multipliedBy(TRIES - 1));
+
+    /**
+     * The most that one build may wait for the answers of its stores. The store of the build it starts from is asked until it
+     * answers ({@link CheckpointStart#isUnanswered}), and once more each by the checkpoint's last look and by
+     * {@link StoredReads#started}. Its own store is asked until it answers, after the upload ({@link KeptWorkUploads#keep}).
+     */
+    static final Duration QUESTIONS_OF_A_BUILD = LONGEST_ASK.multipliedBy(2).plus(ObjectStore.CALL_LIMIT.multipliedBy(2));
+
     /** For a link that is only looked at. */
     private static final Duration UNUSED_LINK = Duration.ofSeconds(1);
 
@@ -40,7 +55,7 @@ public class StoredBuilds {
     HeldDisks disks;
 
     /** How long a second and a third question wait. Not final: a test does not wait. */
-    Duration pause = Duration.ofSeconds(2);
+    Duration pause = QUESTION_PAUSE;
 
     /** One pass begins with no further disk after this time: a try may read a whole object. Not final, for a test. */
     Duration passLimit = Duration.ofMinutes(1);

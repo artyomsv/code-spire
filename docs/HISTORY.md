@@ -4763,9 +4763,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   Upgrading: nothing to set. See "Upgrading from v0.5.0".
 
 - **A deploy on Kubernetes waits for running work (2026-12-24, artyomsv/code-spire#678).** Second pull request of the task: the chart. Live-proven 2026-12-25 on local kind with a stand-in agent (docs/factory/DRAIN-ACCEPTANCE.md).
-  The run worker's pod drains in its `preStop` hook for up to `runWorker.drainSeconds` (5640), while the new pod takes the new work.
+  The run worker's pod drains in its `preStop` hook for up to `runWorker.drainSeconds` (6000), while the new pod takes the new work.
   - **The longest run was longer than the plan said.** A retry can wait for the checks of the build before it, so that wait is in the sum now
-    (`RunAckBudget.longestRun`), and a test holds the chart's number to it.
+    (`RunAckBudget.longestRun`), and a test holds that the chart's number covers it. The removal of the pods, the questions to a build store and the waits for the broker are in it too.
   - **Two workers fill two workers' room.** The quota counted each slot once. It counts each twice now, and the four pods of a self-check, which start
     while the old worker is still full.
   - **The token of a pod that is ending is not renewed.** The default one can end in the middle of a drain, and the worker could then neither
@@ -5081,8 +5081,9 @@ From this version on, each deploy on Kubernetes lets the old run worker finish: 
   which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
 - **If you raised a time limit of the run worker** (the run time, or a start, seal, init or publish timeout), raise `runWorker.drainSeconds` too, or set it to 0. The
   worker refuses to start with a drain that is shorter than its longest run, and its log names both numbers.
-- **If you raised `SPIRE_RUN_RESULT_ACK_SECONDS`** above 600, raise `runWorker.drainSeconds` too, or set it to 0. Above 420, also raise the record age of the review lane
-  (`MP_MESSAGING_INCOMING_REVIEW_RUNS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 3,900,000) by the same time, on Docker too. The run worker does not check that one.
+- **If you raised `SPIRE_RUN_RESULT_ACK_SECONDS`** above 150, raise three numbers, each by three times what you have above 150: `runWorker.drainSeconds` (or set it to 0), and the record ages of the two lanes,
+  which are in milliseconds, on Docker too: `MP_MESSAGING_INCOMING_REVIEW_RUNS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS` (3,900,000) and `MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS` (6,300,000).
+  The run worker checks only the first one against this wait.
 - **If you raised `SPIRE_RUN_SHUTDOWN_BUDGET`** to 49.5 seconds or more, lower it, or set `runWorker.drainSeconds: 0`. With a drain the worker refuses to start with it.
 - **`helm upgrade --reuse-values` gives no drain,** because the older values do not have the key. Set `runWorker.drainSeconds` and the quota to have it.
 

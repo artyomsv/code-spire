@@ -401,7 +401,7 @@ The drain ends when nothing is in hand (`WorkInHand`), or early when the lease h
 another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again and waits for a publication that began meanwhile. A channel that the worker left does not count in its
 liveness. The operator runs the drain on Docker. On
 Kubernetes the pod's `preStop` hook runs it, so a deploy waits for the old worker's runs while the new worker takes new work. The chart gives it
-`runWorker.drainSeconds` (5640), the worker refuses to start when that is shorter than its longest run (`DrainTime`), and 0 switches it off.
+`runWorker.drainSeconds` (6000), the worker refuses to start when that is shorter than its longest run (`DrainTime`), and 0 switches it off.
 
 What a worker can still owe when a run is over, and whether the drain waits for it:
 

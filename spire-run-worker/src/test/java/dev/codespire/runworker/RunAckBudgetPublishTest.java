@@ -138,26 +138,49 @@ class RunAckBudgetPublishTest {
         assertEquals(Duration.ofSeconds(840 + 75 + 3 * 600), budget.longestRun());
     }
 
-    /** One result for a review, and two for a run that pushes: a full one that is refused, and then a short one. */
+    /**
+     * The limit numbers of the credential and one result for a review. Two results for a run that pushes: a full one that is
+     * refused, and then a short one.
+     */
     @Test
-    void theWaitForTheBrokerCountsForAResultThatIsNotStored() {
+    void theWaitsForTheBrokerCount() {
         budget.resultAckSeconds = 100;
-        assertEquals(Duration.ofSeconds(3240 + 2 * 100), budget.longestRun());
+        assertEquals(Duration.ofSeconds(3240 + 3 * 100), budget.longestRun());
 
         budget.buildLane = BuildLaneTest.lane("off");
-        assertEquals(Duration.ofSeconds(2280 + 100), budget.longestRun());
+        assertEquals(Duration.ofSeconds(2280 + 2 * 100), budget.longestRun());
     }
 
-    /** 1800 + 2 x 960 + 60, and before it the 3 minutes for an earlier build's checks with the minute of a removal. */
     @Test
-    void theLongestBuildWaitsForTheChecksOfTheBuildBefore() {
+    void theRemovalOfAUnitCounts() {
+        arm.removals.put(LaneWork.PUSHING_RUN, Duration.ofSeconds(130));
+        arm.removals.put(LaneWork.DRAFT, Duration.ofSeconds(120));
+        assertEquals(Duration.ofSeconds(3240 + 130), budget.longestRun());
+
+        budget.buildLane = BuildLaneTest.lane("off");
+        assertEquals(Duration.ofSeconds(2280 + 120), budget.longestRun());
+    }
+
+    /** Two times three tries of 15 s with two pauses of 2 s, before the start and after the upload, and two single questions. */
+    @Test
+    void theQuestionsToABuildStoreAreAllTheirTries() {
+        assertEquals(Duration.ofSeconds(2 * (3 * 15 + 2 * 2) + 2 * 15), StoredBuilds.QUESTIONS_OF_A_BUILD);
+    }
+
+    /**
+     * 1800 + 2 x 960 + 60. Before it the 3 minutes for an earlier build's checks with the minute of a removal. Then the 128
+     * for the build stores, the 70 for its own removals, and the 30 for the limit numbers.
+     */
+    @Test
+    void theLongestBuildWaitsForChecksStoresRemovalsAndTheLimitNumbers() {
         HeldRunLauncherTest.HeldRuntime holding = new HeldRunLauncherTest.HeldRuntime();
         holding.drainWindow = Duration.ofSeconds(60);
         holding.publishWindow = Duration.ofSeconds(960);
         budget.runtime = holding;
+        holding.removals.put(LaneWork.HELD_BUILD, Duration.ofSeconds(70));
         budget.resultAckSeconds = 30;
 
-        assertEquals(Duration.ofSeconds(4020), budget.longestRun(), "its result is stored, so no wait for the broker counts");
+        assertEquals(Duration.ofSeconds(4020 + 128 + 70 + 30), budget.longestRun(), "its result is stored, so that wait does not count");
     }
 
     @Test
