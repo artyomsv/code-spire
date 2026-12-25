@@ -84,15 +84,6 @@ it('shows build evidence and the observed delivery state', () => {
   rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, pullRequest: { ...pullRequest, draft: null } } } }} current={null} /></MemoryRouter>);
   expect(step('Deliver').getByText(/Pull request · draft state unknown #901/)).toBeInTheDocument();
 });
-it('says at the delivery that the build store gives no answer, for this attempt only', () => {
-  const build = { attemptId: 'TEST-attempt', state: 'sent', runId: 'TEST-run', reason: null, deliveryReason: 'build_store_unavailable' };
-  const delivering = { phase: 'deliver', workflowStatus: 'active', reason: 'phase_started', gate: null, generation: 2 } as const;
-  const { unmount } = show(item({ ...delivering, builds: [{ ...build, generation: 2 }] }));
-  expect(step('Deliver').getByText('The build store that has this build gives no answer. Delivery goes on when it answers.')).toBeInTheDocument();
-  unmount();
-  show(item({ ...delivering, builds: [{ ...build, generation: 1 }] }));
-  expect(screen.queryByText(/gives no answer/)).toBeNull();
-});
 it('links the pinned specification and plan', () => {
   const artifact = (key: string) => ({ sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });
   show(item({ preparation: { specification: artifact('71'), plan: artifact('72'), baseBranch: 'main', baseCommit: 'd'.repeat(40), harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'TEST-operator' } }));

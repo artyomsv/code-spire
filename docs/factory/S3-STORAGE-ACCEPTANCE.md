@@ -85,6 +85,13 @@ One machine, a store on the same machine, few samples. They are no promise for a
    an old policy with a finalizer. The changed form ran live on the same day with one more ticket: a finalizer held the old policy for about 8 s.
    Meanwhile there was no publisher and no mark of the permit. After it the new policy was made and the build was delivered, with no click.
 
+**Both repairs were changed after this run, and the changed forms did not run live.** The code review of artyomsv/code-spire#748 found more:
+
+- In the run, a publisher went on with the old policy when that was still there after 20 seconds. Now it is not started. The permit is given back, and the delivery is tried again.
+- In the run, the policy was made again for each publisher. Now only a publisher that reads the store does it, and only when the policy differs.
+- The question whether the build may still be published is now asked again after the wait, before the permit is marked.
+- An open page of an item now gets a notice only when the wait begins or ends, not at each try.
+
 ## Limits that were seen, not repaired
 
 - **One item stopped with `publication_permit_expired`.** The run worker was restarted by a chart upgrade while a publisher ran. A new worker takes over a

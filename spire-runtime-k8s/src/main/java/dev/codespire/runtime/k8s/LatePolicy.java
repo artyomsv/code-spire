@@ -3,15 +3,18 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyList;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicySpec;
+import io.fabric8.kubernetes.client.Client;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
+import io.fabric8.kubernetes.client.RequestConfig;
+import io.fabric8.kubernetes.client.RequestConfigBuilder;
 import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
 import io.fabric8.kubernetes.client.dsl.Resource;
 import java.net.HttpURLConnection;
 import java.time.Duration;
 import java.util.Optional;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.function.Function;
 
 /**
  * The network policy of one late publisher pod ({@link LatePod}). A policy with its name may be there already, and what
@@ -21,7 +24,7 @@ import org.slf4j.LoggerFactory;
  *   <li>the second gate of a build follows the first at once, in the same worker, and gets no way to a build store: the
  *       policy that is there is the right one, and it stays;
  *   <li>a permitted publication may be tried again days later, after the operator corrected the network rule of the
- *       build store. The old policy would keep the build from its store for ever, so it is made again.
+ *       build store. The old policy would keep the build from its store for ever, so it is replaced ({@link #renewed}).
  * </ul>
  */
 final class LatePolicy {
@@ -32,7 +35,6 @@ final class LatePolicy {
     static final Duration RENEW_WAIT = Duration.ofSeconds(20);
 
     private static final Duration POLL = Duration.ofSeconds(1);
-    private static final Logger LOG = LoggerFactory.getLogger(LatePolicy.class);
 
     private final KubernetesClient client;
     private final String namespace;
@@ -44,65 +46,128 @@ final class LatePolicy {
         this.renewWait = renewWait;
     }
 
-    /** @throws RuntimeCallFailedException when the wait for an old policy was interrupted, as a stop of the worker does */
+    /** For a push and for a gate. A permitted publication has {@link #renewed}. */
     void open(UnitContext unit, LatePublisher kind) {
-        NetworkPolicy policy = UnitPolicies.late(unit, unit.runId(), kind);
-        Optional<KubernetesClientException> taken = createOrConflict(policy);
-        if (taken.isEmpty() || kind == LatePublisher.GATE) {
-            return;
+        try {
+            client.network().v1().networkPolicies().inNamespace(namespace)
+                    .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
+        } catch (KubernetesClientException refused) {
+            if (kind != LatePublisher.GATE || !isConflict(refused)) {
+                throw refused;
+            }
         }
-        if (kind == LatePublisher.PUSH) {
-            throw taken.orElseThrow();
-        }
-        renew(policy);
     }
 
     /**
-     * The chart's Role has no patch, so the old policy is deleted. A create is refused for as long as the old one is still
-     * being deleted.
+     * Makes sure that the policy of a permitted publication is there and stays. The chart's Role has no patch, so a policy
+     * that is wrong is deleted, and a create is refused for as long as the old one is still being deleted.
      *
-     * <p>When that takes too long, the publisher goes on with the old policy. That opens nothing new: only this trusted
-     * pod is selected, the old rule was the operator's own, and the namespace denies by default once the policy is gone.
-     * At worst the publisher does not reach its store or the forge, or the policy goes during the push and the end is not
-     * known. Both are rare, and to fail here would be worse: the permit would end with nothing tried.
+     * <p>A policy that is being deleted is never used: when it goes during the push, the push may be cut, and nobody knows
+     * its end. So when the time is over, nothing is started. No request and no pause goes on after that time.
+     *
+     * @return why the policy is not there in time, or empty when it is there
+     * @throws RuntimeCallFailedException when the API server refused, or the wait was interrupted, as a stop of the worker does
      */
-    private void renew(NetworkPolicy policy) {
-        String name = policy.getMetadata().getName();
+    Optional<String> renewed(UnitContext unit) {
+        NetworkPolicy wanted = UnitPolicies.late(unit, unit.runId(), LatePublisher.PERMITTED);
+        String name = wanted.getMetadata().getName();
         long deadline = System.nanoTime() + renewWait.toNanos();
-        policies().withName(name).delete();
-        while (createOrConflict(policy).isPresent()) {
-            if (System.nanoTime() > deadline) {
-                LOG.warn("the old network policy {} is still there after {}; the publisher goes on with it. Look for a"
-                        + " finalizer on it", name, renewWait);
-                return;
+        try {
+            while (leftUntil(deadline).isPositive()) {
+                if (isCreated(wanted, deadline) || isUsable(unit, wanted, deadline)) {
+                    return Optional.empty();
+                }
+                pause(name, deadline);
             }
-            pause(name);
+        } catch (RuntimeCallFailedException failed) {
+            // A request that was cut at the deadline is the same end as an old policy that stayed.
+            boolean isTimeOver = leftUntil(deadline).compareTo(TransientReads.PAUSE) <= 0;
+            if (Thread.currentThread().isInterrupted() || !isTimeOver) {
+                throw failed;
+            }
         }
+        return Optional.of("the old network policy " + name + " was not replaced within " + renewWait.toSeconds()
+                + " s; look for a finalizer on it");
     }
 
-    /** Creates the policy. Empty when that worked; the conflict when one with its name is there, or is being deleted. */
-    private Optional<KubernetesClientException> createOrConflict(NetworkPolicy policy) {
-        try {
-            policies().resource(policy).create();
-            return Optional.empty();
-        } catch (KubernetesClientException refused) {
-            if (refused.getCode() != HttpURLConnection.HTTP_CONFLICT) {
+    private boolean isCreated(NetworkPolicy wanted, long deadline) {
+        return asked(policies -> {
+            try {
+                policies.resource(wanted).create();
+                return true;
+            } catch (KubernetesClientException refused) {
+                if (isConflict(refused)) {
+                    return false;
+                }
                 throw refused;
             }
-            return Optional.of(refused);
-        }
+        }, deadline);
     }
 
-    private static void pause(String name) {
+    /** Whether the policy that is there may stay. One that may not is deleted here, once. */
+    private boolean isUsable(UnitContext unit, NetworkPolicy wanted, long deadline) {
+        Optional<NetworkPolicy> old = existing(wanted, deadline);
+        if (old.isEmpty() || old.orElseThrow().getMetadata().getDeletionTimestamp() != null) {
+            return false;
+        }
+        // A publisher that reads its build from the disk needs no rule of a store, and its permit may live for 30 s only.
+        if (HeldPublication.needsClaim(unit.spec()) || isSame(old.orElseThrow().getSpec(), wanted.getSpec())) {
+            return true;
+        }
+        asked(policies -> policies.withName(wanted.getMetadata().getName()).delete(), deadline);
+        return false;
+    }
+
+    /** Listed, not read by name: the chart's Role may list policies and not get one. */
+    private Optional<NetworkPolicy> existing(NetworkPolicy wanted, long deadline) {
+        String unitLabel = wanted.getMetadata().getLabels().get(UnitNames.UNIT_LABEL);
+        return asked(policies -> policies.withLabel(UnitNames.UNIT_LABEL, unitLabel).list().getItems(), deadline).stream()
+                .filter(policy -> wanted.getMetadata().getName().equals(policy.getMetadata().getName())).findFirst();
+    }
+
+    /**
+     * Compared as both read from JSON, so an empty list and one that is absent are the same. The API server fills a port's
+     * protocol and the policy types when they are absent; {@link UnitPolicies} states both. A field that it leaves to the
+     * server would make each policy look wrong, and that costs time and nothing else.
+     */
+    private boolean isSame(NetworkPolicySpec there, NetworkPolicySpec wanted) {
+        return client.getKubernetesSerialization().clone(wanted).equals(client.getKubernetesSerialization().clone(there));
+    }
+
+    /** One request, tried again on a fault that can pass. Neither it nor a retry goes on after the deadline. */
+    private <T> T asked(Function<NonNamespaceOperation<NetworkPolicy, NetworkPolicyList, Resource<NetworkPolicy>>, T> request,
+            long deadline) {
+        return TransientReads.within(() -> request.apply(boundedBy(deadline)
+                .resources(NetworkPolicy.class, NetworkPolicyList.class).inNamespace(namespace)), deadline,
+                "the publisher's network policy could not be made");
+    }
+
+    /**
+     * The same connection with a shorter time limit. The client's own retries are off, because each of them would get the
+     * whole limit again. Zero milliseconds would mean no limit.
+     */
+    private Client boundedBy(long deadline) {
+        RequestConfig bounded = new RequestConfigBuilder(client.getConfiguration().getRequestConfig())
+                .withRequestTimeout((int) Math.max(1, leftUntil(deadline).toMillis()))
+                .withRequestRetryBackoffLimit(0).build();
+        return client.newClient(bounded);
+    }
+
+    private static boolean isConflict(KubernetesClientException refused) {
+        return refused.getCode() == HttpURLConnection.HTTP_CONFLICT;
+    }
+
+    private static Duration leftUntil(long deadline) {
+        return Duration.ofNanos(deadline - System.nanoTime());
+    }
+
+    private static void pause(String name, long deadline) {
+        Duration left = leftUntil(deadline);
         try {
-            Thread.sleep(POLL);
+            Thread.sleep(left.compareTo(POLL) < 0 ? left : POLL);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RuntimeCallFailedException("interrupted while the old network policy " + name + " was removed");
         }
-    }
-
-    private NonNamespaceOperation<NetworkPolicy, NetworkPolicyList, Resource<NetworkPolicy>> policies() {
-        return client.network().v1().networkPolicies().inNamespace(namespace);
     }
 }

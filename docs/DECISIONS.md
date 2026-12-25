@@ -111,6 +111,10 @@ everything reads it" above.
   permit lives. A next permit that comes during the removal waits up to 30 s for the lock, and is then not taken and asked for again. When the arm could not
   forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it, and the row forgets that permit when the arm has cleared it. A publisher
   whose end nobody could read may have pushed. Its permit is never given back, and it is never made twice.
+- **A corrected store rule replaces the policy of the publisher** (added with artyomsv/code-spire#676). On a next try, a publisher that reads the store compares the network policy that is
+  there with the rule of its run worker. An equal one stays. A different one is deleted and made again, before the permit is marked. When the old one does not go within
+  20 seconds, no publisher is started and the permit is given back, as for a silent store. Rejected: to go on with the old policy (it can go during the push, and then the end is not known),
+  a patch (the Role of the chart gets no new right), and to let the permit end (the item would stop).
 - **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
   leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
   the disk. Rejected: to open the gate again when the run has failed, which needs more state.

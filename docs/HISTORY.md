@@ -4913,8 +4913,8 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
   away longer than the broker keeps its place. A check that is too old is not begun, and anything that ran is refused as before. To
   stop an old `/fix` or manual run, cancel it, also before the worker is up: the updated orchestrator stores the cancel and sends it again. A cancel that was asked for before this update is not stored, so ask once more.
 - **V181 only adds:** the table `run_cancel` and two columns. An older orchestrator beside the new one sends a cancel once and stores nothing, and a check that it sends has no end of its own.
-- **V182 only adds** a trigger.
   Then the time of its message counts, as before. A run worker of an older version works with it too.
+- **V182 only adds:** a trigger and an index.
 - **A cancelled `/fix` counts for the two caps,** unless its run worker says that it never began. Older workers do not say it, and the runs from before the update stay counted.
 - **To go back to an older orchestrator,** nothing must be undone. A cancel that is still stored is then not sent again.
 - **A rule for later releases:** each migration and each change of a topic of the run worker must work with the worker of the release before, because the
@@ -5266,10 +5266,14 @@ Two faults were found and repaired:
 
 - **The item page did not name a silent store.** `WorkItemSnapshot` now reads the reason from `work_delivery_effect`, and `V182` makes a change of it send a
   notice, so an open page follows it.
-- **A corrected store rule did not reach a waiting delivery.** `LatePod` kept a network policy that was already there. For a permitted publication it is now deleted and
-  made again (`LatePolicy`). It is not patched, because the chart's Role has no such right. A plugin can hold the old one with a finalizer, so the create is tried
-  for 20 seconds, and then the publisher goes on with the old one. This happens before the permit is marked: a worker that stops in the wait must not leave a mark
-  with no pod. A second gate keeps the policy of the first.
+- **A corrected store rule did not reach a waiting delivery.** `LatePod` kept a network policy that was already there. For a publisher that reads the store, a policy that differs is now deleted and
+  made again (`LatePolicy`). It is not patched, because the chart's Role has no such right. An equal one stays, and so does that of a publisher that reads the disk: its permit
+  may live for 30 seconds only. A plugin can hold the old one with a finalizer, so the create is tried for 20 seconds, requests and pauses included. After that nothing is started: the
+  permit is given back as for a silent store (`STORE_UNAVAILABLE`), and the orchestrator sends another. This happens before the permit is marked: a worker that stops in the wait must not leave a mark
+  with no pod. The worker asks after the wait whether the build may still be published. A second gate keeps the policy of the first.
+
+The first form of the second repair ran live. The code review found that it started a publisher with a policy that was being removed: the policy can go during the
+push, and then nobody knows the end. It also found that it made the policy again for each publisher. The form above came after the live run.
 
 The trap: an object that is "already there" was taken for the same object. That holds while one worker with one configuration makes it, and an upgrade
 between two tries breaks it.

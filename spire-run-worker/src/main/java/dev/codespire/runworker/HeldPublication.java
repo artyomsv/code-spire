@@ -22,7 +22,10 @@ final class HeldPublication {
     /** The worker's category, so these lines read in its log as they always have. */
     private static final Logger LOG = Logger.getLogger(WorkRunWorker.class);
 
-    /** What the publisher says before any push, when the build store did not answer. A build that is gone has another name. */
+    /**
+     * What the publisher says before any push, when the build store did not answer. A build that is gone has another name.
+     * An arm says it too, when it could not open the publisher's way to the build and started none.
+     */
     private static final String STORE_UNAVAILABLE = "STORE_UNAVAILABLE";
 
     private static final String NOT_STARTED = "PUBLICATION_CANCELLED";
@@ -201,7 +204,7 @@ final class HeldPublication {
     }
 
     /**
-     * The build store gave no answer and nothing was pushed: the build waits again, and its next permit tries again. The row
+     * The publisher had no way to the build and nothing was pushed: the build waits again, and its next permit tries again. The row
      * is the decision. What the arm still keeps of this permit goes after the report ({@link #cleanUp}), and in any case
      * before the next one is claimed.
      *
@@ -216,8 +219,8 @@ final class HeldPublication {
             return Optional.empty();
         }
         // Before the secrets are forgotten: the reason is the publisher's text.
-        LOG.warnf("run %s: the build store did not give the build to its publisher (%s); nothing was pushed, and the build"
-                + " waits", id, reason);
+        LOG.warnf("run %s: the publisher could not get the build from its store (%s); nothing was pushed, and the"
+                + " build waits", id, reason);
         LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
         return Optional.empty();
     }

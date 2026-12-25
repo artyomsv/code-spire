@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -57,6 +58,51 @@ class WorkDeliveryWaitShownIT extends WorkBuildStoreCase {
         assertEquals(1, effects(attempt, "state = 'pending'"));
 
         shownOnItem(command, null);
+    }
+
+    /** Each next permit does this, and the page goes on to say the same. */
+    @Test
+    void anOpenPageIsNotToldOfANextTry() throws Exception {
+        try (NoticeTap tap = NoticeTap.listen()) {
+            tap.drain(QUIET);
+
+            execute("UPDATE work_delivery_effect SET state = 'publishing' WHERE attempt_id = ?", attempt);
+
+            assertFalse(tap.drain(QUIET).contains(itemOf(command)));
+        }
+        shownOnItem(command, "build_store_unavailable");
+    }
+
+    /** The page does not show another reason, so a change between two of them is no news. */
+    @Test
+    void anOpenPageIsNotToldOfAReasonThatItDoesNotShow() throws Exception {
+        execute("UPDATE work_delivery_effect SET reason = 'publication_dispatch_missed' WHERE attempt_id = ?", attempt);
+        try (NoticeTap tap = NoticeTap.listen()) {
+            tap.drain(QUIET);
+
+            execute("UPDATE work_delivery_effect SET state = 'publishing', reason = NULL WHERE attempt_id = ?", attempt);
+
+            assertFalse(tap.drain(QUIET).contains(itemOf(command)));
+        }
+    }
+
+    /** The push ends the wait, with the reason still on the row or not. */
+    @Test
+    void anOpenPageIsToldThatTheWaitIsOver() throws Exception {
+        try (NoticeTap tap = NoticeTap.listen()) {
+            tap.drain(QUIET);
+
+            execute("UPDATE work_delivery_effect SET state = 'pushed' WHERE attempt_id = ?", attempt);
+
+            assertTrue(tap.drain(QUIET).contains(itemOf(command)));
+        }
+    }
+
+    /** A page reads this for each build, and the table keeps every delivery. The planner may still scan a small table. */
+    @Test
+    void theReadOfAPageHasAnIndex() throws Exception {
+        assertEquals(1, count("SELECT count(*) FROM pg_indexes WHERE tablename = 'work_delivery_effect' AND indexname = ?"
+                + " AND indexdef LIKE '%(run_id, generation) WHERE%'", "work_delivery_open_run"));
     }
 
     /**

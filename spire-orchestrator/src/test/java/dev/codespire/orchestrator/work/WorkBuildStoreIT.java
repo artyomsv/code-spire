@@ -226,6 +226,8 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
 
         silent.clear();
         delivery.advance(attempt);
+        assertEquals(1, effects(attempt, "state = 'publishing'"));
+        shownOnItem(command, "build_store_unavailable"); // Until the push: the run worker may have no answer either.
         pushed(command);
         delivery.advance(attempt);
         shownOnItem(command, null);

@@ -61,7 +61,7 @@ final class HeldPublication {
     }
 
     /** Whether this publisher reads the build from its disk. One that reads the build store loses nothing with the claim. */
-    private static boolean needsClaim(RunUnitSpec publication) {
+    static boolean needsClaim(RunUnitSpec publication) {
         return publication.publisher().mounts().stream().anyMatch(mount -> CheckpointClaim.HANDOFF.equals(mount.volume()));
     }
 
@@ -99,7 +99,8 @@ final class HeldPublication {
         String runId = permit.runId();
         LatePod.Target target = new LatePod.Target(runId, LatePublisher.PERMITTED);
         UnitContext unit = new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor()));
-        Optional<Finalization> refused = refusedBeforeTheMark(runId, call).or(() -> withoutNetwork(unit));
+        Optional<Finalization> refused = refusedBeforeTheMark(runId, call)
+                .or(() -> withoutNetwork(unit, call)).or(() -> revoked(call));
         if (refused.isPresent()) {
             return refused;
         }
@@ -153,8 +154,9 @@ final class HeldPublication {
 
     /** Nothing exists yet, so a read that fails here ends nothing: the permit is tried again. */
     private Optional<Finalization> refusedBeforeTheMark(String runId, Call call) {
-        if (!call.mayStart().getAsBoolean()) {
-            return Optional.of(PublicationEnds.cancelled(call.lines()));
+        Optional<Finalization> revoked = revoked(call);
+        if (revoked.isPresent()) {
+            return revoked;
         }
         try {
             Optional<String> lost = call.needsClaim() ? lostClaim(runId) : Optional.empty();
@@ -176,16 +178,20 @@ final class HeldPublication {
         }
     }
 
-    /** Before the mark too: this can wait, and a worker that stops then must leave a permit that is tried again. */
-    private Optional<Finalization> withoutNetwork(UnitContext unit) {
+    /** Asked at first, and again after the wait for the network: no permit is marked for a build that may not publish. */
+    private static Optional<Finalization> revoked(Call call) {
+        return call.mayStart().getAsBoolean() ? Optional.empty() : Optional.of(PublicationEnds.cancelled(call.lines()));
+    }
+
+    /**
+     * Before the mark too: this can wait, and a worker that stops then must leave a permit that is tried again. An old
+     * policy that does not go in time gives the permit back: another one is sent, and no permit ends while it waits.
+     */
+    private Optional<Finalization> withoutNetwork(UnitContext unit, Call call) {
         try {
-            pods.openNetwork(unit, LatePublisher.PERMITTED);
-            return Optional.empty();
-        } catch (KubernetesClientException refused) {
-            return Optional.of(Finalization.faulted("the publisher's network policy could not be made: "
-                    + ApiServerFault.describe(refused)));
-        } catch (RuntimeCallFailedException interrupted) {
-            return Optional.of(Finalization.faulted(interrupted.getMessage()));
+            return pods.renewNetwork(unit).map(reason -> PublicationEnds.noWayToTheBuild(reason, call.lines()));
+        } catch (RuntimeCallFailedException failed) {
+            return Optional.of(Finalization.faulted(failed.getMessage()));
         }
     }
 

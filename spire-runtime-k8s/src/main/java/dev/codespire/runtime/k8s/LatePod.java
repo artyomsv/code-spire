@@ -46,19 +46,26 @@ final class LatePod {
         this.policy = new LatePolicy(client, config.namespace(), LatePolicy.RENEW_WAIT);
     }
 
-    /**
-     * The policy comes before {@link #create}, in a step of its own: it can wait for an older one to go, and a permit is
-     * marked only after that. A worker that stops during the wait would leave a mark with no pod, and that reads as "may
-     * have pushed".
-     */
+    /** The policy of a push or a gate, before {@link #create}. */
     void openNetwork(UnitContext unit, LatePublisher kind) {
         policy.open(unit, kind);
     }
 
     /**
-     * Only after {@link #openNetwork}. A permitted publication may be tried again after a pod that never started or that
-     * could not read its build store. Its Secret may be there then, and it is made again, because the credential may be
-     * newer. The arm may not read a Secret, so it deletes by name first.
+     * The policy of a permitted publication, in a step of its own before {@link #create}: it can wait for an older one to
+     * go, and a permit is marked only after that. A worker that stops during the wait would leave a mark with no pod, and
+     * that reads as "may have pushed".
+     *
+     * @return why the policy is not there in time; then no publisher may be made. Empty when it is there
+     */
+    Optional<String> renewNetwork(UnitContext unit) {
+        return policy.renewed(unit);
+    }
+
+    /**
+     * Only after {@link #openNetwork} or {@link #renewNetwork}. A permitted publication may be tried again after a pod
+     * that never started or that could not read its build store. Its Secret may be there then, and it is made again,
+     * because the credential may be newer. The arm may not read a Secret, so it deletes by name first.
      */
     void create(UnitContext unit, LatePublisher kind) {
         create(unit, kind, Map.of());

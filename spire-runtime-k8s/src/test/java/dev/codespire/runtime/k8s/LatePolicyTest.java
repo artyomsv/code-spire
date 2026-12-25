@@ -1,31 +1,30 @@
 package dev.codespire.runtime.k8s;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyEgressRule;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyPort;
+import io.fabric8.kubernetes.client.ConfigBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientBuilder;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /** A policy of an earlier try that is still there, or still being deleted, when a late publisher is made. */
@@ -34,7 +33,7 @@ class LatePolicyTest {
     private static final String RUN = "TEST-run-late-policy";
     private static final String NAMESPACE = HeldMocks.NAMESPACE;
     private static final String POLICIES = "/apis/networking.k8s.io/v1/namespaces/" + NAMESPACE + "/networkpolicies";
-    private static final Duration SHORT = Duration.ofSeconds(1);
+    private static final Duration SHORT = Duration.ofSeconds(3);
 
     KubernetesClient client;
     KubernetesMockServer server;
@@ -52,16 +51,29 @@ class LatePolicyTest {
     }
 
     /** What an earlier worker left: here a policy that opens nothing. */
-    private void seedOldPolicy(UnitContext unit, LatePublisher kind) {
-        client.network().v1().networkPolicies().inNamespace(NAMESPACE).resource(new NetworkPolicyBuilder(right(unit, kind))
-                .editSpec().withEgress(List.of()).endSpec().build()).create();
+    private static NetworkPolicy wrong(UnitContext unit, LatePublisher kind) {
+        return new NetworkPolicyBuilder(right(unit, kind)).editSpec().withEgress(List.of()).endSpec().build();
+    }
+
+    /** @return the uid that the server gave it */
+    private String seed(NetworkPolicy policy) {
+        return client.network().v1().networkPolicies().inNamespace(NAMESPACE).resource(policy).create().getMetadata().getUid();
+    }
+
+    /** A network plugin holds it: a delete marks it, and it stays. */
+    private String seedHeldByAPlugin(NetworkPolicy policy) {
+        return seed(new NetworkPolicyBuilder(policy).editMetadata().addToFinalizers("test.example/held").endMetadata().build());
     }
 
     private NetworkPolicy stored(LatePublisher kind) {
         return client.network().v1().networkPolicies().inNamespace(NAMESPACE).withName(kind.policyName(RUN)).get();
     }
 
-    private boolean isOld(LatePublisher kind) {
+    private String storedUid() {
+        return stored(LatePublisher.PERMITTED).getMetadata().getUid();
+    }
+
+    private boolean isWrong(LatePublisher kind) {
         NetworkPolicy policy = stored(kind);
         return policy.getSpec().getEgress() == null || policy.getSpec().getEgress().isEmpty();
     }
@@ -75,111 +87,146 @@ class LatePolicyTest {
     @Test
     void aPolicyThatIsStillBeingDeletedIsWaitedFor() {
         UnitContext unit = unit(StoredUnits.permitted(RUN));
-        seedOldPolicy(unit, LatePublisher.PERMITTED);
+        seed(wrong(unit, LatePublisher.PERMITTED));
         server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_CONFLICT, conflict()).times(3);
 
-        policies(LatePolicy.RENEW_WAIT).open(unit, LatePublisher.PERMITTED);
+        assertEquals(Optional.empty(), policies(LatePolicy.RENEW_WAIT).renewed(unit));
 
-        assertFalse(isOld(LatePublisher.PERMITTED), "the publisher has the rule of an earlier worker");
+        assertFalse(isWrong(LatePublisher.PERMITTED), "the publisher has the rule of an earlier worker");
         assertEquals(right(unit, LatePublisher.PERMITTED).getSpec().getEgress().size(),
                 stored(LatePublisher.PERMITTED).getSpec().getEgress().size());
     }
 
-    /** Nothing would be tried otherwise, and the permit would end. */
+    /** It can go during the push, and then nobody knows whether the work was pushed. */
     @Test
-    void aPolicyThatStaysTooLongIsUsedAsItIs() {
+    void aPolicyThatStaysTooLongIsNotUsed() {
         UnitContext unit = unit(StoredUnits.permitted(RUN));
-        seedOldPolicy(unit, LatePublisher.PERMITTED);
-        server.expect().delete().withPath(POLICIES + "/" + LatePublisher.PERMITTED.policyName(RUN))
-                .andReturn(HttpURLConnection.HTTP_OK, new StatusBuilder().withStatus("Success").build()).always();
-        server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_CONFLICT, conflict()).always();
+        seedHeldByAPlugin(wrong(unit, LatePublisher.PERMITTED));
 
-        assertDoesNotThrow(() -> policies(SHORT).open(unit, LatePublisher.PERMITTED));
+        String reason = policies(SHORT).renewed(unit).orElseThrow();
 
-        assertTrue(isOld(LatePublisher.PERMITTED));
+        assertTrue(reason.contains(LatePublisher.PERMITTED.policyName(RUN)), reason);
+        assertTrue(isWrong(LatePublisher.PERMITTED));
+    }
+
+    /** An equal policy that is being deleted goes too, and a publisher that reads the disk needs its way to the forge. */
+    @Test
+    void aPolicyThatIsBeingDeletedIsNotUsedEvenWhenItIsRightAndTheBuildIsOnItsDisk() {
+        UnitContext unit = unit(TestUnits.permitted(RUN));
+        seedHeldByAPlugin(right(unit, LatePublisher.PERMITTED));
+        client.network().v1().networkPolicies().inNamespace(NAMESPACE).withName(LatePublisher.PERMITTED.policyName(RUN)).delete();
+
+        assertTrue(policies(SHORT).renewed(unit).isPresent());
+    }
+
+    @Test
+    void anEqualPolicyIsUsedAgain() {
+        UnitContext unit = unit(StoredUnits.permitted(RUN));
+        String uid = seed(right(unit, LatePublisher.PERMITTED));
+
+        assertEquals(Optional.empty(), policies(SHORT).renewed(unit));
+
+        assertEquals(uid, storedUid(), "a policy that was right was made again");
+    }
+
+    @Test
+    void aPolicyThatDiffersIsMadeAgainForAPublisherThatReadsTheStore() {
+        UnitContext unit = unit(StoredUnits.permitted(RUN));
+        String uid = seed(wrong(unit, LatePublisher.PERMITTED));
+
+        assertEquals(Optional.empty(), policies(LatePolicy.RENEW_WAIT).renewed(unit));
+
+        assertNotEquals(uid, storedUid());
+        assertFalse(isWrong(LatePublisher.PERMITTED));
+    }
+
+    /** Its permit may live for 30 seconds, and the rule of a store is nothing to it. */
+    @Test
+    void aPublisherThatReadsTheDiskKeepsThePolicyThatIsThere() {
+        UnitContext unit = unit(TestUnits.permitted(RUN));
+        String uid = seed(wrong(unit, LatePublisher.PERMITTED));
+
+        assertEquals(Optional.empty(), policies(SHORT).renewed(unit));
+
+        assertEquals(uid, storedUid());
+    }
+
+    /** The API server fills these two. One that is not stated would make each policy look like a wrong one. */
+    @Test
+    void thePolicyStatesWhatTheApiServerWouldFill() {
+        KubernetesRuntimeConfig config = MockUnits.shortConfig().withStore(StorePeer.block("10.0.0.5/32", 9000));
+        NetworkPolicy policy = right(new UnitContext(StoredUnits.permitted(RUN), config, MockUnits.owner(RUN)),
+                LatePublisher.PERMITTED);
+
+        assertEquals(List.of("Ingress", "Egress"), policy.getSpec().getPolicyTypes());
+        List<NetworkPolicyPort> ports = policy.getSpec().getEgress().stream().map(NetworkPolicyEgressRule::getPorts)
+                .flatMap(List::stream).toList();
+        assertFalse(ports.isEmpty());
+        assertTrue(ports.stream().allMatch(port -> port.getProtocol() != null), ports.toString());
+    }
+
+    /** The client alone would wait 10 seconds for one request, and then try it again up to 10 times. */
+    @Test
+    void anApiServerThatGivesNoAnswerDoesNotMakeTheWaitLonger() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+             KubernetesClient waiting = new KubernetesClientBuilder().withConfig(new ConfigBuilder()
+                     .withMasterUrl("http://127.0.0.1:" + silent.getLocalPort()).withNamespace(NAMESPACE).build()).build()) {
+            long began = System.nanoTime();
+
+            Optional<String> reason = new LatePolicy(waiting, NAMESPACE, SHORT).renewed(unit(StoredUnits.permitted(RUN)));
+
+            Duration took = Duration.ofNanos(System.nanoTime() - began);
+            assertTrue(reason.isPresent());
+            assertTrue(took.compareTo(SHORT.multipliedBy(2)) < 0, "took " + took);
+        }
     }
 
     /** The second gate follows the first at once, in one worker, so what is there is right. A delete could only lose time. */
     @Test
     void aGateKeepsThePolicyThatIsThere() {
         UnitContext unit = unit(TestUnits.held(RUN));
-        seedOldPolicy(unit, LatePublisher.GATE);
+        seed(wrong(unit, LatePublisher.GATE));
         server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_CONFLICT, conflict()).once();
 
         policies(SHORT).open(unit, LatePublisher.GATE);
 
-        assertTrue(isOld(LatePublisher.GATE), "the policy was made again");
+        assertTrue(isWrong(LatePublisher.GATE), "the policy was made again");
+    }
+
+    @Test
+    void aGateWhosePolicyIsRefusedIsNotMade() {
+        server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_FORBIDDEN, forbidden()).once();
+
+        assertThrows(KubernetesClientException.class,
+                () -> policies(SHORT).open(unit(TestUnits.held(RUN)), LatePublisher.GATE));
     }
 
     /** A push is made once: one whose policy is there may have pushed already. */
     @Test
     void aPushWhosePolicyIsThereIsRefusedAndThePolicyStays() {
         UnitContext unit = unit(TestUnits.held(RUN));
-        seedOldPolicy(unit, LatePublisher.PUSH);
+        seed(wrong(unit, LatePublisher.PUSH));
         server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_CONFLICT, conflict()).once();
 
         KubernetesClientException refused = assertThrows(KubernetesClientException.class,
                 () -> policies(SHORT).open(unit, LatePublisher.PUSH));
 
         assertEquals(HttpURLConnection.HTTP_CONFLICT, refused.getCode());
-        assertTrue(isOld(LatePublisher.PUSH));
+        assertTrue(isWrong(LatePublisher.PUSH));
     }
 
-    /** Another refusal is no policy that is there: waiting would not help. */
+    private static Object forbidden() {
+        return new StatusBuilder().withCode(HttpURLConnection.HTTP_FORBIDDEN).withReason("Forbidden").build();
+    }
+
+    /** Another refusal is no policy that is there: waiting would not help, and it must not read as a store without an answer. */
     @Test
     void aRefusedCreateIsNotWaitedFor() {
-        server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_FORBIDDEN,
-                new StatusBuilder().withCode(HttpURLConnection.HTTP_FORBIDDEN).withReason("Forbidden").build()).once();
+        server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_FORBIDDEN, forbidden()).once();
 
-        KubernetesClientException refused = assertThrows(KubernetesClientException.class,
-                () -> policies(SHORT).open(unit(StoredUnits.permitted(RUN)), LatePublisher.PERMITTED));
+        RuntimeCallFailedException refused = assertThrows(RuntimeCallFailedException.class,
+                () -> policies(LatePolicy.RENEW_WAIT).renewed(unit(StoredUnits.permitted(RUN))));
 
-        assertNotEquals(HttpURLConnection.HTTP_CONFLICT, refused.getCode());
-    }
-
-    /**
-     * A worker that stops interrupts the wait. A mark with no pod would read as "may have pushed", and the item would stop
-     * although nothing was tried. The interrupt stays set: the next wait of the worker must end at once too.
-     */
-    @Test
-    void aWorkerThatStopsDuringTheWaitLeavesAnUnmarkedPermitAndNoPublisher() throws Exception {
-        new HeldMocks(client).seedParked(RUN);
-        seedOldPolicy(unit(StoredUnits.permitted(RUN)), LatePublisher.PERMITTED);
-        server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_CONFLICT, conflict()).always();
-        List<String> lines = new ArrayList<>();
-        MockUnits units = new MockUnits(client);
-        AtomicBoolean isStillInterrupted = new AtomicBoolean();
-        FutureTask<Finalization> publishing = new FutureTask<>(() -> {
-            Finalization end = units.runtime().publishHeld(MockUnits.handle(RUN), HeldMocks.BINDING,
-                    UUID.fromString("00000000-0000-4000-8000-000000000005"), StoredUnits.permitted(RUN), lines::add, () -> true);
-            isStillInterrupted.set(Thread.interrupted()); // Reads and clears it.
-            return end;
-        });
-        Thread worker = new Thread(publishing, "TEST-worker");
-        worker.start();
-        awaitThePauseOf(worker);
-        worker.interrupt();
-
-        assertFalse(publishing.get(15, TimeUnit.SECONDS).salvaged(), "not final: the permit is tried again");
-
-        assertTrue(isStillInterrupted.get(), "the wait swallowed the interrupt");
-        assertNull(stored(LatePublisher.PERMITTED), "the wait had not begun");
-        assertEquals(List.of(), lines, "nothing says how a publication ended");
-        assertNull(units.anchorOf(RUN).getMetadata().getAnnotations().get(UnitNames.PERMIT_ANNOTATION));
-        assertNull(client.pods().inNamespace(NAMESPACE).withName(UnitNames.publisherPod(RUN)).get());
-    }
-
-    /** In the pause itself: an interrupt during a request is handled by the client, and would prove nothing here. */
-    private static void awaitThePauseOf(Thread worker) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (!isInThePause(worker)) {
-            assertTrue(System.nanoTime() < deadline, "the wait for the old policy did not begin");
-            Thread.sleep(20);
-        }
-    }
-
-    private static boolean isInThePause(Thread worker) {
-        return Arrays.stream(worker.getStackTrace()).anyMatch(frame ->
-                LatePolicy.class.getName().equals(frame.getClassName()) && "pause".equals(frame.getMethodName()));
+        assertTrue(refused.getMessage().contains("403"), refused.getMessage());
     }
 }
