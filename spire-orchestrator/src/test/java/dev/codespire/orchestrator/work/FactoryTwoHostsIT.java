@@ -8,6 +8,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkerStatus;
 import dev.codespire.contract.store.HeldIn;
+import dev.codespire.contract.store.HostPlace;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.test.junit.QuarkusTest;
@@ -86,7 +87,7 @@ class FactoryTwoHostsIT extends FactoryQueueFixture {
         RunCommand.ExecuteWorkRun build = builtOnA(HOST_A);
         says(A, HOST_A, 1, BUSY);
         says(B, HOST_B, 1);
-        saga.on(ready(build, "docker"));
+        saga.on(ready(build, HostPlace.anyOf("DOCKER")));
 
         queue.pass();
 
