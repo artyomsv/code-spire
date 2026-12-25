@@ -817,7 +817,7 @@ A cluster must have:
 | `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
 | `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
 | `runWorker.drainSeconds` | `SPIRE_RUN_DRAIN_SECONDS` | 6000 | how long a replaced run worker may finish its work; a whole number, 0 for no drain, or the render fails. Not set: 0. The worker refuses to start when it is above 0 and shorter than its longest run. See "A deploy waits for running work" |
-| not a chart value | `SPIRE_RUN_TOPIC_PARTITIONS` | 12 | the partitions of the two topics of the runs; set by the chart. See "Several builds at a time" |
+| not a chart value | `SPIRE_RUN_TOPIC_PARTITIONS` | 12 | the partitions that the two topics of the runs get at least; set by the chart. See "Several builds at a time" |
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |

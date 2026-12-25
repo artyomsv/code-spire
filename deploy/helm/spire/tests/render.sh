@@ -1035,7 +1035,7 @@ check_run_slots() {
     fi
     got="$(env_value "$(run_on)" spire-run-worker SPIRE_RUN_TOPIC_PARTITIONS)"
     if [ "$got" = 12 ]; then
-        pass "the topics of the runs get 12 partitions"
+        pass "the topics of the runs get at least 12 partitions"
     else
         fail "SPIRE_RUN_TOPIC_PARTITIONS is '$got', expected 12"
     fi

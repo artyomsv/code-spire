@@ -465,8 +465,10 @@ runs of a draining worker blocked the new one. Now each worker lists the runs th
 - **A run of a dead or stopped worker counts against the total until its row closes.** Its pods stay for about ten minutes and fill the quota, and a new build beside
   them would fail. `stopped` is in the status for this: a draining worker says 0 slots too, and its runs do not block the new one.
 - **The worker is chosen inside the claim, under its lock, and written in the same transaction.** Chosen after the commit, two orchestrators could fill one worker.
-- **The producer is not asked first whether it knows the partition.** A send to a partition above the number it knows asks the broker at once (read in
-  kafka-clients 4.2.1), and a worker lists only what the broker gave it.
+- **The broker is asked how many partitions the topic has, before each claim** (`WorkTopic`, amended 2026-12-25). A worker's list can be older than a topic that was made again with fewer
+  partitions, and a send to a partition that is gone blocks for a minute and ends as uncertain. The producer is not asked: its answer is up to five minutes old. The question has 2 seconds and is outside the
+  claim's transaction and the queue's lock. No answer costs only the choice: the command goes by its key, with no worker stored, and it is still sent once.
+- **The partition is stored, and the slots count for its present owner.** The name of the chosen worker is wrong after a rebalance: the command goes to the worker that reads the partition then.
 - **The run worker raises the partitions, and only when it is told to.** The first client may have made the topic with one. An existing Docker setup needs no new right at its broker.
 
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,

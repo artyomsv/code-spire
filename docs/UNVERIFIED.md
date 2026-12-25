@@ -38,7 +38,7 @@ evidence would settle it**.
 **The claim.** The run worker gives the topics of the runs enough partitions. Each worker says which partitions it reads and what it holds. The orchestrator counts
 the slots of each worker apart and sends a build, a check, a specification or a plan to a worker that is free.
 
-**What tests show.** `SlotCountTest` has one case for each rule of the count. `FactoryPlacementIT` sends real rows with two workers that a test plays.
+**What tests show.** `SlotCountTest` has one case for each rule of the count, and `KnownPartitionsTest` those for a topic that lost partitions. `WorkTopicTest` asks a real broker. `FactoryPlacementIT` sends real rows with two workers that a test plays.
 `RunTopicsBrokerTest`, `RaisedPartitionsTest` and `WorkPartitionsInTheGroupTest` run on the broker version that the compose files and the chart ship.
 
 **What is open.**
@@ -50,7 +50,9 @@ the slots of each worker apart and sends a build, a check, a specification or a 
 - **In the first 45 seconds after a worker was killed,** work can still be sent to it. It waits for the next owner of the partition. A check that waits so behind a full worker
   past its end opens the gate with `verify_could_not_run`, and a person must answer it.
 - **A command that goes by its key can wait behind a full worker:** beside a worker of an older version, or when no worker had a partition for about a minute.
-- **A topic that was made again with fewer partitions.** A send can block that channel for up to 60 seconds, and its end is then not known.
+- **A topic that is made again with fewer partitions between the question and the send.** The broker is asked before each claim, and a build reads the ticket and the forge in between, so this can be some seconds. The send can then block that
+  channel for up to 60 seconds, and its end is not known. A run that may have been sent is never sent again: a person decides. A test makes a topic again and reads the new number, but nobody did it under a running queue.
+- **An orchestrator of v0.6.0 beside the new one** stores no partition, so its commands count against the total until a worker lists them.
 - **The way back to v0.6.0, and to v0.5.0 or older** (docs/HISTORY.md, "Upgrading from v0.6.0") was not tried.
 - **A worker that reads nothing more after a broker restart** (artyomsv/code-spire#749) still reports its partitions and its slots. So work can go to it and wait there, also while another worker is
   free, until it is restarted. This comes from reading the code.

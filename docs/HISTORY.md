@@ -4789,7 +4789,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **The broker gives the partitions of a killed worker away after 45 s, and its last status counts for 90 s.** In between the new worker is asked while the old status still counts. The run of the killed one did not count
     against anybody then. It does now, because its containers are still there.
   - **A `/fix` chose its worker without the lock of the queue,** so two of them at one moment could take the same worker while another was idle. It tries the lock for 200 ms now, and never waits for it.
-  - **The partitions were raised once, at the start.** A broker that was away for 10 seconds left one partition until the next restart. The worker tries again each minute now.
+  - **The partitions were raised once, at the start.** A broker that was away for 10 seconds left one partition until the next restart. The worker tries again each minute now, also when the name of the broker
+    was not known at the start.
+  - **The slot followed the chosen worker, and the command its partition.** After a rebalance they are two workers. The partition is stored now, and it counts for the worker that reads it.
+  - **A partition that is gone could be chosen.** The broker is asked before each claim now, outside of the lock, and a partition that it does not name is not used.
+  - **The bell and the slots had two rules for "past the limit".** For up to 45 seconds a slot was given back and the bell said nothing. `SlotCount` decides both now.
+  - **The record that a run left its worker was removed after a day,** also when the run was still open, and the run took a slot again. The record stays as long as the run now.
 
   Upgrading: see "Upgrading from v0.6.0".
 
@@ -5120,7 +5125,7 @@ If you come from v0.5.0 or older, follow the sections above before these.
 - **`helm upgrade --reuse-values` gives no drain,** because the older values do not have the key. Set `runWorker.drainSeconds` and the quota to have it.
 
 **Work goes to a run worker with a free slot** (artyomsv/code-spire#679). On Kubernetes the run worker gives `cs.run-commands` and `cs.review-runs` 12 partitions at its first
-start. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
+start. A topic that has more keeps them. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry can go to another worker than the build before it, and a
   build that is kept on the disk of another host is not found there. With more hosts, set `SPIRE_RUN_BUILD_LANE=off` on all but one.
 - **`SPIRE_FACTORY_SLOT_HOLD_LIMIT` means less now, on Docker too.** A run that a working run worker reports keeps its slot without a limit, and the bell does not name it. A run that left its worker gives its
@@ -5128,13 +5133,14 @@ start. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PA
 - **If you come from v0.5.0 or older,** step 3 of "Upgrading from v0.5.0" has a second reason: that worker starts a new partition at its end, so beside a new worker it can skip the first command on it. The worker of v0.6.0 reads from the start.
 - **Your own broker must allow it.** The run worker's user needs the right to describe, create and alter these two topics. Without it the worker logs one warning for
   each topic, with the commands that you can run yourself, and starts. With one partition only one run worker gets builds. When the broker is only away, the worker tries again each minute.
+- **The orchestrator asks the broker for the partitions of `cs.run-commands` before it sends work.** The right to describe the topic comes with its right to write to it. Without an answer in 2 seconds the work goes by its key, to any run worker, and the log says so.
 - **Partitions can never be lowered.** To go back does not take them away.
 - **A new partition is read from its start.** A run worker group that is new reads all that the topics still hold. The claims, the cancels and the end of each check refuse what ran or is too old.
-- **V183 only adds** (the orchestrator logs it; the run worker has no new migration): a table and four columns. An older orchestrator works beside it and counts one total, as before. Roll the orchestrator first: beside an older one the new worker's lists are ignored.
+- **V183 only adds** (the orchestrator logs it; the run worker has no new migration): a table and six columns. An older orchestrator works beside it and counts one total, as before. Roll the orchestrator first: beside an older one the new worker's lists are ignored.
 - **To go back to v0.6.0,** the partitions need nothing: its worker reads a partition without a saved place from the start. This was not tried.
 - **To go back to v0.5.0 or older on Kubernetes,** and on Docker when you raised the number, the older worker needs a saved place on each partition, or it can skip the first `/fix` on one after any restart. **This was not tried.**
   1. Let the queue and the `/fix` runs end. Stop the orchestrator, then every run worker.
-  2. In the broker's pod: `rpk group seek spire-run-worker --to start --topics cs.run-commands`. Then `rpk group describe spire-run-worker` must show a place for all 12 partitions.
+  2. In the broker's pod: `rpk group seek spire-run-worker --to start --topics cs.run-commands`. Then `rpk group describe spire-run-worker` must show a place for every partition that `rpk topic describe cs.run-commands -p` names. That can be more than the 12 of the chart.
      From the start and not from the end: the claims refuse what ran, and nothing is lost.
   3. Start the older versions, with one run worker.
 

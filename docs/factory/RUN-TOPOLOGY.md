@@ -452,17 +452,17 @@ tries again each minute, but not in a drain.
 | listed by a worker at work (seen in the last 90 s, not stopped) | that worker only, with no limit of time |
 | still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes |
 | a finished build whose item did not go on yet, and that no worker at work lists | the total, for at most 2 minutes from the moment its result was stored |
-| never listed, sent to a worker that can still take it | that worker: a run until the hold limit passes, a check until its deadline ends it |
-| never listed, and sent by key or to a worker that is gone, drains or lost its partitions | the total, with the same two ends |
+| never listed, and a worker at work reads the partition it was sent to | that worker, also when another one was chosen: a run until the hold limit passes, a check until its deadline ends it |
+| never listed, and sent by key or to a partition that no worker at work reads | the total, with the same two ends |
 | gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
 | gone from the list for longer | nothing |
 
 A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
 stronger.
 
-The claim chooses the worker with the most room, writes it to `dispatched_to` in its own transaction, and the record goes to a partition of that
-worker. A partition belongs to the worker that was seen last of those that name it, because the broker gives the partitions of a dead worker
-away after about 45 s and its last status counts for 90 s. When no worker names a partition, the record goes by its key. A `/fix` and a manual run never wait: they
+The claim chooses the worker with the most room, writes the partition and the worker (`dispatched_partition`, `dispatched_to`) in its own transaction, and the record goes to that partition. Before
+the claim the orchestrator asks the broker, for 2 seconds at most, how many partitions the topic has (`WorkTopic`); one that is gone is never chosen. A partition belongs to the worker that was seen last of those that name it, because the broker gives the partitions of a dead worker
+away after about 45 s and its last status counts for 90 s. When no worker names a partition that is there, the record goes to one of the topic's partitions by its id and no worker is stored. When the broker gave no answer, it goes by its key. A `/fix` and a manual run never wait: they
 take the free worker, or the least loaded one (`RunPlacement`). It tries the claims' lock five times in 200 ms, so it sees where the last one went, and then chooses without it. A review still goes by its key.
 
 The unit is the read-only topology of §4.4: init clones the pull request with the REVIEWER account's token, the

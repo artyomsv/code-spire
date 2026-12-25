@@ -435,9 +435,11 @@ becomes empty by itself.
 
 V183 adds to it `partitions` (of `cs.run-commands`; null from an older worker, empty when it reads none) and `is_stopped` (it said its last
 word; a worker in a drain did not). `run_worker_hold` has one row for each id that a worker listed: `worker_id`, `hold_id` (a run, or the attempt of a
-check), `is_held`, and `seen_at` (when it was listed last, or when it left the list). A row stays after the id left, for 24 hours, because a run that left its worker
-is not one that no worker took. The rows go with their worker. `factory_run.dispatched_to` and
-`work_verify_effect.dispatched_to` name the worker that the command was sent to; null means that it went by its key.
+check), `is_held`, and `seen_at` (when it was listed last, or when it left the list). A row stays after the id left, for 24 hours and for as long as its run or check is open, because a run that left its worker
+is not one that no worker took. The rows go with their worker, and the worker stays as long as such a row. `dispatched_partition` of `factory_run` and
+`work_verify_effect` is the partition that the command was sent to. The slots count the command for the worker that reads this partition now. Null means
+that it went by its key, because the broker did not say what the topic has. `dispatched_to` beside it names the worker that was chosen, for a person who looks: nothing counts by it, and it
+is null when none was chosen.
 
 V160 also adds to `work_verify_effect`:
 
