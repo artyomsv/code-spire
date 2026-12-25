@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import io.smallrye.reactive.messaging.kafka.Record;
@@ -72,12 +73,39 @@ class PostedReportsTest {
         assertEquals(List.of(OBSERVED), asked);
     }
 
-    @Test
-    void theLimitNumbersOfAHeldBuildHoldNothingUp() throws InterruptedException {
+    /** The real reporter, on the broker that does not answer. */
+    private WorkRunWorker buildWorker() {
         WorkRunWorker worker = new WorkRunWorker();
         worker.results = new RunResultReporter();
         worker.results.results = broker;
         worker.results.ackSeconds = ACK_SECONDS;
+        return worker;
+    }
+
+    @Test
+    void theStartOfAHeldBuildHoldsNothingUp() throws InterruptedException {
+        WorkRunWorker worker = buildWorker();
+        worker.registry = new RunRegistry();
+        worker.leases = new RunDispatcherTest.FakeLeases(new ArrayList<>());
+        worker.claims = new RunDispatcherTest.FakeClaims(new ArrayList<>());
+        worker.store = new WorkRunStore() {
+            @Override
+            public void recordUnit(String runId, String unitId) { }
+
+            @Override
+            public boolean revoked(RunCommand.ExecuteWorkRun command) {
+                return false;
+            }
+        };
+
+        endsSoon(() -> new HeldBuildObserver(worker, HeldRunLauncherTest.COMMAND).unitCreated("TEST-unit", RunNotes.IGNORING));
+
+        assertEquals(List.of("RunStarted"), asked.stream().map(result -> result.getClass().getSimpleName()).toList());
+    }
+
+    @Test
+    void theLimitNumbersOfAHeldBuildHoldNothingUp() throws InterruptedException {
+        WorkRunWorker worker = buildWorker();
 
         endsSoon(() -> new HeldBuildObserver(worker, null).credentialObserved(OBSERVED));
 

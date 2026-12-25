@@ -547,6 +547,9 @@ mp:
       run-results-out:
         connector: smallrye-kafka
         topic: cs.run-results
+        # Not the library's 1: that switches off the producer's idempotence, and a retry inside the client could then put the
+        # limit numbers of a run, which nobody waits for, behind the failure that needs them.
+        acks: all
         # A result that is sent again (OwedResults) and the result of a refused run are waited for by nobody but this close.
         close-timeout: 10000
         key:

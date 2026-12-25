@@ -5,7 +5,7 @@ refs: artyomsv/code-spire#678
 - When a deploy replaces the run worker, the old one finishes the builds, checks, fixes and reviews that it has, for up to 95 minutes. The new one takes new work meanwhile.
 - The default quota of the run namespace is larger, because both run workers are at work together. If you set `runWorker.runs.quota` yourself, raise it, or set
   `runWorker.drainSeconds: 0` to keep the old behaviour. The chart refuses a quota that is too small and names the key.
-- If you raised a time limit of the run worker, raise `runWorker.drainSeconds` too. The run worker refuses to start when it is shorter than its longest run.
+- If you raised a time limit of the run worker, or `SPIRE_RUN_RESULT_ACK_SECONDS` above 600, raise `runWorker.drainSeconds` too. The run worker refuses to start when it is shorter than its longest run.
 - The run worker now gets 90 seconds to stop, not 60, on Docker and on Kubernetes. If you use a Compose file of your own, set `stop_grace_period: 90s` for it. If you raised
   `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`, it must now be below 405 seconds at the other defaults, or the run worker refuses to start.
 - If you lowered `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` to 495 or less, raise it to 496 or more, or lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`. The run worker refuses to start

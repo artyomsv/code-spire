@@ -76,7 +76,7 @@ final class RunLeaseKeeper implements RunObserver {
         // the unit an operator would then be looking for.
         lane.leases().recordUnit(runId, unitId);
         // RunStarted is emitted HERE rather than before the launch, because only here does a
-        // unit id exists. No wait for the broker: a drain would have to count it (LongestWork).
+        // unit id exist. No wait for the broker: a drain would have to count it (LongestWork).
         results.post(new RunResult.RunStarted(runId, unitId, payer));
         stopIfCancelledWhileCreating(unitId, notes);
     }

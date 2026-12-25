@@ -134,7 +134,10 @@ public class RunAckBudget {
                 signInQueueSizeFactor));
     }
 
-    /** What a drain must wait for. It has waits that the budgets here leave to the allowance for the ack. */
+    /**
+     * What a drain must wait for. It has waits that the budgets here leave to {@link #ACK_ALLOWANCE}. That covers the wait for
+     * the broker ({@link #resultAckSeconds}) only up to 5 minutes: with more, the record ages must be raised by hand.
+     */
     Duration longestRun() {
         return new LongestWork(this).length();
     }

@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
-/** How long the library lets each producer send what it still has when the worker stops. Its own value is 10 s for each. */
+/** What application.yml sets for the producers, as the library reads it. By itself it gives each 10 s for its close. */
 class ProducerCloseShippedTest {
 
     private static final String OUTGOING = "mp.messaging.outgoing.";
@@ -21,8 +21,7 @@ class ProducerCloseShippedTest {
 
     @Test
     void onlyTheResultsOfRunsKeepTheLongTime() throws IOException {
-        SmallRyeConfig shipped = new SmallRyeConfigBuilder().addDefaultInterceptors()
-                .withSources(new YamlConfigSource(StopTime.class.getResource("/application.yml"))).build();
+        SmallRyeConfig shipped = shipped();
         Map<String, Integer> closeTimeouts = new TreeMap<>();
         for (String name : shipped.getPropertyNames()) {
             if (name.startsWith(OUTGOING) && name.endsWith(CONNECTOR)) {
@@ -35,9 +34,23 @@ class ProducerCloseShippedTest {
                 "harness-sign-in-results-out", 2000, "run-events-out", 2000, "run-results-out", 10_000), closeTimeouts);
     }
 
-    /** As the library reads it: the channel's own value, or else the connector's. */
+    /** With less the client is not idempotent, and its retry can change the order of two results of one run. */
+    @Test
+    void theResultsOfRunsAreTakenByAllReplicas() throws IOException {
+        assertEquals("all", settingsOf(shipped(), "run-results-out").getAcks());
+    }
+
+    private static SmallRyeConfig shipped() throws IOException {
+        return new SmallRyeConfigBuilder().addDefaultInterceptors()
+                .withSources(new YamlConfigSource(StopTime.class.getResource("/application.yml"))).build();
+    }
+
     private static Integer closeTimeoutOf(SmallRyeConfig shipped, String channel) {
-        ConnectorConfig settings = new ConnectorConfig(OUTGOING, shipped, channel) { };
-        return new KafkaConnectorOutgoingConfiguration(settings).getCloseTimeout();
+        return settingsOf(shipped, channel).getCloseTimeout();
+    }
+
+    /** As the library reads it: the channel's own value, or else the connector's. */
+    private static KafkaConnectorOutgoingConfiguration settingsOf(SmallRyeConfig shipped, String channel) {
+        return new KafkaConnectorOutgoingConfiguration(new ConnectorConfig(OUTGOING, shipped, channel) { });
     }
 }

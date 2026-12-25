@@ -534,6 +534,8 @@ A new worker that refuses to start is never ready, so the old one goes on.
   `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3510 is enough. It is never less than 1005, because of a seat sign-in: 14 minutes
   for its person, 75 seconds for its end, and three times `SPIRE_RUN_RESULT_ACK_SECONDS` (30). That last one, the wait for the message broker, counts once
   for a review and two times for a `/fix` too, so with more than 600 seconds there 5640 is not enough.
+  Not counted are the removal or parking of a run's pods (2 minutes at most) and the questions to a build store (about 2 minutes at most). There is room for them, because the start, seal and init of
+  the unit pod are counted two times (about 11 minutes at the defaults) and overlap, unless the cluster schedules the pod late.
 - **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
   worker's run ends. Reviews and `/fix` do not wait for it.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
