@@ -45,9 +45,8 @@ class RunLaunchTest {
 
     private static final RunTarget PLACED = new RunTarget("TEST-worker", 3);
 
-    private RunLaunch launch() {
-        RunLaunch launch = new RunLaunch();
-        launch.emitter = new RunCommandEmitter() {
+    private RunCommandEmitter emitter() {
+        return new RunCommandEmitter() {
             @Override
             public void dispatch(RunCommand command, RunTarget target) {
                 assertSame(PLACED, target, "the worker that was chosen and written down");
@@ -64,12 +63,21 @@ class RunLaunchTest {
                 throw new AssertionError("a dispatch must not travel on the control topic");
             }
         };
-        launch.placement = new RunPlacement() {
+    }
+
+    private static RunPlacement placement() {
+        return new RunPlacement() {
             @Override
             public RunTarget place(String runId) {
                 return PLACED;
             }
         };
+    }
+
+    private RunLaunch launch() {
+        RunLaunch launch = new RunLaunch();
+        launch.emitter = emitter();
+        launch.placement = placement();
         launch.projection = new FactoryRunProjection() {
             @Override
             protected void push(String runId) {

@@ -64,7 +64,7 @@ final class TopicPartitions {
             return Optional.empty();
         } catch (RuntimeException failure) {
             return Optional.of(new Failure(passes(failure),
-                    advice(topic, wanted, present, RunTopics.kindsOf(failure))));
+                    new Shortage(topic, wanted, present).advice(RunTopics.kindsOf(failure))));
         }
     }
 
@@ -107,34 +107,41 @@ final class TopicPartitions {
         LOG.infof("%s has %d partitions now", topic, wanted);
     }
 
-    /** The commands are for a person, who fills in the broker's address: no setting is written to the log. */
-    static String advice(String topic, int wanted, int present, String why) {
-        return "%s needs %d partitions (%s) and %s: %s. This worker works all the same. Beside other run workers it may get no work."
-                .formatted(topic, wanted, RunTopics.VARIABLE, foundOf(present), why) + " To do it by hand: "
-                + commandsOf(topic, wanted, present);
-    }
+    /**
+     * What a person is told of a topic that did not get its partitions.
+     *
+     * @param present the number at the last look, or {@link #UNKNOWN}
+     */
+    record Shortage(String topic, int wanted, int present) {
 
-    private static String foundOf(int present) {
-        return switch (present) {
-            case UNKNOWN -> "the broker did not say how many it has";
-            case 0 -> "the topic could not be created";
-            default -> "it has " + present;
-        };
-    }
+        /** The commands are for a person, who fills in the broker's address: no setting is written to the log. */
+        String advice(String why) {
+            return "%s needs %d partitions (%s) and %s: %s. This worker works all the same. Beside other run workers it may get no work."
+                    .formatted(topic, wanted, RunTopics.VARIABLE, found(), why) + " To do it by hand: " + commands();
+        }
 
-    /** {@code rpk} adds to the present number, so it needs that number; {@code kafka-topics.sh} takes the wanted one. */
-    private static String commandsOf(String topic, int wanted, int present) {
-        String raise = "kafka-topics.sh --bootstrap-server <servers> --alter --topic " + topic + " --partitions " + wanted;
-        return switch (present) {
-            case UNKNOWN -> "look first whether the topic is there: kafka-topics.sh --bootstrap-server <servers> --describe --topic " + topic
-                    + ". If it is not there: " + creationOf(topic, wanted) + ". If it has fewer partitions: " + raise;
-            case 0 -> creationOf(topic, wanted);
-            default -> raise + " or rpk topic add-partitions " + topic + " --num " + (wanted - present);
-        };
-    }
+        private String found() {
+            return switch (present) {
+                case UNKNOWN -> "the broker did not say how many it has";
+                case 0 -> "the topic could not be created";
+                default -> "it has " + present;
+            };
+        }
 
-    private static String creationOf(String topic, int wanted) {
-        return "kafka-topics.sh --bootstrap-server <servers> --create --topic " + topic + " --partitions " + wanted
-                + " or rpk topic create " + topic + " -p " + wanted;
+        /** {@code rpk} adds to the present number, so it needs that number; {@code kafka-topics.sh} takes the wanted one. */
+        private String commands() {
+            String raise = "kafka-topics.sh --bootstrap-server <servers> --alter --topic " + topic + " --partitions " + wanted;
+            return switch (present) {
+                case UNKNOWN -> "look first whether the topic is there: kafka-topics.sh --bootstrap-server <servers> --describe --topic "
+                        + topic + ". If it is not there: " + creation() + ". If it has fewer partitions: " + raise;
+                case 0 -> creation();
+                default -> raise + " or rpk topic add-partitions " + topic + " --num " + (wanted - present);
+            };
+        }
+
+        private String creation() {
+            return "kafka-topics.sh --bootstrap-server <servers> --create --topic " + topic + " --partitions " + wanted
+                    + " or rpk topic create " + topic + " -p " + wanted;
+        }
     }
 }

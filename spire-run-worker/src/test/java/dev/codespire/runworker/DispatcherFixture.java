@@ -40,17 +40,21 @@ final class DispatcherFixture {
         return owed;
     }
 
+    private RunWorkerStatusReporter statusOf(BuildLaneWork laneWork) {
+        return new RunWorkerStatusReporter() {
+            @Override
+            public synchronized void report() {
+                listed.add(laneWork.ids());
+                doneBeforeEach.add(List.copyOf(order));
+            }
+        };
+    }
+
     private RunDispatcher dispatcher() {
         RunDispatcher d = new RunDispatcher();
         d.hand = new WorkInHand();
         d.laneWork = new BuildLaneWork();
-        d.status = new RunWorkerStatusReporter() {
-            @Override
-            public synchronized void report() {
-                listed.add(d.laneWork.ids());
-                doneBeforeEach.add(List.copyOf(order));
-            }
-        };
+        d.status = statusOf(d.laneWork);
         d.owed = owedTo(d.hand, results);
         d.claims = claims;
         d.runtime = runtime;

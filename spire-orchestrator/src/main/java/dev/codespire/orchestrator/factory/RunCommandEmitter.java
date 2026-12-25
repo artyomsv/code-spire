@@ -54,8 +54,8 @@ public class RunCommandEmitter {
      * @param target the partition, or {@link RunTarget#BY_KEY}
      */
     public void dispatch(RunCommand command, RunTarget target) {
-        KafkaSends.sendAndAwait(commands, new KafkaSends.Address(command.runId(), target.partition()), command,
-                "run command " + command.getClass().getSimpleName() + " for " + command.runId());
+        String description = "run command " + command.getClass().getSimpleName() + " for " + command.runId();
+        KafkaSends.sendAndAwait(commands, new KafkaSends.Address(command.runId(), target.partition(), description), command);
     }
 
     /** A harness review run, onto {@code cs.review-runs}: the run-worker's review lane, never the build lane. */

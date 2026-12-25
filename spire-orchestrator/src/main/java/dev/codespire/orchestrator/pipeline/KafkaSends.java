@@ -25,20 +25,21 @@ public final class KafkaSends {
     /**
      * Where a record goes.
      *
-     * @param key       the record's key, also when the partition is given
-     * @param partition the partition, or null: the producer then picks it from the key
+     * @param key         the record's key, also when the partition is given
+     * @param partition   the partition, or null: the producer then picks it from the key
+     * @param description what is sent, for the message of a failure
      */
-    public record Address(String key, Integer partition) {
+    public record Address(String key, Integer partition, String description) {
     }
 
     private KafkaSends() {
     }
 
     public static <T> void sendAndAwait(Emitter<T> emitter, String key, T payload, String description) {
-        sendAndAwait(emitter, new Address(key, null), payload, description);
+        sendAndAwait(emitter, new Address(key, null, description), payload);
     }
 
-    public static <T> void sendAndAwait(Emitter<T> emitter, Address address, T payload, String description) {
+    public static <T> void sendAndAwait(Emitter<T> emitter, Address address, T payload) {
         CompletableFuture<Void> ack = new CompletableFuture<>();
         emitter.send(Message.of(payload,
                 Metadata.of(metadata(address)),
@@ -50,7 +51,7 @@ public final class KafkaSends {
                     ack.completeExceptionally(failure);
                     return CompletableFuture.<Void>completedFuture(null);
                 }));
-        awaitAck(ack, description);
+        awaitAck(ack, address.description());
     }
 
     private static OutgoingKafkaRecordMetadata<String> metadata(Address address) {

@@ -91,8 +91,8 @@ public class RunTopics {
         } catch (RuntimeException unmade) {
             // An address whose name nobody knows for a moment, or a wrong setting: the client says the same of both. With a wrong
             // one the channels cannot start either, so another try costs nothing.
-            topics.forEach(topic -> LOG.warn(TopicPartitions.advice(topic, wanted, TopicPartitions.UNKNOWN,
-                    "the Kafka client could not be made (" + kindsOf(unmade) + ")") + TRIES_AGAIN));
+            String why = "the Kafka client could not be made (" + kindsOf(unmade) + ")";
+            topics.forEach(topic -> LOG.warn(new TopicPartitions.Shortage(topic, wanted, TopicPartitions.UNKNOWN).advice(why) + TRIES_AGAIN));
             pending = topics;
             return;
         }

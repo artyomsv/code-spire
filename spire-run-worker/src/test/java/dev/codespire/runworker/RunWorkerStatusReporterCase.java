@@ -48,7 +48,13 @@ abstract class RunWorkerStatusReporterCase {
         reporter.slots.setting = "3";
         reporter.slots.buildLane = reporter.buildLane;
         reporter.runtimeName = Optional.of(runtime);
-        reporter.statuses = new Emitter<>() {
+        reporter.statuses = broker();
+        return reporter;
+    }
+
+    /** Keeps what is sent, and answers as the test says. */
+    private Emitter<Record<String, RunWorkerStatus>> broker() {
+        return new Emitter<>() {
             @Override public CompletionStage<Void> send(Record<String, RunWorkerStatus> status) {
                 if (isRefusing) {
                     throw new IllegalStateException("TEST the buffer is full");
@@ -64,7 +70,6 @@ abstract class RunWorkerStatusReporterCase {
             @Override public boolean isCancelled() { return false; }
             @Override public boolean hasRequests() { return true; }
         };
-        return reporter;
     }
 
     RunWorkerStatus last() {
