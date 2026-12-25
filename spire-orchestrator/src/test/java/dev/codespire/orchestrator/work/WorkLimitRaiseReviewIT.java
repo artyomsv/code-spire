@@ -121,9 +121,12 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         assertEquals(HEAD, again.execution().baseCommit());
     }
 
+    /** The runs are used up too, so only the cancel itself keeps the raise away. */
     @Test void aCancelledFixIsNotOffered() throws Exception {
-        String id = delivered(61);
-        RunCommand.ExecuteWorkRun fix = firstBatch(id);
+        String id = delivered(61, "autonomous-two-runs");
+        failedChecks(id);
+        observer.advance(id);
+        RunCommand.ExecuteWorkRun fix = dispatchedFix();
         saga.on(new RunResult.RunFailed(fix.runId(), "CANCELLED", "TEST cancelled", false, Map.of("INPUT", 1L), List.of()));
         handedAtReview(id, "review_fix_stopped", HEAD);
 

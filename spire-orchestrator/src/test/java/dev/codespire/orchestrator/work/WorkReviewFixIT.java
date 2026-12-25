@@ -112,16 +112,6 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals("fixing",batchColumn(id,2,"state"));
     }
 
-    /** A person cancelled the fix, so no limit stopped it: a Recheck does not make it again. */
-    @Test void aCancelledFixKeepsItsHeadUsed() throws Exception {
-        String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);
-        saga.on(new RunResult.RunFailed(fix.runId(),"CANCELLED","TEST cancelled",false,Map.of("INPUT",1L),List.of()));
-        handedAtReview(id,"review_fix_stopped",HEAD);
-        assertEquals(200,transitions.resume(id,store.history(id).size(),false).status());observer.advance(id);
-        assertEquals("review_blockers_open",store.load(id).reason());
-        assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND NOT superseded",id));
-    }
-
     /** Option A: a blocking finding the fixer leaves hands the item over; nothing is verified or pushed. */
     @Test void aLeftFindingHandsTheItemOverAndPublishesNothing() throws Exception {
         String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);
