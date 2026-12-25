@@ -12,3 +12,6 @@ refs: artyomsv/code-spire#634
 - An agent that goes through the run's own proxy now also gives it to programs on a JVM, so `./gradlew` can download what the repository's list
   of hosts allows.
 - The hosts to open, the memory a Java build needs and the cost are in deploy/README.md, "Builds that compile Java".
+- Upgrading on Kubernetes: if your cluster uses a registry of its own, copy the new image there or set `factory.toolchainImages.codex.java25` to `null`.
+  Choose no agent image until the orchestrator is updated. Before you go back to an older one, let the tickets prepared with an agent image end.
+  See docs/HISTORY.md, "Upgrading from v0.5.0".
