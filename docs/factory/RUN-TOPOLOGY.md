@@ -450,9 +450,9 @@ tries again each minute, but not in a drain.
 
 | A command that is open in the database | Counts against |
 |---|---|
-| listed by a worker at work (seen in the last 90 s, not stopped) | that worker only, with no limit of time |
+| listed by a worker at work (seen in the last 90 s, not stopped), and not a finished build | that worker only, with no limit of time |
 | still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes |
-| a finished build whose item did not go on yet, and that no worker at work lists | the total, for at most 2 minutes from the moment its result was stored |
+| a finished build whose item did not go on yet, also when a worker still lists it | the total, for at most 2 minutes from the moment its result was stored |
 | never listed, and a worker at work reads the partition it was sent to | that worker, also when another one was chosen: a run until the hold limit passes, a check until its deadline ends it |
 | never listed, and sent by key or to a partition that no worker at work reads | the total, with the same two ends |
 | gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |

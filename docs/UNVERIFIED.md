@@ -880,6 +880,9 @@ answer of the database is a stand-in.
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
+- **Two Docker hosts on one deployment leave volumes behind.** Every run worker cleans up, also with the build lane off. One that does not find a finished build of its arm records it
+  as removed (`WorkRunStore.releasedWhenGone`, `WorkRunWorker.releasePublished`), and the volumes stay on the other host. The row names the arm and not the host
+  (artyomsv/code-spire#680). That comes from reading the code.
 - **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
 
 **What would settle it.** Two run workers on one cluster and on one Docker host with several partitions (artyomsv/code-spire#679), a check in one of them
@@ -3631,6 +3634,8 @@ Vitest, not from collected CI logs: another tool's failure gives no fact and the
 The 4096 KiB default still needs live verification. With the CI log limit blank, confirm that a repair finds a Java
 failure deep in a failed step of a multi-MiB job. Record the pull request, head, workflow run and outcome without
 raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261 KiB logs.
+Known gap: one stalled log read can use the whole 20 s budget of the check read (`WorkReviewChecks.BUDGET`), and a
+Recheck is then spent on a repair whose prompt lacks that log. The orchestrator's log names the read (`CheckRead`).
 The failed-step and annotation rules from artyomsv/code-spire#663 were
 run by hand on the collected logs of artyomsv/code-spire#650 and artyomsv/code-spire#651; no repair has started from them
 live. Open: Recheck on the items of artyomsv/code-spire#646 and artyomsv/code-spire#642 after the release. A step that

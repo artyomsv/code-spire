@@ -9,25 +9,29 @@ import java.util.List;
  * @param slots      how many runs it takes at a time
  * @param partitions the partitions of {@code cs.run-commands} that it owns, or none when no worker names any
  * @param listed     how many ids its own status lists
+ * @param finished   how many of those are finished builds: they count against the total ({@link SlotCount})
  * @param sent       how many commands are on their way to it, which it did not list yet
  */
-record WorkerLoad(String workerId, int slots, List<Integer> partitions, int listed, int sent) {
+record WorkerLoad(String workerId, int slots, List<Integer> partitions, int listed, int finished, int sent) {
 
     WorkerLoad {
         partitions = List.copyOf(partitions);
     }
 
     int taken() {
-        return listed + sent;
+        return listed - finished + sent;
     }
 
-    /** Below zero when more was sent than it takes: a {@code /fix} and a manual run do not wait. */
+    /**
+     * For the choice between workers, so a thread that did not end yet counts too. Below zero when more was sent than it
+     * takes: a {@code /fix} and a manual run do not wait.
+     */
     int room() {
-        return slots - taken();
+        return slots - listed - sent;
     }
 
     int free() {
-        return Math.max(0, room());
+        return Math.max(0, slots - taken());
     }
 
     RunTarget target(String commandId) {

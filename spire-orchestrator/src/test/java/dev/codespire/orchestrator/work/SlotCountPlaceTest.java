@@ -79,6 +79,51 @@ class SlotCountPlaceTest {
         assertEquals(0, load(usage, "TEST-a").sent());
     }
 
+    /** Its check needs a slot of the new worker: without this a new build takes the only one, and the check waits. */
+    @Test
+    void aFinishedBuildThatADrainingWorkerStillListsKeepsASlotOfTheTotal() {
+        List<Worker> workers = List.of(having(worker("TEST-old", 0, List.of()), holds(RUN)), worker("TEST-new", 1, List.of(0)));
+
+        FactorySlots.Usage finished = count(workers, handover(RUN));
+        assertEquals(1, finished.unplaced());
+        assertEquals(0, finished.free());
+
+        FactorySlots.Usage atWork = count(workers, open(RUN, 0));
+        assertEquals(0, atWork.unplaced(), "it works on the old one, and takes nothing from the new one");
+        assertEquals(1, atWork.free());
+    }
+
+    /** The manual run fills TEST-a, so the slot for the check can only be the one of TEST-b. */
+    @Test
+    void aFinishedBuildOnAFullWorkerKeepsTheSlotOfAnother() {
+        List<Worker> workers = List.of(having(worker("TEST-a", 1, List.of(0)), holds(RUN)), worker("TEST-b", 1, List.of(1)));
+
+        assertEquals(0, count(workers, handover(RUN), open("TEST-manual", 0)).free());
+        assertEquals(1, count(workers, handover(RUN)).free(), "one slot for one check");
+        assertEquals("TEST-b", count(workers, handover(RUN)).target("TEST-new").workerId(), "the thread of TEST-a did not end yet");
+    }
+
+    /** The broker took its partitions, and it has slots all the same. They are not in the capacity either. */
+    @Test
+    void aFinishedBuildOnAWorkerWithoutPartitionsKeepsASlotOfTheTotalToo() {
+        List<Worker> workers = List.of(having(worker("TEST-lost-them", 1, List.of()), holds(RUN)), worker("TEST-new", 1, List.of(0)));
+
+        assertEquals(0, count(workers, handover(RUN)).free());
+        assertEquals(1, count(workers, open(RUN, 0)).free());
+    }
+
+    /** The older one reads every partition and cannot say so. A command would go to it and wait behind its run. */
+    @Test
+    void besideAnOlderVersionAWorkerThatReadsNothingGivesNoSlots() {
+        Worker older = worker("TEST-old-version", 1, null);
+
+        FactorySlots.Usage usage = count(List.of(older, worker("TEST-new", 4, List.of())));
+
+        assertEquals(1, usage.capacity());
+        assertEquals(RunTarget.BY_KEY, usage.target(RUN));
+        assertEquals(4, count(List.of(older, worker("TEST-new", 4, List.of(0)))).capacity(), "it reads one now");
+    }
+
     /** Its result came late: the two minutes for its item count from the result, not from the time it left its worker. */
     @Test
     void aFinishedBuildKeepsItsSlotWhenItLeftItsWorkerLongAgo() {

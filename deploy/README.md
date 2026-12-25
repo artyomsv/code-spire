@@ -406,7 +406,11 @@ run worker finishes its work beside a new one, the new one takes work at once. F
   the worker asks the broker nothing. One run worker needs no more. How to have more on Kubernetes: "Several run workers", below.
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
   has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
-  `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews.
+  `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
+  the build lane off, and one that does not find a build on its own host records it as removed. Its volumes then stay on the host that built it, and nothing removes them later. An ended run is no proof
+  that its volumes can go: a later plan step or a retry can still start from them. Remove only what the system has recorded as removed and no build at work reads. This names those runs:
+  `SELECT r.run_id FROM runworker.work_run r WHERE r.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runworker.work_run s WHERE s.start_from_run_id = r.run_id AND s.state = 'building')`.
+  List the volumes of one of them with `docker volume ls --filter label=dev.codespire.runId=<run_id>`.
 - With a broker of your own, the run worker's user needs the right to describe, create and alter `cs.run-commands` and `cs.review-runs`. If the broker refuses, or gives no answer in 10
   seconds, the log has one warning for each topic with the commands to do it by hand, and the worker starts all the same. When the broker is only away,
   the worker tries again each minute, not in a drain. With `rpk topic add-partitions` the number is what is added, not
@@ -522,10 +526,10 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 - After exit code 0 you can ask again at any time, and each call gets an answer of its own.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
   meanwhile. A delivery that you approve is still made until the command ends with 0, and so are a cancel and a hold.
-- **After exit code 0 the worker makes no delivery.** Restart it or update it soon. It gives each permit back, and the orchestrator sends another about once a minute, so the
-  delivery is made after the next start. When no worker is up at the moment when a permit is sent, the item stops with `publication_permit_expired`.
   The cancel of a seat sign-in is the exception: it waits for the next worker, and the drain waits for that sign-in. A person has 14 minutes
   at most to approve it, and its result and its clean-up come after that.
+- **After exit code 0 the worker makes no delivery.** Restart it or update it soon. It gives each permit back, and the orchestrator sends another about once a minute, so the
+  delivery is made after the next start. When no worker is up at the moment when a permit is sent, the item stops with `publication_permit_expired`.
 - The container can read `unhealthy` in a drain, because its health check asks whether it takes new work. Nothing is wrong. A tool that
   restarts unhealthy containers would end the drain, so switch it off first.
 - To stop waiting, press Ctrl+C. The worker goes on with its drain. To end the command from another terminal, use the same `docker compose`
@@ -557,7 +561,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
   (docs/HISTORY.md, "Upgrading from v0.6.0").
 - **The old worker's runs do not hold back the new one.** They count against the old worker only, so the new one takes work at once. They take slots of the new
   worker in two cases: the old one is of a version that does not report its runs, or it stopped or went silent with work left. Then they count until
-  each run is closed or `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed.
+  each run is closed or `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed. A build that finished on the old one keeps one slot free on the new side for its check, for 2 minutes at most.
 - **Do not deploy again before every old pod is gone.** The quota has room for the new and the old run workers of one deploy. A full quota fails a run.
 - **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once. That took 8 to 15 seconds in the live test. It takes longer
   when the message broker is away: 36 seconds were measured, and 75 with a specification run at work too. The pod has 90 seconds for its

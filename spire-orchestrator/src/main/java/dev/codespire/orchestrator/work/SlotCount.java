@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,7 +23,10 @@ import java.util.stream.Collectors;
  * <li>On its way: that of the worker that reads its partition now. After a rebalance this is not the one it was sent to.
  * <li>Gone from the list of its worker: the total's for {@link FactorySlots#HANDOVER_LIMIT}, because its result travels on
  *     another topic and its check comes after it. Then nobody's.
- * <li>A build whose item did not go on yet, and everything else: the total's.
+ * <li>A finished build whose item did not go on yet: always the total's, and never that of the worker that still lists it. Its
+ *     thread is about to end, and its check may go to any worker. On its own worker it would reserve nothing when other work fills
+ *     that one or when that one gives no slots, and two slots when two workers list it.
+ * <li>Everything else: the total's.
  * </ul>
  *
  * <p>With workers of an older version nothing is ever listed, so each command counts against the total.
@@ -99,6 +103,9 @@ final class SlotCount {
 
     private final Map<String, Claim> claims = new HashMap<>();
 
+    /** The finished builds, which are in the total and so in no worker's load. */
+    private final Set<String> finished = new HashSet<>();
+
     private final Map<String, Integer> sent = new HashMap<>();
 
     private final Map<UUID, Integer> byRepository = new HashMap<>();
@@ -158,6 +165,9 @@ final class SlotCount {
     }
 
     private void add(Holder holder) {
+        if (holder.isHandover()) {
+            finished.add(holder.id());
+        }
         Place place = placeOf(holder);
         if (place == Place.NOWHERE) {
             return;
@@ -171,12 +181,12 @@ final class SlotCount {
     }
 
     private Place placeOf(Holder holder) {
+        if (holder.isHandover()) {
+            return Place.IN_THE_TOTAL;
+        }
         Claim claim = claims.getOrDefault(holder.id(), Claim.NEVER_LISTED);
         if (claim == Claim.AT_WORK) {
             return Place.IN_A_LIST;
-        }
-        if (holder.isHandover()) {
-            return Place.IN_THE_TOTAL;
         }
         if (claim == Claim.LEFT) {
             Instant left = strongest.get(holder.id()).seenAt();
@@ -192,7 +202,8 @@ final class SlotCount {
     /**
      * The workers that give slots, each with the partitions it owns. A partition belongs to the worker that was seen last of
      * those that name it: a dead worker's status still counts for a while after the broker gave its partitions away. While
-     * one worker owns a partition, one that owns none gives no slots, because no command can be sent to it.
+     * one worker owns a partition, one that owns none gives no slots, because no command can be sent to it. The same is so
+     * beside a worker of an older version: that one does not say which partitions it owns, so it may own them all.
      */
     private static Map<String, List<Integer>> partitionsOfTheGivers(Collection<Worker> atWork) {
         List<Worker> withSlots = atWork.stream().filter(worker -> worker.slots() > 0)
@@ -203,10 +214,12 @@ final class SlotCount {
                 worker.partitions().forEach(partition -> owners.putIfAbsent(partition, worker.id()));
             }
         }
+        boolean isOneOlder = withSlots.stream().anyMatch(worker -> worker.partitions() == null);
         Map<String, List<Integer>> givers = new HashMap<>();
         for (Worker worker : withSlots) {
             List<Integer> owned = owners.keySet().stream().filter(partition -> worker.id().equals(owners.get(partition))).sorted().toList();
-            if (owners.isEmpty() || !owned.isEmpty()) {
+            boolean mayOwnSome = owners.isEmpty() && (worker.partitions() == null || !isOneOlder);
+            if (mayOwnSome || !owned.isEmpty()) {
                 givers.put(worker.id(), owned);
             }
         }
@@ -222,7 +235,8 @@ final class SlotCount {
 
     private WorkerLoad loadOf(String id) {
         Worker worker = atWork.get(id);
-        int listed = Math.toIntExact(worker.listings().stream().filter(Listing::isHeld).count());
-        return new WorkerLoad(id, worker.slots(), giving.get(id), listed, sent.getOrDefault(id, 0));
+        List<String> listed = worker.listings().stream().filter(Listing::isHeld).map(Listing::holdId).toList();
+        int ended = Math.toIntExact(listed.stream().filter(finished::contains).count());
+        return new WorkerLoad(id, worker.slots(), giving.get(id), listed.size(), ended, sent.getOrDefault(id, 0));
     }
 }

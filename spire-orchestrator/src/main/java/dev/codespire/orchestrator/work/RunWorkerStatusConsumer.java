@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.RunWorkerStatus;
+import dev.codespire.secrets.WithoutText;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -41,7 +42,9 @@ public class RunWorkerStatusConsumer {
         try {
             workers.keep(status);
         } catch (RuntimeException unstored) {
-            LOG.warnf(unstored, "the status of run worker %s was not stored; the next one follows", status.workerId());
+            // The database quotes the refused row.
+            LOG.warnf(WithoutText.of(unstored), "the status of run worker %s was not stored; the next one follows",
+                    WorkerStatusText.id(status.workerId()));
         }
     }
 

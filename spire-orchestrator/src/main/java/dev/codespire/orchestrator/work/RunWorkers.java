@@ -98,7 +98,8 @@ public class RunWorkers {
     /**
      * With a worker goes its list. A row that is still held stays with its worker: it may show a lost run. A row that left stays,
      * and its worker with it, for as long as its command is open: without it the command would look like one that no
-     * worker took yet, and take a slot again.
+     * worker took yet, and take a slot again. A silent worker goes, with the rows that it still held, when no
+     * command that it listed is open.
      */
     private static void forget(Connection c) throws SQLException {
         for (String old : List.of(
@@ -124,7 +125,7 @@ public class RunWorkers {
             ps.setArray(1, c.createArrayOf("text", counted.stream().map(WorkerLoad::workerId).toArray()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    seen.add(new Seen(rs.getString(1), rs.getInt(2), rs.getTimestamp(3).toInstant()));
+                    seen.add(new Seen(WorkerStatusText.arm(rs.getString(1)), rs.getInt(2), rs.getTimestamp(3).toInstant()));
                 }
             }
         }
