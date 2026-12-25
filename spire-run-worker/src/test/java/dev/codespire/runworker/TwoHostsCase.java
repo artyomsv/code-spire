@@ -22,6 +22,9 @@ import org.junit.jupiter.api.BeforeEach;
 abstract class TwoHostsCase extends HeldBuildCase {
 
     static final String HOST_A = "docker:" + TestHosts.APPLICATION;
+
+    /** Every host of the arm. */
+    static final String ARM = "docker";
     static final String HOST_B = "docker:TEST-host-b";
 
     @Inject

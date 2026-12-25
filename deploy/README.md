@@ -711,7 +711,7 @@ Know this before you begin:
 
 - **The second host gets the main keyset and the owner of the database.** Whoever is root there can read each stored token and key. Use a machine that you trust as much as the first one.
 - **The database and the broker have no TLS, and the broker has no password.** So the two hosts need a private network. A VPN such as WireGuard encrypts it. Never open these ports on a public address.
-- **A finished build stays on the disk of the host that made it,** with "Disk" selected in Settings → General → Build storage. While that host is off, its builds wait. With an S3 store, each host can read each build after its upload.
+- **A finished build stays on the disk of the host that made it,** with "Disk" selected in Settings → General → Build storage. While that host is off, its builds wait. With an S3 store, each Docker host can read each build after its upload, also while the disk is still there.
   The store must answer from Docker's default bridge on **both** hosts ("Build storage", below).
 
 This guide is for two Linux hosts, `deploy/compose.ghcr.yml` and the published images. Docker Desktop was not tried. In the commands `10.77.0.1` is the first host and `10.77.0.2` the second one. Use your own addresses, IPv4 only.
@@ -869,7 +869,8 @@ You must see two rows with two names, each with a partition, and a `seen_at` tha
 #### When a host is off
 
 - **For a short time, do nothing.** New work goes to the other host. Reviews do that too. A check, a plan step or a retry that needs a build on the disk of the host that is off waits for `SPIRE_FACTORY_HOST_WAIT` (60 minutes).
-  Then a check ends as "could not run", a plan step asks you, and a retry starts from the base. A delivery waits without a limit. The item and the bell say why. With an S3 store a stored build does not wait.
+  Then a check ends as "could not run", a plan step asks you, and a retry starts from the base. A delivery waits without a limit. The item and the bell say why. With an S3 store a build that was uploaded does not wait: the other host reads it from the store.
+  One case is an exception: the store gave no answer when the other host asked for that build. Then the build waits for its own host.
 - **What the host had in hand is lost.** A work item's build is reported as failed when its run worker is back, or after two hours by the other one. A review, a `/fix`, a specification or a plan is reported only when a run worker starts on that host again.
 - **When the first host is off, everything stops.** It has the database and the broker.
 

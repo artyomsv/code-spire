@@ -88,14 +88,14 @@ class HeldPlacesTest extends HeldElsewhereCase {
         for (HostWorker worker : List.of(a, b, a, b)) {
             worker.places.sweep();
         }
-        assertEquals(List.of(HOST_A), placesOf(build, a), "its disk is here, whatever the store has");
+        assertEquals(List.of(ARM), placesOf(build, a), "host B reads it from the store, also while the disk is here");
         assertEquals(List.of(), placesOf(build, b));
 
         isDropped(build.runId());
         for (HostWorker worker : List.of(a, b, a, b)) {
             worker.places.sweep();
         }
-        assertEquals(List.of(HOST_A, ARM), placesOf(build, a));
-        assertEquals(List.of(ARM), placesOf(build, b));
+        assertEquals(List.of(ARM), placesOf(build, a), "nothing new");
+        assertEquals(List.of(ARM), placesOf(build, b), "it repairs a place that got narrow meanwhile");
     }
 }
