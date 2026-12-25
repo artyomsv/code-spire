@@ -77,6 +77,8 @@ public final class WorkItemLifecycle {
      */
     public enum EntryMode {
         ORDINARY,
+        /** After Continue at land, even automatic policy requires a new head-bound decision. */
+        CONTINUED_LAND,
         /**
          * The build and deliver gates are skipped, because the new land approval is the one human check (operator,
          * 2026-10-21), and a build keeps the pull request it fixes. Verify and land keep their gates.
@@ -106,10 +108,8 @@ public final class WorkItemLifecycle {
         if(!(landFix?item.progress().withinKeepingExecution(item.policy().limits(),item.phase()):item.progress().within(item.policy().limits(),item.phase())))return state(item,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",item.gate(),item.progress().reserve(false));
         WorkItemEvent drafted=WorkDraftLifecycle.enter(item,new WorkDraftLifecycle.Entry(entry==EntryMode.DRAFT,available,decisionId,now));
         if(drafted!=null)return drafted;
-        boolean fixSkipsGate=landFix && java.util.Set.of("build","deliver").contains(item.phase()) || entry==EntryMode.STEP && java.util.Set.of("build","verify").contains(item.phase());
-        if("approve".equals(mode) && !approved && !fixSkipsGate) {
+        if (!approved && WorkGateOpenings.requiresApproval(item.phase(), mode, entry))
             return WorkGateOpenings.approvalGate(item,previous,new GateOpening(historySize,now,decisionId));
-        }
         if("intake".equals(item.phase()))return enter(item.decision(item.policyRevision(),item.authority(),item.policy(),"spec",item.workflowStatus(),item.reason(),item.milestone(),item.gate(),item.progress()),previous,historySize,false,now,available,decisionId,entry);
         if(item.preparation()!=null && java.util.Set.of("spec","plan").contains(item.phase()))
             return state(item,"awaiting_input",item.phase().equals("spec")?"specification_supplied":"plan_supplied","ARTIFACT_ACCEPTED",item.gate(),item.progress().reserve(false));

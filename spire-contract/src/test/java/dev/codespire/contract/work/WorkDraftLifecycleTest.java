@@ -576,7 +576,7 @@ class WorkDraftLifecycleTest {
         assertThrows(IllegalStateException.class, () -> WorkDraftLifecycle.registered(gated, preparation(gated.draft())));
     }
 
-    private WorkItemEvent registeredItem() {
+    WorkItemEvent registeredItem() {
         WorkItemEvent approved = WorkDraftLifecycle.approved(planGate());
         return WorkStepLifecycle.planRegistered(WorkDraftLifecycle.registered(approved, preparation(approved.draft())), 3);
     }

@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.secrets.WithoutText;
 import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.pipeline.ReviewRerunService.FetchTarget;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewFixFindings;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
@@ -28,10 +30,6 @@ public class WorkReview {
     @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
     /** The REVIEWER registration, for the login the factory asks the forge to request (ADR-047 D9). */
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts repositoryAccounts;
-    /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
-    @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
-    /** The posted reviews of a pull request: which step of the severity ladder the round is on (V134, V146). */
-    @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
     /** The factory's own fix of a blocking review when Review mode is auto (artyomsv/code-spire#623). */
     @Inject WorkReviewFixes reviewFixes;
     @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings fixFindings;
@@ -39,6 +37,7 @@ public class WorkReview {
     @Inject ReviewRoundLock rounds;
     @Inject ReviewLifecycleService lifecycle;
     @Inject WorkReviewStatusReader statuses;
+    @Inject dev.codespire.orchestrator.pipeline.ReviewRerunService reruns;
     /** A review skipped for failed checks, or waiting on a conflict: repaired beside this sweep, never in it. */
     @Inject WorkReviewCheckRepairs checkRepairs;
     @Inject WorkReviewCheckQueue checkQueue;
@@ -73,8 +72,12 @@ public class WorkReview {
         WorkExecution execution=item.progress().execution();
         if(execution==null || execution.pullRequest()==null){waiting(item,"delivered_pr_required");return Optional.empty();}
         if(Boolean.TRUE.equals(execution.pullRequest().draft()) && !ensureMarkedReady(item,execution))return Optional.empty();
-        ensureReviewerRequested(item,execution);
-        var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item));
+        int minimum = 0;
+        if (item.control() != null && item.control().operator() != null && continued(item)) {
+            minimum = freshReview(item, execution);
+            if (minimum == 0) { waiting(item, "review_request_pending"); return Optional.empty(); }
+        } else ensureReviewerRequested(item,execution,RequestKind.ORDINARY);
+        var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item, minimum));
         if(checkRepairs.repairable(skip))return Optional.of(skip);
         String reason=skip.observed().reason();
         // A person's /fix the loop waited for has pushed: hand over, since nothing re-reviews the head the item holds.
@@ -84,13 +87,74 @@ public class WorkReview {
         else posted(item,skip.observed());
         return Optional.empty();
     }
+    /** Only the first review attempt following Continue, including one started through a review approval gate. */
+    private boolean continued(WorkItemEvent item) {
+        for (var event : WorkItemTransitions.facts(store.history(item.workItemId())).reversed()) {
+            if (event.generation() != item.generation() || !"review".equals(event.phase())) return false;
+            if ("OPERATOR_RESUMED".equals(event.milestone())) return "resume_continue".equals(event.reason());
+            if ("PHASE_STARTED".equals(event.milestone()) && !Objects.equals(event.progress().attemptId(), item.progress().attemptId()))
+                return false;
+        }
+        return false;
+    }
+
+    private enum RequestKind { ORDINARY, CONTINUE }
+
+    /** Admit before notifying the forge so an immediate webhook for this head cannot start a second round. */
+    private int freshReview(WorkItemEvent item, WorkExecution execution) {
+        dev.codespire.contract.scm.RepoRef repo = repositoryOf(item);
+        long pr = execution.pullRequest().number();
+        String review = dev.codespire.contract.event.ReviewIds.reviewId(repo, pr);
+        String key = "resume-review:" + item.progress().attemptId();
+        return rounds.holding(review, () -> {
+            if (!sameAttempt(item, store.load(item.workItemId()))) return 0;
+            try (Connection c = dataSource.getConnection()) {
+                int round = requestedRound(c, item.workItemId(), key);
+                if (round == 0) {
+                    WorkReviewStatusReader.Observation before = statuses.now(item);
+                    if (before.review() != null && (!review.equals(before.review()) || !before.open())) return 0;
+                    // A first registration comes through the forge. Persist its floor before the request can arrive.
+                    round = before.review() == null ? lifecycle.currentState(review).round() + 1
+                            : reruns.resumeHolding(new FetchTarget(repo, pr, execution.head()), key);
+                    if (round == 0) return 0;
+                    WorkItemControl.receipt(c, item.workItemId(), REQUEST_CHANNEL, key, Integer.toString(round));
+                }
+                if (!sameAttempt(item, store.load(item.workItemId()))) return 0;
+                // Retry a missing notification receipt on each pass. The round floor itself
+                // prevents stale results, including while waiting for first registration.
+                try {
+                    ensureReviewerRequested(item, execution, RequestKind.CONTINUE);
+                } catch (RuntimeException failure) {
+                    LOG.warnf(WithoutText.of(failure), "Reviewer notification pending for %s", item.workItemId());
+                }
+                return round;
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+            catch (RuntimeException failure) {
+                LOG.warnf(WithoutText.of(failure), "Fresh review pending for %s", item.workItemId());
+                return 0;
+            }
+        });
+    }
+
+    private int requestedRound(Connection c, String id, String key) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT outcome FROM work_activity_receipt WHERE work_item_id=? AND channel=? AND delivery_id=?")) {
+            ps.setString(1, id);
+            ps.setString(2, REQUEST_CHANNEL);
+            ps.setString(3, key);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Integer.parseInt(rs.getString(1)) : 0;
+            }
+        }
+    }
+
     /** The reviewer posted a result on the delivered head: end the round it answers, then complete, fix or wait. */
     private void posted(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
         WorkExecution execution=item.progress().execution();
         var detail=reviews.loadDetail(observed.workspace(),observed.slug(),execution.pullRequest().number()).orElse(null);
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
                 || !"completed".equals(detail.status()) || detail.degraded()) {waiting(item,"review_result_pending");return;}
-        BlockingRule rule=ruleOf(item,detail.id());
+        BlockingRule rule=statuses.ruleOf(item,detail.id());
         // One read of the review: what blocks and what is open come from the same result, the posted run observed above.
         var open=fixFindings.read(detail.id(),rule);
         if(!open.postedAt(execution.head(),observed.runToken())){waiting(item,"review_result_pending");return;}
@@ -137,17 +201,7 @@ public class WorkReview {
                 && seen.progress().execution().equals(item.progress().execution());
     }
 
-    /**
-     * The rule the open findings that hold the item's pull request are counted with: the one the last posted verdict was
-     * decided with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
-     */
-    private BlockingRule ruleOf(WorkItemEvent item,String reviewId) {
-        dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
-                .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
-        // At every level, not only Minor: a finding in a document does not hold a repository at Major either.
-        return BlockingRule.of(level,
-                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null));
-    }
+
     /** Whether the item's admitted profile reviews in {@code auto}: the only mode in which the factory fixes its findings. */
     static boolean reviewAuto(WorkItemEvent item) {
         return "auto".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW));
@@ -184,12 +238,13 @@ public class WorkReview {
      * (channel {@code factory}) so a restart does not ask twice; a refusal is a receipt, never a wait.
      * Skipped once the bot has posted for this head: a request then shows as "re-requested" noise.
      */
-    private void ensureReviewerRequested(WorkItemEvent item,WorkExecution execution) {
+    private boolean ensureReviewerRequested(WorkItemEvent item,WorkExecution execution,RequestKind kind) {
         long pr=execution.pullRequest().number();String delivery="reviewer-request:"+item.progress().attemptId()+":"+pr;
         try(Connection c=dataSource.getConnection()) {
-            if(WorkItemControl.received(c,item.workItemId(),REQUEST_CHANNEL,delivery) || reviewPostedForHead(c,item,execution))return;
+            if(WorkItemControl.received(c,item.workItemId(),REQUEST_CHANNEL,delivery) || kind == RequestKind.ORDINARY && reviewPostedForHead(c,item,execution))return true;
             String outcome=requestReviewer(item,execution);
             if(outcome!=null)WorkItemControl.receipt(c,item.workItemId(),REQUEST_CHANNEL,delivery,outcome);
+            return outcome != null;
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
     /** On row absence or a different head, not on observe()'s reason: that string is the same for no row and a degraded one. */
@@ -213,7 +268,7 @@ public class WorkReview {
             LOG.warnf("work item %s: the forge refused to request reviewer %s on pull request %d (%s)",item.workItemId(),login,execution.pullRequest().number(),refusal.getMessage());
             return "reviewer_request_refused:"+refusal.getMessage();
         }catch(RuntimeException fault) {
-            LOG.warnf("work item %s: requesting reviewer %s on pull request %d failed (%s); it is tried again on the next pass",item.workItemId(),login,execution.pullRequest().number(),fault.getClass().getSimpleName());
+            LOG.warnf(WithoutText.of(fault), "work item %s: requesting reviewer %s on pull request %d failed (%s); it is tried again on the next pass",item.workItemId(),login,execution.pullRequest().number(),fault.getClass().getSimpleName());
             return null;
         }
     }

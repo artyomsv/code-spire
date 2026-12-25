@@ -18,6 +18,11 @@ class WorkControlTest {
         var saved = original.withTakeover(cause);
         var loaded = mapper.readValue(mapper.writeValueAsBytes(saved), WorkControl.class);
         assertEquals(cause, loaded.takeover());
+        var retry = loaded.action("15", "TEST-resume", "TEST-new").withBuildStart(1, "TEST-checkpoint");
+        assertNull(retry.takeover());
+        assertEquals(retry, mapper.readValue(mapper.writeValueAsBytes(retry), WorkControl.class));
+        assertEquals(retry, retry.withTakeover(cause).withTakeover(null));
+        assertNull(retry.action("16", "TEST-takeover", "TEST-later").resumeCheckpointRun());
         assertEquals(original, loaded.withTakeover(null));
         assertEquals(new WorkControl("TEST-run", build, "TEST-branch", "11", "12", "15", "TEST-resume", "TEST-new", "14"),
                 loaded.action("15", "TEST-resume", "TEST-new"));

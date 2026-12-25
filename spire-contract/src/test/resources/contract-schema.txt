@@ -130,7 +130,7 @@ WorkAcceptance(gateId: java.util.UUID, resolver: java.lang.String, note: java.la
 PullRequestRef(number: long, url: java.lang.String, draft: java.lang.Boolean)
 
 # WorkControl
-WorkControl(runId: java.lang.String, build: dev.codespire.contract.work.WorkRunBinding, branch: java.lang.String, factoryActor: java.lang.String, reviewerActor: java.lang.String, operator: java.lang.String, note: java.lang.String, observedHead: java.lang.String, trackerActor: java.lang.String, takeover: dev.codespire.contract.work.WorkControl$Takeover)
+WorkControl(runId: java.lang.String, build: dev.codespire.contract.work.WorkRunBinding, branch: java.lang.String, factoryActor: java.lang.String, reviewerActor: java.lang.String, operator: java.lang.String, note: java.lang.String, observedHead: java.lang.String, trackerActor: java.lang.String, takeover: dev.codespire.contract.work.WorkControl$Takeover, resumeBuildGeneration: java.lang.Long, resumeCheckpointRun: java.lang.String)
 
 # Takeover
 Takeover(login: java.lang.String, action: java.lang.String)

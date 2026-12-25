@@ -11,7 +11,7 @@ class WorkItemLifecycleTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
         var item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"auto")))
                 .controlled(new WorkControl("TEST-run",new WorkRunBinding("TEST-item",1,UUID.randomUUID(),"a".repeat(64)),
-                        "TEST-branch","900001","900002","TEST-operator","TEST-reviewed changes","b".repeat(40),"TEST-tracker-id"));
+                        "TEST-branch","900001","900002","TEST-operator","TEST-reviewed changes","b".repeat(40),"TEST-tracker-id").withBuildStart(1, "TEST-prior"));
         assertEquals(item,mapper.readValue(mapper.writeValueAsBytes(item),WorkItemEvent.class));
     }
     @Test void olderEventWithoutControlStillReplays()throws Exception {

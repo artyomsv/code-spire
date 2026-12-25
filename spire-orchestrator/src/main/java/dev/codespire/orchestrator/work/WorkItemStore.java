@@ -30,6 +30,11 @@ public class WorkItemStore {
     @Inject WorkItemTitles titles;
     @Inject dev.codespire.orchestrator.readmodel.LandThreads landThreads;
     @Inject WorkIdleItems idle;
+    @Inject WorkStepAssembly steps;
+
+    WorkStepAssembly.Retry retry(Connection c, WorkItemEvent item) throws SQLException {
+        return steps.retry(c, item);
+    }
 
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
@@ -232,9 +237,16 @@ public class WorkItemStore {
             }
         }
         // Apart from the block above: an item that stopped by itself refuses no delivery and no land row twice.
-        if(prEnded || takenOver)WorkRunHoldOutbox.holdRunsAgainOf(c,item.workItemId());
+        if ("HUMAN_TAKEOVER".equals(item.milestone()) && WorkStepAssembly.ordinaryBuild(item)) {
+            // No delivery permit exists for a parked predecessor. Revoke the interrupted worker as usual.
+            WorkRunHoldOutbox.holdExcept(c, item.workItemId(), steps.retry(c, item).checkpointRun());
+        } else if(prEnded || takenOver)WorkRunHoldOutbox.holdRunsAgainOf(c,item.workItemId());
         else if(WorkRunHoldOutbox.dropsItsBuilds(item))WorkRunHoldOutbox.holdRunsOf(c,item.workItemId());
-        try(PreparedStatement ps=c.prepareStatement("UPDATE work_item SET slot_reserved=? WHERE id=?")) {
+        try(PreparedStatement ps=c.prepareStatement("""
+                UPDATE work_item SET slot_reserved=?, resumed_fix_review_id=CASE
+                  WHEN phase IN ('build','verify','deliver') AND workflow_status IN ('active','waiting_approval','awaiting_input')
+                  THEN resumed_fix_review_id END WHERE id=?
+                """)) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();
         }
         drafts.project(c,item);

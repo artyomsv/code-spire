@@ -480,8 +480,7 @@ plan as supplied and builds step 1 again, with no `SPEC` or `PLAN` run. Otherwis
 `POST /api/work-items/{id}/resume` gains `regenerate`, honoured only with `readmit`: `WorkDraftLifecycle.regenerated`
 starts the new generation (milestone `READMITTED`, reason `regenerated`) with an admitted draft and no preparation,
 and the item parks at `specification_to_write` for the draft sweep. Every readmission refusal applies first with its
-own reason (a suspended item included); then a composed item is refused `regenerate_unavailable`. A resume after a
-takeover that drops the preparation (`WorkDraftLifecycle.unprepared`) drops the plan cursor and a generated item's draft with it. The item
+own reason outside suspension. A composed item is refused `regenerate_unavailable`. The item
 view carries `generated` (the item has a draft), which is when the readmit action offers Regenerate.
 
 **Revise** (`POST /api/approvals/{id}/revise {expectedVersion, idempotencyKey, note}`, `spire-admin`, a note required)
@@ -497,8 +496,93 @@ is refused `revision_limit_reached` (409) and the gate stays open; a gate that i
 Takeover records stable actor IDs in `WorkControl`, supersedes open gates and invalidates pending
 effects. Deliberate authorized commands are classified before generic comment takeover. Resume
 requires the server-derived operator subject, expected revision and note, fresh issue/repository/
-head/policy evidence, and a new generation. Retired items cannot resume. See the
+head/policy evidence, a choice and a matching preview binding. Retired items cannot resume. See the
 [acceptance record](factory/M3-ACCEPTANCE.md) for measured journeys and remaining live limits.
+
+### Suspended work preview
+
+A verified administrator can read `GET /api/work-items/{id}/resume-preview`. A viewer receives 403,
+an unknown item 404 and an item outside suspension or changed during the read 409. The response is
+uncached. Reading it neither appends an event nor authorizes work. For suspended items send
+`POST /api/work-items/{id}/resume` with `expectedRevision`, `binding`, `choice` and a nonblank `note`.
+The administrator comes from the authenticated subject. Missing or unknown choices, blank notes
+and readmit or regenerate requests are invalid (400). An unsupported choice, changed revision,
+stale binding or conflicting hold leaves the item unchanged (409). Refresh the preview before retrying.
+Ordinary recheck and readmission outside suspension retain their existing payloads.
+
+- `revision`, `phase` and `generation` identify the suspended item. Treat `binding` as opaque. It binds the
+  last event, source authority, policy and setup revisions, current ticket evidence, observed targets
+  and choices. A command must reobserve and validate the evidence under the usual concurrency rules.
+- `targets` distinguishes the configured base and prepared base (each with name and observed head)
+  from the pinned `preparedCommit`. A delivered item also identifies the pull request, recorded head,
+  current work branch head and forge-reported pull request head and state.
+- `runs` reports cumulative `spent`, effective `maxRunsPerItem` and `remaining` floored at zero.
+  Each entry in `choices` has a choice code (`CONTINUE`, `BACK_TO_PLAN`, `START_OVER`), label,
+  resulting generation, consequence, candidate start head, builds, availability and refusal codes.
+  `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
+  null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
+- `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
+  or land fix builds. Landed items and uncertain merges still block recovery.
+- Both restarts support ordinary builds before publication and delivered review or land. An
+  unconfirmed delivery or merge, a competing repair or an interrupted delivered fix blocks
+  restart. Without a pull request there is no close. A previous generation's delivery must
+  have an applied closure before another unpublished restart.
+- For a delivered restart the server verifies delivery and push evidence, repository, factory
+  author, number, URL, both branches, head and unmerged state. V184 stores one reservation per
+  item and generation in `work_restart_close`. Only the reserving command can claim a send.
+  The adapter inspects the target again before closing. The server must observe the same
+  request closed unmerged at the reserved head before applying the new generation. A close
+  notification alone cannot release the hold. The branch stays intact. Successful delivery
+  uses another branch and pull request.
+- During recovery, `reservedRestart` names the only choice that can finish. Preview
+  `closeState` is `uncertain` for a matching open request, `unverified` when identity or
+  outcome cannot be confirmed, or `closed` for confirmed closure. Both fields are null without
+  a pending reservation. A 409 with `restart_close_uncertain` can follow a successful forge
+  write. Refresh the preview and [reconcile the original request](factory/AUTONOMY.md#preview-recovery-after-takeover).
+  Retrying reads the forge without sending another close.
+- `BACK_TO_PLAN` requires a registered generated draft with both approvals, matching stored contents and bindings, and enough
+  remaining runs for the whole plan. Confirmation rechecks the preview before POST. The server checks
+  the evidence again and records `OPERATOR_RESUMED` with reason `resume_back_to_plan`, administrator,
+  note, configured base head and incremented generation. Usage carries over. Old runs are held.
+  The new plan gate binds the full preparation including base and build settings. Approval checks
+  the base and setup again. The first build uses normal build policy and rechecks the pinned base
+  at dispatch. No draft run is requested.
+- `START_OVER` requires a generated item, enabled intake, specification and plan phases, available draft execution and a
+  confirmed configured base. Confirmation binds the current ticket and base. The server holds old runs
+  and records `OPERATOR_RESUMED` with reason `resume_start_over`, administrator, note, observed base head
+  and one new generation. The admission ceiling and usage carry over. Execution, cursor, preparation,
+  drafts and approvals are cleared. Normal intake and draft policy apply. The specification run reads
+  the current ticket and configured base at dispatch. Its commit carries through planning and build.
+  Drafting consumes zero build runs. The plan prompt and validation use `WorkProgress.planStepBound`.
+- Continuing land requires a matching delivery, open pull request, work branch, prepared target and
+  current authority. Pending merge observations or uncertain merge effects block it. The generation
+  and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.
+  A changed head clears review, verification and acceptance and enters fresh review before that gate.
+  The answer must name this gate on the dashboard or tracker. A forge review cannot identify it.
+  Approval and merge dispatch recheck the open pull request, head, policy, posted review and blocking
+  findings. All reported checks must pass. Without retained verification for the head, at least one
+  forge check must have completed successfully. The merge request pins the approved commit.
+- For a fix build, `retry` is null. The work branch tip is the checkout and publication lease.
+  The command rechecks the original request and targets under the item and review locks. It reopens
+  only the batch handed over by takeover or keeps the fixing land effect. V183 records a resumed
+  land fix's review ID on the item to exclude manual fixes through delivery. A live manual repair,
+  competing fix or missing context blocks the retry. The original reviewed or approved head stays
+  historical. The new attempt keeps the execution, costs one run and leaves the plan cursor alone.
+- For an ordinary build, `retry` gives the one-based `step`, `total`, `checkpointRun`, starting `head` and
+  any checkpoint `refusal`. A null run with a confirmed head means the pinned prepared base.
+  A changed prepared base, mismatched step history, unavailable required checkpoint or insufficient
+  remaining runs blocks Continue. The command checks the checkpoint again under the item lock.
+  Admission marks a started build `superseded` (V185) so its late usage can be recorded once.
+  The replacement uses normal approval and slot rules. Claim checks the base and selected run again.
+  The preview, command and dispatch probe the specific object for a checkpoint in a build store.
+  Only the worker can check its local disk. It must read the requested bundle before starting a retry.
+
+Continue records `OPERATOR_RESUMED` with reason `resume_continue`, operator, trimmed note, head and
+generation. Its cause includes the choice and a decision UUID. Review starts in the existing generation,
+subject to the current review approval mode. The new attempt gets its own reviewer request receipt.
+A registered review gets a forced round on the verified branch head, even on the same commit.
+The attempt records a minimum round and requires completion on that head. A moved head loses
+the old verification and acceptance. Spending, approved drafts and the completed step chain survive.
 
 ## Land (M4 slice 2, ADR-048)
 
@@ -518,7 +602,7 @@ Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_cod
 `land_pr_draft`, `land_merge_refused`, `land_merge_method_not_allowed`, `land_fix_attempts_exhausted`,
 `land_item_limit_reached`, `land_fix_review_blocked`, `land_fix_run_failed`, `land_fix_stopped`,
 `land_account_unavailable`, `land_read_failed`, `land_policy_changed` (the labels, the policy revision or the
-source changed after approval, or land is no longer `approve`; re-observed under the item lock before the merge is
+source changed after approval, or the land authorization no longer holds; re-observed under the item lock before the merge is
 claimed, as delivery re-observes before its permit). `land_blocked` carries the rules that hold the merge and those that could
 not be read (`LandView.blocks`). Before the merge, the reviewer's bot answers and resolves the threads the gate listed, when it was
 approved in the dashboard (`LandView.threads`, artyomsv/code-spire#655). While a land fix is in progress (derived from history
@@ -598,7 +682,7 @@ fixing or a build of its item started after it is still live. A human takeover o
 `handed`; any other fact that ends a batch marks it `ended` (`WorkReviewFixRows.endedBy`, in the appending transaction).
 A batch holds its pull request (`WorkReviewFixLifecycle.holdsPullRequest`) from its request, through a hand-off and a
 takeover after it, until a later head's review clears it, land, a close, a merge, Stop or a readmission. Command refusal:
-`readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
+`readmission_review_fix_pending` (readmission while held or resume outside the interrupted fix build); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
 **The review on the item page (artyomsv/code-spire#624).** The item view's `pullRequest` is the newest one this generation

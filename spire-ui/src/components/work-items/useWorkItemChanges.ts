@@ -12,7 +12,7 @@ function changedIds(frame: unknown): readonly string[] | '*' | null {
 }
 
 /** Reads that ask the forge, not the database: no notice covers them, and re-reading them spends its rate limit. */
-const FORGE_READS = new Set<unknown>(['tracker', 'evidence']);
+const FORGE_READS = new Set<unknown>(['tracker', 'evidence', 'resume-preview']);
 
 /** Every work-item read but the forge reads. */
 function rereadAll(client: QueryClient) {

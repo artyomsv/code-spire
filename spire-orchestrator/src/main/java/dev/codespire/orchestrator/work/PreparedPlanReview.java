@@ -18,6 +18,7 @@ final class PreparedPlanReview {
      */
     static boolean needsPerson(WorkItemEvent next, boolean planApproved, WorkArtifacts.Evidence evidence) {
         if (!"plan".equals(next.phase()) || planApproved) return false;
+        if (next.draft() != null && !next.draft().planApproved()) return true;
         return evidence.steps().isEmpty() || !PlanReview.inspect(next, evidence.steps()).findings().isEmpty();
     }
 }

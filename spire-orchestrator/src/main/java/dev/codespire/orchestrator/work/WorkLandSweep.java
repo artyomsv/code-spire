@@ -17,7 +17,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Set;
 import java.util.UUID;
 import org.jboss.logging.Logger;
 
@@ -51,6 +50,7 @@ public class WorkLandSweep {
     @Inject WorkLandObservations observations;
     @Inject WorkLandFixes fixes;
     @Inject WorkLandApproval approval;
+    @Inject WorkLandReads reads;
     @Inject WorkLandCleanup cleanup;
     @Inject WorkLandThreadStep threads;
 
@@ -94,7 +94,8 @@ public class WorkLandSweep {
             failed(effect, "land_read_failed");
             return;
         }
-        Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
+        Next next = reads.checking(effect, pr, new WorkLandDecision.Methods(allowed, target.method()));
+        if (next == null) { failed(effect, "land_read_failed"); return; }
         boolean blocked = next instanceof Next.Hand hand && BLOCKED.equals(hand.reason());
         if (effect.threads().unsettled() && (blocked || next instanceof Next.Merge)) answerThreads(effect, item);
         else if (blocked && effect.threads().justSettled(clock.now())) effects.recheck(effect, clock.now().plus(THREADS_RECHECK));
@@ -123,6 +124,7 @@ public class WorkLandSweep {
                 WorkItemTransitions.Outcome outcome = landTransitions.landClosed(effect.item(), effect.id());
                 effects.move(effect, "closed", outcome.status() == 200 ? null : WORK_ITEM_CHANGED);
             }
+            case Next.Hand hand when WORK_ITEM_CHANGED.equals(hand.reason()) -> effects.move(effect, "refused", WORK_ITEM_CHANGED);
             case Next.Hand hand -> hand(effect, hand.reason(), seen.detail());
             case Next.Fix fix -> fix(effect, fix.reason(), seen);
             default -> throw new IllegalStateException("Not a settling land outcome: " + next);
@@ -134,11 +136,7 @@ public class WorkLandSweep {
         effects.move(effect, new WorkLandEffects.Move("handed", outcome.status() == 200 ? reason : WORK_ITEM_CHANGED, detail));
     }
 
-    /**
-     * The refusal is the code's (§7.5). The decider requests the fix, or hands the item over when the attempts or the
-     * item's limits are spent, and moves this row in the same transaction. The detail is kept first, so the operator
-     * reads what GitHub said either way.
-     */
+    /** Keep the forge detail before the decider requests a repair or hands over at the limit (§7.5). */
     private void fix(Effect effect, String reason, Seen seen) {
         effects.keepDetail(effect, seen.detail());
         byte[] payload = fixes.encode(effect.id(), WorkLandFixes.payload(reason, seen.pr()));
@@ -213,10 +211,12 @@ public class WorkLandSweep {
         LandState pr = target.read(effect);
         if (pr != null && pr.merged()) { found(effect, pr, pr.mergedBy()); return; }
         if (pr != null && (refused.status() == 405 || refused.status() == 422)) {
-            // The method was checked before the call, so it is not read again here (A5).
-            WorkLandDecision.Methods unchecked = new WorkLandDecision.Methods(new PullRequestLander.AllowedMethods(false, Set.of()), target.method());
-            Next next = WorkLandDecision.checking(pr, effect.approvedHead(), unchecked);
-            if (next instanceof Next.Fix || next instanceof Next.Closed) { settle(effect, next, new Seen(pr, refused.message())); return; }
+            Next next = reads.afterRefusal(effect, pr, target.method());
+            if (next == null) { effects.move(effect, "checking", "land_read_failed"); return; }
+            if (!(next instanceof Next.Hand hand && "land_merge_refused".equals(hand.reason()))) {
+                settle(effect, next, new Seen(pr, refused.message()));
+                return;
+            }
         }
         hand(effect, "land_merge_refused", pr == null ? new Detail(refused.message(), null) : target.detail(effect, pr, refused.message()));
     }

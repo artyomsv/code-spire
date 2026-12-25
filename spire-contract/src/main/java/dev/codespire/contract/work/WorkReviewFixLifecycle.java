@@ -85,7 +85,7 @@ public final class WorkReviewFixLifecycle {
     /**
      * Whether a review fix of this generation still holds its pull request open: from its request, through a hand-off and
      * a takeover after it, until the review of a later head clears it, the item leaves for land, the pull request ends, an
-     * operator stops it or the item is readmitted. Readmit and resume would open a second pull request beside it.
+     * operator stops it or the item is readmitted. Readmission would open a second pull request beside it.
      */
     public static boolean holdsPullRequest(List<WorkItemEvent> history) {
         if (history.isEmpty()) return false;
@@ -99,6 +99,32 @@ public final class WorkReviewFixLifecycle {
         return held;
     }
 
+    /** The current fix reached review through a completed delivery to its original pull request. */
+    public static boolean publishedReview(List<WorkItemEvent> history) {
+        if (!inProgress(history)) return false;
+        WorkItemEvent item = history.getLast();
+        WorkExecution current = item.progress().execution();
+        if (!"suspended".equals(item.workflowStatus()) || !"review".equals(item.phase())
+                || current == null || current.pullRequest() == null) return false;
+        WorkExecution original = request(history).progress().execution();
+        if (!current.pullRequest().equals(original.pullRequest()) || current.runId().equals(original.runId())) return false;
+        for (WorkItemEvent event : history.reversed()) {
+            if (REVIEW_FIX_REQUESTED.equals(event.milestone())) break;
+            if ("deliver".equals(event.phase()) && "PHASE_COMPLETED".equals(event.milestone())) {
+                WorkExecution delivered = event.progress().execution();
+                return delivered != null && current.runId().equals(delivered.runId())
+                        && current.pullRequest().equals(delivered.pullRequest());
+            }
+        }
+        return false;
+    }
+
+    /** Only an interrupted build can reclaim the batch. A hand-off still needs Recheck or Stop. */
+    public static boolean interruptedBuild(List<WorkItemEvent> history) {
+        return inProgress(history) && "build".equals(history.getLast().phase())
+                && "suspended".equals(history.getLast().workflowStatus());
+    }
+
     /** Whether a review fix handed this item to the operator. */
     public static boolean handedOver(WorkItemEvent item) {
         return "review".equals(item.phase()) && "awaiting_input".equals(item.workflowStatus()) && REVIEW_FIX_HANDOFF_REASONS.contains(item.reason());
@@ -106,7 +132,7 @@ public final class WorkReviewFixLifecycle {
 
     /**
      * Whether Stop may end this item: a review fix holds its pull request ({@link #holdsPullRequest}) and the item waits at
-     * review, active or handed over, or a person took it over. Readmit and resume are refused then, so Stop is the way out;
+     * review, active or handed over, or a person took it over. Readmission remains blocked;
      * a recheck that leaves the item at review keeps it.
      */
     public static boolean stoppable(WorkItemEvent item, List<WorkItemEvent> history) {

@@ -23,6 +23,27 @@ class WorkEvidenceTest {
         public String comment(WorkIssueLocation ignored,String text,String effect){throw new UnsupportedOperationException();}
         public void transition(WorkIssueLocation ignored,String transition,String effect){throw new UnsupportedOperationException();}
     }
+    @Test
+    void changingTicketTextCannotBindAResumeEvenWhenLabelsAgree() {
+        Source source = new Source();
+        source.fetch = n -> new WorkSource.Fetch.Found(
+                new WorkTicket(issue, "TEST-title", "TEST-body-" + n, "open", Set.of("TEST-label")));
+        WorkEvidence evidence = WorkEvidence.read(source, issue, null);
+        assertNull(evidence.failure());
+        assertNull(evidence.ticketDigest());
+        assertNotNull(WorkEvidence.read(new Source(), issue, null).ticketDigest());
+    }
+
+    @Test void repeatedReadsBindTheSameTicketDespiteDifferentReadTimes() {
+        Source source = new Source();
+        source.fetch = n -> new WorkSource.Fetch.Found(ticket(issue, Set.of("TEST-label")).startedAt(Instant.ofEpochSecond(n)));
+        WorkEvidence first = WorkEvidence.read(source, issue, null);
+        WorkEvidence second = WorkEvidence.read(source, issue, null);
+        assertNotNull(first.ticketDigest());
+        assertNotEquals(first.title().readStartedAt(), second.title().readStartedAt());
+        assertEquals(first.resumeFacts(), second.resumeFacts());
+    }
+
     @Test void completeEvidenceCanAttribute(){Source source=new Source();WorkEvidence evidence=WorkEvidence.read(source,issue,null);assertNull(evidence.failure());assertEquals(LabelEvent.Origin.AUDIT_TRAIL,evidence.labels().getFirst().origin());assertEquals(2,source.reads);}
     /** The ticket was renamed while its label history was read. */
     @Test void theTitleIsTheOneOfTheSecondRead() {

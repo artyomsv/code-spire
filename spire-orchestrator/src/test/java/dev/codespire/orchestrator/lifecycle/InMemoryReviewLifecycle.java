@@ -44,6 +44,12 @@ public final class InMemoryReviewLifecycle {
         this.service = real;
     }
 
+    /** Exercise a database-backed aggregate with the same recording broker as the in-memory fixture. */
+    public ReviewLifecycleService using(EventStore store) {
+        service.eventStore = store;
+        return service;
+    }
+
     public ReviewLifecycleService service() {
         return service;
     }

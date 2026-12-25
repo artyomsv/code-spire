@@ -40,7 +40,7 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
-            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
+            "WorkResumeResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
             "WorkItemReviewResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
@@ -49,7 +49,7 @@ class WorkItemChangeCoverageTest {
     /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
-            "work_check_log_notice", "factory_run", "llm_charge", "work_delivery_effect");
+            "work_check_log_notice", "work_restart_close", "factory_run", "llm_charge", "work_delivery_effect");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
@@ -142,8 +142,12 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
-        exempt.put("build_store", ACTION_ONLY);
+        exempt.put("build_store", "uncached checkpoint probe repeated on resume and before dispatch");
         exempt.put("build_store_selection", ACTION_ONLY);
+        // The uncached resume preview is a snapshot. The command and queue claim reread parked evidence.
+        exempt.put("work_land_observation", "uncached resume preview rechecks pending merge observations on submit");
+        exempt.put("work_phase_attempt", "attempt changes accompany a work_item event");
+        exempt.put("work_run_hold_outbox", "takeover and release decisions accompany a work_item event");
         exempt.put("work_verify_effect", QUEUE);
         exempt.put("work_prepare_effect", QUEUE);
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
@@ -162,19 +166,18 @@ class WorkItemChangeCoverageTest {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
                     + " screen shows an account's requests");
         }
-        for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
-                "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
-                "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
-                "work_phase_attempt",
-                // Explicit Recheck checks the skipped review under lock before starting another review attempt.
+        for (String table : List.of("harness_credential", "context_provider",
+                "provider_author", "repository_fix_actor", "work_activity_interval", "work_activity_receipt",
                 "review_checks_wait",
-                // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
-                "work_run_hold_outbox",
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
                 "app_setting", "dlq_entry")) {
             exempt.put(table, ACTION_ONLY);
+        }
+        for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping",
+                "work_repository_policy", "repository_build_defaults", "harness_catalogue", "llm_model", "llm_model_rate", "llm_provider")) {
+            exempt.put(table, "Resume preview is an uncached snapshot. Recheck policy and setup on every decision.");
         }
         return Map.copyOf(exempt);
     }

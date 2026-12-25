@@ -21,14 +21,15 @@ public class WorkItemTransitions {
     @Inject WorkItemStore store;
     @Inject DataSource dataSource;
     @Inject WorkClock clock;
+    @Inject WorkFixResume fixResume;
+    @Inject dev.codespire.orchestrator.factory.BuildDefaults defaults;
     @Inject WorkPhaseCapability capability;
     @Inject WorkArtifacts artifacts;
+    @Inject WorkItemArtifacts storedArtifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     @Inject WorkGateAnswers answers;
-    @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
     @Inject WorkReviewRecheck recheck;
-    @Inject WorkRetryStores retryStores;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
             this(source,policy,evidence,WorkArtifacts.Evidence.absent(),null);
@@ -68,34 +69,22 @@ public class WorkItemTransitions {
         return advance(id,expectedRevision,observe(item),readmit,null);
     }
 
-    Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
-        return QuarkusTransaction.requiringNew().call(()->{
-            try(Connection c=dataSource.getConnection()) {
-                if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
-                lockItem(c,id);var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
-                if(history.size()!=expected)return new Outcome(409,"work_item_changed",item);
-                if(!"suspended".equals(item.workflowStatus()))return new Outcome(409,"resume_requires_suspended_item",item);
-                Outcome refused=WorkReadmission.resumeRefusal(c,history,item);
-                if(refused!=null)return refused;
-                if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
-                var p=item.progress();
-                var fresh=new WorkProgress(null,null,null,false,null,p.runs(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),null);
-                var recorded=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
-                var next=item.decision(observed.policy().revision(),authority(observed.source()),select(observed,item),"intake",
-                        "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,fresh).readmit()
-                        .controlled(recorded.action(subject,note,head)).withMilestone("OPERATOR_RESUMED");
-                String expectedHead=item.progress().execution()!=null && item.progress().execution().pullRequest()!=null
-                        ?item.progress().execution().head():item.preparation()==null?null:item.preparation().baseCommit();
-                if(!Objects.equals(head,expectedHead) || observed.artifacts().failure()!=null)
-                    // A generated item writes its draft again with it: an approved draft without its preparation has no way on.
-                    next=WorkDraftLifecycle.unprepared(next).withMilestone("OPERATOR_RESUMED");
-                store.appendDecision(c,history,next,"operator-resume:"+UUID.randomUUID());history=store.history(id);
-                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,observed.artifacts());history=store.history(id);
-                store.appendDecision(c,history,next,"resume-transition:"+UUID.randomUUID());
-                return new Outcome(200,next.reason(),next);
-            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot persist operator resume",failure);}
-        });
+    @Inject WorkRestartClosure closures;
+    @Inject WorkResumeLocks resumeLocks;
+
+    Outcome resumeControlled(String id, WorkResumeDecision command) {
+        return command.apply(id, this);
+    }
+
+    /** Regenerate and Start over have distinct admission rules but both enter normal intake under lock. */
+    Outcome enterRegenerated(Connection c, List<EventEnvelope> history, WorkItemEvent fresh, String cause)
+            throws SQLException, java.io.IOException {
+        store.appendDecision(c, history, fresh, cause);
+        List<EventEnvelope> regenerated = store.history(fresh.workItemId());
+        WorkItemEvent next = enterPrepared(c, regenerated, fresh, false, clock.now(),
+                entryMode(regenerated), WorkArtifacts.Evidence.absent());
+        WorkItemEvent decided = decide(c, new Decision(store.history(fresh.workItemId()), next, "transition:" + UUID.randomUUID()));
+        return new Outcome(200, decided.reason(), decided);
     }
 
     /** Called by a bound integration result, never exposed as a dashboard success switch. */
@@ -355,6 +344,8 @@ public class WorkItemTransitions {
     WorkItemEvent enterPrepared(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,
                                         WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode,
                                         WorkArtifacts.Evidence evidence) throws SQLException,java.io.IOException {
+        if ("land".equals(item.phase()) && WorkContinuedLand.continued(history))
+            return WorkContinuedLand.enterContinued(item, history, approved, now, capability.explicitLand(item));
         boolean planApproved=approved && "plan".equals(item.phase());
         WorkItemEvent next=enter(item,history.size(),approved,now,mode);
         while("ARTIFACT_ACCEPTED".equals(next.milestone())) {
@@ -390,24 +381,7 @@ public class WorkItemTransitions {
     }
 
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
-        String id = gateItem(command.gateId());
-        // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
-        if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, require(id));
-        Observation observed = observe(require(id));
-        if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
-            return new Outcome(503, "authority_changed_during_read", require(id));
-        return QuarkusTransaction.requiringNew().call(() -> {
-            try (Connection c = dataSource.getConnection()) {
-                if (!current(c, observed)) return new Outcome(503, "authority_changed_during_read", require(id));
-                // An override saved after the channel's read (a DENY) holds the repository row until it commits.
-                if (measured != null && permissions.overrideRevision(c, observed.source().repositoryId(), command.resolver())
-                        != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", require(id));
-                lockItem(c, id);
-                if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", require(id));
-                return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed));
-            } catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate decision",failure);}
-        });
+        return answers.answer(command, measured, interval);
     }
 
     public void expire(UUID gateId) {

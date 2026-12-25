@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
-class WorkLandRetryIT extends WorkLandFixture {
+class WorkLandRetryIT extends WorkContinuedLandFixture {
     static final String FIXED="f".repeat(40);
 
     /** An approved land GitHub refuses for something only a person can give. */
@@ -43,6 +43,55 @@ class WorkLandRetryIT extends WorkLandFixture {
     WorkGate lastApproved(String id) {
         return store.history(id).stream().map(event->((WorkItemEvent)event.payload()).gate())
                 .filter(gate->gate!=null && "land".equals(gate.phase()) && "APPROVED".equals(gate.state())).reduce((first,second)->second).orElseThrow();
+    }
+
+    @Test void supersedingReviewHoldsTheNewDecision() throws Exception {
+        String id = atLandGate();
+        var gate = continueLand(id, HEAD).gate();
+        reviews.updateStatus(review, "reviewing");
+        var answer = transitions.answer(gate.id(), gate.version(), "TEST-review-running", true, null, "TEST-admin");
+        assertEquals("land_review_required", answer.reason());
+        assertEquals(gate, store.load(id).gate());
+        assertEquals(0, effects(id, "pending"));
+    }
+
+    @Test void unconfirmedHandMergeBlocksContinuation() throws Exception {
+        String id = atLandGate();
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        var preview = previews.preview(id);
+        assertTrue(preview.choices().getFirst().isAvailable());
+        executeWith("INSERT INTO work_land_observation(work_item_id,generation,pr_number,delivery_id,reason) VALUES (?,?,901,?,?)",
+                id, preview.generation(), "TEST-merge", "merge_not_confirmed");
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-note");
+        assertEquals("readmission_merge_unconfirmed", control.resume(id, "TEST-admin", request).reason());
+        assertEquals("suspended", store.load(id).workflowStatus());
+    }
+
+    @Test void continuedGateAtTheRunLimitRejectsOldAnswersAndAnInterveningPush() throws Exception {
+        String id = atLandGate("autonomous-one-run");
+        WorkGate old = store.load(id).gate();
+        var resumed = continueLand(id, HEAD);
+        assertEquals(resumed.policy().limits().maxRunsPerItem(), resumed.progress().runs());
+        WorkGate fresh = resumed.gate();
+        assertNotEquals(old.id(), fresh.id());
+        assertEquals("OPEN", fresh.state());
+        assertEquals(HEAD, fresh.artifact());
+        given().queryParam("item", id).get("/api/approvals").then().statusCode(200)
+                .body("size()", is(1)).body("[0].gate.id", is(fresh.id().toString()))
+                .body("[0].prReviewAvailable", is(false))
+                .body("[0].prReviewDetail", org.hamcrest.Matchers.containsString("after review and checks pass"));
+        assertEquals(409, transitions.answer(old.id(), old.version(), "TEST-stale", true, null, "TEST-admin").status());
+        var delayed = new ResolveGate(fresh.id(), fresh.version(), "TEST-delayed", true, null, "900123",
+                ResolveGate.Channel.PR_REVIEW, fresh.generation(), HEAD);
+        assertEquals("explicit_land_answer_required", transitions.answer(delayed).reason());
+        stubBranch(resumed.control().branch(), MOVED);
+        assertEquals("land_head_moved", transitions.answer(fresh.id(), fresh.version(), "TEST-lag", true, null, "TEST-admin").reason());
+        tip(id, MOVED);
+        assertEquals("land_head_moved", transitions.answer(fresh.id(), fresh.version(), "TEST-race", true, null, "TEST-admin").reason());
+        assertEquals(0, effects(id, "pending"));
+        assertEquals(0, merges());
     }
 
     @Test void retryLandNeedsANoteAndTheRevision() throws Exception {

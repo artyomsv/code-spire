@@ -28,6 +28,12 @@ public class WorkPhaseCapability {
             default -> false;
         };
     }
+    /** Continue requires a person even under auto_if_green. */
+    boolean explicitLand(WorkItemEvent item) {
+        return landAvailable("approve", item.progress().execution(),
+                accounts.resolve(item.repositoryId()).map(clients::pullRequestLander).orElse(null));
+    }
+
     /**
      * Land merges only on an operator's approval ({@code auto_if_green} stays unavailable), only a delivered pull
      * request, and only through the FACTORY account's lander, which GitHub alone provides (M4 land, spec §7.2, §7.3).

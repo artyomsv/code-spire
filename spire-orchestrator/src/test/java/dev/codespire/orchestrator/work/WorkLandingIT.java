@@ -103,7 +103,7 @@ class WorkLandingIT extends WorkLandFixture {
         control.suspend(id,"github","TEST-land-push-3","900555",HEAD);
         assertEquals("suspended",store.load(id).workflowStatus());
         long revision=store.history(id).size();long generation=store.load(id).generation();
-        var outcome=transitions.resumeControlled(id,revision,transitions.observe(store.load(id)),"TEST-operator","TEST-note",HEAD);
+        var outcome=control.resume(id,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,revision,"TEST-binding","TEST-note"));
         assertEquals(409,outcome.status());assertEquals("readmission_merge_unconfirmed",outcome.reason());
         assertEquals(revision,store.history(id).size());assertEquals(generation,store.load(id).generation());
         mergedBy("900777");land.drain();
@@ -310,7 +310,7 @@ class WorkLandingIT extends WorkLandFixture {
         land.drain();
         assertEquals("uncertain",effect(id,"state"),"an open pull request does not prove the sent merge will not finish");
         assertEquals(1,merges(),"and the row only reads");
-        WorkItemTransitions.Outcome resume=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",HEAD);
+        WorkItemTransitions.Outcome resume=control.resume(id,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(id).size(),"TEST-binding","TEST-note"));
         assertEquals(409,resume.status());assertEquals("readmission_merge_unconfirmed",resume.reason());
         mergedBy(FACTORY_ID);now.set(start.plusSeconds(120));land.drain();
         assertEquals(1,merges());assertEquals(1,landings(id));landed(id);

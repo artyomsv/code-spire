@@ -21,29 +21,42 @@ public class WorkItemControl {
     @Inject WorkLandTransitions landTransitions;
     @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts accounts;
-    @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
+    @Inject WorkResumePreview previews;
+    @Inject WorkRestartClosure closures;
 
-    public WorkItemTransitions.Outcome resume(String id,long expected,String subject,String note) {
-        if(subject==null || subject.isBlank() || note==null || note.isBlank())
-            throw new jakarta.ws.rs.BadRequestException("A verified operator and a resume note are required");
-        WorkItemEvent reference=store.load(id);
-        if(reference==null)throw new jakarta.ws.rs.NotFoundException();
-        if(!"suspended".equals(reference.workflowStatus()))return new WorkItemTransitions.Outcome(409,"resume_requires_suspended_item",reference);
-        var observed=transitions.observe(reference);
-        if(observed.evidence().failure()!=null)return new WorkItemTransitions.Outcome(503,observed.evidence().failure(),reference);
-        String head;
-        try {
-            var account=accounts.resolve(reference.repositoryId(),dev.codespire.orchestrator.provider.ProviderRole.REVIEWER)
-                    .or(()->accounts.resolve(reference.repositoryId(),dev.codespire.orchestrator.provider.ProviderRole.FACTORY)).orElseThrow();
-            var scm=clients.diffSource(account);scm.assertRepoAccessible(observed.source().repository());
-            // Before publication there is no remote work branch; re-observe its configured base.
-            var execution=reference.progress().execution();
-            String branch=execution!=null && execution.pullRequest()!=null?reference.control().branch()
-                    :reference.preparation()==null?null:reference.preparation().baseBranch();
-            if(branch==null)return new WorkItemTransitions.Outcome(409,"resume_requires_repository_coordinates",reference);
-            head=scm.fetchBranchHead(observed.source().repository(),branch);
-        }catch(RuntimeException unavailable){return new WorkItemTransitions.Outcome(503,"resume_head_unavailable",reference);}
-        return transitions.resumeControlled(id,expected,observed,subject,note,head);
+    public record ResumeRequest(ResumeOptions.Choice choice, long expectedRevision, String binding, String note) {
+        public ResumeRequest {
+            if (choice == null || expectedRevision < 1 || binding == null || binding.isBlank() || note == null || note.isBlank())
+                throw new jakarta.ws.rs.BadRequestException("Choose an option from a current preview and write a resume note");
+            note = note.strip();
+        }
+    }
+
+    public WorkItemTransitions.Outcome resume(String id, String subject, ResumeRequest request) {
+        if (subject == null || subject.isBlank()) throw new jakarta.ws.rs.ForbiddenException();
+        WorkItemEvent reference = store.load(id);
+        if (reference == null) throw new jakarta.ws.rs.NotFoundException();
+        if (!"suspended".equals(reference.workflowStatus()))
+            return new WorkItemTransitions.Outcome(409, "resume_requires_suspended_item", reference);
+        if (store.history(id).size() != request.expectedRevision())
+            return new WorkItemTransitions.Outcome(409, "work_item_changed", reference);
+        WorkResumePreview.Checked before = previews.observe(id);
+        WorkItemTransitions.Outcome result = transitions.resumeControlled(id, new WorkResumeDecision(subject, request, before));
+        if (result.status() != 202) return result;
+        closures.send(result.item(), before);
+        WorkResumePreview.Checked after = previews.observe(id);
+        if (!after.closure().confirmed()) return new WorkItemTransitions.Outcome(409, "restart_close_uncertain", result.item());
+        if (!before.eventId().equals(after.eventId()) || before.setupRevision() != after.setupRevision()
+                || !before.preview().targets().configuredBase().equals(after.preview().targets().configuredBase())
+                || !before.preview().targets().preparedBase().equals(after.preview().targets().preparedBase())
+                || !before.closure().digest().equals(after.closure().digest())
+                || !before.observation().source().version().equals(after.observation().source().version())
+                || before.observation().policy().revision() != after.observation().policy().revision()
+                || !before.observation().evidence().resumeFacts().equals(after.observation().evidence().resumeFacts())
+                || !before.observation().artifacts().equals(after.observation().artifacts()))
+            return new WorkItemTransitions.Outcome(409, "resume_preview_changed", result.item());
+        ResumeRequest confirmed = new ResumeRequest(request.choice(), request.expectedRevision(), after.preview().binding(), request.note());
+        return transitions.resumeControlled(id, new WorkResumeDecision(subject, confirmed, after));
     }
 
     /**

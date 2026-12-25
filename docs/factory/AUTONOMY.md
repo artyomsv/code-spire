@@ -51,7 +51,8 @@ new land gate, within the repository's fix attempts; the build and deliver gates
 because the new land approval is the human check. Anything else is handed to the operator with GitHub's
 reason, and the operator retries land or stops the item. The ticket gets a comment and keeps its status
 unless the repository chose to close it. Other forges, and a GitHub repository with no FACTORY account or
-with `auto_if_green`, end at `land / capability_unavailable`; the operator stops the item there, and a
+with `auto_if_green`, normally end at `land / capability_unavailable`. Continue after suspension can
+open an explicit decision under automatic policy with a working FACTORY account. An operator can also stop there. A
 readmit after that builds beside the pull request that is still open.
 
 ### Why steps are vertical slices
@@ -440,6 +441,141 @@ of a review does not pause work either, but the reviewer does not read summaries
 
 A comment on the **ticket** is never a takeover: see [Comments and commands on the ticket](#comments-and-commands-on-the-ticket).
 
+### Preview recovery after takeover
+
+As an administrator, open **Recheck and resume** on a suspended item. Check the pull request number,
+current work branch head, configured base and remaining runs. The same information is available at
+`GET /api/work-items/{id}/resume-preview`. **Continue** is available during ordinary builds
+before publication, delivered review and land, and interrupted review or land fix builds.
+Before publication, **Go back to the plan decision** is also available during an ordinary build
+with a registered, approved generated specification and plan. An unconfirmed delivery blocks restart.
+
+At suspended review or land, both restart choices close the identified open pull request before
+starting a new generation. Check the number, source and target branches and current commit in
+the confirmation dialog. A human push stays on the old branch. The rebuild starts separately
+from the configured base and opens a new pull request only after success. Choose **Continue** to
+keep working on the original request. A competing fix or pending merge blocks restart.
+
+If a close fails or the response is lost, reopen **Recheck and resume**. Check whether the
+original request closed without merging. The factory will only read it again. If still open,
+first check that the original command has ended and verify the factory author, repository,
+number, branches and exact head against the confirmed preview. Only then close that request
+manually, leaving its branch in place. Refresh and confirm the reserved choice to finish.
+If the target changed or a merge is possible, leave the item blocked and investigate.
+Save the preview, timestamp and forge activity for the administrator. A push between the final
+read and the close can leave a request closed at another commit. The factory cannot safely
+start the next generation in that case. Do not delete the branch or clear the reservation.
+
+Choose **Start over** if the ticket has changed and you want fresh drafts. Enter a note and choose
+**Resume work**. Before choosing **Confirm restart**, check the new generation, configured base
+and remaining runs. Cancel leaves the item suspended. Confirmation discards the old drafts, approvals,
+execution, steps and checkpoints. The specification run reads the current ticket and configured base
+when it starts. The plan and build use that commit. Normal approval settings apply, including automatic
+approval where configured. The build gets a new branch.
+
+Drafting costs no build runs. The total is unknown until planning. The new plan must fit the remaining
+runs and the step limit. Start over requires specification and plan generation to be enabled and
+available. An item admitted in composed mode copies the ticket into one step and cannot start over.
+
+To rebuild, select **Go back to the plan decision**, enter a note and choose **Resume work**.
+Check the configured branch and commit, the new generation and the minimum total before choosing
+**Confirm restart**. Cancel at either screen leaves the item suspended. Changed evidence requires
+another selection. The full plan must fit the remaining runs, including steps already built.
+
+Confirmation releases parked checkpoints and clears execution and step progress. The factory keeps
+the stored specification and plan, opens a new plan decision even under automatic policy and spends
+no build runs yet. Check the base and build settings before approving. Step one starts on a new branch
+after plan approval and any required build approval. If the approved texts cannot be verified or
+delivery is uncertain, the factory refuses reuse without drafting replacements.
+
+To keep progress, select **Continue**, explain why work can continue in the resume note and choose **Resume work**.
+Cancel leaves the suspension in place. If the ticket, policy, revision or head changes, reopen the
+preview and check the new evidence before selecting again. Missing or conflicting evidence must be
+corrected first. A pending review fix or uncertain merge still holds the pull request.
+
+At land, Continue keeps the generation, completed steps and open pull request. It spends zero builds
+and never merges. Check the pull request and displayed commit. A new commit needs fresh review and
+at least one passing forge check because the earlier build verified a different commit. Wait for all
+checks to pass and clear any blocking findings. Even under automatic policy, approve the new land
+decision on the dashboard or use its exact tracker command. Earlier answers and pull request reviews
+cannot approve it. If the head moves again, approval or merge will fail. Recheck the latest head.
+If the factory hands land back to you, **Retry land** opens another decision on the same head,
+including under automatic policy. A change to either branch blocks a repair under the old approval.
+
+For an interrupted review or land fix, check the current pull request head and the original repair
+targets. Continue spends one run and keeps the same generation, repair history and completed steps.
+The worker starts from the current branch tip, including any human commits. Takeover revoked the old
+worker, so its unpublished checkpoint cannot be reused. Verification runs again. A push can succeed
+only while the branch still points to the displayed head. The same pull request then returns to review.
+Wait for any competing repair to finish before refreshing the preview.
+
+If the fix was already published on the same pull request and review was interrupted, **Continue**
+requests fresh review without a new build. Both restarts remain unavailable during that review.
+The preview shows the prepared target branch. If it differs from the forge target, check the
+pull request before retrying.
+
+For a build before publication, check the step number and the starting commit. The first step and a step following
+only empty builds can start from the prepared base. A later step needs the parked bundle from its
+predecessor, or its own checkpoint after a failed verification. A changed base or missing required
+bundle blocks continuation. Check the prepared branch and the listed run. The worker checks that
+it can read the bundle before starting. A verified step keeps its checkpoint while the factory
+records its summary. The next build waits for that summary. The interrupted attempt stays revoked.
+
+Allow one run for the retry and one for each later step. For example, retrying step two of four
+requires at least three runs. Continue keeps the generation, approvals and completed steps.
+A first build subject to approval opens a fresh decision. The retry waits in the normal queue.
+
+Review uses the current work branch tip, including a person's push. A review approval policy opens
+a fresh review decision. Once authorized, the reviewer gets a fresh request even for a previously
+reviewed commit. A clean review advances normally. Blocking findings follow the usual review fix
+rules. An exhausted build allowance still permits review, but a fix needs another run.
+
+#### Choosing within the run limit
+
+| Choice | What would happen | Minimum build runs |
+|---|---|---|
+| Continue | Keep this generation, approved work, completed steps and usable checkpoints. Keep the pull request open on its current head. | Zero for fresh review or a land decision. One retry for a build plus one per later step. A standalone fix costs one. |
+| Go back to the plan decision | Keep the approved drafts in a new generation. Clear execution and checkpoints. Await approval before rebuilding from the configured base. | One per plan step after approval. |
+| Start over | Start a generation from the current ticket with fresh drafts and approvals. Discard old progress and checkpoints. | Zero for drafting. The new plan determines the total. |
+
+With five of eight runs spent, three remain. Retrying step two of four can finish exactly
+within that allowance if every build succeeds. Returning to the four-step plan needs four runs
+and is unavailable. With all eight spent, a delivered item can still request review or a land
+decision. A subsequent fix would need another run.
+
+Both restarts leave existing branches intact. During a delivered fix build both are unavailable
+even when the head is unchanged. Continue the original repair if the targets still match.
+If a choice is disabled, read its reason before acting. Restore access to missing evidence,
+check the ticket labels and current policy, and refresh the preview. A missing checkpoint or
+changed base can require a separate restart decision. A refresh cannot restore spent runs.
+Compare the prepared commit with the prepared base's current head to spot base changes.
+Compare the recorded delivered head with the work branch to spot a push. A completed empty step
+still counts as completed. Runs spent carry across generations. Extra retries and fixes use more runs.
+
+#### Live verification of Continue at review
+
+**Pending human verification.** The automated matrix uses a simulated forge and worker.
+For the live check, use a suspended item at review with a delivered pull request. Prefer a
+completed multi-step plan and a previously reviewed head. Record the deployment version,
+repository, item link, operator and UTC time. Keep the branch stable during the check.
+
+1. Open the item and its pull request. Copy the first row below from the dashboard, the
+   preview and the forge. Include the most recent reviewer request or record its absence.
+2. Select **Continue**, enter a note identifying the check and choose **Resume work**.
+   Answer a fresh review approval if required. Stop if a plan or build approval appears.
+3. As soon as review starts, capture the second row before any findings can trigger a fix.
+   Link the new review round or request and the item history showing the resume note.
+
+| Observation (UTC) | Generation | Pull request URL | Work branch and full head SHA | Reviewer request time and round or link | Completed steps | Build runs spent / limit |
+|---|---|---|---|---|---|---|
+| Before | | | | | | |
+| After | | | | | | |
+
+Pass only if a fresh review targets the recorded current head on the same open pull request,
+generation and branch, with unchanged completed steps and no new build. Record discrepancies
+and keep [the live check](../UNVERIFIED.md#suspended-work-recovery-2026-12-23) pending until
+a person records both observations and supporting links.
+
 ## 5. The push gate
 
 A pushed branch is not inert. On every forge this project supports, pushing triggers the repository's
@@ -539,9 +675,9 @@ pushes nothing (option A): a fix that skips one would only meet it again in the 
 finding is skipped and the rest is pushed. When the fix and
 the review run on the same model, the batch records it and the work item page warns: the rule above still applies.
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
-the item over, and their `/fix` is refused only while a batch is fixing. A `/fix` queued first is waited for; if it
-pushes, the item is handed over. An item handed over, or taken over, keeps its pull request open, so it cannot be
-re-admitted or resumed: the operator fixes the findings by hand, or stops it.
+the item over. A person's `/fix` must wait while the factory owns the repair. If it was queued first
+and pushes while the factory waits, the item is handed over. Readmission stays blocked while the
+repair holds the pull request. An interrupted fix build offers Continue. Stop leaves the pull request open.
 
 ## 8. The measurement loop
 

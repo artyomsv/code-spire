@@ -5150,6 +5150,49 @@ not know the slot `REVIEW_FORM`, and when it takes over a half-finished post it 
 now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 780000 or less. Before, a `SPIRE_LLM_TIMEOUT_SECONDS` below 240
 allowed such a value.
 
+## 2026-12-23 — Resume suspended work or restart from the configured base
+
+Added an administrator read for suspended items after the four-step delivery of artyomsv/code-spire#645.
+It separates the prepared and configured bases from the delivered head, checks current evidence and
+estimates build costs from cumulative usage and the step cursor. Recheck and resume now requires a
+deliberate choice and a note bound to that preview. Continue at delivered review keeps the generation,
+drafts, completed steps, pull request and build count while asking for a fresh round on the verified
+branch head. Before publication, Continue can also retry the interrupted build from its validated
+checkpoint or prepared base. A superseded build can still report usage once without completing the step.
+Continue during a delivered review or land fix now reuses the original request and targets. It queues
+one retry at the observed branch tip and requires the same tip for publication on the existing pull
+request. Continue at land opens a new decision on the current head even under automatic policy.
+A changed head goes through fresh review and needs passing forge checks. Approval and dispatch
+both recheck the head. Neither continuation path spends a build to request review or approval.
+Before publication, an administrator can now confirm a return to plan approval during a generated
+build. The new generation keeps the approved texts and cumulative usage, releases the old checkpoints
+and waits for a mandatory decision on the configured base. Start over can instead discard the old
+drafts and approvals and write a new specification and plan from the current ticket. Drafting uses
+no build runs. The new plan must fit the remaining budget.
+
+V184 records the restart choice, operator, encrypted note, old pull request, branches, observed head
+and closure outcome. A suspended generated item at review or land can now restart after confirmed
+closure. Recovery reads that same pull request. It never sends a second close or deletes a branch.
+
+The regression behind this change followed delivery of artyomsv/code-spire#652. Returning
+to plan approval would have repeated four completed builds. The automated matrix covers
+three choices at review, a delivered fix build and land, each with the original head and a
+human push. Four cases preserve the suspension because a fix holds the pull request.
+The [live review check](factory/AUTONOMY.md#live-verification-of-continue-at-review) remains pending.
+
+### Draining restart requests after V184
+
+On V184 or later, stop submitting restart commands and run this additional check alongside the
+v0.4.0 drain query. Earlier schemas have no closure table. Wait for active requests to return.
+A crash can leave a sending row. Check the original pull request and reconcile in **Recheck and
+resume** before the upgrade. Uncertain and closed rows wait for an administrator and survive
+an upgrade. Retain the reservation table when restoring the database.
+
+```sql
+SET search_path TO orchestrator;
+SELECT 'restart closes' AS what, count(*) FROM work_restart_close WHERE state = 'sending';
+```
+
 ## Work-item subscription prices
 
 Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,

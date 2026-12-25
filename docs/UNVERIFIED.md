@@ -3667,6 +3667,61 @@ after. To close it, compare `forge_api_usage` of one bot account over comparable
 - **What still counts as a failure at a rate limit:** the dispatch of a build, a verify, a land read and a gate answer. A specification or a
   plan, and the copy of a ticket as a task, wait. For a build the item then waits as `tracker_rate_limited` or is stopped, and the scan moves only the first on.
 
+## Suspended work recovery (2026-12-23)
+
+**Live proof pending.** Use the [before-and-after recording template](factory/AUTONOMY.md#live-verification-of-continue-at-review).
+`WorkResumeMatrixIT` exercises 18 scenarios with a simulated forge, including four refused
+restarts during delivered fixes. `WorkResumeStepsIT` covers four completed builds at the limit
+and `WorkResumeBuildIT` covers a parked predecessor before publication. These checks cannot
+establish that a real reviewer receives the request.
+
+The administrator preview has not been observed against a live forge. Compare the displayed branch,
+base, pull request and remaining runs with a suspended delivered item and verify that repeated reads
+leave its history and runs unchanged. Continue at delivered review is unverified. A person with dashboard
+and forge access must record generation, pull request, head, reviewer request and build count before
+and after Continue. Confirm a fresh review at the current head on the same generation and pull request
+with no new build. Repeat after a published fix and on a forge without land support. Recovery after
+a missed checks registration or failed reviewer notification and Retry land under automatic policy
+also await live verification. Keep this entry until that evidence is recorded.
+
+Pre-publication build recovery also needs live proof. Suspend during step two after a verified change
+in step one. Record the prepared base, parked run and commit, cursor, generation and runs spent.
+Confirm the worker reads that bundle for a new attempt, the run count increases by one and a passing
+verification advances the cursor once. Check cancellation of the interrupted worker and refusal
+after the required bundle disappears.
+
+Delivered fix recovery needs live proof for both a review finding and a failed check at land. Record
+the pull request, generation, targets, step cursor and run count. Repeat with a human commit before
+Continue. Confirm one retry starts at the displayed tip, verifies and pushes to the original pull
+request, then returns to review. Push again after dispatch and confirm the lease protects that commit.
+
+Land continuation still needs live proof. Record the generation, pull request, head, gate ID and
+build count before and after Continue under approval and automatic policy. Check that no merge occurs
+and the new gate has a different ID even with zero builds remaining. Repeat after a human push.
+Confirm fresh review and passing checks on that commit are required, then push again before answering
+and verify the stale answer cannot merge.
+
+Returning to plan approval before publication needs live proof. Suspend a generated build during
+step two and record its generation, artifact digests, parked checkpoint, configured base and usage.
+Cancel at both screens and check that nothing changed. Confirm a restart and verify one new generation,
+unchanged digests and usage, checkpoint release, one fresh plan decision and no draft or forge write.
+Approve and check that the first build starts at step one on the displayed configured commit.
+
+Start over before publication still needs live proof. Suspend a generated multi-step build, edit the
+ticket and record the configured branch, head and remaining runs. Cancel confirmation and check that
+nothing changed. Confirm once and check for one new generation, released checkpoints, fresh drafts
+reflecting the edit and unchanged build usage until approval. Verify the previous gate cannot approve
+the new plan. Confirm the first build uses the configured base on a new branch and counts one run.
+
+Delivered restarts still need live proof on GitHub, GitLab and Bitbucket Cloud. For each choice,
+record the original number, branch, human commit, configured base, generation and runs. Cancel first
+and verify no change. Confirm once, interrupt the response and reopen the preview. Verify one close,
+no branch deletion, one generation change and no build before the required approvals. Confirm the
+new build starts on the configured base and a different branch, with a new pull request only after
+success. Check that a failed close blocks competing work. The close APIs have no expected-head
+condition. A push between the final inspection and the write can leave the old request closed at
+a different head. Verify that the restart stays blocked and the human commit remains on the branch.
+
 ## Work-item subscription prices
 
 After upgrading the orchestrator through V164, compare both work-item GETs for an existing seat-paid

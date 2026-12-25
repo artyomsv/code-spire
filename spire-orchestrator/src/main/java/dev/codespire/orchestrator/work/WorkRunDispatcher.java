@@ -23,6 +23,9 @@ public class WorkRunDispatcher {
     @Inject WorkRunTransport transport;
     @Inject WorkLandFixes landFixes;
     @Inject FactorySlots slots;
+    @Inject WorkDeliveryStores stores;
+    @Inject WorkPreparationSweep branches;
+    @Inject ResumeTargets targets;
     @Inject WorkRetryStores retryStores;
     @Inject StaleManualFixes manualFixes;
 
@@ -36,9 +39,18 @@ public class WorkRunDispatcher {
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         // Before the tracker and the forge are asked: the row stays pending and a later pass tries it again.
         if(retryStores.holdsBack(itemId,attempt) || manualFixes.holdsBack(itemId))return false;
-        WorkItemEvent read=store.load(itemId);
-        var observed=transitions.observe(read);
-        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,read,observed));
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(store.history(itemId));
+        WorkItemEvent read = facts.getLast();
+        // Read forge evidence outside the claim transaction, including a resend after a definite miss.
+        Optional<WorkItemEvent> resumed = facts.reversed().stream().filter(event -> "PHASE_STARTED".equals(event.milestone())
+                && attempt.equals(event.progress().attemptId())).findFirst().filter(WorkRunDispatcher::retry);
+        boolean fix = resumed.isPresent() && WorkStepLifecycle.entryMode(facts).fixesPullRequest();
+        var observed = transitions.observe(read);
+        ResumeTargets.Targets pull = fix ? targets.read(read, read.preparation().baseBranch(), observed.source()) : null;
+        String base = resumed.isPresent() && !fix ? preparedHead(read) : null;
+        boolean available = resumed.isEmpty() || stores.checkpointAvailable(resumed.get().control().resumeCheckpointRun());
+        Claim check = new Claim(read, observed, base, available, pull);
+        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,check));
         if(prepared==null)return false;
         RunLaunch.Outcome outcome;
         try { outcome=transport.dispatch(prepared.command()); }
@@ -49,7 +61,45 @@ public class WorkRunDispatcher {
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         return !"pending".equals(state);
     }
-    private WorkRunAssembly.Prepared claim(String id,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed) {
+    private static boolean retry(WorkItemEvent admitted) {
+        return admitted.control() != null && Objects.equals(admitted.control().resumeBuildGeneration(), admitted.generation());
+    }
+
+    private String preparedHead(WorkItemEvent item) {
+        try {
+            return branches.head(item, item.preparation().baseBranch());
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private record Claim(WorkItemEvent read, WorkItemTransitions.Observation observed, String base, boolean available, ResumeTargets.Targets pull) {}
+    private record RetryCheck(WorkItemEvent current, WorkItemEvent admitted, Claim claim) {}
+
+    private String retryRefusal(Connection c, RetryCheck retry) throws SQLException {
+        WorkItemEvent item = retry.current();
+        WorkItemEvent admitted = retry.admitted();
+        Claim check = retry.claim();
+        // Admission counted this run. Late spend can still exhaust the other limits.
+        String limit = item.progress().limitReached(admitted.policy().limits(), "intake");
+        if (limit != null) return limit;
+        if (check.pull() != null) {
+            if (check.pull().refusal() != null) return check.pull().refusal();
+            return admitted.control().observedHead().equals(check.pull().workBranch().head()) ? null : "resume_preview_changed";
+        }
+        if (!check.available()) return "checkpoint_unconfirmed";
+        if (check.base() == null) return "prepared_base_unavailable";
+        if (!item.preparation().baseCommit().equals(check.base())) return "prepared_base_changed";
+        WorkStepAssembly.Retry start = store.retry(c, item);
+        if (start.refusal() != null) return start.refusal();
+        if (!Objects.equals(start.checkpointRun(), admitted.control().resumeCheckpointRun())
+                || !Objects.equals(start.head(), admitted.control().observedHead())) return "resume_preview_changed";
+        return null;
+    }
+
+    private WorkRunAssembly.Prepared claim(String id, FactoryTurn turn, Claim check) {
+        WorkItemTransitions.Observation observed = check.observed();
+        WorkItemEvent read = check.read();
         UUID attempt=turn.attemptId();
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
@@ -77,19 +127,43 @@ public class WorkRunDispatcher {
                     .findFirst().orElseThrow(()->new IllegalStateException("Build attempt has no admission decision"));
             String refusal=observed.evidence().failure()!=null?observed.evidence().failure():observed.artifacts().failure();
             if(refusal==null && (!transitions.select(observed,item).equals(admitted.policy()) || observed.policy().revision()!=admitted.policyRevision()))refusal="policy_changed_before_dispatch";
+            if (refusal == null && retry(admitted)) refusal = retryRefusal(c, new RetryCheck(item, admitted, check));
             if(refusal==null && !transport.available())refusal="publication_hold_unavailable";
             if(refusal!=null) { stop(c,history,item,attempt,refusal);return null; }
             WorkRunAssembly.Prepared prepared;
-            // A land fix builds on its own pull request's branch from the approved head (A7); null for every other build.
-            WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
-            // Here and no earlier, so that a build which may not run is refused with no slot free. Here and no later, so
-            // that the key and the seat are chosen when the build goes out.
+            WorkLandFixes.Fix fix;
+            try {
+                fix = landFixes.current(c, history).orElse(null);
+            } catch (IllegalStateException | IllegalArgumentException invalid) {
+                if (check.pull() == null) throw invalid;
+                stop(c, history, item, attempt, "fix_context_missing");
+                return null;
+            }
+            if (check.pull() != null && (fix == null || !fix.pullRequest().equals(check.pull().pullRequest())
+                    || !fix.branch().equals(check.pull().workBranch().name())
+                    || fix.baseTip() != null && !fix.baseTip().equals(check.pull().preparedBase().head()))) {
+                stop(c, history, item, attempt, "resume_preview_changed");
+                return null;
+            }
+            // Refuse invalid work even when no slot is free. Select funding only when the run can go out.
             slots.requireFree(c,turn);
             try { prepared=assembly.assemble(c,observed.source(),item,observed.artifacts(),fix); }
             catch(IllegalStateException | jakarta.ws.rs.BadRequestException unavailable) {
                 // The assembly names the rule that refused. Collapsing every cause into one word left an
                 // approved plan stopping with nothing to act on, so a known reason is kept as it came.
                 stop(c,history,item,attempt,WorkRunAssemblyRefusals.reasonOf(unavailable));return null;
+            }
+            if (retry(admitted)) {
+                dev.codespire.contract.command.RunCommand.ExecuteWorkRun command = prepared.command();
+                dev.codespire.contract.command.RunCommand.ExecuteRun execution = command.execution();
+                if (!Objects.equals(execution.startFromRunId(), admitted.control().resumeCheckpointRun())
+                        || !Objects.equals(execution.startFromRunId() == null ? execution.baseCommit() : execution.startFromHead(),
+                                admitted.control().observedHead())) {
+                    stop(c, history, item, attempt, "resume_preview_changed");
+                    return null;
+                }
+                if (execution.startFromRunId() != null)
+                    prepared = new WorkRunAssembly.Prepared(command.requiringCheckpoint(), prepared.row(), prepared.store());
             }
             if(!runs.queued(prepared.row(),"Prepared work item "+item.issue().issueKey(),item.repositoryId())) {
                 refuse(c,attempt,"run_already_recorded");return null;

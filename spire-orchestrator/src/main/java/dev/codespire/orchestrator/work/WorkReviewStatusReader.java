@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.repository.BlockingRule;
 import dev.codespire.orchestrator.readmodel.ReviewEvidence;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -23,7 +24,25 @@ public class WorkReviewStatusReader {
     private static final String QUERY = "SELECT rs.*, (SELECT w.conflicting FROM review_checks_wait w WHERE w.review_id=rs.review_id"
             + " AND w.head_commit=rs.commit_sha AND w.state='waiting') AS conflicting FROM review_status rs WHERE repository_id=? AND pr_id=?";
 
+    /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
+    @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
+    /** The posted reviews of a pull request: which step of the severity ladder the round is on (V134, V146). */
+    @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
+    @Inject dev.codespire.orchestrator.readmodel.ReviewProjection reviews;
+    /**
+     * The rule the open findings that hold the item's pull request are counted with: the one the last posted verdict was
+     * decided with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
+     */
+    BlockingRule ruleOf(WorkItemEvent item,String reviewId) {
+        dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
+                .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
+        // At every level, not only Minor: a finding in a document does not hold a repository at Major either.
+        return BlockingRule.of(level,
+                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null));
+    }
+
     @Inject DataSource dataSource;
+    @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
     @Inject ReviewEvidence evidence;
 
     /**
@@ -31,6 +50,20 @@ public class WorkReviewStatusReader {
      * @param runToken the run whose result the row held: what the findings read after must still belong to
      */
     record Observation(String review, String workspace, String slug, String reason, String runToken, int round, boolean open) {}
+
+    Observation now(WorkItemEvent item, int minimumRound) {
+        Observation result = now(item);
+        if (minimumRound == 0) return result;
+        if (result.round() >= minimumRound) {
+            if (result.reason() != null) return result;
+            // A delayed terminal event can mark the new header completed before this round posts.
+            var state = lifecycle.currentState(result.review());
+            if (state.round() == result.round() && state.status() == dev.codespire.contract.lifecycle.ReviewState.Status.COMPLETED
+                    && item.progress().execution().head().equals(state.currentCommit())) return result;
+        }
+        return new Observation(result.review(), result.workspace(), result.slug(), "review_result_pending",
+                null, result.round(), result.open());
+    }
 
     Observation now(WorkItemEvent item) {
         try (Connection c = dataSource.getConnection()) {

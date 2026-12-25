@@ -108,6 +108,14 @@ public class ReviewStartGate {
         return Optional.of(new AcceptedRun(requested.state().round(), true));
     }
 
+    /** Recover an accepted forced round under its round lock, before the caller updates its header. */
+    public AcceptedRun recoverHolding(Admission admission, ReviewState state) {
+        Optional<UUID> waiting = waitingRepository(admission.reviewId());
+        if (waiting.isPresent() && waits.admittedRound(admission.reviewId()) < state.round())
+            record(admitted(admission, state, waiting.orElseThrow()));
+        return new AcceptedRun(state.round(), waiting.isPresent());
+    }
+
     private void record(ChecksWait row) {
         waits.register(row);
     }
