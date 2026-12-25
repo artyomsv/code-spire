@@ -78,7 +78,7 @@ class ScheduledWorkIsDeclaredTest {
     /** The annotation on one method, or null. */
     private static Scheduled annotationOn(Class<?> type, String method) {
         try {
-            return type.getMethod(method).getAnnotation(Scheduled.class);
+            return type.getDeclaredMethod(method).getAnnotation(Scheduled.class);
         } catch (NoSuchMethodException e) {
             throw new IllegalStateException(type.getSimpleName() + "." + method + "() is gone", e);
         }
