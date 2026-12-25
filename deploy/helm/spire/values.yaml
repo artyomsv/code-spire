@@ -237,6 +237,7 @@ runWorker:
   #   drainSeconds >= SPIRE_RUN_MAX_WALL_CLOCK_SECONDS (1800) + 5 x SPIRE_RUN_K8S_UNIT_START_TIMEOUT (300)
   #     + 4 x SPIRE_RUN_K8S_SEAL_DEADLINE (60) + 2 x SPIRE_RUN_K8S_INIT_TIMEOUT (300)
   #     + 2 x SPIRE_RUN_K8S_PUBLISH_TIMEOUT (600) + 300 (the last log lines, and the checks of an earlier build)
+  # and at least 1140, because a seat sign-in may wait 14 minutes for its person.
   # The pod gets 90 seconds more for its stop. The old and the new run worker are at work together, so the quota below
   # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once. A
   # missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
@@ -287,6 +288,8 @@ runWorker:
     # not checked. Nor are requests.cpu and requests.memory when that value of runs.requests is in another form, or
     # requests.storage when runs.disk.size is. A pod the quota has no room for fails its start with 403, named in the
     # run worker's log.
+    # The chart knows only the new values. So to lower the slots, runs.limits, runs.requests or drainSeconds together with the
+    # quota, deploy two times: first the smaller values with the old quota, then, when the old pod is gone, the smaller quota.
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=41'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:

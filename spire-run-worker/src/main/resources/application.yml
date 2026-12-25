@@ -242,7 +242,7 @@ spire:
     # the process gets for the stop itself: the chart's terminationGracePeriodSeconds less runWorker.drainSeconds, the
     # terminationGracePeriodSeconds of its probes, and Compose's stop_grace_period. Above it, the process is killed
     # in the middle of the reports. The messaging library then waits for the run pools (smallrye.messaging.worker below), and StopTime refuses to start when this budget
-    # and that wait do not fit in the 90 s together, with 30 s kept for the close of the Kafka clients: with the shipped pools it must be below 53s, and below 49.5s when
+    # and that wait do not fit in the 90 s together, with 30 s kept for the close of the Kafka clients: with the shipped pools it must be below 52.5s, and below 49.5s when
     # drain-seconds is set.
     shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
     # How long the pod of this worker may drain before it is stopped, in seconds. The chart sets it from

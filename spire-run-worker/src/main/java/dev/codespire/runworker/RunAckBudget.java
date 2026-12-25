@@ -128,17 +128,20 @@ public class RunAckBudget {
     }
 
     /**
-     * The longest that one run may keep its slot, from its claim to its result. A drain must wait that long
+     * The longest that one run may keep its slot, from its claim to its result, or a sign-in may last. A drain must wait that long
      * ({@link DrainTime}). A build may first wait for the checks of the build it starts from. That wait is not in the
      * budgets, whose allowance for the ack covers it.
      */
     Duration longestRun() {
-        Duration review = reviewBudget().whole();
+        Duration longest = longer(reviewBudget().whole(), SignInSession.LONGEST);
         if (!buildLane.isOn()) {
-            return review;
+            return longest;
         }
-        Duration build = buildBudget().whole().plus(isHolding() ? HeldBuildUsers.LONGEST_WAIT : Duration.ZERO);
-        return build.compareTo(review) < 0 ? review : build;
+        return longer(longest, buildBudget().whole().plus(isHolding() ? HeldBuildUsers.LONGEST_WAIT : Duration.ZERO));
+    }
+
+    private static Duration longer(Duration one, Duration other) {
+        return one.compareTo(other) < 0 ? other : one;
     }
 
     /**

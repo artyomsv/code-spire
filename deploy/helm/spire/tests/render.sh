@@ -906,9 +906,15 @@ check_run_no_drain() {
         persistentvolumeclaims=13 requests.storage=26Gi
     fits "the older chart's default quota with no drainSeconds" "${QUOTA_ARGS[@]}" --set runWorker.drainSeconds=null
     for value in -1 abc 1.5 100000; do
-        too_small "a drain of $value" "runWorker.drainSeconds is \"$value\"; it must be a whole number of seconds" \
+        too_small "a drain of $value" "runWorker.drainSeconds must be a whole number of seconds from 0 to 99999" \
             --set runWorker.drainSeconds="$value"
     done
+    out="$(run_on --set runWorker.drainSeconds=TEST-secret)" || true
+    if printf '%s\n' "$out" | matches -F -- 'TEST-secret'; then
+        fail "a refused drain time is printed"
+    else
+        pass "a refused drain time is not printed"
+    fi
     has_line "$(deployment "$(run_on --set runWorker.drainSeconds=99999)" spire-run-worker)" '      terminationGracePeriodSeconds: 100089' "the longest drain reaches the pod"
     # The same number from a values file reaches the template as a float.
     file="$(mktemp)"
@@ -1907,6 +1913,8 @@ self_test() {
         's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,4}|abc)$/' || broken=1
     breaks "a drain longer than the script takes" check_run_no_drain 'a drain of 100000 is not refused' "$rw" \
         's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,5})$/' || broken=1
+    breaks "a refused drain time in the log" check_run_no_drain 'a refused drain time is printed' "$rw" \
+        's/{{- fail "\(runWorker\.drainSeconds must be [^"]*\)" -}}/{{- fail (printf "\1 %s" $seconds) -}}/' || broken=1
     breaks "the longest drain refused" check_run_no_drain 'not true: the longest drain reaches the pod' "$rw" \
         's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,3})$/' || broken=1
     breaks "a hook without a drain" check_run_no_drain 'the pod has no hook' "$rw" \

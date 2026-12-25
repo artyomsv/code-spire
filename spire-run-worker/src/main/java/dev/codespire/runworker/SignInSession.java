@@ -25,6 +25,9 @@ import java.util.concurrent.CompletableFuture;
  */
 final class SignInSession {
 
+    /** The most that one may take: the wait for the person, then its result, its clean-up and the broker. */
+    static final Duration LONGEST = HarnessSignInCommand.MAX_WAIT.plusMinutes(5);
+
     private static final Logger LOG = Logger.getLogger(SignInSession.class);
 
     /**

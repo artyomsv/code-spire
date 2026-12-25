@@ -71,6 +71,19 @@ class SignInStopWaitTest {
         assertTrue(waiting.join(MARGIN));
     }
 
+    /** The reviews may have used all of it before. */
+    @Test
+    void nothingIsWaitedForWhenTheTimeOfTheStopIsOver() throws InterruptedException {
+        AtomicLong now = new AtomicLong();
+        worker.deadline.budget = MARGIN.multipliedBy(6);
+        worker.deadline.nanoTime = now::get;
+        worker.stop(null);
+        now.set(worker.deadline.budget.toNanos());
+
+        assertTrue(run(() -> worker.awaitStopReports(null)).join(MARGIN), "the reports got a time of their own");
+        assertFalse(broker.isDone());
+    }
+
     /** The calls to the runtime use the time of the stop too. */
     @Test
     void theClockStartsWithTheStopOfTheSignIns() {

@@ -41,10 +41,11 @@ public class DrainTime {
             throw new IllegalStateException(VARIABLE + " (the chart's runWorker.drainSeconds) is " + seconds
                     + "s, and spire-drain takes " + MOST + " at most. Set runWorker.drainSeconds to " + MOST + " or less.");
         }
-        if (seconds < longestRun.toSeconds()) {
+        long least = longestRun.plusSeconds(1).minusNanos(1).toSeconds(); // Rounded up.
+        if (seconds < least) {
             throw new IllegalStateException(VARIABLE + " (the chart's runWorker.drainSeconds) is " + seconds
-                    + "s, and one run may take " + longestRun.toSeconds() + "s with this worker's time limits: a deploy"
-                    + " would cut it. Set runWorker.drainSeconds to " + longestRun.toSeconds() + " or more, or to 0 for a"
+                    + "s, and one run or seat sign-in may take " + least + "s with this worker's time limits: a deploy"
+                    + " would cut it. Set runWorker.drainSeconds to " + least + " or more, or to 0 for a"
                     + " deploy that does not wait for running work.");
         }
     }

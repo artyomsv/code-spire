@@ -431,7 +431,7 @@ one `SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads o
 and it reports nothing. The next worker reports a check on its first recovery sweep, and a build or a `/fix` when its
 lease is old. One case is different: a `/fix` whose result is decided is waited for like a finished review, because its
 unit is removed next and nothing else names the run. The worker refuses to start when the budget and that wait do not
-fit in the 90 s before the kill, with 30 s kept for the close of the Kafka clients: with the shipped pool settings the budget must be below 53 seconds, and below 49.5 with a drain.
+fit in the 90 s before the kill, with 30 s kept for the close of the Kafka clients: with the shipped pool settings the budget must be below 52.5 seconds, and below 49.5 with a drain.
 
 The review lane takes the same `execute` and `cancel` claims as the build lane, so a redelivered command
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,

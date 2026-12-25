@@ -440,7 +440,7 @@ that only the worker's own user can enter, and each call has one of its own in t
 in their own time, and only new work is refused, before its claim and without an ack. The worker leaves its consumer groups, because a paused channel keeps its partition
 and a record that waits there fails it. A permit is still used, because it ends in minutes and there may be no other worker. What is in hand is counted in memory, and so is a run or a check that
 this worker finished and whose result the broker has not taken, and a publication whose end this worker has not settled. The other rows of the outbox tables are not asked: they belong to every
-worker. When the broker stays away, the time of the caller ends the drain. The next worker sends a stored result; the result of a `/fix`, a draft or a review is not stored, and is lost. The cancel
+worker. When the broker stays away, the time of the caller ends the drain. The next worker sends a stored result; the result of a `/fix`, a manual run, a draft or a review is not stored, and is lost. The cancel
 of a run on the build lane is stored at the orchestrator and sent until that run ends, for one day at most, because no worker may be up to read it. A review run's cancel is sent once. The other way, a
 control topic that a new worker reads from its start, would give it every old permit and hold too.
 
@@ -449,7 +449,9 @@ ready before the old one gets its stop. The time covers the longest run by its t
 refuses to start with less, because a drain that is too short looks as if it worked. The price is the quota: two workers are at work together, so the chart counts every slot
 twice, and the pods of the new worker's self-check. A missing value is no drain, because `helm upgrade --reuse-values` brings a quota that has no room for two.
 The kubelet renews no token in a pod that is ending, so the pod has a projected token that lives six times as long as its whole ending.
-A restart by a probe has 90 seconds of its own: it must not wait as long as a deploy.
+A restart by a probe has 90 seconds of its own: it must not wait as long as a deploy. The hook runs there too, and Kubernetes does not tell it why. A worker whose own liveness is down does not drain.
+One that is live again by then does, and can use the whole time, so its runs are cut and reported about 10 minutes later. Rejected: a right to read its own pod (a new Role in the release namespace, for a rare case), and to
+guess from the times of the last probes (a wrong guess would cut every build of a real deploy).
 A stop has 90 seconds everywhere: after a drain, at a restart by a probe, and on Docker. It had 60. Measured on 2026-12-25 with the broker away: 36 seconds, and 75 with a read-only run at work. A Kafka producer
 has 2 seconds for its close (twice that at most), and only the one for the results of runs has 10. Sign-ins and reviews share one deadline. The builds are interrupted after 52.5 seconds at the latest (55.5
 when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can

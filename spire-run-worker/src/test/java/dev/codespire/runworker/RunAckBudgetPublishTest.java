@@ -124,6 +124,15 @@ class RunAckBudgetPublishTest {
         assertEquals(Duration.ofSeconds(2280), budget.longestRun());
     }
 
+    /** 60 + 420 + 60 for a review. A sign-in waits 14 minutes for its person, and 5 are for its end. */
+    @Test
+    void aSignInCanBeLongerThanAnyRun() {
+        budget.maxWallClockSeconds = 60;
+        budget.buildLane = BuildLaneTest.lane("off");
+
+        assertEquals(Duration.ofMinutes(19), budget.longestRun());
+    }
+
     /** 1800 + 2 x 960 + 60, and before it the 3 minutes for an earlier build's checks with the minute of a removal. */
     @Test
     void theLongestBuildWaitsForTheChecksOfTheBuildBefore() {

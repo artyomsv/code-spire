@@ -35,7 +35,7 @@ class HeartbeatLivenessTest {
     /** A liveness started at the epoch with the default limit, stale horizon and stop budget. */
     static HeartbeatLiveness started() {
         HeartbeatLiveness bean = unstarted();
-        bean.check(null);
+        bean.started(null);
         return bean;
     }
 
@@ -89,9 +89,21 @@ class HeartbeatLivenessTest {
         bean.written();
         bean.clock = at(LIMIT);
 
-        bean.check(null);
+        bean.started(null);
 
         assertEquals(LIMIT, bean.age(), "the start counts only while no heartbeat was written");
+    }
+
+    /** The self-check of a cluster comes after it and may take longer than the limit. */
+    @Test
+    void theEarlyCheckDoesNotStartTheCount() {
+        HeartbeatLiveness bean = unstarted();
+        bean.check(null);
+        bean.clock = at(JUST_PAST);
+
+        bean.started(null);
+
+        assertEquals(Duration.ZERO, bean.age());
     }
 
     @Test

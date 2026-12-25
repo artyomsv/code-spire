@@ -6,6 +6,7 @@ import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
@@ -73,13 +74,21 @@ public class ReadOnlyRunShutdown {
     RunClaimStore claims;
 
     /** A budget of zero or less ends the stop before any report is awaited, so every open run is left to the watchdog. */
-    void check(@Observes StartupEvent event) {
+    void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
         Duration budget = deadline.budget();
         if (budget.isZero() || budget.isNegative()) {
             throw new IllegalStateException("spire.run.shutdown-budget (SPIRE_RUN_SHUTDOWN_BUDGET) is " + budget
                     + "; a stopping worker would wait for no report. Set a positive duration below the stop grace"
                     + " (90 s), for example 45s.");
         }
+    }
+
+    /**
+     * First of all, for both run lanes. The sign-ins are stopped before the runs, with calls that may be slow, and a command
+     * that arrives meanwhile must stay for the next worker.
+     */
+    void takeNoMore(@Observes @Priority(RunWorkerStatusReporter.BEFORE_THE_RUNS_END - 1) ShutdownEvent event) {
+        registry.stop();
     }
 
     void stop(@Observes ShutdownEvent event) {

@@ -28,9 +28,9 @@ class StopTimeTest {
         assertDoesNotThrow(() -> starts(45, SHIPPED, SHIPPED));
     }
 
-    /** 52 + 5 + 1 + 1 + 30 for the closes = 89: the longest wait counts once, and every pool's interval counts. */
+    /** 52 + 0.5 + 5 + 1 + 1 + 30 for the closes = 89.5: the longest wait counts once, and every pool's interval counts. */
     @Test
-    void theLargestBudgetIsFiftyTwoSeconds() {
+    void theLargestBudgetInWholeSecondsIsFiftyTwo() {
         assertDoesNotThrow(() -> starts(52, SHIPPED, SHIPPED));
 
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> starts(53, SHIPPED, SHIPPED));

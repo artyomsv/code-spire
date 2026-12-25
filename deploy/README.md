@@ -500,7 +500,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
   When the text says that nothing was drained, the worker still takes new work.
 - A result that the message broker has not taken counts as work, so the drain waits for it. The worker's log names such a run with "its answer is not sent". When the
   broker stays away, the command ends with 1 at its time limit. The next worker sends the result of a build, a delivery or a check, because it is stored. The result of a
-  `/fix`, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it. A run with a lost result keeps
+  `/fix`, a run that you started by hand, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it. A run with a lost result keeps
   saying "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started). A cancel does not end it.
 - After exit code 0 you can ask again at any time, and each call gets an answer of its own. If a delivery began meanwhile, the new call waits for it.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
@@ -531,7 +531,7 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **5640 covers one run at the default time limits,** with its image pulls and its wait for a check. If you raise a limit, raise this too, or the new run worker refuses to
   start and its log names both numbers. Each second counts once for `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, twice for
   `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` and `SPIRE_RUN_K8S_INIT_TIMEOUT`, four times for `SPIRE_RUN_K8S_SEAL_DEADLINE` and five times for
-  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3480 is enough.
+  `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`. With `runWorker.buildLane: "off"` 3480 is enough. It is never less than 1140, because a seat sign-in may wait 14 minutes for its person.
 - **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
   worker's run ends. Reviews and `/fix` do not wait for it.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
@@ -544,12 +544,15 @@ A new worker that refuses to start is never ready, so the old one goes on.
   ```
 
 - **A message broker that is away keeps the old pod** until `runWorker.drainSeconds` is over: a result that is not sent counts as work. The new worker
-  can send a stored one too, and then the old pod ends. When the time is over, the result of a `/fix`, a specification, a plan or a review is lost, because it
-  is not stored. No other result is.
+  can send a stored one too, and then the old pod ends. When the time is over, the result of a `/fix`, a run that you started by hand, a specification, a plan or a review is lost, because it
+  is not stored. The result of a work item's build, a check or a delivery is stored.
 - **A run with a lost result keeps saying "running".** Nothing runs any more, and a cancel does not end it. When it was a `/fix`, a run that you started by hand, a
   specification or a plan, it also holds a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started; chart value `factory.slotHoldLimit`). With one build slot, no
   specification, plan, build or check starts before that. Its branch may be pushed, without a pull request.
   A result that the broker refuses each time, for example because it is too large, does the same for its own run. It holds no other result back.
+- **To lower the quota together with the slots, do it in two deploys.** The chart sees only the new values, and the old worker still has pods for its old ones. A quota that is lowered
+  too early refuses the pods that its runs still need, and the self-check of the new worker. So first deploy the smaller `reviewConcurrency`, `buildConcurrency`, `runs.limits` or `runs.requests` with the old
+  quota written in your values. When the old pod is gone, deploy the smaller quota. The same holds for a smaller quota with `runWorker.drainSeconds: 0`.
 - **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
   older chart nothing drains.
@@ -842,7 +845,7 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 A stop of the run worker ends its open reviews. On Kubernetes a deploy drains first, so its reviews end by themselves; what is left when that time is over is
 ended too. The stop has 90 s for it (on Kubernetes `terminationGracePeriodSeconds` is the drain and these 90 s; Compose
 sets `stop_grace_period: 90s`). The worker ends its reviews within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`), and then
-interrupts its builds, which takes up to 7 s more. 30 s are kept for the close of its connections to the broker. Keep the budget below 53 s, or below 49.5 s on Kubernetes with a drain, or the worker refuses to start. Within the
+interrupts its builds, which takes up to 7 s more. 30 s are kept for the close of its connections to the broker. Keep the budget below 52.5 s, or below 49.5 s on Kubernetes with a drain, or the worker refuses to start. Within the
 budget it stops every open review's unit, sends every `worker_stopped` report, then waits for the broker with the time left. A review that is already finished reports its own result: the worker waits for that report
 too, within the same budget. A report not taken by then is left to the next worker's watchdog.
 

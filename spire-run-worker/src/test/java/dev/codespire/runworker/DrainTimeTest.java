@@ -22,12 +22,16 @@ class DrainTimeTest {
             "deploy/helm/spire/templates/run-worker.yaml");
 
     private static void starts(long seconds) {
+        starts(seconds, Duration.ofSeconds(LONGEST_RUN));
+    }
+
+    private static void starts(long seconds, Duration longest) {
         DrainTime time = new DrainTime();
         time.seconds = seconds;
         time.budget = new RunAckBudget() {
             @Override
             Duration longestRun() {
-                return Duration.ofSeconds(LONGEST_RUN);
+                return longest;
             }
         };
         time.check(null);
@@ -49,6 +53,15 @@ class DrainTimeTest {
 
         assertTrue(refused.getMessage().contains("is 999s"), refused.getMessage());
         assertTrue(refused.getMessage().contains("runWorker.drainSeconds to 1000 or more"), refused.getMessage());
+    }
+
+    @Test
+    void aPartOfASecondCountsAsAWholeOne() {
+        Duration longest = Duration.ofSeconds(LONGEST_RUN).plusMillis(500);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> starts(LONGEST_RUN, longest));
+        assertTrue(refused.getMessage().contains("runWorker.drainSeconds to 1001 or more"), refused.getMessage());
+        assertDoesNotThrow(() -> starts(LONGEST_RUN + 1, longest));
     }
 
     /** The script would refuse it in the hook, and the old pod would stop at once with its runs. */
