@@ -27,18 +27,15 @@ public class FactoryQueueAttentionRows {
     private static final int MAX_ROWS = 5;
 
     /**
-     * One bind: the hold limit. An unconfirmed dispatch has its own row already (RUN_DISPATCH_UNCERTAIN), and one cause
-     * is one row.
+     * One bind: the runs whose slot was given back ({@link FactorySlots#pastTheLimit}). Which ones these are is decided there and
+     * nowhere else. An unconfirmed dispatch has its own row already (RUN_DISPATCH_UNCERTAIN), and one cause is one row.
      */
-    private static final String IS_OVERDUE = FactorySlots.OPEN_RUN + " AND r.status <> 'dispatch_uncertain' AND now() >= "
-            + FactorySlots.SLOT_ENDS_AT;
+    private static final String IS_OVERDUE = FactorySlots.OPEN_RUN + " AND r.status <> 'dispatch_uncertain' AND r.run_id = ANY(?)";
 
     /** A person can dismiss a row, because a run left queued by a crash never ends by itself. */
     private static final String PAST_THE_LIMIT = "SELECT r.run_id, " + FactorySlots.SLOT_ENDS_AT + " AS since FROM factory_run r"
             + " WHERE " + IS_OVERDUE
             + " AND (r.slot_ack_at IS NULL OR " + FactorySlots.SLOT_ENDS_AT + " > r.slot_ack_at) ORDER BY since DESC, r.run_id LIMIT " + (MAX_ROWS + 1);
-
-    private static final int PAST_THE_LIMIT_BINDS = 3;
 
     private static final String DISMISS = "UPDATE factory_run r SET slot_ack_at = now() WHERE r.run_id = ? AND " + IS_OVERDUE;
 
@@ -57,7 +54,7 @@ public class FactoryQueueAttentionRows {
     void dismiss(String runId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(DISMISS)) {
             ps.setString(1, runId);
-            ps.setLong(2, slots.holdLimit().toSeconds());
+            ps.setArray(2, c.createArrayOf("text", slots.pastTheLimit(c).toArray()));
             ps.executeUpdate();
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
@@ -76,9 +73,9 @@ public class FactoryQueueAttentionRows {
     private void runsPastTheLimit(Connection c, List<AttentionView> rows) throws SQLException {
         int listed = 0;
         try (PreparedStatement ps = c.prepareStatement(PAST_THE_LIMIT)) {
-            for (int bind = 1; bind <= PAST_THE_LIMIT_BINDS; bind++) {
-                ps.setLong(bind, slots.holdLimit().toSeconds());
-            }
+            ps.setLong(1, slots.holdLimit().toSeconds());
+            ps.setArray(2, c.createArrayOf("text", slots.pastTheLimit(c).toArray()));
+            ps.setLong(3, slots.holdLimit().toSeconds());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     if (listed == MAX_ROWS) {

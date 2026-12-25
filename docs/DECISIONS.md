@@ -458,8 +458,23 @@ has 2 seconds for its close (twice that at most), and only the one for the resul
 when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can
 still come there. It can lose a result that was being sent again, the result of a refused run and the end of a transcript. More time was not chosen for that, because a dead worker would hold its leases longer.
 
+**Amended 2026-12-24 (artyomsv/code-spire#679, work goes to a worker with a free slot; built, not live-proven).** One total for all workers sent work behind a full worker, and the
+runs of a draining worker blocked the new one. Now each worker lists the runs that hold its slots, and a listed run counts against that worker only.
+- **The list is a table (`run_worker_hold`), not a mark on each effect.** When an id leaves the list, something must still say that a worker had it, or the command counts again
+  as one that nobody took.
+- **A run of a dead or stopped worker counts against the total until its row closes.** Its pods stay for about ten minutes and fill the quota, and a new build beside
+  them would fail. `stopped` is in the status for this: a draining worker says 0 slots too, and its runs do not block the new one.
+- **A finished build counts against the total, also while a worker still lists it.** Its thread is about to end, and its check may go to any worker. Counted on its own worker it reserved
+  nothing when that one was full or drained, and two slots when two workers listed it. `SlotCountStatesTest` goes through every small state.
+- **The worker is chosen inside the claim, under its lock, and written in the same transaction.** Chosen after the commit, two orchestrators could fill one worker.
+- **The broker is asked how many partitions the topic has, before each claim** (`WorkTopic`, amended 2026-12-25). A worker's list can be older than a topic that was made again with fewer
+  partitions, and a send to a partition that is gone blocks for a minute and ends as uncertain. The producer is not asked: its answer is up to five minutes old. The question has 2 seconds and is outside the
+  claim's transaction and the queue's lock. No answer costs only the choice: the command goes by its key, with no worker stored, and it is still sent once.
+- **The partition is stored, and the slots count for its present owner.** The name of the chosen worker is wrong after a rebalance: the command goes to the worker that reads the partition then.
+- **The run worker raises the partitions, and only when it is told to.** The first client may have made the topic with one. An existing Docker setup needs no new right at its broker.
+
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
-do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
+do not harm each other's checks and publications. A second one gets work of its own when the topic has a partition for it (artyomsv/code-spire#679, above). Nobody ran two of them live.
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
   renews it. A worker ends its own checks, and those of its arm's builds whose owner was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
   conditional update that makes it the owner. A worker that stops gives its checks up, so the next one ends them at once.

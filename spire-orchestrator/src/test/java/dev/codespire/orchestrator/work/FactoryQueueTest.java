@@ -63,13 +63,10 @@ class FactoryQueueTest {
         if (failing.contains(attempt)) {
             throw new IllegalStateException("TEST failure");
         }
-        if (withoutSlot.contains(attempt)) {
-            throw new NoFreeSlot();
-        }
         if (notClaimed.contains(attempt)) {
             return false;
         }
-        if (!turn.isStillFirst().test(new FactoryQueueView.Found(new FactorySlots.Usage(true, capacity, 0, countsOfTheClaim, NOW), pending))) {
+        if (withoutSlot.contains(attempt) || !turn.isStillFirst().test(new FactoryQueueView.Found(new FactorySlots.Usage(true, capacity, 0, countsOfTheClaim, NOW), pending))) {
             throw new NoFreeSlot();
         }
         sent.add(attempt);
@@ -87,6 +84,7 @@ class FactoryQueueTest {
 
     private void pass() {
         FactoryQueue queue = new FactoryQueue();
+        queue.topic = TestTopics.of(KnownPartitions.UNKNOWN);
         // Each fake overrides every method that a pass reaches; the real ones open a database.
         queue.rows = new FactoryQueueRows() {
             @Override void rearmNeverRan() {
@@ -106,14 +104,18 @@ class FactoryQueueTest {
         };
         queue.builds = new WorkRunDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };
         queue.drafts = new WorkPrepareDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };
-        queue.notices = new FactoryQueueNotices() {
+        queue.notices = notices();
+        queue.pass();
+    }
+
+    private FactoryQueueNotices notices() {
+        return new FactoryQueueNotices() {
             @Override synchronized void found(FactorySlots.Usage usage, Collection<Pending> rows) {
                 assertEquals(List.of(), sent, "a pass says what it found before it changes it");
                 rows.forEach(row -> found.add(row.attemptId()));
             }
             @Override synchronized void tell() { sentWhenTold = sent.size(); }
         };
-        queue.pass();
     }
 
     @Test

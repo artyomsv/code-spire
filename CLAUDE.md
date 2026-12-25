@@ -409,7 +409,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart).
   **Two run workers** (artyomsv/code-spire#677, run worker V10; built, not live-proven): on one run namespace, or on one Docker daemon, they do not harm
-  each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live. A check's row
+  each other's checks and publications. A second one gets work only when the topic has a partition for it ("Work goes to a free worker", below), and nobody ran two of them live. A check's row
   names its worker (`owner_id`, `owner_seen_at`). A new user of a held build must be visible in the database under `HeldBuildRows.lock`, never only
   in `RunRegistry` (`HeldBuildRows.isInUse`, `HeldStops`). Only the owner or `WorkVerifyStore.takeOver` ends a check's row: never end one from
   a build, and drop the result when `finish` says that the row is not yours. An arm removes only the objects of its own attempt, and it asks
@@ -425,18 +425,24 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   files of its own in `/tmp/spire-drain`, which only the worker's user can enter (`DrainRequests`: change them there and in the script together, and never keep an answer for a later call). A drain is not a stop: never call `RunRegistry.stop()` in it. What is not in `WorkInHand` is cut by the stop that follows: a new consumer of new work
   must `enter` before its claim and leave the command unacked when refused, and long work outside the two dispatchers needs its own `during`. An answer that the broker has not taken stays in hand: `UnsentAnswers` and `UnsentChecks` for a stored one, `OwedResults` (memory only) for the others. Anything new that a worker can owe needs a
   row in the table of docs/factory/RUN-TOPOLOGY.md §6B and a test. `RunChannels` closes an
-  internal class of the messaging library; `LeaveGroupTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
+  internal class of the messaging library; `LeaveGroupTest`, `LeaveGroupPartitionsTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
   once, with the claim, and never counted again. Cancel a manual run or a `/fix` through `RunCancels` (V181): a `CancelRun` that is only sent is lost when no worker is up, and the cancel of a review run still is. In a transaction use
   `RunCancels.record`, and send after the commit: never wait for the broker under a lock,
   nor in the consumer of `cs.run-results` or the factory's queue (`sendSoon`). A list that is sent again must change its order after a failure, or one that is always refused starves the rest.
   The chart's `runWorker.drainSeconds` (6000, missing = 0) must cover `LongestWork`: a new wait inside a run or a sign-in goes into that sum, with its setting, then into
   `values.yaml`, the README and the token's life. With a drain the quota counts every slot twice, because two workers are at work.
   After a broker restart some channels of both services can stay deaf with health UP (artyomsv/code-spire#749): restart both.
+  **Work goes to a free worker** (artyomsv/code-spire#679, V183; built, not live-proven): `SlotCount` is the one rule for whose slot a command takes, pure and with one test for each
+  case: never count slots another way. A listing is stronger than the row. The runs of a stopped or silent worker count against the total until their rows close, because their
+  pods still fill the quota. The claim chooses the worker and writes `dispatched_partition` in its own transaction; the slot is that of the partition's present owner, and
+  `dispatched_to` is for a person only. Ask for the partitions (`FactoryTurn.topic`) after the remote reads and before the claim opens, never inside it. No broker text or setting value in a log line: `RunTopics.kindsOf`. Read the workers and their lists in one statement. In the run
+  worker, `BuildLaneWork` is what holds a slot: enter before the claim, leave after the result. `WorkPartitions` runs on the thread that polls: it must not throw or wait. A null list
+  is an older worker and an empty one is none: never mix them. `RunTopics` raises the partitions and never stops the start.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
   with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
   claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
-  wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
+  wait for the `factory-queue` lock (`RunPlacement` tries it for 200 ms and goes on without it), and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
   ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit. A finished build
   keeps its slot until its item completes the attempt, for `HANDOVER_LIMIT` (2 minutes) at most, or a new build goes before its
   check. A new state of an effect table needs a place in the query of docs/HISTORY.md, "Upgrading from v0.4.0" (`FactoryDrainQueryIT`).

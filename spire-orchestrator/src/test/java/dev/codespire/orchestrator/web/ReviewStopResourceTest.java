@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.factory.RunCommandEmitter;
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewFixtures;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
@@ -50,7 +51,7 @@ class ReviewStopResourceTest {
     void captureRunControl() {
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override public void control(RunCommand command) { cancelled.add((RunCommand.CancelRun) command); }
-            @Override public void dispatch(RunCommand command) { throw new AssertionError("a stop only cancels"); }
+            @Override public void dispatch(RunCommand command, RunTarget target) { throw new AssertionError("a stop only cancels"); }
             @Override public void dispatchReview(RunCommand command) { throw new AssertionError("a stop only cancels"); }
         }, RunCommandEmitter.class);
     }

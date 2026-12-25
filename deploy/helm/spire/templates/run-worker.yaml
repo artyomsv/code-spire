@@ -186,6 +186,12 @@ would stop the worker at its start, far from the cause.
 - name: SPIRE_RUN_BUILD_CONCURRENCY
   value: {{ include "spire.runWorker.slots" (dict "worker" .Values.runWorker "key" "buildConcurrency") | quote }}
 {{- /*
+One partition for each run worker that a deployment may ever have; a draining one beside a new one needs its own too. No
+value of the chart: a topic's partitions can never be lowered again.
+*/}}
+- name: SPIRE_RUN_TOPIC_PARTITIONS
+  value: "12"
+{{- /*
 A worker that cannot write its lease heartbeat is restarted by the liveness probe here; its own exit would race the
 kubelet (deploy/README.md, "The run worker's liveness"). Quoted: a bare off is YAML's false.
 */}}

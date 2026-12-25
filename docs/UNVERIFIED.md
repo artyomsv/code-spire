@@ -33,12 +33,40 @@ evidence would settle it**.
 
 ---
 
+## Work goes to a run worker with a free slot (2026-12-24, artyomsv/code-spire#679)
+
+**The claim.** The run worker gives the topics of the runs enough partitions. Each worker says which partitions it reads and what it holds. The orchestrator counts
+the slots of each worker apart and sends a build, a check, a specification or a plan to a worker that is free.
+
+**What tests show.** `SlotCountTest` has one case for each rule of the count, and `KnownPartitionsTest` those for a topic that lost partitions. `WorkTopicTest` asks a real broker. `FactoryPlacementIT` sends real rows with two workers that a test plays.
+`RunTopicsBrokerTest`, `RaisedPartitionsTest` and `WorkPartitionsInTheGroupTest` run on the broker version that the compose files and the chart ship.
+
+**What is open.**
+- **Nothing ran live.** No two workers shared work, no deploy moved partitions under a build, and no model was in a run. The chart still runs one worker.
+- **Other brokers.** A broker of another vendor, one with access rules and one over TLS were not tried. The refusal of a broker is a fake in the tests.
+- **A broker that is away for more than 10 seconds when the first run worker starts.** The topics can then be made by the first client with one partition.
+  The worker tries again each minute. A test does this with a stand-in for the broker that is away, not with a real outage.
+- **A list can be some seconds old during a rebalance.** A command may then wait for a slot of another worker. It runs once.
+- **In the first 45 seconds after a worker was killed,** work can still be sent to it. It waits for the next owner of the partition. A check that waits so behind a full worker
+  past its end opens the gate with `verify_could_not_run`, and a person must answer it.
+- **A command that goes by its key can wait behind a full worker:** beside a worker of an older version, or when no worker had a partition for about a minute.
+- **A topic that is made again with fewer partitions between the question and the send.** The broker is asked directly before each claim, so this is a moment. The send can then block that
+  channel for up to 60 seconds, and its end is not known. A run that may have been sent is never sent again: a person decides. A test makes a topic again and reads the new number, but nobody did it under a running queue.
+- **An orchestrator of v0.6.0 beside the new one** stores no partition, so its commands count against the total until a worker lists them.
+- **The way back to v0.6.0, and to v0.5.0 or older** (docs/HISTORY.md, "Upgrading from v0.6.0") was not tried.
+- **A worker that reads nothing more after a broker restart** (artyomsv/code-spire#749) still reports its partitions and its slots. So work can go to it and wait there, also while another worker is
+  free, until it is restarted. This comes from reading the code.
+- **More than two workers,** an uneven spread of partitions, and a worker that is frozen and not dead.
+- **A review can wait at one worker while another one is free:** reviews go by their key.
+
+---
+
 ## A run worker that drains (2026-12-24, artyomsv/code-spire#678)
 
 **The claim.** A run worker that is asked to drain takes no new work, finishes what it has and says when it is done. A command that it did not take goes
 to the next worker.
 
-**What tests show.** `LeaveGroupTest` holds the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and four
+**What tests show.** `LeaveGroupTest` and `LeaveGroupPartitionsTest` hold the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and four
 more drain a whole worker on a real broker and a real database with a stand-in runtime. `DrainScriptTest` runs the script against the worker's own code for
 the files, `DrainRequestRacesTest` has one test for each race between callers and worker, and `PrivateDrainDirectoryTest` one for each way in which another user
 could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored cancels, against a stand-in for the broker.
@@ -95,7 +123,7 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
   results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again, one try every 5 seconds until the broker takes one, so the stop loses it, and the
   worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
   result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 100 minutes. Live, a broker that came back after 7 minutes got the result, and the drain ended by itself.
-  A lost result leaves its run "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`; a cancel does not free it.
+  A lost result leaves its run "running", and can hold its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT`; a cancel does not free it.
 - **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
@@ -200,7 +228,7 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
   publisher pod each time, and the bell stays on until a person stops the item.
 - **A clean-up that failed after a give-back,** or a worker that died before it. The next permit clears the old mark before it is claimed. This is
   tested with a stand-in for the arm, and never ran on a cluster.
-- **The upgrade and the rollback in docs/HISTORY.md** come from reading the code.
+- **The rollback in docs/HISTORY.md** comes from reading the code. The update to v0.6.0 ran on `spired.dev` on 2026-12-25 with Disk selected, so not with a build in a store.
 
 **What would settle it.** One work item with S3 selected and several plan steps on a store with a public certificate, with the store stopped once during a check.
 
@@ -243,7 +271,7 @@ run, the Factory tab and the bell say why.
 - **No `/fix` ran on a seat.** The command carries a sign-in file as a build's does, and the run worker treats both the same by reading
   the code. No model has written a fix on a seat, and no charge of one was seen on a screen.
 - **No `/fix` ran at a thinking level** from the build setup.
-- **The upgrade was not run on a real deployment.** The test takes the mark away and calls the step; no older version was started first.
+- **The upgrade with both variables set was not seen on a real deployment.** The test takes the mark away and calls the step. The update from v0.5.0 ran on `spired.dev` on 2026-12-25, but nobody recorded what it did to the `/fix` switches.
 - **Two orchestrators that start together** are held apart by a lock and a mark. No test starts two.
 - **The bell shows a cause only when a person must act on it.** The rule is a second reading of the key pool beside the pick itself, so the
   two can drift; `FixReadinessTest` gives it the counts, and `HarnessKeyHealthTest` reads only the number of keys from the table.
@@ -661,8 +689,8 @@ a restarted, a stopped and a dead worker did what the claim says.
   again. So its slot can come back before the limit has passed since the second send, and one run too many is sent.
 - **More than the slots.** A `/fix` and a manual run do not wait, so with them more can be sent than there are slots. The
   rest waits in Kafka.
-- **A slot that comes back is not a run that ended.** After `SPIRE_FACTORY_SLOT_HOLD_LIMIT` a run no longer counts, also when
-  its agent still runs. The next run then waits in Kafka.
+- **A slot that comes back is not a run that ended.** After `SPIRE_FACTORY_SLOT_HOLD_LIMIT` a run that no working run
+  worker reports no longer counts, also when its agent still runs. The next run then waits in Kafka. A run that a working worker reports keeps its slot.
 - **A policy that is saved while a build waits** stops that build with `policy_changed_before_dispatch`, as before. Work now
   waits longer, so this can happen more often. Re-admit the item.
 - **Two orchestrators** ran live with 6 tickets, and nothing was sent twice. Which one sent what was not seen.
@@ -797,8 +825,8 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 
 ## Two run workers and one held build (2026-12-24, artyomsv/code-spire#677)
 
-**The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no
-speed yet: the topic has one partition, and nobody ran two of them live.
+**The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work
+of its own when the topic has a partition for it (artyomsv/code-spire#679). Nobody ran two of them live.
 
 **What tests show.** Two workers that are made by hand, on one real database with a stand-in runtime: `TwoWorkersCheckTest`,
 `TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
@@ -822,6 +850,9 @@ answer of the database is a stand-in.
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
+- **Two Docker hosts on one deployment leave volumes behind.** Every run worker cleans up, also with the build lane off. One that does not find a finished build of its arm records it
+  as removed (`WorkRunStore.releasedWhenGone`, `WorkRunWorker.releasePublished`), and the volumes stay on the other host. The row names the arm and not the host
+  (artyomsv/code-spire#680). That comes from reading the code.
 - **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
 
 **What would settle it.** Two run workers on one cluster and on one Docker host with several partitions (artyomsv/code-spire#679), a check in one of them
@@ -2539,8 +2570,7 @@ its review round or a closed pull request cancels it, a dispatch in flight inclu
 - **The lane's isolation is proven by configuration, not load.** Tests assert the review lane's topic, group and
   pool differ from the build lane's; no test runs a build and a review at once and measures the review's wait.
 - **The concurrency cap is per run-worker instance.** Across replicas it multiplies, and it needs
-  `cs.review-runs` partitions at least the replica count. Nothing creates the topic with a partition count:
-  Kafka auto-creates it with the broker default on first use.
+  `cs.review-runs` partitions at least the replica count. The run worker raises them (artyomsv/code-spire#679); see that entry.
 - **The reviewer token reaches init.** The clone credential is the REVIEWER account's token, which can post. It
   enters the unit's init container (never the agent's), crossing ADR-038's two-authority split. A read-scoped
   clone token is the fix and is not built.
@@ -3574,6 +3604,8 @@ Vitest, not from collected CI logs: another tool's failure gives no fact and the
 The 4096 KiB default still needs live verification. With the CI log limit blank, confirm that a repair finds a Java
 failure deep in a failed step of a multi-MiB job. Record the pull request, head, workflow run and outcome without
 raw logs or reports. `WorkReviewCheckLogLimitIT` uses synthetic 792 KiB and 3261 KiB logs.
+Known gap: one stalled log read can use the whole 20 s budget of the check read (`WorkReviewChecks.BUDGET`), and a
+Recheck is then spent on a repair whose prompt lacks that log. The orchestrator's log names the read (`CheckRead`).
 The failed-step and annotation rules from artyomsv/code-spire#663 were
 run by hand on the collected logs of artyomsv/code-spire#650 and artyomsv/code-spire#651; no repair has started from them
 live. Open: Recheck on the items of artyomsv/code-spire#646 and artyomsv/code-spire#642 after the release. A step that

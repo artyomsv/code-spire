@@ -49,7 +49,7 @@ public final class AmbiguousReviewLaunch {
             }
 
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 throw new AssertionError("a review never rides the build lane");
             }
 

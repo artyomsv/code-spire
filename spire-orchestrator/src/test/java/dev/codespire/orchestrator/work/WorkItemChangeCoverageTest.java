@@ -23,17 +23,19 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Every table a work-item read can reach has a change-feed decision (spec §6, "coverage check"). The files are derived
- * from the {@code @Inject} graph of the work-item resources, not listed, because a read's SQL often sits one class away.
+ * from the {@code @Inject} graph of the work-item resources and the static calls in it, not listed, because a read's SQL
+ * often sits one class away. A class that only static calls reach has no beans there, so its injected fields are not followed.
  *
  * <p>The graph also walks the action (POST) helpers, so it over-approximates; the tables only actions or background
- * jobs reach are EXEMPT with that reason, traced on 2026-10-29. Limit: a GET that starts reading an already-exempt
- * table is not caught here; a table new to the graph is.
+ * jobs reach are EXEMPT with that reason, traced on 2026-10-29. Limits: a GET that starts reading an already-exempt
+ * table is not caught here; a table new to the graph is. SQL that is only a constant of another class is not followed.
  */
 @QuarkusTest
 class WorkItemChangeCoverageTest {
@@ -44,6 +46,8 @@ class WorkItemChangeCoverageTest {
             "WorkItemReviewResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
+    /** A call or a method reference: the class at the start of {@code SlotRows.open(}, {@code A.Nested.of(} and {@code A::read}. */
+    private static final Pattern STATIC_CALL = Pattern.compile("(?<![\\w.])([A-Z]\\w*)(?:\\.[A-Z]\\w*)*(?:\\.[a-z]\\w*\\(|::\\w)");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");
 
     /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
@@ -88,14 +92,30 @@ class WorkItemChangeCoverageTest {
         assertEquals(Set.of(), unmapped, "a table with a work_item_changed_ trigger must be ITEM or SHARED here");
     }
 
+    @Test
+    void aTableThatOnlyAStaticHelperReadsIsFound() {
+        Map<String, String> sources = Map.of(
+                "TestResource.java", "class TestResource { @Inject TestBean bean; }",
+                "TestBean.java", "class TestBean { void read() { TestHelper.open(c); rows.map(TestMapper::row); } }",
+                "TestHelper.java", "class TestHelper { @Inject TestOther other; static void open() { sql(\"SELECT 1 FROM test_helper\"); } }",
+                "TestMapper.java", "class TestMapper { static void row() { sql(\"SELECT 1 FROM test_mapper\"); } }",
+                "TestOther.java", "class TestOther { void read() { sql(\"SELECT 1 FROM test_other\"); } }");
+
+        assertEquals(Set.of("test_helper", "test_mapper"),
+                reached(sources, "TestResource", Set.of("test_helper", "test_mapper", "test_other")));
+    }
+
     private static Set<String> reached(Map<String, String> sources, String resource, Set<String> tables) {
+        Set<String> beans = beans(sources, resource);
         Set<String> seen = new HashSet<>();
-        Deque<String> queue = new ArrayDeque<>(declaring(sources, resource));
+        Deque<String> queue = new ArrayDeque<>(beans);
+        Map<String, List<String>> byType = sources.keySet().stream()
+                .collect(Collectors.groupingBy(file -> Path.of(file).getFileName().toString().replace(".java", "")));
         while (!queue.isEmpty()) {
             String file = queue.pop();
             if (!seen.add(file)) continue;
-            Matcher injected = INJECTED.matcher(sources.get(file));
-            while (injected.find()) queue.addAll(declaring(sources, injected.group(1)));
+            Matcher called = STATIC_CALL.matcher(sources.get(file));
+            while (called.find()) queue.addAll(byType.getOrDefault(called.group(1), List.of()));
         }
         Set<String> reached = new TreeSet<>();
         for (String file : seen) {
@@ -103,6 +123,18 @@ class WorkItemChangeCoverageTest {
             while (read.find()) if (tables.contains(read.group(1).toLowerCase())) reached.add(read.group(1).toLowerCase());
         }
         return reached;
+    }
+
+    private static Set<String> beans(Map<String, String> sources, String resource) {
+        Set<String> beans = new HashSet<>();
+        Deque<String> queue = new ArrayDeque<>(declaring(sources, resource));
+        while (!queue.isEmpty()) {
+            String file = queue.pop();
+            if (!beans.add(file)) continue;
+            Matcher injected = INJECTED.matcher(sources.get(file));
+            while (injected.find()) queue.addAll(declaring(sources, injected.group(1)));
+        }
+        return beans;
     }
 
     /** The files that declare {@code type}: its class, or a class implementing it (an interface's beans). */
@@ -142,19 +174,19 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
-        exempt.put("build_store", ACTION_ONLY);
-        exempt.put("build_store_selection", ACTION_ONLY);
-        exempt.put("work_verify_effect", QUEUE);
-        exempt.put("work_prepare_effect", QUEUE);
+        List.of("work_verify_effect", "work_prepare_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
-        exempt.put("run_worker", QUEUE);
         exempt.put("review_status", REVIEW);
         exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
                 + " screens show the list stored on work_item_gate and work_land_effect");
         exempt.put("review_deferred_finding", REVIEW);
         exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
+        exempt.put("review_finding", "not a work-item read: FindingRows writes it, and DeferredFindings only binds values"
+                + " with that class");
+        exempt.put("run_cancel", "not a work-item read: a review fix that takes the place of a /fix cancels it there, and the"
+                + " dispatch of the fix asks for the answer (StaleManualFixes)");
         exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"
                 + " AttentionBroadcaster; no work-item screen shows the switch");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
@@ -165,7 +197,7 @@ class WorkItemChangeCoverageTest {
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
                 "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
-                "work_phase_attempt",
+                "work_phase_attempt", "build_store", "build_store_selection",
                 // Explicit Recheck checks the skipped review under lock before starting another review attempt.
                 "review_checks_wait",
                 // A gate answer reads it to confirm a held build before it opens a replacement verify gate.

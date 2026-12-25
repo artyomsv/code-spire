@@ -391,12 +391,32 @@ not wait here, but they count.
 
 - When work waits and no run worker with a build slot has reported for 90 seconds, the bell says so. Start the run worker,
   or switch its build lane on.
-- A run that has not ended `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent
-  started, or after its own start when no agent did, no longer counts, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
+- A run that a working run worker reports keeps its slot until it ends. Any other run, for example one of a worker that went silent, no longer counts
+  `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent started, or after its own start when no agent did, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
 - An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
 - To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
-  in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+  in `docs/HISTORY.md`, "Upgrading from v0.4.0". To go back to v0.5.0 or older when `cs.run-commands` has more than one partition (always on Kubernetes), first give each one a saved
+  place while no run worker runs. Else the older worker can skip a `/fix` without a word (same file, "Upgrading from v0.6.0", "Work goes to a run worker with a free slot").
+
+**Each run worker gets only what it has room for.** It reports the runs that it has, and the orchestrator sends new work to the one with the most free slots. While an old
+run worker finishes its work beside a new one, the new one takes work at once. For this the topics of the runs need at least one partition for each run worker.
+
+- On Kubernetes the chart sets 12 (`SPIRE_RUN_TOPIC_PARTITIONS`), and the run worker makes or raises them when it starts. On Docker the default is 1 and
+  the worker asks the broker nothing. One run worker needs no more.
+- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
+  has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
+  `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
+  the build lane off, and one that does not find a build on its own host records it as removed. Its volumes then stay on the host that built it, and nothing removes them later. An ended run is no proof
+  that its volumes can go: a later plan step or a retry can still start from them. Remove only what the system has recorded as removed and no build at work reads. This names those runs:
+  `SELECT r.run_id FROM runworker.work_run r WHERE r.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runworker.work_run s WHERE s.start_from_run_id = r.run_id AND s.state = 'building')`.
+  List the volumes of one of them with `docker volume ls --filter label=dev.codespire.runId=<run_id>`.
+- With a broker of your own, the run worker's user needs the right to describe, create and alter `cs.run-commands` and `cs.review-runs`. If the broker refuses, or gives no answer in 10
+  seconds, the log has one warning for each topic with the commands to do it by hand, and the worker starts all the same. When the broker is only away,
+  the worker tries again each minute, not in a drain. With `rpk topic add-partitions` the number is what is added, not
+  the new total.
+- Partitions can be added and never taken away. A lower number changes nothing.
+- The log says `reads partitions [...] of cs.run-commands` each time that the broker gives a worker some.
 
 **On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent (`SPIRE_RUN_AGENT_CPU_MILLIS`, `SPIRE_RUN_AGENT_MEMORY_MIB`), plus its helper containers. Nothing checks the host:
 make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
@@ -501,7 +521,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 - A result that the message broker has not taken counts as work, so the drain waits for it. The worker's log names such a run with "its answer is not sent". When the
   broker stays away, the command ends with 1 at its time limit. The next worker sends the result of a build, a delivery or a check, because it is stored. The result of a
   `/fix`, a run that you started by hand, a specification, a plan or a review is not stored: bring the broker back and run the command again, or the update loses it. A run with a lost result keeps
-  saying "running", and holds its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started). A cancel does not end it.
+  saying "running", and can hold its build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started). A cancel does not end it.
 - After exit code 0 you can ask again at any time, and each call gets an answer of its own. If a delivery began meanwhile, the new call waits for it.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
   meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.
@@ -536,8 +556,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
   for its person, 75 seconds for its end, and three times `SPIRE_RUN_RESULT_ACK_SECONDS` (30). That last one, the wait for the message broker, counts once
   for a work item's build, two times for a review and three times for a `/fix` too. Up to 57 seconds there need no other change. With more, raise `runWorker.drainSeconds`, and above 105 a record age too
   (docs/HISTORY.md, "Upgrading from v0.6.0").
-- **The old worker's runs still count.** With one build slot, no other specification, plan, build or check may start before the old
-  worker's run ends. Reviews and `/fix` do not wait for it.
+- **The old worker's runs do not hold back the new one.** They count against the old worker only, so the new one takes work at once. They take slots of the new
+  worker in two cases: the old one is of a version that does not report its runs, or it stopped or went silent with work left. Then they count until
+  each run is closed or `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed. A build that finished on the old one keeps a slot of the new one free for its check, for 2 minutes at most.
 - **Do not deploy again before the old pod is gone.** Three run workers can fill the quota, and a full quota fails a run.
 - **To end a drain by hand,** and lose what still runs, end the command that waits in the old pod. The worker then stops at once. That took 8 to 15 seconds in the live test. It takes longer
   when the message broker is away: 36 seconds were measured, and 75 with a specification run at work too. The pod has 90 seconds for its
@@ -551,9 +572,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
   can send a stored one too, and then the old pod ends. When the time is over, the result of a `/fix`, a run that you started by hand, a specification, a plan or a review is lost, because it
   is not stored. The result of a work item's build, a check or a delivery is stored.
 - **A run with a lost result keeps saying "running".** Nothing runs any more, and a cancel does not end it. When it was a `/fix`, a run that you started by hand, a
-  specification or a plan, it also holds a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started; chart value `factory.slotHoldLimit`). With one build slot, no
+  specification or a plan, it can also hold a build slot until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes after its agent started; chart value `factory.slotHoldLimit`). With one build slot, no
   specification, plan, build or check starts before that. Its branch may be pushed, without a pull request.
-  A result that the broker refuses each time, for example because it is too large, does the same for its own run. It holds no other result back.
+  A result that the broker refuses each time, for example because it is too large, leaves its own run "running" too. While its worker still reports, that run gives its build slot back after about 2 minutes. It holds no other result back.
 - **To lower the quota together with the slots, do it in two deploys.** The chart sees only the new values, and the old worker still has pods for its old ones. A quota that is lowered
   too early refuses the pods that its runs still need, and the self-check of the new worker. So first deploy the smaller `reviewConcurrency`, `buildConcurrency`, `runs.limits`, `runs.requests` or `runs.disk.size`, or `buildLane: "off"`, with the old
   quota written in your values. When the old pod is gone, deploy the smaller quota. Builds that wait for a decision, and builds that failed or were stopped, keep their claims, at the old size. So before you lower
@@ -800,6 +821,7 @@ A cluster must have:
 | `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
 | `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
 | `runWorker.drainSeconds` | `SPIRE_RUN_DRAIN_SECONDS` | 6000 | how long a replaced run worker may finish its work; a whole number, 0 for no drain, or the render fails. Not set: 0. The worker refuses to start when it is above 0 and shorter than its longest run. See "A deploy waits for running work" |
+| not a chart value | `SPIRE_RUN_TOPIC_PARTITIONS` | 12 | the partitions that the two topics of the runs get at least; set by the chart. See "Several builds at a time" |
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |

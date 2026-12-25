@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
+import dev.codespire.orchestrator.work.RunPlacement;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -39,6 +40,9 @@ public class RunLaunch {
 
     @Inject
     FactoryRunProjection projection;
+
+    @Inject
+    RunPlacement placement;
 
     /**
      * What became of a command handed to the broker.
@@ -84,18 +88,22 @@ public class RunLaunch {
      * {@code queued}, so a run nobody will start sat looking as though it were about to. Anything
      * that is not a classified ack failure counts as AMBIGUOUS, because a fault we cannot read tells
      * us nothing about whether the record left — which is the whole rule here.
+     *
+     * <p>This one, a {@code /fix} or a manual run, waits for no slot, so its worker is chosen here.
      */
     public Outcome launch(RunCommand.ExecuteRun command) {
-        return dispatch(command, emitter::dispatch);
+        RunTarget target = placement.place(command.runId());
+        return dispatch(command, run -> emitter.dispatch(run, target));
     }
 
-    public Outcome launch(RunCommand.ExecuteWorkRun command) {
-        return dispatch(command, emitter::dispatch);
+    /** @param target the worker that the claim chose and wrote down */
+    public Outcome launch(RunCommand.ExecuteWorkRun command, RunTarget target) {
+        return dispatch(command, run -> emitter.dispatch(run, target));
     }
 
     /** A specification or plan run (M4 slice 3): the same three outcomes, the same row updates. */
-    public Outcome launch(RunCommand.ExecuteWorkDraftRun command) {
-        return dispatch(command, emitter::dispatch);
+    public Outcome launch(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {
+        return dispatch(command, run -> emitter.dispatch(run, target));
     }
 
     /** A harness review run: the same three outcomes, the same row updates, on the review lane. */

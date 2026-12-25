@@ -9,6 +9,7 @@ import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.buildstore.SealedBuildStores;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -37,18 +38,22 @@ public class WorkVerifyDispatcher {
     @Inject FactorySlots slots;
     @Inject SealedBuildStores stores;
 
+    /** @param target the worker it goes to, as the claim wrote it down; null when it has no command to run */
+    private record Claimed(RunCommand.VerifyWork command, RunTarget target) {}
+
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the check may go and no slot is free for it */
     public boolean dispatch(FactoryTurn turn) {
         UUID attempt = turn.attemptId();
-        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(turn));
-        if (command == null) return false;
-        if (command.commands().isEmpty()) {
-            answerWithoutCommands(command);
+        KnownPartitions known = turn.topic().get();
+        Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(turn, known));
+        if (claimed == null) return false;
+        if (claimed.command().commands().isEmpty()) {
+            answerWithoutCommands(claimed.command());
             return false;
         }
         RunLaunch.Outcome outcome;
-        try { outcome = transport.dispatch(command); }
+        try { outcome = transport.dispatch(claimed.command(), claimed.target()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Verify dispatch outcome is unknown", unknown)); }
         String state = switch (outcome) {
             case RunLaunch.Dispatched ignored -> "sent";
@@ -81,22 +86,26 @@ public class WorkVerifyDispatcher {
     }
 
     /** @return the check, claimed when it has commands to run; null when there is nothing to do */
-    private RunCommand.VerifyWork claim(FactoryTurn turn) {
+    private Claimed claim(FactoryTurn turn, KnownPartitions known) {
         RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
-        if (command == null || command.commands().isEmpty()) return command;
+        if (command == null) return null;
+        if (command.commands().isEmpty()) return new Claimed(command, null);
         try (Connection c = dataSource.getConnection()) {
-            slots.requireFree(c, turn);
-            return command.endingAt(claimed(c, command)).withStore(stores.holding(c, command.runId(), command.runId()).orElse(null));
+            RunTarget target = slots.requireFree(c, turn, known);
+            return new Claimed(command.endingAt(markClaimed(c, command, target))
+                    .withStore(stores.holding(c, command.runId(), command.runId()).orElse(null)), target);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
     /** @return when nobody waits for the check any more, as it is stored: {@link WorkVerifyDeadline} and the run worker both use it */
-    private static Instant claimed(Connection c, RunCommand.VerifyWork command) throws SQLException {
+    private static Instant markClaimed(Connection c, RunCommand.VerifyWork command, RunTarget target) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now(),"
-                + "sent_limit_seconds=?,expires_at=now()+make_interval(secs => ?) WHERE attempt_id=? RETURNING expires_at")) {
+                + "sent_limit_seconds=?,expires_at=now()+make_interval(secs => ?),dispatched_to=?,dispatched_partition=? WHERE attempt_id=? RETURNING expires_at")) {
             ps.setLong(1, command.timeoutSeconds());
             ps.setDouble(2, VerifyWait.of(command.timeoutSeconds()).toSeconds());
-            ps.setObject(3, command.attemptId());
+            ps.setString(3, target.workerId());
+            ps.setObject(4, target.partition(), java.sql.Types.INTEGER);
+            ps.setObject(5, command.attemptId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) throw new IllegalStateException("The check " + command.attemptId() + " has no row");
                 return rs.getTimestamp(1).toInstant();

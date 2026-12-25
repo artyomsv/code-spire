@@ -5,6 +5,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.jboss.logging.Logger;
 
 /**
@@ -39,6 +40,9 @@ public class FactoryQueue {
     @Inject
     FactoryQueueNotices notices;
 
+    @Inject
+    WorkTopic topic;
+
     @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void pass() {
         try {
@@ -63,6 +67,7 @@ public class FactoryQueue {
     }
 
     private void send(FactoryOrder order, long freeSlots) {
+        Supplier<KnownPartitions> askedInThisPass = topic.forOnePass();
         long free = freeSlots;
         try {
             while (free > 0) {
@@ -70,8 +75,9 @@ public class FactoryQueue {
                 if (next.isEmpty()) {
                     return;
                 }
-                if (isSent(next.get(), order)) {
-                    order.holds(next.get());
+                FactoryOrder.Pending row = next.get();
+                if (isSent(row, new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now), askedInThisPass))) {
+                    order.holds(row);
                     free--;
                 }
             }
@@ -81,8 +87,7 @@ public class FactoryQueue {
     }
 
     /** One row that fails must not hold back the ones behind it. */
-    private boolean isSent(FactoryOrder.Pending row, FactoryOrder order) {
-        FactoryTurn turn = new FactoryTurn(row.attemptId(), now -> order.isStillFirst(row, now));
+    private boolean isSent(FactoryOrder.Pending row, FactoryTurn turn) {
         try {
             return switch (row.kind()) {
                 case CHECK -> checks.dispatch(turn);

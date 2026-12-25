@@ -73,6 +73,22 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
         assertEquals(List.of(view.slots()), view.workers().stream().map(worker -> (long) worker.slots()).toList());
     }
 
+    /** No work can be sent to a worker without a partition while another one has some, so its slots are no slots. */
+    @Test
+    void aWorkerWhoseSlotsAreNotCountedIsNotListed() throws Exception {
+        workerWithSlots(1);
+        executeWith("UPDATE run_worker SET partitions='{0}'");
+        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions) VALUES"
+                + " ('TEST-no-partition','DOCKER',4,1,now(),'{}'),('TEST-drains','DOCKER',0,1,now(),'{}')");
+        FactoryQueueResource resource = new FactoryQueueResource();
+        resource.snapshots = snapshots;
+        resource.queue = viewWith(() -> { });
+
+        FactoryQueueResource.View view = resource.get();
+
+        assertEquals(List.of(view.slots()), view.workers().stream().map(worker -> (long) worker.slots()).toList());
+    }
+
     /** One answer never says that a build is sent and that it waits. */
     @Test
     void anItemHasThePlaceAndTheBuildsOfOneMoment() throws Exception {

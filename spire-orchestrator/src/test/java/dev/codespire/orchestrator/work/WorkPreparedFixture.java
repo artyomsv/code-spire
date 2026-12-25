@@ -28,6 +28,8 @@ abstract class WorkPreparedFixture extends WorkFixture {
     @Inject RunLaunch actualLaunch;
     final List<RunCommand.ExecuteRun> dispatched=new ArrayList<>();
     final List<RunCommand.ExecuteWorkRun> heldCommands=new ArrayList<>();
+    /** Where each run went, by run id, and each check, by its attempt. */
+    final Map<String,RunTarget> targets=new HashMap<>();
     /** Every verify sent to the run worker; the real dispatcher claims, only the bus is a TEST boundary (M4). */
     final List<RunCommand.VerifyWork> verifies=new ArrayList<>();
     @Inject WorkVerifyDispatcher checks;
@@ -44,31 +46,35 @@ abstract class WorkPreparedFixture extends WorkFixture {
     String specification="TEST-existing tracker specification: implement the named prepared task.";
     String plan;
     static final String BASE="a".repeat(40);
+    /** What the chart asks for. The topic of the test broker has as many as the broker gives by itself. */
+    static final int PARTITIONS=12;
+
+    @BeforeEach void knowThePartitions() {QuarkusMock.installMockForType(TestTopics.of(PARTITIONS),WorkTopic.class);}
 
     @BeforeEach void prepareFixture() throws Exception {
         dispatcher=EffectDrain.ofBuilds(queueRows,builds);verifier=EffectDrain.ofChecks(queueRows,checks);
         QuarkusMock.installMockForType(new RunCommandEmitter() {
-            @Override public void dispatch(RunCommand command) {
+            @Override public void dispatch(RunCommand command, RunTarget target) {
                 try { assertEquals(1,count("SELECT count(*) FROM work_run_effect e JOIN factory_run r ON r.run_id=e.run_id WHERE e.run_id=? AND e.state='uncertain' AND r.work_item_id=e.work_item_id",command.runId()),"The associated claim must be committed before dispatch"); }
                 catch(SQLException failure){throw new AssertionError(failure);}
                 var held=assertInstanceOf(RunCommand.ExecuteWorkRun.class,command);
-                heldCommands.add(held);dispatched.add(held.execution());
+                heldCommands.add(held);dispatched.add(held.execution());targets.put(command.runId(),target);
                 if(brokerFailure!=null)throw brokerFailure;
             }
             @Override public void control(RunCommand command){onControl(command);}
         },RunCommandEmitter.class);
         QuarkusMock.installMockForType(new WorkRunTransport() {
             @Override public boolean available(){return publicationSupported && super.available();}
-            @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkRun command) {
+            @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkRun command, RunTarget target) {
                 // The real held-command launcher runs; only the final broker emitter is a TEST boundary.
-                assertTrue(publicationSupported);return actualLaunch.launch(command);
+                assertTrue(publicationSupported);return actualLaunch.launch(command,target);
             }
         },WorkRunTransport.class);
         QuarkusMock.installMockForType(new WorkVerifyTransport() {
-            @Override public RunLaunch.Outcome dispatch(RunCommand.VerifyWork command) {
+            @Override public RunLaunch.Outcome dispatch(RunCommand.VerifyWork command, RunTarget target) {
                 try { assertEquals(1,count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='uncertain'",command.attemptId()),"The verify claim must be committed before dispatch"); }
                 catch(SQLException failure){throw new AssertionError(failure);}
-                verifies.add(command);return new RunLaunch.Dispatched();
+                verifies.add(command);targets.put(command.attemptId().toString(),target);return new RunLaunch.Dispatched();
             }
         },WorkVerifyTransport.class);
         credential=TestPoolKeys.add("TEST-prepared-pool-"+UUID.randomUUID(), "openai", "TEST-prepared-key");
@@ -155,6 +161,15 @@ abstract class WorkPreparedFixture extends WorkFixture {
         executeWith("DELETE FROM run_worker");
         executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES ('TEST-run-worker','DOCKER',?,1,now())",
                 slots+usage.inUse()-usage.byRepository().getOrDefault(repository,0));
+    }
+    /** The turn of a real pass, which asks what {@link WorkTopic} is now. */
+    static FactoryTurn turnOfAPass(UUID attempt) {
+        return new FactoryTurn(attempt,counts->true,io.quarkus.arc.Arc.container().instance(WorkTopic.class).get().forOnePass());
+    }
+    /** For the moment of the question: whether the ticket was read since the last reset of the forge, and whether a claim is open. */
+    String momentOfTheQuestion(int ticket) {
+        int reads=forge.findAll(getRequestedFor(urlEqualTo("/repos/"+scope+"/issues/"+ticket))).size();
+        return (reads>0?"after":"before")+" the ticket, "+(io.quarkus.narayana.jta.QuarkusTransaction.isActive()?"in":"outside")+" the claim";
     }
     int slotsInUse() {return factorySlots.usage().byRepository().getOrDefault(repository,0);}
     /** What waits for a slot in this test's repository. */

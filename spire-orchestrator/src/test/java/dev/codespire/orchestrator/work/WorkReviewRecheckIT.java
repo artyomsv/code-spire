@@ -72,12 +72,18 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(first.work().generation(), retry.work().generation());
         assertEquals(id, retry.work().workItemId());
         assertEquals(HEAD, batchColumn(id, 2, "reviewed_head"));
-        assertTrue(retry.execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertNamesTheTest(retry);
         assertNull(fixResource.get(id).logNotice());
         assertEquals(original, fixResource.get(id).rounds().getFirst());
         assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
         assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
         replay(id, first, retry, charged);
+    }
+
+    /** The prompt is the message: it tells a log that was not read from one that names nothing. */
+    private static void assertNamesTheTest(RunCommand.ExecuteWorkRun fix) {
+        String prompt = fix.execution().prompt();
+        assertTrue(prompt.contains("WorkGateChannelsIT FAILED"), prompt);
     }
 
     private void race(String id, int revision) throws Exception {
@@ -141,7 +147,7 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(1, fixResource.get(id).rounds().size());
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         observer.advance(id);
-        assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertNamesTheTest(dispatchedFix());
         assertEquals(2, fixResource.get(id).rounds().size());
     }
 
@@ -153,7 +159,7 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
     }
 
     private void repairedAgain(String id, String manual) throws Exception {
-        assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertNamesTheTest(dispatchedFix());
         assertEquals(2, fixResource.get(id).rounds().size());
         assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
         assertEquals(1, count("SELECT count(*) FROM run_cancel WHERE run_id=?", manual));
@@ -213,7 +219,7 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(0, count("SELECT count(*) FROM run_cancel WHERE run_id=?", manual));
         runEnded(manual, "cancelled");
         observer.advance(id);
-        assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertNamesTheTest(dispatchedFix());
         assertEquals(2, fixResource.get(id).rounds().size());
     }
 
@@ -223,7 +229,7 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         saga.on(new RunResult.RunFailed(ready.runId(), "CANCELLED", "TEST held", false, ready.tokenUsage(), List.of()));
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         observer.advance(id);
-        assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertNamesTheTest(dispatchedFix());
     }
 
     @Test void exhaustedAllowancePreservesTheHandedRound() throws Exception {

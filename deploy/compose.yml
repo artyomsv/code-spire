@@ -231,6 +231,11 @@ services:
       # this host; see deploy/README.md, "Several builds at a time", before you raise one.
       SPIRE_RUN_REVIEW_CONCURRENCY: ${SPIRE_RUN_REVIEW_CONCURRENCY:-2}
       SPIRE_RUN_BUILD_CONCURRENCY: ${SPIRE_RUN_BUILD_CONCURRENCY:-1}
+      # How many partitions the topics of the runs get. Several run workers need at least one each.
+      # All that build must share one Docker daemon or run namespace (until artyomsv/code-spire#680): else a check does not
+      # find its build. Switch the build lane of one on another host off (SPIRE_RUN_BUILD_LANE).
+      SPIRE_RUN_TOPIC_PARTITIONS: ${SPIRE_RUN_TOPIC_PARTITIONS:-1}
+      SPIRE_RUN_BUILD_LANE: ${SPIRE_RUN_BUILD_LANE:-on}
       # The most memory (MiB) and CPU (millicores) one agent, or one check command, may use.
       SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
       SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}

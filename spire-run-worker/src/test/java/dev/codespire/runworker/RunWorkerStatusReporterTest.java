@@ -2,42 +2,33 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.event.RunWorkerStatus;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
-import io.smallrye.reactive.messaging.kafka.Record;
 import jakarta.annotation.Priority;
 import java.lang.reflect.Method;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
-import org.eclipse.microprofile.reactive.messaging.Emitter;
-import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** What a worker says of its slots, and when. */
-class RunWorkerStatusReporterTest {
+class RunWorkerStatusReporterTest extends RunWorkerStatusReporterCase {
 
     /** The default priority of an observer, which every startup check and ReadOnlyRunShutdown has. */
     private static final int DEFAULT_PRIORITY = 2500;
 
     /** What a busy machine may add to a wait. */
     private static final Duration TOLERANCE = Duration.ofSeconds(3);
-
-    private final List<Record<String, RunWorkerStatus>> sent = new ArrayList<>();
-    private CompletableFuture<Void> answer = CompletableFuture.completedFuture(null);
-    private boolean isRefusing;
 
     private final List<String> said = new CopyOnWriteArrayList<>();
 
@@ -66,33 +57,6 @@ class RunWorkerStatusReporterTest {
     @AfterEach
     void stopListening() {
         log.removeHandler(listener);
-    }
-
-    private RunWorkerStatusReporter reporter(String runtime) {
-        RunWorkerStatusReporter reporter = new RunWorkerStatusReporter();
-        reporter.leases = new WorkspaceLeases();
-        reporter.slots = new BuildSlots();
-        reporter.slots.hand = new WorkInHand();
-        reporter.slots.setting = "3";
-        reporter.slots.buildLane = BuildLaneTest.lane("on");
-        reporter.runtimeName = Optional.of(runtime);
-        reporter.statuses = new Emitter<>() {
-            @Override public CompletionStage<Void> send(Record<String, RunWorkerStatus> status) {
-                if (isRefusing) {
-                    throw new IllegalStateException("TEST the buffer is full");
-                }
-                sent.add(status);
-                return answer;
-            }
-            @Override public <M extends Message<? extends Record<String, RunWorkerStatus>>> void send(M message) {
-                throw new UnsupportedOperationException();
-            }
-            @Override public void complete() { }
-            @Override public void error(Exception failure) { }
-            @Override public boolean isCancelled() { return false; }
-            @Override public boolean hasRequests() { return true; }
-        };
-        return reporter;
     }
 
     private List<Integer> slotsSent() {
@@ -178,9 +142,24 @@ class RunWorkerStatusReporterTest {
         reporter("docker").started(new StartupEvent());
         assertEquals(List.of(), said);
 
-        answer.completeExceptionally(new IllegalStateException("TEST refused"));
+        String logged = LoggedText.of(RunWorkerStatusReporter.class,
+                () -> answer.completeExceptionally(new IllegalStateException("TEST refused")));
 
         assertEquals(1, said.size());
+        assertTrue(logged.contains("IllegalStateException"), logged);
+        assertFalse(logged.contains("TEST refused"), "the broker's own words: " + logged);
+    }
+
+    @Test
+    void aRefusedLastStatusIsLoggedWithoutTheWordsOfTheBroker() {
+        RunWorkerStatusReporter reporter = reporter("docker");
+        reporter.started(new StartupEvent());
+        answer = CompletableFuture.failedFuture(new IllegalStateException("TEST refused"));
+
+        String logged = LoggedText.of(RunWorkerStatusReporter.class, () -> reporter.stopping(new ShutdownEvent()));
+
+        assertTrue(logged.contains("ExecutionException, caused by IllegalStateException"), logged);
+        assertFalse(logged.contains("TEST refused"), logged);
     }
 
     @Test

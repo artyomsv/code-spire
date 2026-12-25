@@ -46,9 +46,16 @@ public class RunCommandEmitter {
     @Channel("review-runs-out")
     Emitter<RunCommand> reviews;
 
-    public void dispatch(RunCommand command) {
-        KafkaSends.sendAndAwait(commands, command.runId(), command,
-                "run command " + command.getClass().getSimpleName() + " for " + command.runId());
+    /**
+     * The build lane. A partition above the number that the producer knows makes it ask the broker again. One that the topic does not
+     * have would end as a send that nobody can tell the end of, so the broker was asked before the partition was chosen
+     * ({@code WorkTopic}).
+     *
+     * @param target the partition, or {@link RunTarget#BY_KEY}
+     */
+    public void dispatch(RunCommand command, RunTarget target) {
+        String description = "run command " + command.getClass().getSimpleName() + " for " + command.runId();
+        KafkaSends.sendAndAwait(commands, new KafkaSends.Address(command.runId(), target.partition(), description), command);
     }
 
     /** A harness review run, onto {@code cs.review-runs}: the run-worker's review lane, never the build lane. */

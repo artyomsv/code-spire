@@ -91,6 +91,10 @@ tasks.test {
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/templates/run-worker.yaml"))
         .withPropertyName("chartRunWorker")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // TestBrokerTest compares their broker with the one of the tests.
+    inputs.files(listOf("deploy/compose.yml", "deploy/compose.ghcr.yml").map { rootProject.layout.projectDirectory.file(it) })
+        .withPropertyName("shippedBroker")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // TestImages builds an agent from this script. Undeclared, a change to it takes the old result from the cache.
     inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))
         .withPropertyName("agentEntrypoint")

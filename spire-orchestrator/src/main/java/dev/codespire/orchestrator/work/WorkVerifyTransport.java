@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.orchestrator.factory.RunCommandEmitter;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -17,9 +18,9 @@ public class WorkVerifyTransport {
 
     public boolean available() { return true; }
 
-    public RunLaunch.Outcome dispatch(RunCommand.VerifyWork command) {
+    public RunLaunch.Outcome dispatch(RunCommand.VerifyWork command, RunTarget target) {
         try {
-            emitter.dispatch(command);
+            emitter.dispatch(command, target);
             return new RunLaunch.Dispatched();
         } catch (IllegalStateException failure) {
             return failure instanceof BrokerAckFailure ack && !ack.mayHaveLanded()

@@ -250,7 +250,7 @@ class WorkRetryStoreIT extends WorkBuildStoreCase {
         assertEquals(200, answer(id, true).status());
         silent.add(store);
 
-        assertFalse(builds.dispatch(new FactoryTurn(store(id).progress().attemptId(), counts -> true)));
+        assertFalse(builds.dispatch(EffectDrain.turn(store(id).progress().attemptId())));
     }
 
     /** The claim refuses the row, and that needs no store. */

@@ -24,6 +24,12 @@ final class DispatcherFixture {
 
     final RunRegistry registry = new RunRegistry();
 
+    /** The build lane's work at each status, as the orchestrator would be told. */
+    final List<List<String>> listed = new ArrayList<>();
+
+    /** What was in {@link #order} at each status. */
+    final List<List<String>> doneBeforeEach = new ArrayList<>();
+
     final RunDispatcher dispatcher = dispatcher();
 
     static OwedResults owedTo(WorkInHand hand, RunDispatcherTest.FakeEmitter broker) {
@@ -34,9 +40,22 @@ final class DispatcherFixture {
         return owed;
     }
 
+    /** The parameter must not have the name of the reporter's own field, which would hide it. */
+    private RunWorkerStatusReporter statusOf(BuildLaneWork work) {
+        return new RunWorkerStatusReporter() {
+            @Override
+            public synchronized void report() {
+                listed.add(work.ids());
+                doneBeforeEach.add(List.copyOf(order));
+            }
+        };
+    }
+
     private RunDispatcher dispatcher() {
         RunDispatcher d = new RunDispatcher();
         d.hand = new WorkInHand();
+        d.laneWork = new BuildLaneWork();
+        d.status = statusOf(d.laneWork);
         d.owed = owedTo(d.hand, results);
         d.claims = claims;
         d.runtime = runtime;
