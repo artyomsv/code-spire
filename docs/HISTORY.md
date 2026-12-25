@@ -4780,7 +4780,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: see "Upgrading from v0.6.0". A quota of your own must grow, or set `drainSeconds: 0`.
 
-- **Work goes to a run worker with a free slot (2026-12-25, artyomsv/code-spire#679).** Third task of part 4 of artyomsv/code-spire#666, first pull request. Not live-proven.
+- **Work goes to a run worker with a free slot (2026-12-25, artyomsv/code-spire#679).** Third task of part 4 of artyomsv/code-spire#666, first pull request. Live-proven the same day with the second one (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md).
   One total for all workers sent work behind a full worker, and the runs of a draining one kept the new one idle. Now each worker reports the partitions that it reads and the runs that it
   has (V183), `SlotCount` counts the slots of each worker apart, and the claim chooses the worker and its partition. The run worker gives the two topics their partitions (`RunTopics`).
   - **A list on each effect was not enough.** When a run leaves the list of its worker, something must still say that it was there, or it counts again as one that nobody took. So the lists are a
@@ -4798,7 +4798,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: see "Upgrading from v0.6.0".
 
-- **Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679).** Second pull request of the same task. Not live-proven. `runWorker.replicas` (1 by default, at most the 12 partitions) in the chart. The quota check counts
+- **Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679).** Second pull request of the same task. Two run workers live-proven the same day on local kind with a stand-in agent (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md), before the repairs that the review found. `runWorker.replicas` (1 by default, at most the 12 partitions) in the chart. The quota check counts
   every run worker, and their pods go to different nodes when they can. Two attacks on the plan found these faults in what two living workers do beside each other:
   - **A dead worker's builds waited behind a publication.** One recovery pass settled all of it in one row, and sent the results only at its end. A publication can take many minutes. Now the builds are settled and reported first.
   - **Twenty builds could hide a publication.** The pass read the 20 oldest open rows, and the builds that work in other workers are in that list too. Builds and publications are read apart now.
@@ -5172,7 +5172,7 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
      From the start and not from the end: the claims refuse what ran, and nothing is lost.
   3. Start the older versions, with one run worker.
 
-**Several run workers** (artyomsv/code-spire#679). The number of run workers does not change until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Two things are new with one run worker too: the last two points below. Nobody ran this live yet. To have two or more on Kubernetes, do two deploys:
+**Several run workers** (artyomsv/code-spire#679). The number of run workers does not change until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Two things are new with one run worker too: the last two points below. The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. To have two or more on Kubernetes, do two deploys:
 1. **Deploy the new version with one run worker, while nothing runs.** This is the update of the steps above. The worker of v0.6.0 does not know other workers: its watchdog and its recovery can end what another one does.
 2. **When the old pod is gone, set `runWorker.replicas` and the larger quota together** and deploy again. deploy/README.md, "Several run workers", has the numbers. The render refuses a quota that is too small, also with `runWorker.drainSeconds: 0`, where it counts one run worker more. This deploy starts
    the new run workers and leaves the one that is there alone.

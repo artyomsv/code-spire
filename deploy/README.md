@@ -495,7 +495,7 @@ with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. Wit
 `quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
 
 **Let the run worker finish before you update or restart it.** A restart loses every running build, `/fix` and check, and with
-more slots that is more of them. A person must then resume each item, and ask again for each `/fix`. So the worker can
+more slots that is more of them. A person must then ask again for each `/fix`, and start each work item again. With an API key that needs a new ticket ("When a build is lost", below). So the worker can
 drain first: it takes no new work, finishes what it has, and says when nothing is left. On Kubernetes a deploy asks for this by itself. On
 Docker you ask.
 
@@ -613,12 +613,19 @@ The old run worker finishes its runs first, but it may not hear a cancel or a de
 
 ### Several run workers
 
-On Kubernetes the chart can run up to 12 run workers side by side (`runWorker.replicas`, 1 by default). Nobody ran two of them live yet
-(docs/UNVERIFIED.md, "Several run workers on Kubernetes").
+On Kubernetes the chart can run up to 12 run workers side by side (`runWorker.replicas`, 1 by default). Two of them ran live on a local cluster with a
+stand-in agent (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md). What was not tried is in docs/UNVERIFIED.md, "Several run workers on Kubernetes".
 
 **What you get.** Each run worker has all the slots of `reviewConcurrency` and `buildConcurrency`, so two of them do twice as much. When one dies, the other ones go on. They end the runs
-of the dead one: a build is reported as failed after about 10 minutes, and a person resumes its item. A delivery that was at work is taken over too, and usually ends with
+of the dead one: a build is reported as failed after about 10 minutes ("When a build is lost", below). A delivery that was at work is taken over too, and usually ends with
 `publication_permit_expired`, although its push may have landed. So look at the branch before you try again. To do more at once on one node, raise the slots instead: that costs less.
+
+**When a build is lost** because its run worker died, its run fails with `SALVAGE_FAILED`. Nothing was pushed. Nobody knows how many tokens the build used. What you can do depends on who paid:
+- **An API key:** the item cannot go on. Readmit, Recheck and Retry build all stop at `run_usage_unknown`, because the limit on the item's cost cannot be checked any more. No button and no setting takes this mark away, also not a price for the model.
+  Look at the spending on the vendor's own page. Then close the ticket and make a new one with the same text: a new item starts with no mark. This way was not tried live.
+- **A subscription seat:** its builds cost nothing per token, so the item gets no such mark. Press Readmit, or Retry build when the item waits at its verify gate. This comes from reading the code and was not tried after a lost build.
+
+The lost build keeps its claim for `runWorker.runs.heldRetention`, and the claim counts in the quota.
 
 **First raise the quota, in the same change.** Each run worker counts twice, because a deploy lets the old one finish beside the new one. For one more run worker with 2 reviews and 1 build, add to what you have now:
 

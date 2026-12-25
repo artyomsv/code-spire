@@ -458,7 +458,7 @@ tries again each minute, but not in a drain.
 | gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
 | gone from the list for longer | nothing |
 
-**Several run workers** (artyomsv/code-spire#679; built, not live-proven). The chart runs `runWorker.replicas` of them, at most one for each of the 12 partitions. Each has all the slots, and the quota must hold them for every one, twice
+**Several run workers** (artyomsv/code-spire#679; two of them live-proven 2026-12-25 on local kind, SEVERAL-WORKERS-ACCEPTANCE.md). The chart runs `runWorker.replicas` of them, at most one for each of the 12 partitions. Each has all the slots, and the quota must hold them for every one, twice
 with a drain, and for one more without a drain (not with a single worker). What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
 pushed is only read, never made a second time.
 
@@ -971,7 +971,7 @@ start of the checks' egress proxy and of each check. Whoever takes the check ove
 starts.
 
 Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work of its own when
-the topic has a partition for it (§6B). Nobody ran two of them live.
+the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEVERAL-WORKERS-ACCEPTANCE.md), not on Docker.
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim
