@@ -549,7 +549,8 @@ stand-in agent on local kind and on Docker, not with a cloud store (S3-STORAGE-A
 run workers, of which the first task is built and not live-proven: a check names its worker, so two of them do not harm each other's checks and
 publications (artyomsv/code-spire#677). The second task, a worker that finishes its work before it stops, is live-proven 2026-12-25 with a stand-in agent on local kind and
 on Docker (DRAIN-ACCEPTANCE.md, artyomsv/code-spire#678). In a deploy the new worker takes the new work while the old one
-finishes. The third task sends work to a worker with a free slot, so two of them side by side share it. It is built and not live-proven (artyomsv/code-spire#679).
+finishes. The third task sends work to a worker with a free slot, so two of them side by side share it. It is built and not live-proven (artyomsv/code-spire#679). Its second pull request lets the chart run several
+(`runWorker.replicas`), built and not live-proven too.
 
 **Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull
 requests; Codex on a key and on a seat; Claude Code on a key. No harness name in the Kubernetes arm, the chart or a

@@ -33,6 +33,34 @@ evidence would settle it**.
 
 ---
 
+## Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679)
+
+**The claim.** `runWorker.replicas` run workers work side by side in one run namespace. They share the work of one item, and when one dies another one reports its builds and ends its publication.
+
+**What tests show.** `render.sh` holds the chart: the number, the quota for each run worker, the spread and the guide's numbers. `TwoWorkersPublicationTest`, `UnfinishedWorkTest` and `OrphanWatchdogSecondLookTest` have two workers on
+one real database with a stand-in runtime. `TwoWorkersJourneyOnKindIT` takes one item through two workers on a real cluster, with real stores and a stand-in agent, and lets one end the publication of the other. The test hands out the
+commands there: no broker and no orchestrator. `ClusterSelfCheckIT` runs two startup checks at once.
+
+**What is open.**
+- **Nothing ran live.** No chart with two replicas was installed, no process was killed, and no model was in a run.
+- **A run worker that dies during a delivery stops the item, although its push may have landed.** Another worker ends the publication after about 10 minutes. The orchestrator has stopped waiting by then: a permit lasts 300 seconds. The run then
+  says that it pushed, the item says `publication_permit_expired`, and no pull request opens. A person must look at the branch. Whether the orchestrator should wait longer is not decided.
+- **More than two workers,** 12 of them, an uneven spread of partitions, a scale-down under load and an autoscaler.
+- **The spread over nodes.** The cluster in CI has one node, so only the rendered text is tested. There is no disruption budget: two node drains at one time can take two run workers. Each still drains.
+- **The node of a publisher is lost.** Its pod is then unreadable or gone, and the publication ends as "may have pushed".
+- **Several startup checks at once** at a first install, or when `replicas` goes up by more than one. The quota counts one of them. A worker whose check is refused starts again.
+- **A publication that is stuck delays the next one.** One recovery pass ends the publications of dead workers one after the other, and the next pass waits for it. Builds of dead workers are reported before that, but not those that die meanwhile.
+- **More than 20 open builds.** A pass reads the 20 oldest, and the builds that work in living workers are in that list. A dead one behind them waits until one of them ends.
+- **A drained worker and a living one get the same permit.** When the drained one is first, it gives the permit back, and the delivery begins about a minute later. No permit is lost by it.
+- **A permit with no worker to answer it.** When the drained worker is killed before it gives the permit back, or no worker is up, the item stops with `publication_permit_expired`, as before.
+- **A worker that is frozen and not dead,** or cut off from the broker only.
+- **A takeover on Docker, and one of a build that is in a build store.**
+- **Settings in a Secret or ConfigMap of `runWorker.extraEnvFrom`.** The render cannot read them, so another number of partitions there is not refused.
+
+**What would settle it.** Two run workers from the chart on a cluster with several nodes: one item through both, a kill of a worker in a build and in a delivery, a deploy under load, and the drain of a node.
+
+---
+
 ## Work goes to a run worker with a free slot (2026-12-24, artyomsv/code-spire#679)
 
 **The claim.** The run worker gives the topics of the runs enough partitions. Each worker says which partitions it reads and what it holds. The orchestrator counts
@@ -42,7 +70,7 @@ the slots of each worker apart and sends a build, a check, a specification or a 
 `RunTopicsBrokerTest`, `RaisedPartitionsTest` and `WorkPartitionsInTheGroupTest` run on the broker version that the compose files and the chart ship.
 
 **What is open.**
-- **Nothing ran live.** No two workers shared work, no deploy moved partitions under a build, and no model was in a run. The chart still runs one worker.
+- **Nothing ran live.** No two workers shared work, no deploy moved partitions under a build, and no model was in a run. The chart runs one worker by default.
 - **Other brokers.** A broker of another vendor, one with access rules and one over TLS were not tried. The refusal of a broker is a fake in the tests.
 - **A broker that is away for more than 10 seconds when the first run worker starts.** The topics can then be made by the first client with one partition.
   The worker tries again each minute. A test does this with a stand-in for the broker that is away, not with a real outage.
@@ -129,7 +157,7 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
   that got its answer too late.
 - **A drained worker is only a moment.** The answer is true when it is written: nothing can begin in that moment. The script reads it within about a second. A permit that comes
-  after the answer is taken and may be cut by the stop, as before. A new call of `spire-drain` then waits for that publication.
+  after the answer is given back (`DeclinedPermits`), and the orchestrator sends another about a minute later (artyomsv/code-spire#679). When the stop comes before that is stored, the permit is lost as before.
 - **A call as another user.** The requests are in `/tmp/spire-drain`, which only the worker's user can enter, so the script refuses every other caller, root too, with exit code 2. The guide's
   commands use the worker's own user. Another user of the container who makes that directory first can stop the drain from working, not start one: the worker then says in its log
   that it cannot be drained.
@@ -826,7 +854,7 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 ## Two run workers and one held build (2026-12-24, artyomsv/code-spire#677)
 
 **The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work
-of its own when the topic has a partition for it (artyomsv/code-spire#679). Nobody ran two of them live.
+of its own when the topic has a partition for it (artyomsv/code-spire#679). Nobody ran two of them live. What the chart adds is above, "Several run workers on Kubernetes".
 
 **What tests show.** Two workers that are made by hand, on one real database with a stand-in runtime: `TwoWorkersCheckTest`,
 `TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
@@ -1748,8 +1776,8 @@ in the request the mock server received; no kind case makes a second start's pod
   as the `reason` field (`SignInStartFailureTest`); no deliberately failed start on a cluster has been read in the log.
 - **Seat renewal by an orchestrator in a cluster.** The orchestrator renews a seat's file; a renewal on Kubernetes ran
   against nothing.
-- **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one, and
-  two while a deploy waits for the old one; no test starts two.
+- **Two run workers.** The private key is in one process, so a second replica cannot open a result: only the worker that started a sign-in can finish it. The chart runs one by default, and
+  more with `runWorker.replicas` or while a deploy waits for the old one; no test starts two.
 - **A log follower that fails to open its watch** fails the start with a named reason (a one-byte log read comes
   first, because the watch does not check the HTTP status); proven against the mock server only.
 - **The same pod name after a worker restart.** A start for a sign-in whose pod an earlier worker made is

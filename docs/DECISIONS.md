@@ -269,7 +269,7 @@ the list above, so a Codex seat can pay for a review on Kubernetes.
   publisher image gains `spire-courier`; it has no Tink and gets none.
 - **The key lives in the run worker's memory.** One key pair per sign-in, in a map by unit id, never written anywhere.
   A worker restart loses it: the sign-in fails and the sweep says "start it again"; the credential is not exposed. A
-  second run-worker replica could not read a result; the chart runs one.
+  second run-worker replica could not read a result; the worker that started a sign-in must finish it.
 - **The arm makes the policy.** The design's chart-wide `sign-in` policy is not built. The arm creates
   `signin-<digest>` after the pod, owned by the pod (its uid from the created pod), so the pod is the election and the
   policy goes with it. It allows DNS and TCP 443 to public addresses only (the private ranges and the configured denied
@@ -470,6 +470,21 @@ runs of a draining worker blocked the new one. Now each worker lists the runs th
   claim's transaction and the queue's lock. No answer costs only the choice: the command goes by its key, with no worker stored, and it is still sent once.
 - **The partition is stored, and the slots count for its present owner.** The name of the chosen worker is wrong after a rebalance: the command goes to the worker that reads the partition then.
 - **The run worker raises the partitions, and only when it is told to.** The first client may have made the topic with one. An existing Docker setup needs no new right at its broker.
+
+**Amended 2026-12-25 (artyomsv/code-spire#679, several run workers at work; built, not live-proven).** What a worker does for a dead one must not harm a living one.
+- **The chart has `runWorker.replicas`, from 1 to 12, and 1 by default.** 12 is the number of partitions, written in one place. One more worker would read nothing, without a word, so the render refuses it. The quota check counts every
+  worker, twice with a drain, because after a whole deploy all the old ones may still drain. It counts one self-check: a deploy starts one new worker at a time.
+- **The workers are spread with `topologySpreadConstraints`, as a wish.** A rule would leave a worker of a one-node cluster unstarted. *Rejected: the preferred anti-affinity that the units use.* It counts the old pods too, which can drain for
+  100 minutes. With `matchLabelKeys: [pod-template-hash]` only the pods of the same version count.
+- **A seat sign-in stays with the worker that started it,** because the key is in its memory.
+- **A recovery settles builds first, sends their results, and ends publications last.** A publication can take many minutes, and nothing else may wait for it. The two are read with a limit each, because the
+  builds of living workers are in the list and could hide a publication. *Rejected: publications first.* The report of a dead build would then wait for them.
+- **The watchdog lists the units again when it finds no lease.** Its first list can be older than the end of a run in another worker. *Rejected: the leases read first.* That needs a second rule for what a lease that went away
+  means, and the list of the units already says it.
+- **A worker that has said "drained" takes no permit and takes over no publication.** The stop comes next and would cut it. It declines the permit through the table that a silent build store uses, so the orchestrator sends another.
+  *Rejected: to leave the permit alone.* Each worker reads `cs.run-control` from its own start on and a permit is sent once, so the next worker would never see it.
+- **Open: the late answer.** The orchestrator stops an item at the end of its permit, and a takeover comes later than that. Waiting longer would open the pull request of a push that landed, and would hold every failed
+  delivery for that time. It was not decided (docs/UNVERIFIED.md, "Several run workers on Kubernetes").
 
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one gets work of its own when the topic has a partition for it (artyomsv/code-spire#679, above). Nobody ran two of them live.

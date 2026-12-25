@@ -4798,6 +4798,16 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: see "Upgrading from v0.6.0".
 
+- **Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679).** Second pull request of the same task. Not live-proven. `runWorker.replicas` (1 by default, at most the 12 partitions) in the chart. The quota check counts
+  every run worker, and their pods go to different nodes when they can. Two attacks on the plan found these faults in what two living workers do beside each other:
+  - **A dead worker's builds waited behind a publication.** One recovery pass settled all of it in one row, and sent the results only at its end. A publication can take many minutes. Now the builds are settled and reported first.
+  - **Twenty builds could hide a publication.** The pass read the 20 oldest open rows, and the builds that work in other workers are in that list too. Builds and publications are read apart now.
+  - **The watchdog could report a finished run as lost.** It listed the units and then read the leases, and a sibling can end its run between the two. When it finds no lease, it lists the units again.
+  - **A drained worker still took a permit,** and the stop after the drain would cut that delivery. It gives the permit back now, and the orchestrator sends another about a minute later. The first idea, to leave the permit
+    to the next worker, would have lost it: a worker reads no permit from before its start.
+
+  Upgrading: see "Upgrading from v0.6.0", "Several run workers".
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -5143,6 +5153,15 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
   2. In the broker's pod: `rpk group seek spire-run-worker --to start --topics cs.run-commands`. Then `rpk group describe spire-run-worker` must show a place for every partition that `rpk topic describe cs.run-commands -p` names. That can be more than the 12 of the chart.
      From the start and not from the end: the claims refuse what ran, and nothing is lost.
   3. Start the older versions, with one run worker.
+
+**Several run workers** (artyomsv/code-spire#679). Nothing changes until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Nobody ran this live yet. To have two or more on Kubernetes, do two deploys:
+1. **Deploy the new version with one run worker, while nothing runs.** This is the update of the steps above. The worker of v0.6.0 does not know other workers: its watchdog and its recovery can end what another one does.
+2. **When the old pod is gone, set `runWorker.replicas` and the larger quota together** and deploy again. deploy/README.md, "Several run workers", has the numbers. The render refuses a quota that is too small. This deploy starts
+   the new run workers and leaves the one that is there alone.
+
+- **To have fewer,** first lower `replicas`. When the pods that go are gone, lower the quota.
+- **Before you go back to v0.6.0 or older,** go back to one run worker, let the work end, and wait until every other pod is gone. Then follow the steps above. This was not tried.
+- **On Docker nothing changes.**
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
