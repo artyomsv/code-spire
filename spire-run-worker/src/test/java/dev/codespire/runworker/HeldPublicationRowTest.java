@@ -11,6 +11,7 @@ import dev.codespire.runworker.PublicationPlaces.Chosen;
 import dev.codespire.runworker.PublicationPlaces.Place;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,7 +86,7 @@ class HeldPublicationRowTest extends HeldBuildCase {
     }
 
     private boolean isUnfinished() {
-        return runs.unfinished().stream().anyMatch(row -> row.execution().runId().equals(held.runId()));
+        return runs.unfinished(Instant.now().minusSeconds(60)).stream().anyMatch(row -> row.execution().runId().equals(held.runId()));
     }
 
     /** It wrote no time of the permit, and its publications go on after the upgrade. */

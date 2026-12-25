@@ -45,6 +45,8 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     /** Whether this arm keeps a unit, and the mark of a publication on it, for a build that a store has. */
     volatile boolean isUnitKept = true;
     volatile boolean isListed = true;
+    /** Runs when the arm is asked for its units. */
+    volatile Runnable duringTheList = () -> { };
     /** The daemon does not answer when it is asked for its units. */
     volatile boolean listFails;
     volatile boolean isWhole = true;
@@ -75,6 +77,7 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     @Override public RuntimeType type() { return RuntimeType.DOCKER; }
 
     @Override public List<RunHandle> discoverUnits() {
+        duringTheList.run();
         if (listFails) throw new IllegalStateException("TEST daemon away");
         return isListed ? ids.stream().map(id -> new RunHandle(id, "TEST-unit")).toList() : List.of();
     }

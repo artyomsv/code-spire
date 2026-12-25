@@ -2,12 +2,15 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.*;
 import dev.codespire.secrets.WithoutText;
+import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.scheduler.Scheduled;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
+import jakarta.interceptor.Interceptor;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
@@ -38,9 +41,11 @@ public class WorkRunWorker {
     @Inject KeptWorkUploads uploads;
     @Inject StoredReads reads;
     @Inject WorkInHand hand;
+    @Inject StopDeadline deadline;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
     final ActiveWork<String> active=new ActiveWork<>();
     final UnsentAnswers answers=new UnsentAnswers(this,active);
+    final PermitHandBack handBacks=new PermitHandBack(this);
     /** Keys a publication's own credential apart from the build's, under the same run id. */
     static final String PUBLICATION_SECRETS=":publication";
 
@@ -115,6 +120,7 @@ public class WorkRunWorker {
 
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
+        if(registry.isStopping()){handBack(request);return;}
         Optional<RunHandle> unit=units().publishable(request.runId());
         if(unit.isEmpty())return;
         if(!active.enterAlone(request.runId()))return;
@@ -126,29 +132,25 @@ public class WorkRunWorker {
             active.leave(request.runId());
             answers.keep(request.runId()); // Here too: after a failure nobody knows what its publisher did.
         }
+        if(!isClaimed && registry.isStopping()){handBack(request);return;}
         answers.sendOf(request.runId()); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         if(isClaimed)new HeldPublication(this,publication).cleanUp(request.runId());
     }
 
-    /**
-     * For a permit that comes after this worker said that it is drained. Not left for the next worker: that one reads no
-     * control command from before its start, and the orchestrator sends a permit once. A declined one it takes back, and it
-     * sends another. Nothing changes when another worker has claimed this one.
-     */
-    void handBack(RunCommand.PublishWorkRun request) {
-        String id=request.runId();
-        if(units().publishable(id).isEmpty() || !declined.decline(request,RunWorkStoreUnavailable.PUBLISHER_NOT_READY))return;
-        LOG.infof("run %s: this worker is drained; the orchestrator is asked for another permit",id);
-        answers.sendOf(id);
-    }
+    /** For a permit that comes when this worker is drained or stops. Nothing changes when another worker claims it. */
+    void handBack(RunCommand.PublishWorkRun request) {handBacks.handBack(request);}
+
+    /** After the runs, whose stop has the same end ({@link ReadOnlyRunShutdown}). */
+    void awaitHandBacks(@Observes @Priority(Interceptor.Priority.LIBRARY_AFTER) ShutdownEvent event) {handBacks.awaitAll(deadline);}
 
     private boolean claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
         HeldPublication held=new HeldPublication(this,publication);
-        if(!held.clearsTheLastPermit(request,unit))return false;
+        if(!held.clearsTheLastPermit(request,unit) || registry.isStopping())return false; // That may have taken half a minute.
         if(!publications.claim(request)) {
             LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
             return false;
         }
+        if(handBacks.gaveBack(request))return false; // The claim may have waited minutes for a check.
         held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
         return true;
     }

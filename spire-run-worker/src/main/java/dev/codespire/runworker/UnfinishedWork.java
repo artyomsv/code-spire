@@ -29,7 +29,7 @@ final class UnfinishedWork {
 
     /** @param horizon a sign of life from before it is of a worker that is gone */
     void settle(Instant horizon) {
-        List<WorkRunStore.Held> unfinished = worker.store.unfinished();
+        List<WorkRunStore.Held> unfinished = worker.store.unfinished(horizon);
         List<WorkRunStore.Held> publishing = unfinished.stream().filter(UnfinishedWork::isPublishing).toList();
         List<WorkRunStore.Held> others = unfinished.stream().filter(held -> !isPublishing(held)).toList();
         others.stream().filter(this::isTaken).forEach(held -> settle(held, horizon));
@@ -87,13 +87,15 @@ final class UnfinishedWork {
 
     /**
      * No thread here publishes it: this one entered it alone. A lease of this worker is what a failure left, and it would be
-     * kept fresh for ever. Not in a stop: what it cut may still make a publisher that looks gone now.
+     * kept fresh for ever. Nothing in a stop: what it cut may still make a publisher that looks gone now, and a publication
+     * that is taken over would be left at once, with a fresh lease that keeps a living worker away.
      */
     private void observe(WorkRunStore.Held held, Optional<RunHandle> unit, Instant horizon) {
         String id = held.execution().runId();
-        if (!worker.registry.isStopping()) {
-            worker.leases.preserve(id);
+        if (worker.registry.isStopping()) {
+            return; // Asked here: the look for the unit may have been slow.
         }
+        worker.leases.preserve(id);
         if (unit.isEmpty()) {
             new UnstartedPublication(worker, publication).endWhenOver(held, horizon);
         } else if (worker.store.claimPublicationRecovery(id, horizon)) {

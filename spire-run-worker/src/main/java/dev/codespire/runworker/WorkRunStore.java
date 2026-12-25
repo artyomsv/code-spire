@@ -142,19 +142,10 @@ public class WorkRunStore {
                         && !finished.agentUnobserved(), result.runId());
     }
 
-    /** 20 builds and 20 others: the live builds of all workers may not hide a publication. Another arm can say nothing about one. */
-    public List<Held> unfinished() {
+    /** What a recovery may settle. Another arm can say nothing about a publication. */
+    public List<Held> unfinished(java.time.Instant staleBefore) {
         List<Held> held = new ArrayList<>();
-        try (Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement("""
-                (SELECT * FROM runworker.work_run WHERE state='building' ORDER BY updated_at LIMIT 20) UNION ALL
-                (SELECT * FROM runworker.work_run WHERE (state='publishing' AND held_by=?)
-                    OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
-                        WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
-                    OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
-                        WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
-                ORDER BY updated_at LIMIT 20)
-                """)) {
-            ps.setString(1,arm());
+        try (Connection c=dataSource.getConnection(); PreparedStatement ps=HeldBuildRows.unfinished(c, this, staleBefore)) {
             try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         } catch(SQLException e){throw database(e);}
         return List.copyOf(held);
