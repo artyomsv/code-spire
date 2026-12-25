@@ -40,11 +40,12 @@ final class DispatcherFixture {
         return owed;
     }
 
-    private RunWorkerStatusReporter statusOf(BuildLaneWork laneWork) {
+    /** The parameter must not have the name of the reporter's own field, which would hide it. */
+    private RunWorkerStatusReporter statusOf(BuildLaneWork work) {
         return new RunWorkerStatusReporter() {
             @Override
             public synchronized void report() {
-                listed.add(laneWork.ids());
+                listed.add(work.ids());
                 doneBeforeEach.add(List.copyOf(order));
             }
         };
