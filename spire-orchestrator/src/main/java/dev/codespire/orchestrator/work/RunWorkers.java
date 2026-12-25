@@ -4,7 +4,6 @@ import dev.codespire.contract.event.RunWorkerStatus;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -73,20 +72,21 @@ public class RunWorkers {
         }
     }
 
-    /** An id that is not in the list any more keeps its row: {@link SlotCount} must know that a worker had it. */
+    /**
+     * An id that is not in the list any more keeps its row: {@link SlotCount} must know that a worker had it. First every id
+     * leaves the list, and then those of this status come back. That is one transaction, so nobody reads the time between.
+     */
     private static void keepHolds(Connection c, RunWorkerStatus status) throws SQLException {
-        Array listed = c.createArrayOf("text", status.holds().toArray());
         try (PreparedStatement ps = c.prepareStatement("UPDATE run_worker_hold SET is_held = false, seen_at = now()"
-                + " WHERE worker_id = ? AND is_held AND hold_id <> ALL (?)")) {
+                + " WHERE worker_id = ? AND is_held")) {
             ps.setString(1, status.workerId());
-            ps.setArray(2, listed);
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement("INSERT INTO run_worker_hold (worker_id, hold_id, is_held, seen_at)"
                 + " SELECT DISTINCT ?, id, true, now() FROM unnest(?) AS id"
                 + " ON CONFLICT (worker_id, hold_id) DO UPDATE SET is_held = true, seen_at = EXCLUDED.seen_at")) {
             ps.setString(1, status.workerId());
-            ps.setArray(2, listed);
+            ps.setArray(2, c.createArrayOf("text", status.holds().toArray()));
             ps.executeUpdate();
         }
     }

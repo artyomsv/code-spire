@@ -22,15 +22,15 @@ class SlotCountTest {
 
     private static final Instant NOW = Instant.parse("1970-01-02T00:00:00Z");
 
-    private static final UUID REPOSITORY = new UUID(0, 1);
+    static final UUID REPOSITORY = new UUID(0, 1);
 
-    private static final String RUN = "TEST-run";
+    static final String RUN = "TEST-run";
 
     private static Instant ago(int seconds) {
         return NOW.minusSeconds(seconds);
     }
 
-    private static Worker worker(String id, int slots, List<Integer> partitions, Listing... listings) {
+    static Worker worker(String id, int slots, List<Integer> partitions, Listing... listings) {
         return new Worker(id, slots, ago(1), false, partitions, List.of(listings));
     }
 
@@ -38,31 +38,31 @@ class SlotCountTest {
         return new Worker(worker.id(), worker.slots(), ago(91), false, worker.partitions(), worker.listings());
     }
 
-    private static Worker stopped(String id, Listing... listings) {
+    static Worker stopped(String id, Listing... listings) {
         return new Worker(id, 0, ago(1), true, List.of(), List.of(listings));
     }
 
-    private static Listing holds(String id) {
+    static Listing holds(String id) {
         return new Listing(id, true, ago(1));
     }
 
-    private static Listing left(String id, int secondsAgo) {
+    static Listing left(String id, int secondsAgo) {
         return new Listing(id, false, ago(secondsAgo));
     }
 
-    private static Holder open(String id, String dispatchedTo) {
+    static Holder open(String id, String dispatchedTo) {
         return new Holder(id, REPOSITORY, dispatchedTo, false, false);
     }
 
-    private static Holder pastTheLimit(String id, String dispatchedTo) {
+    static Holder pastTheLimit(String id, String dispatchedTo) {
         return new Holder(id, REPOSITORY, dispatchedTo, true, false);
     }
 
-    private static Holder handover(String id) {
+    static Holder handover(String id) {
         return new Holder(id, REPOSITORY, null, false, true);
     }
 
-    private static FactorySlots.Usage count(List<Worker> workers, Holder... open) {
+    static FactorySlots.Usage count(List<Worker> workers, Holder... open) {
         return SlotCount.of(new Workers(workers), List.of(open), NOW);
     }
 
@@ -70,7 +70,7 @@ class SlotCountTest {
         return IntStream.rangeClosed(first, last).boxed().toList();
     }
 
-    private static WorkerLoad load(FactorySlots.Usage usage, String worker) {
+    static WorkerLoad load(FactorySlots.Usage usage, String worker) {
         return usage.workers().stream().filter(load -> load.workerId().equals(worker)).findFirst().orElseThrow();
     }
 
@@ -128,30 +128,6 @@ class SlotCountTest {
     @Test
     void aRunThatALivingWorkerListsHasNoLimit() {
         assertEquals(0, count(List.of(worker("TEST-a", 1, List.of(0), holds(RUN))), pastTheLimit(RUN, "TEST-a")).free());
-    }
-
-    @Test
-    void aRunOnItsWayCountsAgainstTheWorkerItWasSentTo() {
-        FactorySlots.Usage usage = count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))), open(RUN, "TEST-a"));
-
-        assertEquals(1, load(usage, "TEST-a").sent());
-        assertEquals(0, usage.unplaced());
-        assertEquals("TEST-b", usage.target(RUN).workerId());
-        assertEquals(2, count(List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-b", 1, List.of(1))),
-                pastTheLimit(RUN, "TEST-a")).free());
-    }
-
-    @Test
-    void aRunThatNobodyCanPlaceCountsAgainstTheTotal() {
-        List<Worker> workers = List.of(worker("TEST-a", 1, List.of(0)), worker("TEST-drains", 0, List.of()),
-                worker("TEST-lost-them", 1, List.of()));
-
-        assertEquals(1, count(workers, open(RUN, null)).unplaced(), "sent by key");
-        assertEquals(1, count(workers, open(RUN, "TEST-gone")).unplaced());
-        assertEquals(1, count(workers, open(RUN, "TEST-drains")).unplaced());
-        assertEquals(1, count(workers, open(RUN, "TEST-lost-them")).unplaced());
-        assertEquals(0, count(workers, open(RUN, null)).free());
-        assertEquals(1, count(workers, pastTheLimit(RUN, null)).free());
     }
 
     /** Else a new build takes the slot of the check that this result makes. */
