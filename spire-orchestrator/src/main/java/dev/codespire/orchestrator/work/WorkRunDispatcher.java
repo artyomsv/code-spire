@@ -41,10 +41,11 @@ public class WorkRunDispatcher {
         Optional<WorkItemEvent> resumed = facts.reversed().stream().filter(event -> "PHASE_STARTED".equals(event.milestone())
                 && attempt.equals(event.progress().attemptId())).findFirst().filter(WorkRunDispatcher::retry);
         boolean fix = resumed.isPresent() && WorkStepLifecycle.entryMode(facts).fixesPullRequest();
-        ResumeTargets.Targets pull = fix ? targets.read(read, read.preparation().baseBranch()) : null;
+        var observed = transitions.observe(read);
+        ResumeTargets.Targets pull = fix ? targets.read(read, read.preparation().baseBranch(), observed.source()) : null;
         String base = resumed.isPresent() && !fix ? preparedHead(read) : null;
         boolean available = resumed.isEmpty() || stores.checkpointAvailable(resumed.get().control().resumeCheckpointRun());
-        Claim check = new Claim(read, transitions.observe(read), base, available, pull);
+        Claim check = new Claim(read, observed, base, available, pull);
         WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,check));
         if(prepared==null)return false;
         RunLaunch.Outcome outcome;

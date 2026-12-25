@@ -52,7 +52,7 @@ public class WorkResumePreview {
         WorkItemEvent checked = checked(item, observed);
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
         WorkItemLifecycle.EntryMode mode = WorkStepLifecycle.entryMode(facts);
-        ResumeTargets.Targets target = targets.read(item, setup.baseBranch());
+        ResumeTargets.Targets target = targets.read(item, setup.baseBranch(), observed.source());
         WorkRestartClosure.Evidence closure = closures.inspect(item, observed.source(), target);
         WorkStepAssembly.Retry retry = mode.fixesPullRequest() ? null : retry(checked);
         WorkFixResume.Evidence fix = "build".equals(item.phase()) && mode.fixesPullRequest()
@@ -115,6 +115,9 @@ public class WorkResumePreview {
         if (!item.repositoryId().equals(observed.source().repositoryId())) reasons.add("repository_changed");
         if (item.authority() == null || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source())))
             reasons.add("resume_authority_changed");
+        var facts = WorkItemTransitions.facts(history);
+        if (WorkReviewFixLifecycle.holdsPullRequest(facts) && !WorkReviewFixLifecycle.interruptedBuild(facts)
+                && !WorkReviewFixLifecycle.publishedReview(facts)) reasons.add("readmission_review_fix_pending");
         if (WorkReadmission.landed(history, item)) reasons.add("readmission_landed");
         try (Connection connection = dataSource.getConnection()) {
             if ("land".equals(item.phase()) && !WorkLandReads.owned(item, observed.source()))

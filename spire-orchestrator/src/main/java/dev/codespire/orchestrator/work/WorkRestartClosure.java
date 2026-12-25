@@ -59,7 +59,7 @@ class WorkRestartClosure {
         }
     }
 
-    private PullRequestCloser client(WorkItemEvent item) {
+    PullRequestCloser client(WorkItemEvent item) {
         ScmProvider account = accounts.resolve(item.repositoryId(), ProviderRole.FACTORY).orElseThrow();
         if (!account.botAccountId().equals(item.control().factoryActor())
                 || !(clients.pullRequestSink(account) instanceof PullRequestCloser closer))

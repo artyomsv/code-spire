@@ -36,12 +36,12 @@ public class WorkReviewFixResource {
     /**
      * The item's review fix state and its rounds.
      *
-     * @param inProgress a review fix holds the pull request. Only an interrupted build can continue
+     * @param inProgress a review fix holds the pull request. Readmission stays blocked
      * @param handedOver a review fix handed the item to the operator: Recheck observes the review again
      * @param stoppable Stop may end the item now, through {@code POST /api/work-items/{id}/stop-land}
      * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted
      */
-    public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds,
+    public record View(boolean inProgress, boolean handedOver, boolean stoppable, boolean publishedReview, List<Round> rounds,
                        CheckLogNotice logNotice) {}
 
     /** What a batch's span holds: its last run and its last verify outcome. */
@@ -63,7 +63,7 @@ public class WorkReviewFixResource {
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
-                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()));
+                WorkReviewFixLifecycle.stoppable(item, facts), WorkReviewFixLifecycle.publishedReview(facts), rounds, logNotices.find(id, item.generation()));
     }
 
     /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */

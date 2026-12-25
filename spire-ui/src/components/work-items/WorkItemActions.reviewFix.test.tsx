@@ -77,3 +77,13 @@ it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head 
     await waitFor(() => expect(post).toHaveBeenCalledWith(item.id, { choice: 'CONTINUE', expectedRevision: item.revision,
       binding: preview.binding, note: 'TEST-retry' }));
   });
+
+it.each([true, false])('offers suspended fix review only with publication proof (%s)', async publishedReview => {
+  vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({
+    inProgress: true, handedOver: false, stoppable: true, rounds: [], publishedReview,
+  });
+  show({ ...handed, workflowStatus: 'suspended', reason: 'human_takeover' });
+  await screen.findByRole('button', { name: 'Stop' });
+  expect(!!screen.queryByRole('button', { name: 'Recheck and resume' })).toBe(publishedReview);
+  expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+});

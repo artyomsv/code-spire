@@ -130,6 +130,15 @@ class WorkResumeStepsIT extends WorkDeliveredPlanFixture {
         return new WorkItemControl.ResumeRequest(choice, preview.revision(), preview.binding(), "TEST-restart");
     }
 
+    @Test void continueUsesExactInspectionWithoutALandReader() throws Exception {
+        String id = suspended();
+        var preview = previews.preview(id);
+        assertEquals("open", preview.targets().pullRequestState());
+        assertTrue(preview.choices().getFirst().isAvailable(), preview.toString());
+        exact(id, "open", "another-owner");
+        assertFalse(previews.preview(id).choices().getFirst().isAvailable());
+    }
+
     @Test void lostCloseResponseStillRebuildsOnADifferentBranchAndPullRequest() throws Exception {
         String id = suspended();
         var old = store.load(id);

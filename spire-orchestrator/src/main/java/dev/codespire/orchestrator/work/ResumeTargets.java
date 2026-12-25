@@ -13,13 +13,14 @@ import jakarta.inject.Inject;
 public class ResumeTargets {
     @Inject WorkPreparationSweep branches;
     @Inject WorkLandReads pulls;
+    @Inject WorkRestartClosure factory;
 
     public record Branch(String name, String head) {}
     public record Targets(Branch configuredBase, Branch preparedBase, String preparedCommit,
                           Branch workBranch, PullRequestRef pullRequest, String recordedHead,
                           String pullRequestHead, String pullRequestState, String refusal) {}
 
-    Targets read(WorkItemEvent item, String configured) {
+    Targets read(WorkItemEvent item, String configured, WorkSourceRegistry.Source source) {
         Branch base = branch(item, configured);
         WorkPreparation preparation = item.preparation();
         String prepared = preparation == null ? null : preparation.baseBranch();
@@ -29,6 +30,23 @@ public class ResumeTargets {
         String name = item.control() == null ? null : item.control().branch();
         Branch work = pull == null ? new Branch(name, null) : branch(item, name);
         LandState state = pull == null ? null : pullRequest(item, pull);
+        // Without a land reader, verify the numbered request through the factory adapter.
+        if (pull != null && state == null && !"land".equals(item.phase()) && work.head() != null) {
+            try {
+                var target = new dev.codespire.contract.port.PullRequestCloser.Target(source.repository(), pull.number(),
+                        pull.url(), item.control().factoryActor(), name, prepared, work.head());
+                var observed = factory.client(item).inspect(target);
+                String failure = switch (observed) {
+                    case OPEN -> null;
+                    case CLOSED -> "pull_request_not_open";
+                    case MERGED -> "readmission_landed";
+                };
+                return new Targets(base, original, preparation.baseCommit(), work, pull, execution.head(),
+                        work.head(), observed.name().toLowerCase(java.util.Locale.ROOT), failure);
+            } catch (RuntimeException unavailable) {
+                // Retain the refusal below if the exact identity cannot be verified.
+            }
+        }
         return new Targets(base, original, preparation == null ? null : preparation.baseCommit(), work, pull,
                 pull == null ? null : execution.head(), state == null ? null : state.headSha(),
                 state == null ? null : state.state(), pull == null ? null : refusal(work, state, prepared));

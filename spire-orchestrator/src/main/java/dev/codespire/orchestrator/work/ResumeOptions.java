@@ -65,7 +65,6 @@ public final class ResumeOptions {
         }
         if ("land".equals(phase) && needsReview()) requirePhase(reasons, "review");
         if ("review".equals(phase) || "land".equals(phase)) {
-            add(reasons, evidence.restartHold());
             if (item.steps() != null && !item.steps().done()) reasons.add("plan_steps_incomplete");
         }
         ResumeBudget.Cost cost = budget.continuing(phase, item.steps(), mode);

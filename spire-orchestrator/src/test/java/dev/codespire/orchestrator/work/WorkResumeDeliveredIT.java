@@ -43,6 +43,26 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         assertEquals(item, store.load(id));
     }
 
+    @Test void publishedFixCanResumeOnlyItsReview() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        pushed(id, fix, built(id, fix, FIXED));
+        control.suspend(id, "scm", "TEST-takeover", "900123", FIXED);
+        tip(id, FIXED);
+        var preview = previews.preview(id);
+        assertTrue(preview.choices().getFirst().isAvailable(), preview.toString());
+        for (var option : preview.choices()) {
+            if (option.choice() == ResumeOptions.Choice.CONTINUE) continue;
+            assertTrue(option.refusals().contains("readmission_review_fix_pending"));
+            var restart = new WorkItemControl.ResumeRequest(option.choice(), preview.revision(), preview.binding(), "TEST-review");
+            assertEquals(409, control.resume(id, "TEST-admin", restart).status());
+        }
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-review");
+        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        assertEquals("review", store.load(id).phase());
+        assertEquals(2, store.load(id).progress().runs());
+    }
+
     @Test void anotherPushWhileQueuedStopsTheRetryBeforeDispatch() throws Exception {
         String id = delivered(61);
         resumeFix(id, HEAD, firstBatch(id));

@@ -45,7 +45,7 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
             return new Outcome(409, "work_item_changed", item);
         if (!"suspended".equals(item.workflowStatus()) || !item.phase().equals(preview.phase()))
             return new Outcome(409, "resume_requires_suspended_item", item);
-        Outcome refused = WorkReadmission.resumeRefusal(connection, history, item);
+        Outcome refused = WorkReadmission.resumeRefusal(connection, history, item, request.choice());
         if (refused != null) return refused;
         ResumeOptions.Option option = preview.choices().stream()
                 .filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();

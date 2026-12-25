@@ -99,6 +99,26 @@ public final class WorkReviewFixLifecycle {
         return held;
     }
 
+    /** The current fix reached review through a completed delivery to its original pull request. */
+    public static boolean publishedReview(List<WorkItemEvent> history) {
+        if (!inProgress(history)) return false;
+        WorkItemEvent item = history.getLast();
+        WorkExecution current = item.progress().execution();
+        if (!"suspended".equals(item.workflowStatus()) || !"review".equals(item.phase())
+                || current == null || current.pullRequest() == null) return false;
+        WorkExecution original = request(history).progress().execution();
+        if (!current.pullRequest().equals(original.pullRequest()) || current.runId().equals(original.runId())) return false;
+        for (WorkItemEvent event : history.reversed()) {
+            if (REVIEW_FIX_REQUESTED.equals(event.milestone())) break;
+            if ("deliver".equals(event.phase()) && "PHASE_COMPLETED".equals(event.milestone())) {
+                WorkExecution delivered = event.progress().execution();
+                return delivered != null && current.runId().equals(delivered.runId())
+                        && current.pullRequest().equals(delivered.pullRequest());
+            }
+        }
+        return false;
+    }
+
     /** Only an interrupted build can reclaim the batch. A hand-off still needs Recheck or Stop. */
     public static boolean interruptedBuild(List<WorkItemEvent> history) {
         return inProgress(history) && "build".equals(history.getLast().phase())
