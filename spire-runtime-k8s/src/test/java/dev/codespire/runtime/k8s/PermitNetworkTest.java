@@ -82,7 +82,8 @@ class PermitNetworkTest {
 
         assertTrue(end.salvaged(), "an end that is not final keeps the permit until it expires, and then the item stops");
         assertEquals(1, lines.size(), lines.toString());
-        assertTrue(lines.getFirst().contains("\"cause\":\"STORE_UNAVAILABLE\""), lines.toString());
+        assertTrue(lines.getFirst().contains("\"cause\":\"PUBLISHER_NOT_READY\""), "the store is not to blame: " + lines);
+        assertTrue(lines.getFirst().contains("within 20 s"), lines.toString());
         assertNothingWasStarted();
         units.runtime().takeBackPermit(MockUnits.handle(RUN), HeldMocks.BINDING, PERMIT);
     }

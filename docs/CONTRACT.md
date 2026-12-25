@@ -103,13 +103,16 @@ a command with its stores: each row keeps `withStore(null)` or `withoutStores()`
 disk although a store was asked for: a cause of the upload such as `unreachable` or `address_refused`, or `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed`, `wrong_size` or `not_supported`. The orchestrator adds
 `keys_unreadable` itself when it could not open the saved keys and sent no store. A ready of a plan step that committed nothing
 (`empty`) names no place.
-`RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome. Nothing was pushed under this permit. Either the
+`RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt, cause)` on `cs.run-results` is no outcome. Nothing was pushed under this permit. Either the
 run worker asked the store before it claimed the permit and got no answer, or it claimed the permit and the publisher could not read the
-store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675), or on Kubernetes an old network policy of the publisher did not go in
-time, or the API server did not make the policy in time, and none was started (artyomsv/code-spire#676). The orchestrator takes back that one permit, found by its
+store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). `cause` is then null, as in every message of an older run worker. Or the
+run worker could not make the publisher ready, and `cause` is `publisher_not_ready` (artyomsv/code-spire#676): on Kubernetes an old network policy did not go in
+time, or the API server did not make the policy in time; on both arms the publisher of the last permit could not be removed, or one was made and never started. A cause, also one that the
+orchestrator does not know, says nothing about the store: it does not count as silent, the reason of the delivery is `publisher_not_ready`, and the next permit goes out after a minute
+without a question to the store. The orchestrator takes back that one permit, found by its
 `issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The first permit of
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
-this message the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it; both arms do. The run worker
+a message without a cause the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it; both arms do. The run worker
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was
 claimed, the report goes out as soon as the row says so. The publisher's pod and the mark of the permit are removed after it. A next permit that comes
 before that is done waits up to 30 s, and is then declined in the same way.

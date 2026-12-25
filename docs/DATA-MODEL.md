@@ -481,7 +481,7 @@ is a new row. `factory_run` gets `asked_store_id` (the store that was selected w
 `held_why` is written at the dispatch: `keys_unreadable`, when the saved keys could not be opened and the build was sent without a store. No foreign keys, because the ids come back in a
 message. A place cannot be deleted while a build of an item that has not ended is held in it, or was sent with it and has not
 said where it is. An upload that was not confirmed leaves only `asked_store_id`; the settings page warns about it before a delete, and
-does not refuse the delete. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, and
+does not refuse the delete. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, one whose publisher could not be made ready has `'publisher_not_ready'`, and
 `not_before` says when a pass looks at it again (one minute later), so it does not take a place from other deliveries. Its `permit` holds no store.
 
 **Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`
@@ -513,6 +513,9 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 
 The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
 A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
+
+**Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
+(`publisher_not_ready`). A report that is sent again says the same.
 
 **Run worker V10** (artyomsv/code-spire#677) adds three columns to `work_verify`:
 

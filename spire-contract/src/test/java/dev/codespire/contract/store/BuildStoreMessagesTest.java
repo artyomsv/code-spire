@@ -141,6 +141,21 @@ class BuildStoreMessagesTest {
         assertEquals(new BuildStoresCurrent(List.of(), List.of()), new BuildStoresCurrent(null, null));
     }
 
+    /** An older run worker says no cause, and it gave a permit back for a silent store. A newer one may know more causes. */
+    @Test
+    void onlyADelayWithoutACauseBlamesTheStore() throws Exception {
+        RunWorkStoreUnavailable notReady = new RunWorkStoreUnavailable("TEST-run", UUID.randomUUID(), Instant.EPOCH,
+                RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
+        ObjectNode json = JSON.valueToTree((RunResult) notReady);
+
+        assertEquals(notReady, JSON.treeToValue(json, RunResult.class));
+        assertFalse(notReady.blamesTheStore());
+        json.put("cause", "TEST_a_later_cause");
+        assertFalse(((RunWorkStoreUnavailable) JSON.treeToValue(json, RunResult.class)).blamesTheStore());
+        json.remove("cause");
+        assertTrue(((RunWorkStoreUnavailable) JSON.treeToValue(json, RunResult.class)).blamesTheStore());
+    }
+
     @Test
     void noTextFormHoldsAKeyOrAnAddress() {
         BuildStoreConnection open = new BuildStoreConnection(UUID.randomUUID(), 1, "https://store.invalid", "",

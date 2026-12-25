@@ -29,10 +29,17 @@ import java.util.function.Function;
  */
 final class LatePolicy {
     /**
-     * How long the old policy may take to go. A network plugin can hold it with a finalizer until its nodes are done.
-     * The permit of a build that is read from a store lives 300 seconds at least, and its publisher reads for 120 at most.
+     * How long the whole step may take for a publisher that reads the store, the time in which an old policy goes included. A
+     * network plugin can hold it with a finalizer until its nodes are done. The permit of such a build lives 300 seconds at
+     * least, and its publisher reads for 120 at most.
      */
     static final Duration RENEW_WAIT = Duration.ofSeconds(20);
+
+    /**
+     * The same for a publisher that reads the disk. Its permit may live for 30 seconds only, and the pod, the clone and the
+     * push need most of them. After this time the permit goes back unmarked, and another one comes a minute later.
+     */
+    static final Duration DISK_WAIT = Duration.ofSeconds(5);
 
     private static final Duration POLL = Duration.ofSeconds(1);
 
@@ -70,8 +77,8 @@ final class LatePolicy {
      */
     Optional<String> renewed(UnitContext unit) {
         NetworkPolicy wanted = UnitPolicies.late(unit, unit.runId(), LatePublisher.PERMITTED);
-        String name = wanted.getMetadata().getName();
-        long deadline = System.nanoTime() + renewWait.toNanos();
+        Duration wait = waitOf(unit);
+        long deadline = System.nanoTime() + wait.toNanos();
         boolean isOldSeen = false;
         try {
             while (leftUntil(deadline).isPositive()) {
@@ -82,7 +89,7 @@ final class LatePolicy {
                 if (isUsable(unit, wanted, deadline)) {
                     return Optional.empty();
                 }
-                pause(name, deadline);
+                pause(wanted.getMetadata().getName(), deadline);
             }
         } catch (RuntimeCallFailedException failed) {
             // A request that failed until the deadline ends as an old policy that stayed does: the permit is given back.
@@ -90,14 +97,18 @@ final class LatePolicy {
             if (Thread.currentThread().isInterrupted() || !isTimeOver) {
                 throw failed;
             }
-            return Optional.of((isOldSeen ? notReplaced(name) + "; the last answer: " : "") + failed.getMessage());
+            return Optional.of((isOldSeen ? notReplaced(wanted, wait) + "; the last answer: " : "") + failed.getMessage());
         }
-        return Optional.of(notReplaced(name));
+        return Optional.of(notReplaced(wanted, wait));
+    }
+
+    private Duration waitOf(UnitContext unit) {
+        return HeldPublication.needsClaim(unit.spec()) && DISK_WAIT.compareTo(renewWait) < 0 ? DISK_WAIT : renewWait;
     }
 
     /** Only after an old policy was seen: a finalizer is no cause of a server that fails. */
-    private String notReplaced(String name) {
-        return "the old network policy " + name + " was not replaced within " + renewWait.toSeconds()
+    private static String notReplaced(NetworkPolicy wanted, Duration wait) {
+        return "the old network policy " + wanted.getMetadata().getName() + " was not replaced within " + wait.toSeconds()
                 + " s; look for a finalizer on it";
     }
 
@@ -115,18 +126,37 @@ final class LatePolicy {
         }, deadline);
     }
 
-    /** Whether the policy that is there may stay. One that may not is deleted here, once. */
+    /** Whether the policy that is there may stay. One that may not is deleted here. */
     private boolean isUsable(UnitContext unit, NetworkPolicy wanted, long deadline) {
         Optional<NetworkPolicy> old = existing(wanted, deadline);
         if (old.isEmpty() || old.orElseThrow().getMetadata().getDeletionTimestamp() != null) {
             return false;
         }
-        // A publisher that reads its build from the disk needs no rule of a store, and its permit may live for 30 s only.
+        // A publisher that reads its build from the disk needs no rule of a store, and it has no time for a new policy.
         if (HeldPublication.needsClaim(unit.spec()) || isSame(old.orElseThrow().getSpec(), wanted.getSpec())) {
             return true;
         }
-        asked(policies -> policies.withName(wanted.getMetadata().getName()).delete(), deadline);
+        delete(old.orElseThrow(), deadline);
         return false;
+    }
+
+    /**
+     * Only the policy that was compared. The answer to a delete can be lost, and before the retry an operator may have made
+     * the right policy under the same name. The API server then answers with a conflict, and the caller looks again.
+     */
+    private void delete(NetworkPolicy compared, long deadline) {
+        asked(policies -> {
+            try {
+                policies.withName(compared.getMetadata().getName())
+                        .lockResourceVersion(compared.getMetadata().getResourceVersion()).delete();
+                return true;
+            } catch (KubernetesClientException refused) {
+                if (isConflict(refused)) {
+                    return false;
+                }
+                throw refused;
+            }
+        }, deadline);
     }
 
     /** Listed, not read by name: the chart's Role may list policies and not get one. */

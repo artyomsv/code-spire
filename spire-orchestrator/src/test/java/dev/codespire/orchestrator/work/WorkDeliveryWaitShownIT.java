@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import io.quarkus.test.junit.QuarkusTest;
@@ -69,6 +70,29 @@ class WorkDeliveryWaitShownIT extends WorkBuildStoreCase {
 
         shownOnItem(command, null);
         assertEquals(List.of(), bell());
+    }
+
+    /** Also for a build on its disk, which waits for no store. The bell names the item and no store. */
+    @Test
+    void aPublisherThatWasNotReadyIsShownAndTheStoreIsNotBlamed() throws Exception {
+        execute("UPDATE factory_run SET held_in = 'DISK', held_store_id = NULL WHERE run_id = ?", command.runId());
+        try (NoticeTap tap = NoticeTap.listen()) {
+            tap.drain(QUIET);
+
+            execute("UPDATE work_delivery_effect SET reason = 'publisher_not_ready' WHERE attempt_id = ?", attempt);
+
+            assertTrue(tap.drain(QUIET).contains(itemOf(command)), "an open page is not told of the other reason");
+        }
+        shownOnItem(command, "publisher_not_ready");
+        assertEquals(List.of(), bell());
+        assertEquals(List.of("/work-items/" + itemOf(command)), notReadyRows());
+        execute("UPDATE work_delivery_effect SET state = 'pushed', request = decode('00', 'hex') WHERE attempt_id = ?", attempt);
+        assertEquals(List.of(), notReadyRows());
+    }
+
+    private List<String> notReadyRows() {
+        return bell.collect().stream().filter(row -> WorkAttentionRows.PUBLISHER_NOT_READY.equals(row.code()))
+                .map(AttentionView::action).toList();
     }
 
     /** Each next permit does this, and the page goes on to say the same. */

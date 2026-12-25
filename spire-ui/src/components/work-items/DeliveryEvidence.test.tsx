@@ -17,6 +17,12 @@ it('says that the build store gives no answer', () => {
   expect(screen.getByText(WAIT)).toBeInTheDocument();
 });
 
+it('does not blame the build store when the publisher was not ready', () => {
+  const { container } = render(<DeliveryEvidence item={itemWith(2, 'publisher_not_ready')} />);
+  expect(container).toHaveTextContent('could not make the publisher of this build ready');
+  expect(container).not.toHaveTextContent('build store');
+});
+
 it('says nothing about the delivery of an earlier attempt', () => {
   const { container } = render(<DeliveryEvidence item={itemWith(1, 'build_store_unavailable')} />);
   expect(container).toBeEmptyDOMElement();

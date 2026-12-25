@@ -93,6 +93,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   publication_dispatch_uncertain: 'Publication was not acknowledged. Its outcome is still being checked.',
   publication_dispatch_missed: 'Publication could not be dispatched. The current policy will be checked before retrying.',
   build_store_unavailable: 'The build store that has this build gives no answer. Delivery goes on when it answers.',
+  publisher_not_ready: 'The run worker could not make the publisher of this build ready. Delivery is tried again each minute. The log of the run worker names the cause.',
   publication_failed: 'The publisher did not report a successful delivery.',
   held_run_not_ready: 'The build has no observed checkpoint ready for publication.',
   verified_build_required: 'Delivery requires verification of this build.',
@@ -230,8 +231,7 @@ export function workRefusal(reason: string, detail: string | null): string {
 }
 
 /**
- * Why land hands an item to the operator, for copy only: whether an item was handed over is the server's to say
- * (`land.handedOver`). workReasons.test.ts reads WorkItemLifecycle.LAND_HANDOFF_REASONS so this list cannot drift.
+ * Why land hands an item over, for copy only: `land.handedOver` says whether. A test reads WorkItemLifecycle, so this list cannot drift.
  */
 export const LAND_HANDOFF_REASONS: readonly string[] = ['land_head_moved', 'land_checks_timeout', 'land_checks_not_code', 'land_blocked', 'land_pr_draft',
   'land_merge_refused', 'land_merge_method_not_allowed', 'land_fix_attempts_exhausted', 'land_item_limit_reached', 'land_fix_review_blocked',

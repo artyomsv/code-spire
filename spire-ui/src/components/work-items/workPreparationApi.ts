@@ -35,7 +35,7 @@ export const STEPS_BINDING = 6;
 export interface ArtifactReference { artifact: Artifact; title: string }
 export interface WorkBuild {
   attemptId: string; state: string; runId: string | null; reason: string | null; generation: number;
-  /** Why the delivery of this build waits for its build store, or null; absent from an older server. */
+  /** Why the delivery of this build waits, or null; absent from an older server. */
   deliveryReason?: string | null;
 }
 /** One verify attempt's result (M4). Only PASSED ever renders as a pass. */

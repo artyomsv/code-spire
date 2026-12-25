@@ -4876,7 +4876,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V182 and run worker V10. **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V182 and run worker V11. **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4902,7 +4902,7 @@ reading the code of both versions.
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker and the review worker have one pod each again. If not, scale them to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V182 and the run worker V10. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V182 and the run worker V11. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker. With defaults, a check becomes eligible for
@@ -4921,6 +4921,9 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
 - **V181 only adds:** the table `run_cancel` and two columns. An older orchestrator beside the new one sends a cancel once and stores nothing, and a check that it sends has no end of its own.
   Then the time of its message counts, as before. A run worker of an older version works with it too.
 - **V182 only adds:** a trigger and an index.
+- **Run worker V11 only adds:** an empty column. A run worker names in it why it gave a permit back when the store is not to blame. An orchestrator between the two versions ignores that
+  field and calls the store silent for a minute. The orchestrator of v0.5.0 does not know the whole message, as step 4 says. After you go back, it ignores the new reason
+  `publisher_not_ready` on a delivery and sends the next permit.
 - **A cancelled `/fix` counts for the two caps,** unless its run worker says that it never began. Older workers do not say it, and the runs from before the update stay counted.
 - **To go back to an older orchestrator,** nothing must be undone. A cancel that is still stored is then not sent again.
 - **A rule for later releases:** each migration and each change of a topic of the run worker must work with the worker of the release before, because the
@@ -5281,15 +5284,19 @@ Two faults were found and repaired:
 - **A corrected store rule did not reach a waiting delivery.** `LatePod` kept a network policy that was already there. For a publisher that reads the store, a policy that differs is now deleted and
   made again (`LatePolicy`). It is not patched, because the chart's Role has no such right. An equal one stays, and so does that of a publisher that reads the disk: its permit
   may live for 30 seconds only. A plugin can hold the old one with a finalizer, so the create is tried for 20 seconds, requests and pauses included. After that nothing is started: the
-  permit is given back as for a silent store (`STORE_UNAVAILABLE`), and the orchestrator sends another. This happens before the permit is marked: a worker that stops in the wait must not leave a mark
+  permit is given back (`PUBLISHER_NOT_READY`), and the orchestrator sends another. This happens before the permit is marked: a worker that stops in the wait must not leave a mark
   with no pod. The worker asks after the wait whether the build may still be published. A second gate keeps the policy of the first.
 
 The first form of the second repair ran live. The code review found that it started a publisher with a policy that was being removed: the policy can go during the
 push, and then nobody knows the end. It also found that it made the policy again for each publisher. The form above came after the live run.
 
+The second review round found three more. The permit went back as for a silent store, so other items waited for a store that answered: the message now has a cause (run worker V11), and
+the item and the bell name the publisher and no store. A publisher that reads the disk could lose 20 seconds of a permit of 30: its whole step now ends after 5 seconds. And the
+delete of the old policy went by name, so a repeated one could remove a policy that somebody had corrected: it now names the version that was compared.
+
 The trap: an object that is "already there" was taken for the same object. That holds while one worker with one configuration makes it, and an upgrade
 between two tries breaks it.
 
-**Upgrade:** roll the run worker for the second repair. `V182` runs by itself.
+**Upgrade:** roll the run worker for the second repair. `V182` and the run worker's `V11` run by themselves.
 
 **Merge order.** V181 is on master with artyomsv/code-spire#744. V182 comes after it, and Flyway runs without out-of-order: a change that merges after this one takes a number above V182.

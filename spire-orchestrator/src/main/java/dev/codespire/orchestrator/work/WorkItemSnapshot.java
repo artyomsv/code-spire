@@ -30,14 +30,15 @@ class WorkItemSnapshot {
     private static final Logger LOG = Logger.getLogger(WorkItemSnapshot.class);
 
     /**
-     * The states, the reason and the store are those of the bell's row ({@link BuildStoreAttentionRows}), so the item and the
-     * bell agree. A build that is on its disk can have the reason too, and it waits for no store.
+     * The states, the reasons and the store are those of the bell's rows ({@link BuildStoreAttentionRows},
+     * {@link WorkAttentionRows}), so the item and the bell agree. An older run worker gives the store as the reason also for
+     * a build that is on its disk, and that waits for no store.
      */
     private static final String BUILDS = """
             SELECT b.attempt_id, b.state, b.run_id, b.reason, b.generation,
               (SELECT max(d.reason) FROM work_delivery_effect d WHERE d.run_id = b.run_id AND d.generation = b.generation
-                AND d.state IN ('pending', 'publishing') AND d.reason = ?
-                AND EXISTS (SELECT 1 FROM factory_run r WHERE r.run_id = d.run_id AND r.held_store_id IS NOT NULL))
+                AND d.state IN ('pending', 'publishing') AND (d.reason = ? OR d.reason = ?
+                AND EXISTS (SELECT 1 FROM factory_run r WHERE r.run_id = d.run_id AND r.held_store_id IS NOT NULL)))
             FROM work_run_effect b WHERE b.work_item_id = ? ORDER BY b.created_at, b.attempt_id
             """;
 
@@ -164,8 +165,9 @@ class WorkItemSnapshot {
     private static List<WorkItemResource.Build> builds(Connection c, String id) throws SQLException {
         List<WorkItemResource.Build> builds = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(BUILDS)) {
-            ps.setString(1, WorkDeliveryStores.REASON);
-            ps.setString(2, id);
+            ps.setString(1, WorkDeliveryStores.NOT_READY);
+            ps.setString(2, WorkDeliveryStores.REASON);
+            ps.setString(3, id);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     builds.add(new WorkItemResource.Build(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),

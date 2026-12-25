@@ -5,7 +5,7 @@ import { deliveredPullRequest } from './workReviewApi';
 
 type Item = Pick<WorkItemDetail, 'generation' | 'builds' | 'progress' | 'pullRequest'>;
 
-/** A delivery that waits for a silent build store. No item event says it, so the build does. */
+/** Why a delivery waits: a silent build store, or a publisher that is not ready. No item event says it, so the build does. */
 function DeliveryWait({ item }: { item: Item }) {
   const reason = (item.builds ?? []).find(build => build.generation === item.generation && build.deliveryReason)?.deliveryReason;
   return reason ? <p className="factory-note">{workReason(reason)}</p> : null;

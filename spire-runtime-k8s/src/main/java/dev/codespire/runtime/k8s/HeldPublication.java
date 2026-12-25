@@ -189,7 +189,7 @@ final class HeldPublication {
      */
     private Optional<Finalization> withoutNetwork(UnitContext unit, Call call) {
         try {
-            return pods.renewNetwork(unit).map(reason -> PublicationEnds.noWayToTheBuild(reason, call.lines()));
+            return pods.renewNetwork(unit).map(reason -> PublicationEnds.notReady(reason, call.lines()));
         } catch (RuntimeCallFailedException failed) {
             return Optional.of(Finalization.faulted(failed.getMessage()));
         }

@@ -89,6 +89,8 @@ One machine, a store on the same machine, few samples. They are no promise for a
 
 - In the run, a publisher went on with the old policy when that was still there after 20 seconds. Now it is not started. The permit is given back, and the delivery is tried again.
 - In the run, the policy was made again for each publisher. Now only a publisher that reads the store does it, and only when the policy differs.
+- A publisher whose policy is not ready in time does not make the store count as silent, and the item and the bell name the publisher. One that reads the disk waits 5 seconds at most.
+- The delete of an old policy names the version that was compared.
 - The question whether the build may still be published is now asked again after the wait, before the permit is marked.
 - An open page of an item now gets a notice only when the wait begins or ends, not at each try.
 

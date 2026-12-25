@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
@@ -22,12 +23,11 @@ final class HeldPublication {
     /** The worker's category, so these lines read in its log as they always have. */
     private static final Logger LOG = Logger.getLogger(WorkRunWorker.class);
 
-    /**
-     * What the publisher says before any push, when the build store did not answer. A build that is gone has another name.
-     * An arm says it too, when it could not open the publisher's way to the build and started none.
-     */
+    /** What the publisher says before any push, when the build store did not answer. A build that is gone has another name. */
     private static final String STORE_UNAVAILABLE = "STORE_UNAVAILABLE";
 
+    /** What an arm says when it started no publisher and the store is not to blame: an old network policy that stays, say. */
+    private static final String NOT_READY = "PUBLISHER_NOT_READY";
     private static final String NOT_STARTED = "PUBLICATION_CANCELLED";
 
     /** Why a publisher that needs a link to the build, or its disk, was not started. */
@@ -83,7 +83,7 @@ final class HeldPublication {
         } catch (RuntimeException left) {
             LOG.warnf(WithoutText.of(left), "run %s: the publisher of its last permit was not removed; its publication waits",
                     request.runId());
-            worker.declined.decline(request);
+            worker.declined.decline(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
             return false;
         }
     }
@@ -204,7 +204,7 @@ final class HeldPublication {
     }
 
     /**
-     * The publisher had no way to the build and nothing was pushed: the build waits again, and its next permit tries again. The row
+     * No publisher got the build and nothing was pushed: the build waits again, and its next permit tries again. The row
      * is the decision. What the arm still keeps of this permit goes after the report ({@link #cleanUp}), and in any case
      * before the next one is claimed.
      *
@@ -219,8 +219,7 @@ final class HeldPublication {
             return Optional.empty();
         }
         // Before the secrets are forgotten: the reason is the publisher's text.
-        LOG.warnf("run %s: the publisher could not get the build from its store (%s); nothing was pushed, and the"
-                + " build waits", id, reason);
+        LOG.warnf("run %s: the publisher could not get the build (%s); nothing was pushed, and the build waits", id, reason);
         LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
         return Optional.empty();
     }
@@ -236,6 +235,8 @@ final class HeldPublication {
             // A thread of the last worker may start it right now: then its mark is there, and the next recovery reads that.
             return givenBack(held, NOT_MADE, worker.declined::giveBackUnstarted);
         }
+        // With no link the store is to blame. A publisher that is only read was there a moment ago, and needs no link.
+        String cause = earlier == Earlier.A_PUBLISHER ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
         Publisher publisher = earlier == Earlier.A_PUBLISHER ? onlyToRead(held) : publisherOf(held);
         PublisherOutcome outcome = new PublisherOutcome();
         BooleanSupplier isLeft = () -> worker.registry.isAbandoned(id);
@@ -255,7 +256,8 @@ final class HeldPublication {
             }
             // It was here a moment ago. When it is gone now, nobody saw whether it had been started.
             return earlier == Earlier.A_PUBLISHER && isPublisherGone(held, handle)
-                    ? Optional.of(failed(held, NOT_KNOWN, null)) : givenBack(held, NOT_MADE, worker.declined::giveBack);
+                    ? Optional.of(failed(held, NOT_KNOWN, null)) : givenBack(held, NOT_MADE,
+                            permit -> worker.declined.giveBack(permit, cause));
         }
         if (!end.salvaged()) {
             // A restarted publisher may already have written remotely. Keep its claim
@@ -267,8 +269,10 @@ final class HeldPublication {
 
     private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, PublisherOutcome outcome) {
         // The last cause: an end that nobody read adds its own after it, and then the publisher may have pushed.
-        if (outcome.failureCause().filter(STORE_UNAVAILABLE::equals).isPresent() && publication.takesBackPermits()) {
-            return givenBack(held, outcome.failureDetail(), worker.declined::giveBack);
+        String said = outcome.failureCause().orElse("");
+        if (publication.takesBackPermits() && (STORE_UNAVAILABLE.equals(said) || NOT_READY.equals(said))) {
+            String cause = NOT_READY.equals(said) ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
+            return givenBack(held, outcome.failureDetail(), permit -> worker.declined.giveBack(permit, cause));
         }
         return Optional.of(failed(held, outcome.failureCause().orElse("Publication was not observed") + ": "
                 + outcome.failureDetail(), outcome.pushed()));
