@@ -6,6 +6,233 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.6.0] - 2026-12-25
+
+### Added
+
+- **A run worker on Docker uses your S3 bucket too** (artyomsv/code-spire#675)
+  - With S3 selected, a run worker on Docker sends each finished build to the bucket. When the bucket is known to have the whole build, its containers, volumes and networks are removed from the
+    host, and checks, later steps, retries and deliveries read the bucket. Until then the build stays on its disk. A build that starts with Disk selected is not put in a bucket.
+  - The bucket must be reachable from a container on Docker's default network, and not only from the host. An `http://` bucket must be reachable without the company proxy.
+  - With Disk selected too: when the run worker stops during a delivery and the container that pushes is gone after that, nothing is pushed a second time. The delivery ends and says that nobody knows
+    whether it pushed.
+  - An approved delivery of a build in a bucket now has at least 5 minutes, because the build is downloaded first. The download may take about 4 minutes on Docker. A build that needs
+    longer waits: deploy/README.md, "Build storage", says what to do.
+  - Use one Docker host for each database.
+  - Upgrading, also with Disk selected: first let builds, checks and open deliveries end, and stop the old run worker. Then update the orchestrator before the run worker, and the publisher image with the run worker. If you set the record ages of the run worker yourself, read
+    docs/HISTORY.md, "Upgrading from v0.5.0". Going back to an older version needs steps too; they are there as well.
+- **Finished builds can be kept in your S3 bucket** (artyomsv/code-spire#682)
+  - With S3 selected in Settings → General → Build storage, the run worker sends each finished build to the
+    bucket. It is encrypted with a key of its own.
+  - An upload that fails, takes too long or is cut off does not fail the build. When the Kubernetes pod that checks and sends the build is lost, the build is checked
+    once more without an upload. The run page then says why the build is only on a disk. The time of a finished build's upload does not count against the
+    ticket's time limit.
+  - The active time of a build on Kubernetes no longer includes the check of its result after the agent has ended.
+  - On Kubernetes, set the new chart value `runWorker.runs.egress.store` when the pods of a build cannot reach the store yet. Without it they reach public addresses and your `extraCidrs`, on ports 443 and 80. The Test button
+    does not test this: it runs in the orchestrator and not where the builds run.
+  - On Kubernetes the run worker now refuses to start when an address block in `runWorker.runs.egress.extraCidrs`, `agentCidrs` or
+    `deniedCidrs` is not a plain `address/prefix`, for example with a leading zero. Check these values before the update.
+  - On Kubernetes the build lane needs a longer record age: 5700000 ms at the default times, and more if you raised a time limit. The new default is 6300000.
+    If you set the age or raised a time limit yourself, check the sum in deploy/README.md, "Slow storage", or the run worker may refuse to start.
+  - If S3 is already selected, it is used from the first build after the update. Select Disk first if you do not want that.
+  - Upgrading: follow docs/HISTORY.md, "Upgrading from v0.5.0". The publisher image goes with the run worker.
+- **The run page says where a build is kept, and earlier S3 places can be deleted** (artyomsv/code-spire#674)
+  - The run page says where a build was kept when it finished. If S3 is selected and the build is on a disk, it says why.
+  - Settings → General → Build storage lists the S3 places that you used before, with the number of builds that still need each one
+    and the date of its newest build. An admin can delete a place that no open work item needs.
+  - Upgrading: follow docs/HISTORY.md, "Upgrading from v0.5.0". Let the factory work end, stop the old run worker and the old review worker,
+    then update the orchestrator before the run worker. A broker that does not make topics by itself needs the new topic `cs.build-stores`.
+    A broker with access rules must let the orchestrator write to it, and each run worker read it with consumer groups that begin with `spire-run-worker-build-stores-`.
+- **A work item opens its pull request and lists the findings of its newest review** (artyomsv/code-spire#624)
+  - "Open pull request" stands beside the ticket link and in the Deliver step, from the first delivery on, also while a later
+    build of the same attempt runs.
+  - The Review step shows the verdict and the round of the newest review, and each finding in one line: what blocks approval first, then
+    the other open findings. Closed findings (fixed or declined, for example) and findings that were not posted are in two separate lists. A re-review changes the list
+    without a reload.
+  - On GitHub and Bitbucket Cloud, a finding that has an inline comment links to it. On GitLab the findings have no link of their own yet; the
+    pull request link and the review page still work.
+- **A build can run in an agent image with a JDK, so Java is compiled and tested** (artyomsv/code-spire#634)
+  - The new image `spire-agent-codex-java25` is the Codex agent with JDK 25. Gradle and Maven come from the repository's own wrapper.
+  - Repositories → Factory → How it builds has a new choice, Agent image. The agent and the check commands of every build of a ticket that is
+    prepared after that run in that image, and so does a `/fix`. The approval of a plan shows it and covers it. With no choice nothing changes.
+  - The deployment lists the names: `SPIRE_FACTORY_TOOLCHAIN_IMAGES` on Docker (none by default), `factory.toolchainImages` in the chart
+    (the Java image by default when the chart deploys the run worker).
+  - The memory and the CPUs of an agent and of a check command can be set: `SPIRE_RUN_AGENT_MEMORY_MIB` and `SPIRE_RUN_AGENT_CPU_MILLIS`, or
+    `runWorker.runs.limits` in the chart. The chart refuses a quota that is too small for them.
+  - An agent that goes through the run's own proxy now also gives it to programs on a JVM, so `./gradlew` can download what the repository's list
+    of hosts allows.
+  - The hosts to open, the memory a Java build needs and the cost are in deploy/README.md, "Builds that compile Java".
+  - Upgrading on Kubernetes: if your cluster uses a registry of its own, copy the new image there or set `factory.toolchainImages.codex.java25` to `null`.
+    Choose no agent image until the orchestrator is updated. Before you go back to an older one, let the tickets prepared with an agent image end.
+    See docs/HISTORY.md, "Upgrading from v0.5.0".
+- **A run worker can finish its builds before you update it** (artyomsv/code-spire#678)
+  - Run `spire-drain 4260` in the run worker's container before an update. The worker then takes no new work except approved deliveries, and finishes what it has.
+    Approve no delivery while you drain.
+    Update only when the command ends with exit code 0: it also ends when its time is over. If a delivery starts after that, run the command again. New work waits for the next worker. The exact command and the exit codes are in deploy/README.md, "Several builds at a time".
+  - A drain cannot be taken back: the worker takes nothing until it is restarted or updated. A check that was sent just as the drain began can be reported as
+    "could not run"; answer its gate then.
+  - The cancel of a build, a `/fix` or a run that you started by hand is now stored and sent again, for one day at most, until the run ends. Its reason can
+    have 2,000 characters at most.
+  - A `/fix` that did not start for 30 minutes is cancelled when an automatic fix takes its place. A `/fix` that you cancel counts for its two limits, unless
+    the run worker says that it never began.
+  - This is for Docker. On Kubernetes, update the run worker when no build, `/fix`, check, delivery or review runs. The update to this version cannot use it yet, because the older run worker does not have the command.
+- **The disk of a build is freed when your S3 bucket has the build** (artyomsv/code-spire#683)
+  - With S3 selected, the disk of a finished build is deleted when the bucket is known to have the whole build. Checks, later steps, retries and
+    deliveries then read the bucket. A build whose upload failed stays on its disk, as before.
+  - With an `http://` bucket the disk is deleted later, 45 minutes or more after the build was stored. The app first waits until the upload link has ended,
+    and then checks that all of the build can be read. The bucket must also have an IPv4 address (a name that leads to one is fine), or the disk stays. Leave room in the quota for these disks, or use `https://`.
+  - The bucket then has the only copy. Do not delete it or its objects while builds wait, and set no rule that deletes objects by age.
+  - When the bucket does not answer, a delivery waits until it does and the Deliver step says so, a check says that it could not run, and the next plan step
+    waits. Retry build says that the bucket does not answer, and the decision stays open so that you can press it again later.
+    An `/approve` comment that would retry the build is not taken either, and a reply says so; write it again later.
+    A build that was sent just before the bucket stopped answering can still fail.
+  - Upgrading on Kubernetes: stop the old run worker and wait until its pod is gone, before you update. Going back to an older version needs
+    steps too. Both are in docs/HISTORY.md, "Upgrading from v0.5.0".
+- **Search the Work items list by ticket number, title or label** (artyomsv/code-spire#644)
+  - A search field on the Work items list looks through the whole list, not only the page on screen, and works together with the status and the
+    repository filter. The words are in the page address, so Back and a shared link keep them.
+  - The numbers on the filters do not change with the search, as on Reviews.
+  - Every label of a ticket is found, also one that no policy uses. After the update an existing item is found by its title and its labels when the first
+    full scan of its source has seen the ticket. A GitHub scan lists open tickets only, so the item of a closed ticket can be found by its number only, until the
+    factory reads that ticket directly, it is opened again or, with the issue webhook on, a label is added or removed.
+  - The names of the labels are now kept with the work item, encrypted, like the title. What is hidden, for example because the tracker refuses access, is
+    not found by its words.
+  - A ticket number is found with or without its `#`.
+  - Four searches run at the same time. When more people search a long list at once, a search can answer that the server is busy, with a button to try again.
+
+### Changed
+
+- **/fix is switched on per repository and can be paid with a subscription seat** (artyomsv/code-spire#625)
+  - Settings → Repositories → Factory has a new step that turns `/fix` on or off for the repository. A fix uses the repository's build
+    setup: harness, model, thinking level and payment. On a subscription seat it follows the rules of a build: when every seat rests, the fix
+    is refused with the time, and no API key is used in its place.
+  - With `/fix` on and something missing, for example the build setup or an account, the step and the bell say what it is. When a `/fix` is refused, the review's timeline
+    in the dashboard says why; the pull request gets no reply.
+  - `SPIRE_FACTORY_FIX_HARNESS` and `SPIRE_FACTORY_FIX_MODEL` no longer configure `/fix`. When both are set, the first start after the
+    update switches `/fix` on for every repository that exists. The next release does not read them, so remove both when you are
+    sure that you stay on this version: each start logs a warning while one of them is set. Do not skip this version when `/fix` was on.
+  - Upgrading: a repository with no build setup refuses `/fix` until you make one, and one with a build setup now uses its model and payment.
+    See docs/HISTORY.md, "Upgrading from v0.5.0".
+  - A work item that stopped because a person acted on it now says so in words.
+- **A failed run says what went wrong in plain words, with the vendor's message** (artyomsv/code-spire#626)
+  - The Failure section of a run page now has a readable title with the code as a small label, the vendor's error in its own
+    words, without the secrets that the app recognises. A complete https address in it is a link when it passes a safety check. The session and request ids can be copied for a support ticket.
+  - One line says whether anything was pushed and what was charged, or that it is not known.
+  - When the error code shows that the credential or the vendor's account is the cause, the section links to Settings → AI providers.
+  - The review page shows the same section when its review ran on a harness and that run failed. Failure texts of such
+    reviews and replies use the same titles.
+  - Runs that failed before the update keep their old text under the new title.
+  - Upgrading: update the orchestrator before the dashboard, and the run worker together with its publisher image. See docs/HISTORY.md, "Upgrading from v0.5.0".
+- **Answer a decision on the ticket with /approve or /reject; comments no longer pause work** (artyomsv/code-spire#621, artyomsv/code-spire#614)
+  - `/approve` or `/reject` alone answers the only open decision of a ticket, when an allowed person writes it more than 30 seconds after the decision
+    opened. A decision about protected files is answered in the dashboard only.
+  - The factory's comment with a specification, a plan or a preparation ends with the complete commands to copy, when it opens a decision.
+  - When an allowed person writes a command that cannot be used, on a ticket that the factory works on, it gets one reply with the reason and, while a decision that a comment can answer is open, the right command. A command in a restricted comment gets no reply, because everyone who reads the ticket would read it; neither does one that is restricted or deleted on Jira or GitLab before the reply is posted. A command on a pull request gets one only when the ticket is in the same GitHub repository.
+  - No comment on a ticket pauses factory work now, and none changes a ticket that the factory never started. A push to the branch or an ordinary comment by a person on the pull request still does.
+  - A specification, a plan, a reply or the comment and ticket close after a merge that a tracker outage or a slow tracker stopped before anything was sent is now tried again, on GitHub and GitLab tickets; on Jira this holds for the comments.
+  - `/review`, `/finding`, `/approve` and `/reject` on the pull request, from a person with push access, no longer pause work. Neither does `/fix` from a person who may use it.
+  - Upgrading: use the short commands only when the gateway and the orchestrator are both updated. With the older orchestrator, a person's ticket comment can still pause the item and close its decision. Only the complete command from an allowed person answers it.
+  - To stop work from now on, use the dashboard or comment on the pull request. Before you go back to an older version, read docs/HISTORY.md, "Upgrading from v0.5.0".
+
+### Fixed
+
+- **The factory's ticket scan no longer uses up the GitHub request limit** (artyomsv/code-spire#638)
+  - The scan reads a ticket only when it has a factory label or a work item, or when the tracker's list does not state its labels. It asks the
+    tracker only for tickets that changed since the last scan, and reads the whole list every six hours, after a Refresh by an admin,
+    and after a change of the policy, the account or the allowed people. This is the same for GitHub, GitLab and Jira.
+  - An item that waited because the tracker did not answer goes on by itself after the next good read of its ticket.
+  - A ticket without a factory label gets no work item any more. The items that such tickets already have leave the Work items list at the first
+    scan of their source after the update, unless anything ever happened to them. Nothing is deleted, and a factory label brings an item back.
+  - The scan of one source sends about 100 requests in five minutes at most. On GitHub it also stops while the account has few requests left, so reviews and
+    builds keep theirs. It goes on at the ticket where it stopped. A few of these requests are kept for the check that hides a ticket's title when the bot may no longer read the ticket.
+  - When the tracker refuses a read because of its rate limit, the preparation of a ticket waits for the reset and does not count it as a failed
+    try. The item stays under **Running** and says what it waits for. It waits like this six times in a row at most; a refusal after that counts as a failure.
+    An item whose specification or plan run was already queued then stops, and you must re-admit it.
+  - Upgrading: V179 runs at the start of the orchestrator. Do not run an older orchestrator beside the new one. Going back to an older version
+    needs one SQL command: docs/HISTORY.md, "Upgrading from v0.5.0".
+- **Two run workers no longer end each other's checks** (artyomsv/code-spire#677)
+  - Each run worker that takes builds ended every check that it did not run itself, and its clean-up could stop a build that another run worker was checking or delivering.
+    A check now names its run worker, and only that one, or one that finds it dead, ends the check.
+  - A second run worker still adds no speed, and two of them were not tried in a live installation.
+  - With one run worker too, the clean-up no longer stops a check or a delivery that begins at the same moment.
+  - When a run worker crashes, its check can be recovered ten minutes (the default) after its last sign of life, no longer after 5 seconds. The next free recovery pass
+    then removes its resources and reports "could not run". The check keeps its build slot until then. After a normal stop it takes seconds.
+  - Before the update, let running builds and checks end, then stop the old run worker. Builds that wait for a decision may stay. The upgrade notes have the steps.
+- **A delivery on Docker reports its end also when its build was pruned** (artyomsv/code-spire#677)
+  - When every container and network of a build was removed during its delivery, nobody reported the end. It is now reported as unknown, and nothing is
+    published a second time. A delivery that had not started is ended too, so what is left of its build can be removed later.
+- **GitHub bot reviews and comments no longer pause factory work** (artyomsv/code-spire#656)
+  - If a bot push moves the pull request to a different commit during review, the factory hands the item to the operator. Human takeover still requires an operator to resume work. Before you go back to an older version, stop items that were handed over this way.
+  - Bots are the accounts that GitHub marks as bots, such as apps, and the repository's own reviewer and factory accounts. Any other ordinary account counts as a person, also when a script uses it.
+  - External comments stay out of factory fix targets.
+  - For GitHub, the dashboard shows who paused work and what they did beside **Recheck and resume**. Older pauses, and those on GitLab and Bitbucket, show the account id. Later comments and pushes leave the original cause visible.
+- **The limit of threads for Docker agents and checks can be raised, so a Java build fits** (artyomsv/code-spire#634)
+  - `SPIRE_RUN_AGENT_MAX_TASKS` sets how many processes and threads an agent and a check command may have on Docker. It stays 512 when you do not
+    set it. Set it to 4096 for Java builds: Gradle with the tests of this repository needed 555 and failed with "unable to create native thread".
+  - The clone, prepare and publisher containers keep 512, and the proxies keep 64. On Kubernetes the cluster sets the limit.
+- **Land names the rule that blocks a merge, and resolves the threads you approve** (artyomsv/code-spire#655)
+  - An approved land could stop because GitHub blocked the merge, and the dashboard did not say why. The Land step
+    now names the rule: open review threads with links, requested changes, a missing approval, a code owner who may
+    still have to approve or a required check. A rule that could not be read is named too, and an unknown cause is called unknown.
+    An item that stopped before the update can name the rule only after you retry and approve the land again.
+  - The land decision now lists the reviewer's open threads whose findings do not block approval. After you approve in the dashboard, the bot replies on
+    these threads with the reason and resolves them before the merge. A thread that a person opened, where a person spoke last, whose finding blocks by
+    then, or that could not be answered within 10 minutes stays open. The findings stay open in the review.
+  - A land decision that was already open before the update lists no threads, and approving it resolves none. An
+    approval from the ticket or from a pull request review resolves none either, because only the dashboard shows the list.
+    If GitHub then blocks the merge on open threads, resolve on GitHub the ones that the bot may not close. Then press **Retry land** and approve the new decision in the dashboard.
+- **Needs you no longer counts work items that the factory is preparing by itself** (artyomsv/code-spire#613)
+  - A ticket the factory is about to copy or write a specification or plan for is shown as **Preparing** under **Running**. If the
+    factory cannot start that step, for example because the build setup is missing, the item returns to **Needs you** with the reason. An
+    item that the factory stops later is still under **Stopped**.
+  - The **Needs you** banner shows the ticket, its repository and its title apart from the button for the next action, so a title no
+    longer reads as a message of the dashboard. It names up to three items of the page on screen,
+    also ones that it only counted before, with a **View item** button.
+  - In `GET /api/work-items`, these items are filtered and counted as `preparing` and no longer as `awaiting_input`.
+- **An open finding is no longer left out of the count when a closed one has no comment** (artyomsv/code-spire#624)
+  - When a re-review judged a finding that has no inline comment, every finding carried over from earlier rounds was left out of
+    the open count. A blocker that was still open could then be missing from the verdict, the land check and the reviews list.
+- **A Re-run gets every try, and a review whose post was not confirmed is looked for** (artyomsv/code-spire#727)
+  - After a review had used all its automatic tries, a Re-run on the same commit got only one. It now starts with the full number. The costs of the two runs stay separate.
+  - When GitHub saves a review but its answer is lost, the reviewer now looks for the review up to three times before it reports a failure, also on the last try. The waits between take about 15 seconds together. A review that is found is kept, and no second one is posted. A review that GitHub shows only after the last look is still reported as failed when no try is left.
+  - On GitHub, the post of a review may now take 60 seconds instead of 10.
+  - The review worker now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 780000 or less, also when you made the time limit of a model call short. The default, 1800000, is fine.
+  - Upgrading: stop the old review worker before the new one starts. The old one can report a wrong comment thread when it takes over a half-finished post.
+- **The Work items list keeps ticket titles, so most rows show more than a number** (artyomsv/code-spire#643)
+  - The title is now kept with the work item, encrypted. The list no longer asks GitHub, GitLab or Jira for each row, so it is there at
+    once and does not use up the request limit.
+  - A renamed ticket normally shows its new title after the next successful scan of its source, about every 5 minutes. An item that is
+    busy at that moment gets it at a later scan. Its own page also shows the title that the ticket has now, when the two differ.
+  - After the update an existing item shows its number until the next scan. A GitHub scan lists open tickets only, so the
+    item of a closed ticket can keep the number in the list until the factory reads that ticket directly, it is opened again or, with the issue webhook on, a label is added or removed; its own page
+    still shows the title. The items of a source that is switched off show the number until it is switched on
+    and scanned.
+  - When a source gets another account, or its account a new token, its items show their number until the ticket has been read again.
+  - When the tracker refuses the account a ticket or its whole repository, or GitHub Issues are switched off there, those titles are
+    hidden until it can be read again. They are also hidden while the source, its repository or its account is switched off.
+    A ticket that only disappears from the tracker's list, for example a GitLab issue made confidential, is noticed when its turn comes: each scan
+    checks three such tickets, so with many closed GitHub tickets it can take hours.
+  - The scan stores no ticket text or comments. A specification copied from a ticket is stored encrypted, as before.
+- **Work items show subscription prices in blue alongside real API spend** (artyomsv/code-spire#646)
+  - The list and detail show what the subscription calls of an item's own runs would have cost at API prices.
+    Reviews of its pull request are not included.
+    Only real spend counts toward budgets and limits.
+  - Hover over an asterisk or dash to see why a price is partial or unavailable.
+  - Open Run history on a work item to see each run’s price and follow its link, including
+    specification, plan and build runs from earlier attempts.
+- **Automatic repairs can find Java test failures deeper in long CI logs** (artyomsv/code-spire#718)
+  - Repairs now search the last 4096 KiB of each failed job’s log by default, up from 256 KiB.
+  - Saved limits still apply. Clear the CI log limit in Settings → General to use the new default.
+  - On GitHub, the reviewer needs read access to Checks and Actions to verify related failed jobs in the same run.
+  - A required GitHub Actions check that reports only an exit code can now start a repair using test failures or source
+    locations from other failed jobs in the same run. Those jobs add evidence without adding blockers.
+    From those jobs, a fact is used only when its file, or a source file with the name of its test class, is in the repository.
+  - When waiting for all GitHub checks, repairs skip a duplicate summary only when every failed
+    dependency already has a repair target with diagnostics. The reviewer needs Contents read access
+    to verify the workflow. The summary still counts toward the gate.
+  - If a fixer leaves a check unresolved and the build was held before delivery, Recheck and resume
+    can retry the same commit with fresh diagnostics. The previous run still counts toward item limits.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
