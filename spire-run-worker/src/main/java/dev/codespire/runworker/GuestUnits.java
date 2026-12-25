@@ -41,14 +41,29 @@ final class GuestUnits {
         if (worker.registry.isExecuting(guest.runId())) {
             return true; // A thread here is not done with it, whatever its rows say.
         }
+        RunHandle unit = new RunHandle(guest.runId(), guest.runId());
         try {
-            worker.guests.remove(guest,
-                    found -> publication.destroyHeld(new RunHandle(found.runId(), found.runId()), found.binding()));
+            // Its answer decides nothing. A daemon that says nothing must hang here, and not under the lock that the other
+            // hosts wait for.
+            publication.publicationHeld(unit);
+            worker.guests.remove(guest, found -> isRemoved(found, unit));
             return true;
         } catch (RuntimeException failure) {
             LOG.warnf(WithoutText.of(failure), "run %s: what this host made for a stored build was not removed; a later pass"
                     + " tries again", guest.runId());
             return false;
         }
+    }
+
+    /**
+     * The disk decides, and not only the name in the row: a host that got a new name still has the builds of its old one. Only
+     * {@link HeldDisks} and the release may remove such a build, once the row has the new name.
+     */
+    private boolean isRemoved(GuestRows.Guest guest, RunHandle unit) {
+        if (guest.isOnADisk() && publication.checkpointReadable(unit)) {
+            return false;
+        }
+        publication.destroyHeld(unit, guest.binding());
+        return true;
     }
 }

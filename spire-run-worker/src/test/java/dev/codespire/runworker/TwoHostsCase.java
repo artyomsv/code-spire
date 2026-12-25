@@ -44,6 +44,7 @@ abstract class TwoHostsCase extends HeldBuildCase {
         HeldBuildArm empty = new HeldBuildArm(new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>());
         empty.isUnitKept = false;
         empty.isHeld = false;
+        empty.isCheckpointHere = false;
         return empty;
     }
 
@@ -71,6 +72,16 @@ abstract class TwoHostsCase extends HeldBuildCase {
         RunCommand.ExecuteWorkRun build = fixture.waiting();
         isInAStore(build.runId());
         return build;
+    }
+
+    /** Host B checked the build, and its own removal failed. */
+    RunCommand.VerifyWork leftOnB(RunCommand.ExecuteWorkRun build) {
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(build);
+        b.arm.passes.add(check.attemptId());
+        b.arm.removalFails = true;
+        b.worker.check(check);
+        assertTrue(b.worker.checked.containsKey(check.attemptId()), "host B can check it");
+        return check;
     }
 
     String text(String column, String runId) throws SQLException {

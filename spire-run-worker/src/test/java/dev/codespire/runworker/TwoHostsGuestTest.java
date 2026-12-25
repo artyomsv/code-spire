@@ -22,15 +22,6 @@ class TwoHostsGuestTest extends TwoHostsCase {
 
     private static final Duration LONG = Duration.ofSeconds(30);
 
-    /** Host B checked the build, and its own removal failed. */
-    private RunCommand.VerifyWork leftOnB(RunCommand.ExecuteWorkRun build) {
-        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(build);
-        b.arm.passes.add(check.attemptId());
-        b.arm.removalFails = true;
-        b.worker.check(check);
-        assertTrue(b.worker.checked.containsKey(check.attemptId()), "host B can check it");
-        return check;
-    }
 
     private String check(String column, UUID attempt) throws SQLException {
         return texts("SELECT " + column + "::text FROM runworker.work_verify WHERE attempt_id=CAST(? AS uuid)",
@@ -185,6 +176,7 @@ class TwoHostsGuestTest extends TwoHostsCase {
         fixture.runtime.passes.add(check.attemptId());
         fixture.check(check);
         assertEquals(List.of(HOST_A), hostsOfGuests(build.runId()), "its own host may use it again after the drop");
+        fixture.runtime.isCheckpointHere = false; // The name alone is enough.
 
         fixture.builds.recover();
         assertEquals(0, removalsOn(a));

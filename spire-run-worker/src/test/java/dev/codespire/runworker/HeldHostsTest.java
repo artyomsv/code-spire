@@ -208,8 +208,7 @@ class HeldHostsTest extends HeldBuildCase {
         String open = buildOn(ELSEWHERE);
 
         String said = warning(here);
-        for (String[] named : new String[][] {{"work_run", "held_on"}, {"work_run", "published_on"}, {"work_verify", "ran_on"},
-                {"work_guest", "host"}}) {
+        for (String[] named : new String[][] {{"work_run", "held_on"}, {"work_run", "published_on"}, {"work_verify", "ran_on"}}) {
             assertTrue(said.contains("UPDATE runworker." + named[0] + " SET " + named[1] + "='" + HERE + "' WHERE " + named[1]
                     + "='" + ELSEWHERE + "';"), said);
         }

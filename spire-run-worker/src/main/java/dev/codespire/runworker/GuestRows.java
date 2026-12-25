@@ -9,8 +9,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 import javax.sql.DataSource;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 /**
  * Which hosts may have containers of a stored build beside the build itself: a check, or the publisher of a permit
@@ -22,21 +23,32 @@ public class GuestRows {
 
     private static final int BATCH = 20;
 
+    /** Its disk was not dropped and the build was not released. */
+    private static final String IS_ON_A_DISK = "(r.handoff_dropped_at IS NULL AND r.released_at IS NULL)";
+
     /**
      * Nothing of this host uses the build now. On the host that has the disk of the build, the disk must be gone too: a
      * removal takes everything of the build. A row that names no host counts as one of this host, so it only waits longer.
+     * Another name can be an older one of this host. So any open publication counts, and any check that a living worker runs.
+     * Two parameters: this host, and the seconds after which the owner of a check is silent.
      */
     private static final String REMOVABLE = """
-            g.host=? AND r.run_id=g.run_id
-            AND NOT (r.state='publishing' AND COALESCE(r.published_on,g.host)=g.host)
-            AND NOT (COALESCE(r.held_on,g.host)=g.host AND r.handoff_dropped_at IS NULL AND r.released_at IS NULL)
+            g.host=? AND r.run_id=g.run_id AND r.state<>'publishing'
+            AND NOT (COALESCE(r.held_on,g.host)=g.host AND %s)
             AND NOT EXISTS (SELECT 1 FROM runworker.work_verify v
-                WHERE v.run_id=g.run_id AND v.state='running' AND COALESCE(v.ran_on,g.host)=g.host)
-            """;
+                WHERE v.run_id=g.run_id AND v.state='running' AND (COALESCE(v.ran_on,g.host)=g.host OR NOT (%s)))
+            """.formatted(IS_ON_A_DISK, HeldBuildRows.OWNER_IS_SILENT);
 
-    /** @param binding what a removal must name, or the arm refuses it */
-    record Guest(String runId, PublicationKey binding) {
+    /**
+     * @param binding   what a removal must name, or the arm refuses it
+     * @param isOnADisk whether some host still has the build on its disk. By its row it is another one, but that can be an
+     *                  older name of this one. Once false it stays false
+     */
+    record Guest(String runId, PublicationKey binding, boolean isOnADisk) {
     }
+
+    @ConfigProperty(name = "spire.run.orphan-stale-after-seconds")
+    long staleAfterSeconds;
 
     @Inject
     DataSource dataSource;
@@ -61,14 +73,15 @@ public class GuestRows {
     /** In a new order each time, so that one whose removal fails holds up no other one. */
     List<Guest> removable() {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT g.run_id,r.binding FROM runworker.work_guest g, runworker.work_run r WHERE " + REMOVABLE
-                        + " ORDER BY random() LIMIT ?")) {
+                "SELECT g.run_id,r.binding," + IS_ON_A_DISK + " FROM runworker.work_guest g, runworker.work_run r WHERE "
+                        + REMOVABLE + " ORDER BY random() LIMIT ?")) {
             ps.setString(1, host.id());
-            ps.setInt(2, BATCH);
+            ps.setDouble(2, staleAfterSeconds);
+            ps.setInt(3, BATCH);
             List<Guest> guests = new ArrayList<>();
             try (ResultSet rows = ps.executeQuery()) {
                 while (rows.next()) {
-                    guests.add(new Guest(rows.getString(1), new PublicationKey(rows.getString(2))));
+                    guests.add(new Guest(rows.getString(1), new PublicationKey(rows.getString(2)), rows.getBoolean(3)));
                 }
             }
             return List.copyOf(guests);
@@ -81,17 +94,13 @@ public class GuestRows {
      * Forgets the guest once the removal returned. All of it under the build's lock, which a check and a permit take before
      * they write their row, so neither can begin on this host meanwhile.
      *
-     * @param removal may throw; then the row stays
-     * @return false when somebody uses the build or its lock, or when the row is gone
+     * @param removal says whether it removed something. The row stays when it says no, or throws
+     * @return false when somebody uses the build or its lock, when nothing was removed, or when the row is gone
      */
-    boolean remove(Guest guest, Consumer<Guest> removal) {
+    boolean remove(Guest guest, Predicate<Guest> removal) {
         try {
             return BuildTransaction.underTheLock(dataSource, guest.runId(), c -> {
-                if (!isRemovable(c, guest)) {
-                    return false;
-                }
-                removal.accept(guest);
-                return isForgotten(c, guest);
+                return isRemovable(c, guest) && removal.test(guest) && isForgotten(c, guest);
             });
         } catch (SQLException failure) {
             throw failed(failure);
@@ -102,7 +111,8 @@ public class GuestRows {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM runworker.work_guest g, runworker.work_run r WHERE " + REMOVABLE + " AND g.run_id=?")) {
             ps.setString(1, host.id());
-            ps.setString(2, guest.runId());
+            ps.setDouble(2, staleAfterSeconds);
+            ps.setString(3, guest.runId());
             try (ResultSet row = ps.executeQuery()) {
                 return row.next();
             }

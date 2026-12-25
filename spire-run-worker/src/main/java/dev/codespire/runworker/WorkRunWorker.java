@@ -34,6 +34,7 @@ public class WorkRunWorker {
     @Inject DeclinedPermits declined;
     @Inject PublicationPlaces places;
     @Inject GuestRows guests;
+    @Inject HeartbeatLiveness liveness;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;

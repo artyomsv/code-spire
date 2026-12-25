@@ -5173,8 +5173,17 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
   A row without a host is handled as before.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. Its builds get their name from the host that has them, at the next cleanup (each 10 minutes).
 - **When you change the name of a host,** run all the statements that the log gives (deploy/README.md, "The name of the host").
-- **To go back** needs nothing in the database: an older run worker ignores the columns and the table. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names. This query lists them:
-  `SELECT host,run_id FROM runworker.work_guest`. On that host, `docker ps -a --filter label=dev.codespire.runId=<run_id>` shows what is there. A run whose build is still on the disk of that host shows its build there too, so remove only what belongs to a run with a `released_at` or a `handoff_dropped_at` in `runworker.work_run`.
+- **To go back** needs nothing in the database: an older run worker ignores the columns and the table. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names.
+  When a host had another name before, run the statements for its name first. Then this query lists the runs whose containers can go:
+
+  ```sql
+  SELECT g.host, g.run_id FROM runworker.work_guest g JOIN runworker.work_run r USING (run_id)
+  WHERE (r.released_at IS NOT NULL OR r.handoff_dropped_at IS NOT NULL OR r.held_on <> g.host)
+    AND r.state <> 'publishing'
+    AND NOT EXISTS (SELECT 1 FROM runworker.work_verify v WHERE v.run_id = g.run_id AND v.state = 'running');
+  ```
+
+  Remove only containers of these runs, and only on the host that the row names: `docker ps -a --filter label=dev.codespire.runId=<run_id>`. The containers of every other run may be a build or a delivery that somebody still needs.
 
 **Several run workers** (artyomsv/code-spire#679). The number of run workers does not change until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Two things are new with one run worker too: the last two points below. Nobody ran this live yet. To have two or more on Kubernetes, do two deploys:
 1. **Deploy the new version with one run worker, while nothing runs.** This is the update of the steps above. The worker of v0.6.0 does not know other workers: its watchdog and its recovery can end what another one does.

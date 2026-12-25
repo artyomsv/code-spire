@@ -27,7 +27,7 @@ final class StoresByHand {
         users.dataSource = tables.source();
         users.runtime = arm;
         leases.dataSource = tables.source();
-        leases.liveness = new HeartbeatLiveness();
+        leases.liveness = HeartbeatLivenessTest.unstarted();
         leases.checks = new CheckHeartbeat();
         leases.checks.dataSource = tables.source();
         claims.dataSource = tables.source();
@@ -40,6 +40,7 @@ final class StoresByHand {
         publications.leases = leases;
         publications.users = users;
         guests.dataSource = tables.source();
+        guests.staleAfterSeconds = TwoWorkersCase.STALE_AFTER_SECONDS;
         isOn(TestHosts.of(arm, TestHosts.APPLICATION));
     }
 

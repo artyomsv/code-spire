@@ -38,14 +38,15 @@ evidence would settle it**.
 **The claim.** Each row of a build names the host that made it. A run worker of another host never records that build as removed, never drops its disk and ends it only after two hours of silence.
 On Docker another host may check and publish a build that a build store has. Each host removes its own containers, and a publication of a host that is gone ends after two hours of silence.
 
-**What tests show.** `TwoHostsRowsTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest` and `HeldHostsTest` have two hosts on one real database, with stand-in runtimes. `DockerRunRuntimeIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
+**What tests show.** `TwoHostsRowsTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest`, `TwoHostsGuestGuardsTest`, `RenamedHostTest` and `HeldHostsTest` have two hosts on one real database, with stand-in runtimes. `DockerRunRuntimeIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
 
 **What is open.**
 - **Nothing ran live.** No two hosts shared a database, no real daemon had a container for a build of another host, and no database of v0.6.0 was updated to V13.
 - **You still need one host for all builds.** A check, a plan step or a retry still goes to any run worker with room. This change only stops the wrong records.
 - **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
-- **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statement.
+- **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statements. A delivery that was open under the old name ends as `PUBLICATION_UNKNOWN` after two hours, although its publisher may be on this host.
+- **A Docker daemon that stops to answer in the middle of a removal** keeps the lock of that build, and the other hosts wait for it. The question before the lock finds only a daemon that is silent already. The Docker client has no response timeout.
 - **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them. Its rows in `work_guest` stay too, and so do its containers until it is back.
   A check that it ran stays `running` in the run worker's table. The item does not wait for it: the orchestrator ends the check at its deadline.
 - **A delivery of a lost host that had pushed.** It ends as `PUBLICATION_UNKNOWN`, and a person must look at the branch. When that host comes back, the result that its own thread has is dropped.
