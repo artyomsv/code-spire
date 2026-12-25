@@ -226,7 +226,7 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
   publisher pod each time, and the bell stays on until a person stops the item.
 - **A clean-up that failed after a give-back,** or a worker that died before it. The next permit clears the old mark before it is claimed. This is
   tested with a stand-in for the arm, and never ran on a cluster.
-- **The upgrade and the rollback in docs/HISTORY.md** come from reading the code.
+- **The rollback in docs/HISTORY.md** comes from reading the code. The update to v0.6.0 ran on `spired.dev` on 2026-12-25 with Disk selected, so not with a build in a store.
 
 **What would settle it.** One work item with S3 selected and several plan steps on a store with a public certificate, with the store stopped once during a check.
 
@@ -269,7 +269,7 @@ run, the Factory tab and the bell say why.
 - **No `/fix` ran on a seat.** The command carries a sign-in file as a build's does, and the run worker treats both the same by reading
   the code. No model has written a fix on a seat, and no charge of one was seen on a screen.
 - **No `/fix` ran at a thinking level** from the build setup.
-- **The upgrade was not run on a real deployment.** The test takes the mark away and calls the step; no older version was started first.
+- **The upgrade with both variables set was not seen on a real deployment.** The test takes the mark away and calls the step. The update from v0.5.0 ran on `spired.dev` on 2026-12-25, but nobody recorded what it did to the `/fix` switches.
 - **Two orchestrators that start together** are held apart by a lock and a mark. No test starts two.
 - **The bell shows a cause only when a person must act on it.** The rule is a second reading of the key pool beside the pick itself, so the
   two can drift; `FixReadinessTest` gives it the counts, and `HarnessKeyHealthTest` reads only the number of keys from the table.

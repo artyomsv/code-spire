@@ -4891,7 +4891,8 @@ message of the new worker can come after you emptied it and makes a row again, s
    - Compose:
      `docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env exec redpanda rpk group describe spire-orchestrator-run-worker-status`.
    - Your own broker: ask its tool for the lag of the group `spire-orchestrator-run-worker-status`.
-3. Run `DELETE FROM orchestrator.run_worker;`.
+3. Run `DELETE FROM orchestrator.run_worker;`. The table can hold more than one row: a worker that stopped keeps its row for some time, with `build_slots` 0. This was seen after the update of
+   2026-12-25 too, beside the row of the new worker.
 4. Wait one minute. `SELECT count(*) FROM orchestrator.run_worker;` must give 0, and `GET /api/factory-queue` must give null in
    `slots`. If not, go back to step 2.
 5. **Only when you go back from a version after v0.6.0:** when `cs.run-commands` has more than one partition, give each one a saved place now, while no run worker runs: "Upgrading from v0.6.0", "Work goes to a run worker with a free slot", step 2 of the way back. Else the older worker
@@ -4909,8 +4910,9 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V182 and run worker V11. **This order was not run.** It comes from
-reading the code of both versions.
+For everything after v0.5.0, up to orchestrator V182 and run worker V11. **This update ran on 2026-12-25 on `spired.dev`,** with
+Disk selected. The broker was not restarted. Before that, the migrations V163 to V182 and V8 to V11 ran clean on a copy of its database. It is not recorded that each step below
+was followed as it is written. The steps come from reading the code of both versions, and the ways back were not tried.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
    query of "Upgrading from v0.4.0" gives 0 in every row. It is right for v0.5.0 too: this change adds no state to an effect.
