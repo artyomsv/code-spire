@@ -112,6 +112,11 @@ spire:
     # The arm that places run units (M5): docker or kubernetes. No default, and unset refuses startup, so
     # no install changes arm by accident; the compose files and the dev and test profiles say docker.
     runtime: ${SPIRE_RUN_RUNTIME:}
+    # What this host is called in the rows of its builds (RunHost). Empty: the id of the Docker daemon, or the run
+    # namespace on Kubernetes. Set it for a daemon that has no id or a new one for each question (Podman), or that refuses
+    # the question, and when two hosts would have one name: cloned machines, or two clusters with one namespace name.
+    # No other host may have the same name. Without a name the worker refuses to start.
+    host-id: ${SPIRE_RUN_HOST_ID:}
     # Whether this worker serves the build lane (BuildLane): specification and plan runs, builds, /fix and verifies.
     # on (default) or off; anything else refuses startup. All run workers share one consumer group there, and a
     # build is kept where it ran: beside a Docker worker set off on the Kubernetes one, or a later step that the
@@ -650,6 +655,8 @@ mp:
   spire:
     run:
       runtime: docker
+      # So no test asks a daemon for its id when the application starts.
+      host-id: TEST-host-a
       publisher-image: spire-publisher:latest
       # Quoted: a bare OFF is YAML's boolean false, which no enum converts from.
       # Off: no CI runner holds the locally built model proxy image, and the proxied lane would fail every review suite.

@@ -25,11 +25,15 @@ public class HeldReleases {
     @Inject
     WorkRunStore store;
 
+    @Inject
+    RunHost host;
+
     /**
      * Finished builds whose kept work can no longer be published and has outlived {@code retention}: at most 20, the
      * least recently looked at first, each stamped as looked at now. A build that waits for a removal, that was released,
-     * that never got as far as creating a unit, that another arm holds, or that a build in progress starts from, is
-     * never among them. Nothing writes {@code updated_at} on a finished row, so it is when the build ended.
+     * that never got as far as creating a unit, that another host holds, or that a build in progress starts from, is
+     * never among them. One whose disk was dropped is on no host any more. Nothing writes {@code updated_at} on a finished
+     * row, so it is when the build ended.
      */
     public List<WorkRunStore.Held> due(Duration retention) {
         List<WorkRunStore.Held> held = new ArrayList<>();
@@ -37,14 +41,13 @@ public class HeldReleases {
                 WITH due AS (
                     SELECT w.run_id FROM runworker.work_run w
                     WHERE w.state='finished' AND NOT w.release_pending AND w.released_at IS NULL
-                        AND w.unit_spec IS NOT NULL AND w.held_by=?
-                        AND w.updated_at < now() - (? * interval '1 second') AND
-                """ + NOTHING_STARTS_FROM_IT + """
+                        AND w.unit_spec IS NOT NULL AND w.updated_at < now() - (? * interval '1 second') AND
+                """ + HeldHosts.MAY_BE_RECORDED_GONE + " AND " + NOTHING_STARTS_FROM_IT + """
                     ORDER BY w.release_checked_at NULLS FIRST,w.updated_at LIMIT 20 FOR UPDATE SKIP LOCKED)
                 UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id RETURNING w.*
                 """)) {
-            ps.setString(1, store.arm());
-            ps.setLong(2, retention.toSeconds());
+            ps.setLong(1, retention.toSeconds());
+            nameTheHost(ps, 2);
             try (ResultSet rows = ps.executeQuery()) {
                 while (rows.next()) {
                     held.add(store.read(rows));
@@ -64,12 +67,20 @@ public class HeldReleases {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_run w SET release_checked_at=now()
                 WHERE w.run_id=? AND w.state='finished' AND NOT w.release_pending AND w.released_at IS NULL AND
-                """ + NOTHING_STARTS_FROM_IT)) {
+                """ + HeldHosts.MAY_BE_RECORDED_GONE + " AND " + NOTHING_STARTS_FROM_IT)) {
             ps.setString(1, runId);
+            nameTheHost(ps, 2);
             return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             throw unreadable(e);
         }
+    }
+
+    /** The parameters of {@link HeldHosts#MAY_BE_RECORDED_GONE}. */
+    private void nameTheHost(PreparedStatement ps, int first) throws SQLException {
+        ps.setString(first, host.id());
+        ps.setString(first + 1, host.armOfUnnamed());
+        ps.setString(first + 2, host.armOfDropped());
     }
 
     private static IllegalStateException unreadable(SQLException e) {

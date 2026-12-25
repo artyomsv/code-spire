@@ -175,7 +175,7 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         store.mapper = mapper;
         store.encryption = encryption;
         store.leases = leases;
-        store.runtime = fixture.runtime;
+        store.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
         store.objects = objects;
         return store;
     }

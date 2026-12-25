@@ -1,0 +1,193 @@
+package dev.codespire.runworker;
+
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunRuntime;
+import dev.codespire.secrets.WithoutText;
+import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import javax.sql.DataSource;
+import org.jboss.logging.Logger;
+
+/**
+ * Which host a held build is on (artyomsv/code-spire#680). Only the host that has something may say that it is gone: every
+ * other one finds nothing, whether it is there or not.
+ */
+@ApplicationScoped
+public class HeldHosts {
+
+    /**
+     * The build is on the asking worker's host. For a row without a host its arm decides. Two parameters:
+     * {@link RunHost#id} and {@link RunHost#armOfUnnamed}.
+     */
+    static final String IS_HERE = "(held_on=? OR (held_on IS NULL AND held_by=?))";
+
+    /**
+     * The asking worker may record that nothing of the build is left. Beside its own builds these are the ones whose disk was
+     * dropped: nothing of them is on their host, which may be gone too. Three parameters: those of {@link #IS_HERE} and
+     * {@link RunHost#armOfDropped}.
+     */
+    static final String MAY_BE_RECORDED_GONE = "(" + IS_HERE + " OR (handoff_dropped_at IS NOT NULL AND held_by=?))";
+
+    /** {@link RunHost} has its name by then, and no channel has started. */
+    private static final int AFTER_THE_HOST = WorkerDrain.BEFORE_THE_CHANNELS + 1;
+
+    private static final Logger LOG = Logger.getLogger(HeldHosts.class);
+
+    @Inject
+    DataSource dataSource;
+
+    @Inject
+    RunHost host;
+
+    @Inject
+    RunRuntime runtime;
+
+    /** A row of an older worker, and whether a build store has its build. */
+    private record Unnamed(String runId, boolean isStored) {
+    }
+
+    void start(@Observes @Priority(AFTER_THE_HOST) StartupEvent event) {
+        nameOldRows();
+        warnAboutAnotherName();
+    }
+
+    /**
+     * Names the rows that an older worker wrote. A failure changes nothing: until the next sweep the arm decides for them.
+     *
+     * @return how many rows it named
+     */
+    int nameOldRows() {
+        try (Connection c = dataSource.getConnection()) {
+            int named = (host.takesBuilds() ? nameAll(c) : 0) + nameListed(c);
+            if (named > 0) {
+                LOG.infof("%d row(s) of an older run worker now name this host, %s", named, host.id());
+            }
+            return named;
+        } catch (SQLException | RuntimeException failure) {
+            LOG.warn("the builds of an older run worker could not be given a host; the next sweep tries again",
+                    WithoutText.of(failure));
+            return 0;
+        }
+    }
+
+    /** Every row without a host, while no other host of this arm is known: then this one made them all. */
+    private int nameAll(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run SET held_on=? WHERE held_on IS NULL AND held_by=?
+                    AND NOT EXISTS (SELECT 1 FROM runworker.work_run o WHERE o.held_by=? AND o.held_on<>?)
+                """)) {
+            ps.setString(1, host.id());
+            ps.setString(2, host.arm());
+            ps.setString(3, host.arm());
+            ps.setString(4, host.id());
+            return ps.executeUpdate();
+        }
+    }
+
+    /** Rows whose unit is here, whatever the other rows say. */
+    private int nameListed(Connection c) throws SQLException {
+        List<Unnamed> unnamed = unnamed(c);
+        if (unnamed.isEmpty()) {
+            return 0;
+        }
+        Map<String, RunHandle> units = runtime.discoverUnits().stream()
+                .collect(Collectors.toMap(RunHandle::runId, Function.identity(), (first, second) -> first));
+        int named = 0;
+        for (Unnamed row : unnamed) {
+            if (units.containsKey(row.runId()) && isMadeHere(row, units.get(row.runId()))) {
+                named += name(c, row.runId());
+            }
+        }
+        return named;
+    }
+
+    /**
+     * A listed unit is the build, but for a build in a store on an arm that can publish it from any host: there it may be a
+     * publisher only. Then the disk of the build says where it was made.
+     */
+    private boolean isMadeHere(Unnamed row, RunHandle unit) {
+        return !row.isStored() || !(runtime instanceof PublicationRuntime publication) || publication.unitOutlivesItsWork()
+                || publication.checkpointReadable(unit);
+    }
+
+    private List<Unnamed> unnamed(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT run_id,stored_at IS NOT NULL FROM runworker.work_run
+                WHERE held_on IS NULL AND held_by=? AND released_at IS NULL
+                """)) {
+            ps.setString(1, host.arm());
+            List<Unnamed> rows = new ArrayList<>();
+            try (ResultSet found = ps.executeQuery()) {
+                while (found.next()) {
+                    rows.add(new Unnamed(found.getString(1), found.getBoolean(2)));
+                }
+            }
+            return rows;
+        }
+    }
+
+    private int name(Connection c, String runId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE runworker.work_run SET held_on=? WHERE run_id=? AND held_on IS NULL")) {
+            ps.setString(1, host.id());
+            ps.setString(2, runId);
+            return ps.executeUpdate();
+        }
+    }
+
+    /**
+     * A host that got a new name finds none of its builds. Nobody can tell it from a new host, so the log says what to do in
+     * both cases. A worker that takes no builds has none of its own, and says nothing.
+     */
+    void warnAboutAnotherName() {
+        if (!host.takesBuilds()) {
+            return;
+        }
+        try {
+            List<String> others = hostsOfOpenBuilds();
+            if (!others.isEmpty() && !others.contains(host.id())) {
+                LOG.warnf("This host is %s, and every open build of its arm is on another host. When it is a new host, do"
+                        + " nothing. When it had another name before, nothing cleans up its builds until you run this on"
+                        + " the database: %s", host.id(),
+                        others.stream().map(this::renaming).collect(Collectors.joining(" ")));
+            }
+        } catch (SQLException | RuntimeException failure) {
+            LOG.warn("the hosts of the open builds could not be read", WithoutText.of(failure));
+        }
+    }
+
+    private String renaming(String old) {
+        return "UPDATE runworker.work_run SET held_on='" + host.id() + "' WHERE held_on='" + old + "';";
+    }
+
+    /** A build that ended before it had a unit is never released, and left nothing on any host. */
+    private List<String> hostsOfOpenBuilds() throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT DISTINCT COALESCE(held_on,?) FROM runworker.work_run
+                WHERE held_by=? AND released_at IS NULL AND NOT (state='finished' AND unit_spec IS NULL) ORDER BY 1
+                """)) {
+            ps.setString(1, host.id());
+            ps.setString(2, host.arm());
+            List<String> hosts = new ArrayList<>();
+            try (ResultSet found = ps.executeQuery()) {
+                while (found.next()) {
+                    hosts.add(found.getString(1));
+                }
+            }
+            return hosts;
+        }
+    }
+}

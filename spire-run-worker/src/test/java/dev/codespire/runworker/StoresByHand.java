@@ -45,7 +45,7 @@ final class StoresByHand {
         runs.mapper = tables.mapper();
         runs.encryption = tables.encryption();
         runs.leases = leases;
-        runs.runtime = arm;
+        runs.host = TestHosts.of(arm, TestHosts.APPLICATION);
         runs.objects = new HeldObjects();
         runs.objects.dataSource = tables.source();
         runs.objects.encryption = tables.encryption();

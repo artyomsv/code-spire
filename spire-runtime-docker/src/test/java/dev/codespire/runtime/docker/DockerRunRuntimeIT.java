@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -139,6 +140,15 @@ class DockerRunRuntimeIT extends RunRuntimeContract {
     @Override
     protected RunUnitSpec echoingUnit(String runId, String marker) {
         return units.unit(runId, "echo " + marker, "true");
+    }
+
+    /** The rows of the builds name this id, so it must be the daemon's own, and the same one each time. */
+    @Test
+    void theDaemonNamesItself() {
+        Optional<String> id = runtime.daemonId();
+
+        assertEquals(Optional.of(runtime.client().infoCmd().exec().getId()), id);
+        assertEquals(id, runtime.daemonId());
     }
 
     @Test

@@ -20,9 +20,9 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 class OtherArmTest extends TwoWorkersCase {
 
-    /** The sibling's arm is DOCKER. */
+    /** The sibling's arm is DOCKER. The row names no host, as one of an older worker: then its arm decides. */
     private void isHeldBy(String arm, String runId) {
-        change("UPDATE runworker.work_run SET held_by=" + arm + " WHERE run_id=?", runId);
+        change("UPDATE runworker.work_run SET held_on=NULL,held_by=" + arm + " WHERE run_id=?", runId);
     }
 
     private RunCommand.VerifyWork aDeadWorkersCheck() {

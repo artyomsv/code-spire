@@ -101,7 +101,9 @@ class StoredBuildOnKindIT extends BuildStoreKindCase {
                 return Optional.of(held(held.permit()));
             }
 
-            @Override public void released(String id) { }
+            @Override public boolean released(String id) {
+                return true;
+            }
         };
         return worker;
     }

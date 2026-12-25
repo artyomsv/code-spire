@@ -95,6 +95,18 @@ public class WorkerRuntimes {
         return kubernetesConfig;
     }
 
+    /**
+     * What the host of this arm calls itself: the Docker daemon, or the namespace that has the units. Empty when a daemon
+     * has no name to give ({@link RunHost} says what to do then).
+     */
+    Optional<String> hostId(RunRuntime arm) {
+        return switch (arm) {
+            case DockerRunRuntime docker -> docker.daemonId();
+            case KubernetesRunRuntime cluster -> Optional.of(cluster.config().namespace());
+            default -> Optional.empty();
+        };
+    }
+
     /** The arm named by {@code name}; each supplier is called only when the Kubernetes arm is picked. */
     RunRuntime select(String name, Supplier<KubernetesClient> client, Supplier<KubernetesRuntimeConfig> config) {
         return switch (selected(name)) {

@@ -214,6 +214,11 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return RuntimeType.DOCKER;
     }
 
+    /** What this daemon calls itself. Empty when it gives no name, or another one each time. */
+    public Optional<String> daemonId() {
+        return DaemonId.of(() -> client.infoCmd().exec().getId());
+    }
+
     /** A build here could download packages before its credential moved to a model proxy, and must still. */
     @Override
     public boolean keepsInstalledInternet() {

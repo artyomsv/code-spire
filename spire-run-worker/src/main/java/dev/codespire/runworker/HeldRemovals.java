@@ -1,0 +1,80 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.PublicationKey;
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.RunHandle;
+import org.jboss.logging.Logger;
+
+/**
+ * Removes what is left here of a build that is over, and only then records it. A worker of another host than the one that made
+ * the build may have a publisher of it here: it removes that, and leaves the record and the lease to the other one.
+ */
+final class HeldRemovals {
+
+    /** The worker's category, so these lines read in its log as they always have. */
+    private static final Logger LOG = Logger.getLogger(WorkRunWorker.class);
+
+    private final WorkRunWorker worker;
+
+    private final PublicationRuntime publication;
+
+    HeldRemovals(WorkRunWorker worker, PublicationRuntime publication) {
+        this.worker = worker;
+        this.publication = publication;
+    }
+
+    /** Only a retired build owes a removal with a failed result: every other owed removal is a publication. */
+    void owed() {
+        for (WorkRunStore.Held held : worker.store.awaitingRelease()) {
+            String id = held.execution().runId();
+            try {
+                if (held.terminal() instanceof RunResult.RunFailed) {
+                    retired(id, held.execution().work().publicationKey());
+                } else {
+                    published(held);
+                }
+            } catch (RuntimeException failure) {
+                LOG.warnf("run %s: published workspace cleanup deferred (%s)", id, failure.getClass().getSimpleName());
+            }
+        }
+    }
+
+    /**
+     * Removes a retired build's workspace, then records it removed: a failure leaves the removal owed. The daemon
+     * lists units by their containers, so a teardown that stopped after removing them leaves volumes no unit names;
+     * the hold is asked by run id, as {@link #published} does (second review of PR #184, M-3).
+     */
+    void retired(String id, String publicationKey) {
+        if (!worker.users.endChecks(id, HeldBuildUsers.LIMIT) || worker.registry.isStopping()) {
+            return; // The removal stays owed.
+        }
+        RunHandle handle = worker.unitOf(id);
+        if (publication.publicationHeld(handle)) {
+            publication.destroyHeld(handle, new PublicationKey(publicationKey));
+        }
+        if (worker.store.released(id)) {
+            worker.leases.release(id);
+            LiveSecrets.forget(id);
+        }
+    }
+
+    void published(WorkRunStore.Held held) {
+        if (!(held.terminal() instanceof RunResult.RunFinished finished) || finished.pushedRef() == null
+                || finished.agentUnobserved()) {
+            return;
+        }
+        String id = held.execution().runId();
+        RunHandle handle = worker.unitOf(id);
+        if (publication.publicationHeld(handle)) {
+            publication.destroyHeld(handle, new PublicationKey(held.execution().work().publicationKey()));
+        } else if (worker.units().local(id).isPresent()) {
+            throw new IllegalStateException("Published resources no longer carry their expected hold");
+        }
+        if (worker.store.released(id)) {
+            worker.leases.release(id);
+        }
+        LiveSecrets.forget(id); // Whoever records it: nothing here uses them any more.
+        LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS);
+    }
+}

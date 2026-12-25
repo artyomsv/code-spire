@@ -145,7 +145,7 @@ final class HeldPublication {
      */
     void cleanUp(String id) {
         try {
-            worker.releasePublished(worker.store.find(id).orElseThrow(), publication);
+            new HeldRemovals(worker, publication).published(worker.store.find(id).orElseThrow());
             if (publication.takesBackPermits()) {
                 takeBackPublisher(id, worker.unitOf(id));
             }

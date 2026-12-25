@@ -53,7 +53,7 @@ class WorkRunWorkerTest {
         @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
         @Override boolean isUnsent(String id){return pending.stream().anyMatch(result->result.runId().equals(id));}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
-        @Override public void released(String id){events.add("released");}
+        @Override public boolean released(String id){events.add("released");return true;}
         @Override public List<Held> unfinished(Instant stale){return List.of(find(command.runId()).orElseThrow());}
         @Override public List<Held> awaitingRelease(){return awaiting;}
         @Override public boolean claimPublicationRecovery(String id,Instant stale){return permitAllowed;}
