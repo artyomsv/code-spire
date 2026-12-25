@@ -463,9 +463,10 @@ runWorker:
 - One more review slot needs the first five rows, and no claim and no storage.
 - The cluster itself must have that much free. The quota is a limit and reserves nothing.
 - This is all for one run worker (`runWorker.replicas: 1`). With more, take each number of the column "Add" once for every run worker.
-- With `runWorker.drainSeconds: 0` a deploy leaves no old run worker at work, and half of the column "Add" is enough. With one run worker the render then asks
-  for each slot once, and not for the self-check. But a deploy still starts the new worker beside the old one, and its self-check makes four pods. With a
-  quota of exactly the smallest values, deploy when nothing runs. Or add 4 pods, 200m and 256Mi of requests, and 2 CPUs and 1Gi of limits.
+- With `runWorker.drainSeconds: 0` a deploy leaves no old run worker at work for long, and with one run worker half of the column "Add" is enough. The render then asks
+  for each slot once, and not for the self-check. But a deploy still starts the new worker beside the old one. Its self-check makes four pods, and then it takes work before the old one stops. With a
+  quota of exactly the smallest values, deploy when nothing runs. Or take the full column "Add", and add 4 pods, 200m and 256Mi of requests, and 2 CPUs and 1Gi of limits.
+  With more than one run worker the render counts all this itself ("Several run workers", below).
 - The render refuses a quota that is too small for the slots of the new and the old run workers, one seat sign-in and the four pods of the new
   worker's self-check. It names each key and the smallest value
   that fits. It reads only these forms: pods and claims as `14`, CPU as `2` or `500m`, memory and storage as `5Gi` or
@@ -645,17 +646,23 @@ runWorker:
 ```
 
 - The render refuses a quota that is too small and names each key. With more slots, or with other `runs.limits`, `runs.requests` or `runs.disk.size`, the numbers grow as in "Several builds at a time", once for each run worker.
+- **With `runWorker.drainSeconds: 0`** the render asks for the slots of every run worker and of one more, because a deploy starts a new one beside all the old ones. Two run workers with the default slots then need at least
+  32 pods, 4550m and 13280Mi of requests, 44 CPUs and 48704Mi of limits, 6 claims and 12Gi of storage. Each one more needs half of the column "Add".
 - **If you come from a version without `runWorker.replicas`, deploy two times.** First the new version with one run worker, while nothing runs. When the old pod is gone, deploy again with the
   replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.0"). The second deploy does not replace the run worker that is there.
 - **To have fewer run workers, deploy two times too.** First lower `replicas`. The pods that go finish their work first, as in a deploy. When they are gone, lower the quota.
-- **12 is the most.** Each run worker reads at least one partition of its own, and the chart gives the topics 12. To have none, set `runWorker.enabled: false`.
+- **12 is the most.** A run worker gets work only from partitions of its own, and the chart asks the broker for 12 in each topic of the runs. To have none, set `runWorker.enabled: false`.
+- **With a broker of your own, look at the partitions first.** When it refuses to make or raise them, the run workers start all the same, with a warning in the log. A topic with fewer partitions than run workers then leaves some of them
+  without that work. The warning has the command to add them by hand.
 - **They go to different nodes when they can.** This is a wish and not a rule, so two of them can also be on one node. The units have a wish of their own: a node with no other unit.
-- **A node drain takes one of them at a time** (a `PodDisruptionBudget`). With one run worker it takes that one. Each finishes its work first, for `drainSeconds` at most.
-  When no other node has room for the first one, the drain waits before it takes the second. Add a node, or set `replicas: 1` before the drain.
+- **A node drain does not take two ready ones at the same moment** (a `PodDisruptionBudget`): one run worker may be missing. The second one goes as soon as the replacement of the first is ready on another node, also when the first
+  still finishes its work. So both can finish their work side by side, each for `drainSeconds` at most. With one run worker the drain takes that one. A run worker that is not ready may go at any time.
+  When no other node has room for the replacement, the drain waits before it takes the second. Add a node, or set `replicas: 1` before the drain.
 - **Change the number only with `runWorker.replicas`.** `kubectl scale` and an autoscaler ask neither the quota nor the limit of 12. Then a run fails with `quota_exceeded`, and the next deploy can set the number back. To scale to 0
   by hand, to stop the run worker, is fine.
 - **To see that each one gets work,** look at its log: `kubectl -n <namespace> logs -l app.kubernetes.io/component=run-worker --prefix --tail=-1 | grep "reads partitions"`. The last such line of each pod must
-  name at least one partition. With a stopped or an old pod the numbers can move, so look again when the deploy is over.
+  name at least one partition. With a stopped or an old pod the numbers can move, so look again when the deploy is over. This line is about factory work (`cs.run-commands`), so with
+  `buildLane: "off"` there is none. For reviews ask the broker: `rpk group describe spire-run-worker-reviews` must name every run worker as a member with a partition of `cs.review-runs`.
 - **The kept work of a build is on a disk in the run namespace,** so any run worker can go on with it. With storage that is tied to a node, the pods of that build still go to that node.
 - **When several run workers start at once** beside running work, the quota may have no room for all their startup checks. A check that gets no room fails, and Kubernetes starts that worker again.
 - **A review waits in the line of its own run worker,** also when another one is free. Builds, checks, specifications and plans go to a worker with room.
@@ -791,7 +798,7 @@ What the chart renders when enabled:
   RoleBinding in the run namespace only**: `pods` create, get, list, watch, delete; `pods/log` get; `configmaps`
   create, get, list, patch, delete; `configmaps/finalizers` update; `secrets` create and delete (no get, list or
   watch); `networkpolicies` create, list, delete; `persistentvolumeclaims` create, list, delete. No `pods/exec`, no cluster-wide role.
-- A **PodDisruptionBudget** `spire-run-worker` (`policy/v1`) in the release namespace, also with one run worker: a node drain takes one of them at a time.
+- A **PodDisruptionBudget** `spire-run-worker` (`policy/v1`) in the release namespace, also with one run worker: it lets one ready run worker be missing, and one that is not ready may always go ("Several run workers", above).
 - `factory.agentImages`, a map from harness name to agent image, rendered as `SPIRE_FACTORY_AGENT_IMAGE_<NAME>` on
   the orchestrator, so a new harness is a value and not a template. A name with no value (`codex` by default) is the
   registry's `spire-agent-<name>` at the chart's tag when the run worker is enabled, because this arm refuses an image

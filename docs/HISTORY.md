@@ -4810,9 +4810,16 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A worker that stops without a drain claimed a permit and left it,** so no other worker could deliver and the item stopped. Now it gives the permit back, also when the stop comes during the claim or while the publisher is prepared.
   - **A drained worker was faster than its sibling.** A declined permit is refused to all workers, so each delivery could wait a minute. It waits four seconds first now (`PermitHandBack`), and a stop waits for it.
   - **More than 20 builds of living workers could still hide a dead one,** and a recovery in a stop went on to take over publications that it then left.
-  - **One node drain could take every run worker.** The chart has a `PodDisruptionBudget` now.
+  - **One node drain could take every run worker at once.** The chart has a `PodDisruptionBudget` now.
   - **Four gaps were left in the hand-back at a stop.** The stop did not wait for a permit whose unit was still looked for, nor for the report of one that went back. A failure in the stop, after the claim and before a publisher
     was asked for, kept the claim. And a thread that was already interrupted still waited four seconds.
+
+  The review found more:
+  - **A stop could come between the look at it and the call of the runtime.** The two are one step now (`RunRegistry.unlessStopping`), for a permit and for a publication that is taken over.
+  - **A takeover that a stop ended kept its fresh lease,** and no other worker could go on before that was stale. Now the lease goes back at once, as long as the runtime was not asked for a publisher.
+  - **A `spire-drain` call that was ended counted as one that was told,** and the worker made no delivery any more. Only a written answer counts now.
+  - **The results of a dead worker's builds could be left out** behind a broker that was away, because the 20 rows of a pass were chosen before the runs. The runs are in the query now.
+  - **The quota without a drain forgot the new worker of a deploy.** With more than one run worker it counts one more now.
 
   Upgrading: see "Upgrading from v0.6.0", "Several run workers".
 
@@ -5165,7 +5172,7 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
 
 **Several run workers** (artyomsv/code-spire#679). The number of run workers does not change until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Two things are new with one run worker too: the last two points below. Nobody ran this live yet. To have two or more on Kubernetes, do two deploys:
 1. **Deploy the new version with one run worker, while nothing runs.** This is the update of the steps above. The worker of v0.6.0 does not know other workers: its watchdog and its recovery can end what another one does.
-2. **When the old pod is gone, set `runWorker.replicas` and the larger quota together** and deploy again. deploy/README.md, "Several run workers", has the numbers. The render refuses a quota that is too small. This deploy starts
+2. **When the old pod is gone, set `runWorker.replicas` and the larger quota together** and deploy again. deploy/README.md, "Several run workers", has the numbers. The render refuses a quota that is too small, also with `runWorker.drainSeconds: 0`, where it counts one run worker more. This deploy starts
    the new run workers and leaves the one that is there alone.
 
 - **To have fewer,** first lower `replicas`. When the pods that go are gone, lower the quota.

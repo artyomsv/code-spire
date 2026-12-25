@@ -286,7 +286,8 @@ runWorker:
     limits: {cpu: "2", memory: 4Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
     # render. Sized for replicas 1, reviewConcurrency 2 and buildConcurrency 1, two times, because a deploy lets the old run worker finish
-    # beside the new one (drainSeconds): one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # beside the new one (drainSeconds). With drainSeconds 0 and more than one run
+    # worker the render counts replicas + 1 times. One unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
     # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more

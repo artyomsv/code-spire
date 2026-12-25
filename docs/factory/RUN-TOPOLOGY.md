@@ -459,7 +459,7 @@ tries again each minute, but not in a drain.
 | gone from the list for longer | nothing |
 
 **Several run workers** (artyomsv/code-spire#679; built, not live-proven). The chart runs `runWorker.replicas` of them, at most one for each of the 12 partitions. Each has all the slots, and the quota must hold them for every one, twice
-with a drain. What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
+with a drain, and for one more without a drain (not with a single worker). What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
 pushed is only read, never made a second time.
 
 A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
