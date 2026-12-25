@@ -56,7 +56,7 @@ class FactoryQueueManualRunIT extends FactoryQueueFixture {
                 targets.add(target);
             }
         }, RunCommandEmitter.class);
-        executeWith("DELETE FROM run_worker");
+        theRestIsElsewhere();
         executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions) VALUES"
                 + " ('TEST-a','DOCKER',1,1,now(),'{0}'),('TEST-b','DOCKER',1,1,now(),'{1}')");
         executeWith("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES"

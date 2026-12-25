@@ -107,8 +107,10 @@ class FactoryQueueAttentionRowsTest {
             assertTrue(isInTheBell(run), gone);
         }
         execute("UPDATE run_worker SET is_stopped=false WHERE worker_id=?", WORKER);
-        execute("UPDATE run_worker_hold SET is_held=false WHERE hold_id=?", run);
-        assertTrue(isInTheBell(run), "it left the list");
+        execute("UPDATE run_worker_hold SET is_held=false,seen_at=now()-interval '1 minute' WHERE hold_id=?", run);
+        assertFalse(isInTheBell(run), "it left the list a moment ago, so it keeps its slot for its result");
+        execute("UPDATE run_worker_hold SET seen_at=now()-interval '3 minutes' WHERE hold_id=?", run);
+        assertTrue(isInTheBell(run), "its slot was given back");
     }
 
     /** The worker was killed, and its last status still counts for 90 s. The slot was given back already, so the row must say so. */

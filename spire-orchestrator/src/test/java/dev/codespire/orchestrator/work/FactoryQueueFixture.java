@@ -23,6 +23,18 @@ abstract class FactoryQueueFixture extends WorkPreparedFixture {
 
     final List<String> items = new ArrayList<>();
 
+    /**
+     * For a test that names its workers and their partitions. What other tests left open can have a partition of its own, 0 for
+     * example, and would count for the worker of this test that reads it. Here it is in the list of a worker that takes no more
+     * work, so it takes no slot. Call it before the test makes rows: those count as always.
+     */
+    void theRestIsElsewhere() throws SQLException {
+        executeWith("DELETE FROM run_worker");
+        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions) VALUES ('TEST-rest','DOCKER',0,1,now(),'{}')");
+        executeWith("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) SELECT 'TEST-rest',run_id,true,now() FROM factory_run"
+                + " UNION SELECT 'TEST-rest',attempt_id::text,true,now() FROM work_verify_effect");
+    }
+
     void buildsWait(int count) throws Exception {
         for (int n = 0; n < count; n++) {
             String id = admit("autonomous", 81 + items.size());

@@ -35,7 +35,7 @@ class RunPlacementQueueIT extends FactoryQueueFixture {
 
     @BeforeEach
     void twoFreeWorkers() throws Exception {
-        executeWith("DELETE FROM run_worker");
+        theRestIsElsewhere();
         executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions) VALUES"
                 + " ('TEST-a','DOCKER',1,1,now(),'{0}'),('TEST-b','DOCKER',1,1,now(),'{1}')");
     }

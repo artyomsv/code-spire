@@ -39,14 +39,6 @@ class FactoryPlacementIT extends FactoryQueueFixture {
                 List.of(worker.partition()), List.of(holds), false));
     }
 
-    /** What other tests left open is in the list of a worker that takes no more work, so it takes no slot from these two. */
-    private void theRestIsElsewhere() throws SQLException {
-        executeWith("DELETE FROM run_worker");
-        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions) VALUES ('TEST-rest','DOCKER',0,1,now(),'{}')");
-        executeWith("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) SELECT 'TEST-rest',run_id,true,now() FROM factory_run"
-                + " UNION SELECT 'TEST-rest',attempt_id::text,true,now() FROM work_verify_effect");
-    }
-
     private String dispatchedTo(String run) throws SQLException {
         for (String worker : List.of(A.workerId(), B.workerId())) {
             if (count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to=?", run, worker) == 1) {
