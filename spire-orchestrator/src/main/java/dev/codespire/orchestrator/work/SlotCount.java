@@ -14,8 +14,8 @@ import java.util.UUID;
  *
  * <ul>
  * <li>Listed by a worker at work: that worker's, with no limit of time.
- * <li>Still in the last list of a worker that stopped or went silent: the total's, until the row closes or the hold limit
- *     passes. Its containers may still be there. This is so, too, when another worker listed the id later and it left that
+ * <li>Still in the last list of a worker that stopped or went silent, or whose partitions the broker gave to others: the
+ *     total's, until the row closes or the hold limit passes. Its containers may still be there. This is so, too, when another worker listed the id later and it left that
  *     list: a worker lists a command before its claim, so also one that comes twice and is refused.
  * <li>On its way to a worker that can take it: that worker's.
  * <li>Gone from the list of its worker: the total's for {@link FactorySlots#HANDOVER_LIMIT}, because its result travels on
@@ -108,7 +108,15 @@ final class SlotCount {
         if (!listing.isHeld()) {
             return Claim.LEFT;
         }
-        return atWork.containsKey(worker.id()) ? Claim.AT_WORK : Claim.ORPHAN;
+        return atWork.containsKey(worker.id()) && !lostItsPartitions(worker) ? Claim.AT_WORK : Claim.ORPHAN;
+    }
+
+    /**
+     * It says that it reads partitions, and workers seen later have them all: it was killed, and its last status still counts.
+     * A worker in a drain names none, so its runs stay its own.
+     */
+    private boolean lostItsPartitions(Worker worker) {
+        return worker.slots() > 0 && worker.partitions() != null && !worker.partitions().isEmpty() && !giving.containsKey(worker.id());
     }
 
     private void keep(Listing listing, Claim claim) {

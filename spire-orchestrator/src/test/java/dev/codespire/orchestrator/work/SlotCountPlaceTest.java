@@ -83,6 +83,30 @@ class SlotCountPlaceTest {
         assertEquals(1, count(List.of(worker("TEST-a", 1, List.of(0), left(RUN, 300))), handover(RUN)).unplaced());
     }
 
+    /** The broker gave its partition away after 45 s, so for the next 45 s the new worker is asked while the old status still counts. */
+    @Test
+    void theRunOfAKilledWorkerKeepsItsSlotBeforeTheWorkerIsSilent() {
+        Worker killed = new Worker("TEST-killed", 1, SlotCountTest.NOW.minusSeconds(50), false, List.of(0), List.of(holds(RUN)));
+        List<Worker> workers = List.of(killed, worker("TEST-new", 1, List.of(0)));
+
+        FactorySlots.Usage usage = count(workers, open(RUN, "TEST-killed"));
+
+        assertEquals(1, usage.unplaced());
+        assertEquals(0, usage.free());
+        assertEquals(1, count(workers).free(), "the row closed");
+    }
+
+    /** It works on, so its run is its own, also after the hold limit. */
+    @Test
+    void theRunOfAWorkerThatSaysItReadsNoPartitionStaysItsOwn() {
+        List<Worker> workers = List.of(worker("TEST-lost-them", 1, List.of(), holds(RUN)), worker("TEST-new", 1, List.of(0)));
+
+        FactorySlots.Usage usage = count(workers, open(RUN, "TEST-lost-them"));
+
+        assertEquals(0, usage.unplaced());
+        assertEquals(1, usage.free());
+    }
+
     /** The broker gave the partition to a worker that took the command and died. The worker it was sent to never had it. */
     @Test
     void aRunThatADeadWorkerTookIsNotOnItsWayToTheOneItWasSentTo() {
