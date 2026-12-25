@@ -5164,7 +5164,7 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
   3. Start the older versions, with one run worker.
 
 **A build has the name of its host** (artyomsv/code-spire#680). A run worker now cleans up only the builds of its own host. Before, one on another host could record a build as removed that was still there.
-- **A second Docker host is possible now,** with two new files, `deploy/compose.shared.yml` and `deploy/compose.worker.yml`. deploy/README.md, "A second Docker host", has every step, and also the way back. Not tried with two real hosts yet. Without a second host you have nothing to do: no new port is open.
+- **A second Docker host is possible now,** with two new files, `deploy/compose.shared.yml` and `deploy/compose.worker.yml`. deploy/README.md, "A second Docker host", has every step, and also the way back. It needs a firewall rule on each host before the ports are opened, or the containers of the runs reach the broker. Not tried with two real hosts yet. Without a second host you have nothing to do: no new port is open.
 - **Roll the orchestrator before the run workers.** A run worker can now give work back (`RunWorkHeldElsewhere`). An older orchestrator drops that message: a check then ends at its time limit, and a build stays in the line for ever. With one host nothing is given back.
 - **With Podman, set `SPIRE_RUN_HOST_ID` before this update,** also with one host. Podman gives no fixed id, and without a name the run worker refuses to start. A proxy in front of the Docker socket that refuses `/info` needs the setting too.
   deploy/README.md, "The name of the host", has the two other cases: cloned machines, and two clusters with one namespace name.

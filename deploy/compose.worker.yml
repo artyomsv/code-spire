@@ -62,3 +62,10 @@ services:
     volumes:
       # It also needs the socket's group: deploy/README.md, "Give the container the socket's group".
       - ${SPIRE_RUN_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+
+networks:
+  default:
+    driver_opts:
+      # The firewall rule of this host lets only this bridge reach the first host (the guide, step 2). With another name the
+      # run worker reaches nothing. Never put a container of a run on this network.
+      com.docker.network.bridge.name: spire-worker

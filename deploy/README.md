@@ -711,6 +711,8 @@ Know this before you begin:
 
 - **The second host gets the main keyset and the owner of the database.** Whoever is root there can read each stored token and key. Use a machine that you trust as much as the first one.
 - **The database and the broker have no TLS, and the broker has no password.** So the two hosts need a private network. A VPN such as WireGuard encrypts it. Never open these ports on a public address.
+- **The containers of the runs must not reach these ports.** A check runs code that a model wrote. From the broker it could read findings, give orders to the run workers and forge results. A private network does not stop that, because these containers are on the two hosts.
+  One firewall rule on each host does. Step 2 makes them, before step 3 opens the ports. **Do not leave them out.**
 - **A finished build stays on the disk of the host that made it,** with "Disk" selected in Settings → General → Build storage. While that host is off, its builds wait. With an S3 store, each Docker host can read each build after its upload, also while the disk is still there.
   The store must answer from Docker's default bridge on **both** hosts ("Build storage", below).
 
@@ -730,12 +732,12 @@ If you use `deploy/compose.socket.yml`, add it to each command of the first host
    You must see `this worker makes its run units on the host docker:...`. Write that name down.
 3. An agent image that you built yourself is on the first host only. Push it to a registry, and name it from there in `SPIRE_FACTORY_AGENT_IMAGE_CODEX` or `SPIRE_FACTORY_TOOLCHAIN_IMAGES`. For a private registry set the three `SPIRE_RUN_REGISTRY_*` values on both hosts.
 
-**Step 2. Make a private network.** Skip this when the two hosts have one that nobody else can use. With WireGuard on Debian or Ubuntu:
+**Step 2. Make a private network, and close it for the runs.** For a network that you have already, see the end of this step. With WireGuard on Debian or Ubuntu:
 
 1. On both hosts, make a key pair. The last command prints the public key:
 
    ```bash
-   sudo apt install wireguard
+   sudo apt install wireguard iptables
    sudo sh -c 'umask 077; wg genkey > /etc/wireguard/private.key'
    sudo sh -c 'wg pubkey < /etc/wireguard/private.key'
    ```
@@ -746,19 +748,24 @@ If you use `deploy/compose.socket.yml`, add it to each command of the first host
    [Interface]
    Address = 10.77.0.1/24
    ListenPort = 51820
+   PreUp = iptables -t raw -I PREROUTING ! -i %i -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP
    PostUp = wg set %i private-key /etc/wireguard/private.key
+   PostDown = iptables -t raw -D PREROUTING ! -i %i -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP
 
    [Peer]
    PublicKey = <public key of the second host>
    AllowedIPs = 10.77.0.2/32
    ```
 
+   The `PreUp` line is the rule of this host: only what comes out of the tunnel may reach the two ports. No container of this host may, on any network of Docker, and no machine of another network either.
 3. On the second host, write the same file with these values:
 
    ```ini
    [Interface]
    Address = 10.77.0.2/24
+   PreUp = iptables -t raw -I PREROUTING ! -i spire-worker -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP
    PostUp = wg set %i private-key /etc/wireguard/private.key
+   PostDown = iptables -t raw -D PREROUTING ! -i spire-worker -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP
 
    [Peer]
    PublicKey = <public key of the first host>
@@ -767,14 +774,41 @@ If you use `deploy/compose.socket.yml`, add it to each command of the first host
    PersistentKeepalive = 25
    ```
 
+   `spire-worker` is the network of the run worker, by the name that `compose.worker.yml` gives it. It does not exist yet, and that is fine. Every other container of this host is kept away.
 4. On both hosts: `sudo systemctl enable --now wg-quick@wg0`. Then `ping -c 3 10.77.0.1` on the second host must get three answers.
-5. On the first host, Docker must start after the network, or it cannot open the ports after a restart of the machine. Run `sudo systemctl edit docker`, add these lines and save:
+5. On both hosts, this must print one line that ends with `-j DROP`:
+
+   ```bash
+   sudo iptables -t raw -S PREROUTING | grep 34792
+   ```
+
+   **Do not go on without it.** The rule comes and goes with the tunnel. It is made before the tunnel is, so after a restart there is no time in which the way is open: without the tunnel the first host does not have the address, and the second one has no way to it.
+6. On the first host, Docker must start after the network, or it cannot open the ports after a restart of the machine. Run `sudo systemctl edit docker`, add these lines and save:
 
    ```ini
    [Unit]
    After=wg-quick@wg0.service
    Wants=wg-quick@wg0.service
    ```
+
+**With a private network that you have already,** you need the same two rules, and they must be there before Docker starts. On each host write `/etc/systemd/system/spire-ports.service`. In both rules replace `<allowed>`: on the first host with the interface
+of the private network (`ip -br address` shows it), on the second one with `spire-worker`. Replace `10.77.0.1` with the address of the first host:
+
+```ini
+[Unit]
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/iptables -t raw -I PREROUTING ! -i <allowed> -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP
+ExecStop=/usr/sbin/iptables -t raw -D PREROUTING ! -i <allowed> -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP
+
+[Install]
+RequiredBy=docker.service
+```
+
+Then run `sudo systemctl daemon-reload && sudo systemctl enable --now spire-ports`, and do the check of point 5. Docker does not start when the rule cannot be made. Every machine in that network still reaches the ports, so nobody else may be in it.
 
 **Step 3. Open the first host to the second one.**
 
@@ -807,9 +841,26 @@ If you use `deploy/compose.socket.yml`, add it to each command of the first host
    for port in 34792 34732 34767; do timeout 3 bash -c "</dev/tcp/10.77.0.1/$port" && echo "$port open"; done
    ```
 
-**A firewall on the first host may not see these ports.** Docker writes its own rules, and they come before those of `ufw`. The private address keeps the two new ports away from other networks, and nothing else does. For a rule of your own use the `DOCKER-USER` chain.
+6. Now look from a container, as a run would. Run this **on both hosts**. It must print `closed` two times on each:
 
-**Step 4. Prepare the second host.** It needs Docker with the Compose plugin, and no copy of this repository.
+   ```bash
+   for port in 34792 34732; do docker run --rm alpine nc -zw3 10.77.0.1 $port && echo "$port OPEN" || echo "$port closed"; done
+   ```
+
+   **When it says `OPEN`,** go back at once: run the `up -d` of this step without `-f deploy/compose.shared.yml`. Then repair the rule of that host. `closed` proves something only after point 5 said `open`.
+   Do this again after each change of the firewall. A tool that empties all tables takes the rules away without a word.
+
+**What these rules do not close:**
+
+- **The two hosts themselves.** Root on either host, a person with a shell on the second one, and a container with the network of the host (`--network host`) reach the broker. No run gets that network.
+- **The run worker, and any other container on its network `spire-worker`.** Never put one there.
+- **Each machine that you add to the private network.**
+- **IPv6.** The ports are on an IPv4 address only, so there is nothing to close. Never give an IPv6 address in `SPIRE_SHARED_ADDRESS`: the rules would not see it.
+- **The bundled Keycloak** (34767). It is open to the runs in every installation.
+
+`ufw` is no replacement: Docker writes rules of its own, and they come before those of `ufw`. The private address is no replacement either: it says where the ports are, and not who may come.
+
+**Step 4. Prepare the second host.** It needs Docker Engine 28.0 or later with the Compose plugin, and no copy of this repository. `docker version --format '{{.Server.Version}}'` shows the version. With an older one the run worker starts, and each run fails.
 
 1. Make a folder on the second host: `sudo mkdir -p /opt/spire-worker && sudo chown "$USER" /opt/spire-worker`.
 2. On the first host, send the file: `scp deploy/compose.worker.yml <user>@10.77.0.2:/opt/spire-worker/`.
@@ -853,7 +904,8 @@ In the log you must see:
 - `run slots of this worker: ...`, with the numbers that you gave.
 - `run worker ... reads partitions [...] of cs.run-commands`, with at least one number. With `[]` there are fewer partitions than run workers.
 
-Compose names each value that is missing. When the worker starts again and again, its log names the part that it cannot reach. Look at step 3 again.
+Compose names each value that is missing. When the worker starts again and again, its log names the part that it cannot reach. Look at step 3 again. When the test of step 3, point 5, says `open` and the worker still reaches nothing,
+its network does not have the name of the rule: `ip -br link show spire-worker` must find it.
 
 Then ask the database on the first host:
 
@@ -888,7 +940,8 @@ You must see two rows with two names, each with a partition, and a `seen_at` tha
 4. Look first. `<lost>` is the name of the host, with `docker:` in front:
 
    ```sql
-   SELECT run_id, state, stored_at IS NOT NULL AS is_in_store FROM runworker.work_run WHERE held_on='<lost>' AND released_at IS NULL;
+   SELECT run_id, state, stored_at IS NOT NULL AS is_in_store FROM runworker.work_run WHERE held_on='<lost>' AND released_at IS NULL
+     AND NOT (state='finished' AND unit_spec IS NULL);
    ```
 
    When a row says `building` or `publishing`, wait some minutes and look again. The statements below leave such a row alone.
@@ -908,18 +961,37 @@ You must see two rows with two names, each with a partition, and a `seen_at` tha
    ```
 
 6. Look at your work items. A build in the store goes on by itself. For a lost build, a plan step asks you, and a retry starts from the base. A delivery of a lost build ends soon with `publication_permit_expired`, and its item stops: start that ticket again.
+7. Look for runs that nobody will end. A review, a `/fix`, a specification, a plan or a run started by hand is on this list, and also what the other host does now:
+
+   ```sql
+   SELECT run_id, kind, status, review_id, work_item_id, started_at FROM orchestrator.factory_run
+     WHERE status IN ('queued','running') ORDER BY started_at;
+   ```
+
+   Take only those that started before the host went away, and that the log of the other run worker does not name:
+
+   - `REVIEW`, `RECONCILE`: press Stop on the review, and then Re-run.
+   - `SPEC`, `PLAN`: the item waits for ever. Open a new ticket for the work and close the old one.
+   - `FIX`, or a `BUILD` with no `work_item_id`: it can have pushed before the end, so look at the branch first. Then end it. Until you do, a `/fix` also blocks the automatic fixes of its pull request:
+
+     ```sql
+     UPDATE orchestrator.factory_run SET status='failed',failure_cause='SANDBOX_LOST',failure_detail='The host is gone',ended_at=now()
+       WHERE run_id='<run>' AND status IN ('queued','running');
+     ```
 
 These statements were read from the code and never run on a real loss.
 
 #### Back to one host
 
-1. On the second host, let the run worker drain: the command of "Updates". It must end with 0.
+1. Run the `SELECT` of "A host that will never come back", point 4, with the name of the second host. With "Disk", first let each item in it end whose build still needs a check, a later plan step or a retry, or stop the item. Only this host can do that work.
+   Then let the run worker on the second host drain: the command of "Updates". It must end with 0.
 2. Set `SPIRE_RUN_BUILD_LANE=off` in `/opt/spire-worker/.env` and run the `up -d` of step 5 again. This host now gets no new build, and it still delivers and cleans up the builds that it has.
-3. Finish or stop the items whose builds are there. The `SELECT` above, with the name of the second host, lists them. With S3, a row with `is_in_store` needs nothing more from this host after about an hour.
+3. Approve the deliveries that wait, or stop their items. Run the `SELECT` again to see what is left. A check or a plan step that you find now waits 60 minutes and then asks you: set `SPIRE_RUN_BUILD_LANE=on` again until it is done. With S3, a row with `is_in_store` needs nothing more from this host after about an hour.
 4. When no row is left, stop it: `docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory down`. The build of a stopped item stays for 7 days (`SPIRE_RUN_HELD_RETENTION`).
    If you do not want to wait, stop the host now and run the statements of "A host that will never come back".
 5. On the first host, drain the run worker, and then run `up -d` **without** `-f deploy/compose.shared.yml`. In `ps` the two ports must be gone. Remove `SPIRE_SHARED_ADDRESS` from `deploy/.env`. The partitions stay, and one run worker reads them all.
-6. Delete `/opt/spire-worker/.env`: it has the keyset. If somebody else can have read it, change the password of the database and the keys that you stored.
+6. **After** the two ports are gone, take the network and the rules away, on both hosts: `sudo systemctl disable --now wg-quick@wg0`, or `sudo systemctl disable --now spire-ports` for a network of your own. Take the two lines of step 2, point 6, out again with `sudo systemctl edit docker`.
+7. Delete `/opt/spire-worker/.env`: it has the keyset. If somebody else can have read it, change the password of the database and the keys that you stored.
 
 #### A broker, a database or an identity provider of your own
 

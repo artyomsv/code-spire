@@ -5,7 +5,8 @@
 #                        ports that compose.shared.yml opens
 #   compose.shared.yml   opens two ports on one address, and changes nothing else of the broker
 #
-# and an installation without them opens neither port. It renders the files and starts no container. Needs docker and jq.
+# and an installation without them opens neither port. The firewall rules of the guide name the bridge and the ports of these
+# files. It renders the files and starts no container. Needs docker and jq.
 #
 #   ./deploy/compose-worker.sh
 set -euo pipefail
@@ -53,7 +54,7 @@ refuses() {   # refuses <variable> <compose file>...: an empty value must stop C
 }
 
 # --- Two env files: what the example gives, and a value of its own for each variable that a run worker reads ---
-{ cat "$DEPLOY/.env.example"; printf '\nSPIRE_SHARED_ADDRESS=%s\nSPIRE_RUN_TOPIC_PARTITIONS=2\n' "$ADDRESS"; } > "$WORK/default.env"
+{ cat "$DEPLOY/.env.example"; printf '\nSPIRE_SHARED_ADDRESS=%s\nSPIRE_RUN_TOPIC_PARTITIONS=2\nSPIRE_VERSION=TEST-version\n' "$ADDRESS"; } > "$WORK/default.env"
 {
     cat "$WORK/default.env"
     { sed -n '/^  run-worker:/,/^  ui:/p' "$DEPLOY/compose.ghcr.yml"; cat "$DEPLOY/compose.worker.yml"; } \
@@ -93,6 +94,17 @@ same "its broker is the first host" "$ADDRESS:34792" \
 # Compose writes the pair with = or with :, by its version.
 same "the name of the bundled Keycloak leads to the first host" "host.docker.internal $ADDRESS" \
     "$(jq -r '.services["run-worker"].extra_hosts[]' "$WORK/second.json" | sed 's/[=:]/ /')"
+
+# --- The firewall rules of the guide: without them the containers of the runs reach the broker ---
+rules() {   # rules <PreUp or PostDown> <-I or -D> <interface>: how many lines of the guide are this rule
+    tr -d '\r' < "$DEPLOY/README.md" | sed 's/^ *//' | grep -cxF -- \
+        "$1 = iptables -t raw $2 PREROUTING ! -i $3 -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP" || true
+}
+BRIDGE="$(jq -r '.networks.default.driver_opts["com.docker.network.bridge.name"]' "$WORK/second.json")"
+same "the run worker of the second host has the bridge spire-worker" spire-worker "$BRIDGE"
+for interface in %i "$BRIDGE"; do
+    same "the guide sets and removes the rule for $interface" "1 1" "$(rules PreUp -I "$interface") $(rules PostDown -D "$interface")"
+done
 
 # --- The first host, with either stack ---
 PUBLISHED='.services | to_entries[] | .key as $service | .value.ports[]? | "\($service) \(.host_ip // "every address"):\(.published) -> \(.target)"'

@@ -44,6 +44,8 @@ On Docker another host may check and publish a build that a build store has. Eac
 - **Nothing ran live.** No two hosts shared a database, no real daemon had a container for a build of another host, and no database of v0.6.0 was updated to V13.
 - **The guide for a second Docker host was never followed** (deploy/README.md, "A second Docker host"). `deploy/compose-worker.sh` renders the two Compose files and compares them with the first host's. No second host ever reached the broker, the database or
   Keycloak through them. Not tried either: the WireGuard steps, Docker Desktop, more than two hosts, a Docker host beside a Kubernetes one, and a broker or a database with TLS or with a login of its own.
+- **The firewall rules of that guide** come from reading how Docker, `wg-quick` and the `raw` table work. No container was ever kept away by them, no host was restarted with them, and the run worker never went through the bridge `spire-worker`. CI only compares the text.
+  Without the rules a check container reaches the broker, which has no login. Nothing in the product looks whether they are there.
 - **The statements for a host that is gone for ever** were read from the code and never run. The ones for a new name are tested (`RenamedHostTest`).
 - **Work on a host that is lost.** A build or a delivery that was open there is reported after two hours. A review, a `/fix`, a run started by hand, a specification or a plan is reported only when a run worker starts on that host again.
   When the host goes away between a permit and its push, the item stops with `publication_permit_expired`, and the row of the build ends after two hours.

@@ -165,8 +165,12 @@ A second Docker host (deploy/README.md, "A second Docker host") moves the bounda
 
 - **Three ports leave the first host.** The broker (34792) and the database (34732) are opened only by `deploy/compose.shared.yml`, on the one address in `SPIRE_SHARED_ADDRESS`. It has no default. The bundled Keycloak (34767) is on every address in
   any installation. `deploy/compose-worker.sh` fails in CI when the normal stack opens one of the two, or when they are on more than that address.
-- **None of the three has TLS, and the broker has no login.** Who can reach the broker can write commands to the run workers and results to the orchestrator. The network between the hosts is the only guard, so it must be private and encrypted, WireGuard for example.
+- **None of the three has TLS, and the broker has no login.** Who can reach the broker can write commands to the run workers and results to the orchestrator. The network between the hosts must be private and encrypted, WireGuard for example.
   The binding to one address is no firewall: another machine in that network reaches the ports.
+- **The containers of the runs are inside that network, so each host needs a firewall rule.** A check runs code that a model wrote, on Docker's default bridge when its repository has no internet setting. The egress proxy of a run is there too, and with the egress mode `off` the agent itself.
+  Without a rule they reach the broker: on the first host through the published port, on the second one through the tunnel. The guide makes the rules a step before the ports are opened, with a check from a container.
+  They are in the `raw` table, before Docker's own rules. The first host lets in only what comes from the private interface. The second one lets out only the bridge of its run worker, `spire-worker`. Both close all other bridges by default. `deploy/compose-worker.sh` holds the guide and the bridge name together.
+  **Nothing checks at run time that the rules are there.** They do not stop root or a host-network container on either host, a container on the bridge `spire-worker`, or another machine in the private network. A broker with a login would, and Code Spire does not have one.
 - **The second host holds the main keyset and the owner of the database.** Its run worker needs both, as the first one does. So root there can read every stored token and key, and can change every row. It does not get the webhook keyset or the secrets of the other services.
 - **It has a Docker socket too** ("What is NOT mitigated", below). A run that leaves its container there reaches the same secrets as on the first host. A second host is not a way to keep runs away from the secrets.
 
