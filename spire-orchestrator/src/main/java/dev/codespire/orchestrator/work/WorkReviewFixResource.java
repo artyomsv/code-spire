@@ -39,6 +39,7 @@ public class WorkReviewFixResource {
      * @param inProgress a review fix holds the pull request. Readmission stays blocked
      * @param handedOver a review fix handed the item to the operator: Recheck observes the review again
      * @param stoppable Stop may end the item now, through {@code POST /api/work-items/{id}/stop-land}
+     * @param publishedReview a suspended review can continue on the fix's delivered pull request
      * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted
      */
     public record View(boolean inProgress, boolean handedOver, boolean stoppable, boolean publishedReview, List<Round> rounds,

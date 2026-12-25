@@ -56,7 +56,6 @@ public class WorkLandSweep {
     @Inject WorkLandObservations observations;
     @Inject WorkLandFixes fixes;
     @Inject WorkLandApproval approval;
-    @Inject WorkLandReads reads;
     @Inject WorkLandCleanup cleanup;
 
     /** A read of the pull request, with GitHub's own words when it refused: what a hand-off or a fix keeps. */
@@ -111,12 +110,8 @@ public class WorkLandSweep {
             return;
         }
         Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
-        if (next instanceof Next.Merge && WorkContinuedLand.continued(store.history(effect.item()))) {
-            String failure = reads.approvalFailure(item, pr);
-            if ("land_read_failed".equals(failure)) { failed(effect, failure); return; }
-            if ("land_checks_required".equals(failure)) { waitForChecks(effect, pr); return; }
-            if (failure != null) { hand(effect, "land_head_moved", new Detail(null, pr.checks())); return; }
-        }
+        next = approval.recheck(effect, next, pr);
+        if (next == null) { failed(effect, "land_read_failed"); return; }
         if (next instanceof Next.Merge) merge(effect, item, target);
         else if (next instanceof Next.Wait) waitForChecks(effect, pr);
         else settle(effect, next, new Seen(pr, null));
@@ -130,6 +125,7 @@ public class WorkLandSweep {
                 WorkItemTransitions.Outcome outcome = landTransitions.landClosed(effect.item(), effect.id());
                 effects.move(effect, "closed", outcome.status() == 200 ? null : WORK_ITEM_CHANGED);
             }
+            case Next.Hand hand when WORK_ITEM_CHANGED.equals(hand.reason()) -> effects.move(effect, "refused", WORK_ITEM_CHANGED);
             case Next.Hand hand -> hand(effect, hand.reason(), seen.detail());
             case Next.Fix fix -> fix(effect, fix.reason(), seen);
             default -> throw new IllegalStateException("Not a settling land outcome: " + next);
@@ -141,20 +137,8 @@ public class WorkLandSweep {
         effects.move(effect, new WorkLandEffects.Move("handed", outcome.status() == 200 ? reason : WORK_ITEM_CHANGED, detail));
     }
 
-    /**
-     * The refusal is the code's (§7.5). The decider requests the fix, or hands the item over when the attempts or the
-     * item's limits are spent, and moves this row in the same transaction. The detail is kept first, so the operator
-     * reads what GitHub said either way.
-     */
+    /** Keep the forge detail before the decider requests a repair or hands over at the limit (§7.5). */
     private void fix(Effect effect, String reason, Seen seen) {
-        // This also covers a conflict discovered on the re-read after a refused merge.
-        if (WorkContinuedLand.continued(store.history(effect.item()))) {
-            WorkItemEvent item = store.load(effect.item());
-            if (!atAttempt(item, effect)) { effects.move(effect, "refused", WORK_ITEM_CHANGED); return; }
-            String failure = reads.targetFailure(item, seen.pr());
-            if ("land_read_failed".equals(failure)) { failed(effect, failure); return; }
-            if (failure != null) { hand(effect, "land_head_moved", seen.detail()); return; }
-        }
         effects.keepDetail(effect, seen.detail());
         byte[] payload = fixes.encode(effect.id(), WorkLandFixes.payload(reason, seen.pr()));
         WorkItemTransitions.Outcome outcome = landTransitions.landFix(effect.item(), new WorkLandTransitions.LandFix(effect.id(), reason, payload));
@@ -226,7 +210,12 @@ public class WorkLandSweep {
             // The method was checked before the call, so it is not read again here (A5).
             WorkLandDecision.Methods unchecked = new WorkLandDecision.Methods(new PullRequestLander.AllowedMethods(false, Set.of()), target.method());
             Next next = WorkLandDecision.checking(pr, effect.approvedHead(), unchecked);
-            if (next instanceof Next.Fix || next instanceof Next.Closed) { settle(effect, next, new Seen(pr, refused.message())); return; }
+            if (next instanceof Next.Fix || next instanceof Next.Closed) {
+                Next checked = approval.recheck(effect, next, pr);
+                if (checked == null) effects.move(effect, "checking", "land_read_failed");
+                else settle(effect, checked, new Seen(pr, refused.message()));
+                return;
+            }
         }
         hand(effect, "land_merge_refused", new Detail(refused.message(), pr == null ? null : pr.checks()));
     }

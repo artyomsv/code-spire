@@ -122,7 +122,11 @@ public class WorkReview {
                 if (!sameAttempt(item, store.load(item.workItemId()))) return 0;
                 // Retry a missing notification receipt on each pass. The round floor itself
                 // prevents stale results, including while waiting for first registration.
-                ensureReviewerRequested(item, execution, RequestKind.CONTINUE);
+                try {
+                    ensureReviewerRequested(item, execution, RequestKind.CONTINUE);
+                } catch (RuntimeException failure) {
+                    LOG.warnf(WithoutText.of(failure), "Reviewer notification pending for %s", item.workItemId());
+                }
                 return round;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
             catch (RuntimeException failure) {

@@ -49,6 +49,7 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         pushed(id, fix, built(id, fix, FIXED));
         control.suspend(id, "scm", "TEST-takeover", "900123", FIXED);
         tip(id, FIXED);
+        assertTrue(fixResource.get(id).publishedReview());
         var preview = previews.preview(id);
         assertTrue(preview.choices().getFirst().isAvailable(), preview.toString());
         for (var option : preview.choices()) {

@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.orchestrator.work.WorkLandDecision.Next;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.orchestrator.work.WorkLandEffects.Effect;
@@ -24,6 +26,21 @@ public class WorkLandApproval {
     @Inject WorkItemStore store;
     @Inject WorkLandReads reads;
     @Inject WorkItemTransitions transitions;
+
+    /** Continued land binds both merge and repair to the approved branches. Only merge needs green checks.
+     * An unreadable branch returns null so the sweep retries the read before acting. */
+    Next recheck(Effect effect, Next next, LandState pr) {
+        if (!(next instanceof Next.Merge || next instanceof Next.Fix)) return next;
+        List<EventEnvelope> history = store.history(effect.item());
+        if (!WorkContinuedLand.continued(history)) return next;
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (!WorkLandSweep.atAttempt(item, effect)) return new Next.Hand(WorkLandSweep.WORK_ITEM_CHANGED);
+        String failure = next instanceof Next.Merge ? reads.approvalFailure(item, pr) : reads.targetFailure(item, pr);
+        if (failure == null) return next;
+        if ("land_read_failed".equals(failure)) return null;
+        if ("land_checks_required".equals(failure)) return new Next.Wait();
+        return new Next.Hand("land_head_moved");
+    }
 
     /**
      * Commits {@code uncertain} before the merge call, under the item lock, and only while the item is still at this
