@@ -1,0 +1,64 @@
+# A run worker on a second Docker host, and nothing else: the rest of the installation runs on the first one, with
+# compose.shared.yml. deploy/README.md, "A second Docker host", has every step.
+#
+#   docker compose -f compose.worker.yml --env-file .env --profile factory up -d
+#
+# This host gets the main encryption keyset and the owner of the database, so whoever is root here can read every stored
+# token and key of the installation. And this container mounts the Docker socket, which is ROOT-EQUIVALENT ON THE HOST
+# (docs/SECURITY.md). Use a machine that you trust as much as the first one.
+#
+# Every variable is one of the run worker in compose.ghcr.yml, with the same default. deploy/compose-worker.sh fails when
+# one is missing here. What must be the same as on the first host has no default.
+name: spire-worker
+
+services:
+  run-worker:
+    profiles: [factory]
+    image: ghcr.io/artyomsv/spire-run-worker:${SPIRE_VERSION:?the same version as on the first host}
+    restart: unless-stopped
+    # The time that it needs to end its reviews and to close its connections; Docker's default is 10 s (compose.ghcr.yml).
+    stop_grace_period: 90s
+    # The bundled Keycloak has this name in every token. Here it must lead to the first host, and not to this one.
+    extra_hosts:
+      - "host.docker.internal:${SPIRE_SHARED_ADDRESS:?the private address of the first host}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      QUARKUS_PROFILE: prod
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://${SPIRE_SHARED_ADDRESS:?the private address of the first host}:34732/${POSTGRES_DB:?set in .env}
+      KAFKA_BOOTSTRAP_SERVERS: ${SPIRE_SHARED_ADDRESS:?the private address of the first host}:34792
+      SPIRE_OIDC_AUTH_SERVER_URL: ${SPIRE_OIDC_AUTH_SERVER_URL:?set in .env}
+      SPIRE_TRUSTED_PROXIES: ${SPIRE_TRUSTED_PROXIES:?set in .env}
+      QUARKUS_DATASOURCE_USERNAME: ${POSTGRES_USER:?set in .env}
+      QUARKUS_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      SPIRE_ENCRYPTION_KEYSET: ${SPIRE_ENCRYPTION_KEYSET:?set in .env}
+      SPIRE_OIDC_CLIENT_ID: spire-run-worker
+      SPIRE_OIDC_CLIENT_SECRET: ${SPIRE_OIDC_RUN_WORKER_SECRET:?set in .env}
+      SPIRE_RUN_RUNTIME: ${SPIRE_RUN_RUNTIME:-docker}
+      # The slots of this host. They do not have to be the same as on the first one.
+      SPIRE_RUN_REVIEW_CONCURRENCY: ${SPIRE_RUN_REVIEW_CONCURRENCY:-2}
+      SPIRE_RUN_BUILD_CONCURRENCY: ${SPIRE_RUN_BUILD_CONCURRENCY:-1}
+      # At least the number of run workers, and the same number on both hosts.
+      SPIRE_RUN_TOPIC_PARTITIONS: ${SPIRE_RUN_TOPIC_PARTITIONS:?the same number as on the first host}
+      SPIRE_RUN_BUILD_LANE: ${SPIRE_RUN_BUILD_LANE:-on}
+      # Empty: the id of this Docker daemon. Never the name of the first host. A cloned machine and Podman need a name here.
+      SPIRE_RUN_HOST_ID: ${SPIRE_RUN_HOST_ID:-}
+      SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
+      SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}
+      SPIRE_RUN_AGENT_MAX_TASKS: ${SPIRE_RUN_AGENT_MAX_TASKS:-512}
+      # Pulled from GHCR once for each tag, so give both hosts one release version or one sha-<short> tag, and not edge.
+      SPIRE_PUBLISHER_IMAGE: ${SPIRE_PUBLISHER_IMAGE:-ghcr.io/artyomsv/spire-publisher:${SPIRE_VERSION}}
+      SPIRE_RUN_CREDENTIAL_PROXY_MODE: ${SPIRE_RUN_CREDENTIAL_PROXY_MODE:-ALL}
+      SPIRE_RUN_EGRESS_MODE: ${SPIRE_RUN_EGRESS_MODE:-report}
+      SPIRE_RUN_CREDENTIAL_PROXY_IMAGE: ${SPIRE_RUN_CREDENTIAL_PROXY_IMAGE:-ghcr.io/artyomsv/spire-model-proxy:${SPIRE_VERSION}}
+      SPIRE_RUN_EGRESS_IMAGE: ${SPIRE_RUN_EGRESS_IMAGE:-ghcr.io/artyomsv/spire-egress-proxy:${SPIRE_VERSION}}
+      SPIRE_RUN_REGISTRY_HOST: ${SPIRE_RUN_REGISTRY_HOST:-}
+      SPIRE_RUN_REGISTRY_USERNAME: ${SPIRE_RUN_REGISTRY_USERNAME:-}
+      SPIRE_RUN_REGISTRY_SECRET: ${SPIRE_RUN_REGISTRY_SECRET:-}
+      DOCKER_HOST: ${SPIRE_RUN_DOCKER_HOST:-unix:///var/run/docker.sock}
+    volumes:
+      # It also needs the socket's group: deploy/README.md, "Give the container the socket's group".
+      - ${SPIRE_RUN_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock

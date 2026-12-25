@@ -409,11 +409,11 @@ run worker finishes its work beside a new one, the new one takes work at once. F
 
 - On Kubernetes the chart sets 12 (`SPIRE_RUN_TOPIC_PARTITIONS`), and the run worker makes or raises them when it starts. On Docker the default is 1 and
   the worker asks the broker nothing. One run worker needs no more. How to have more on Kubernetes: "Several run workers", below.
-- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry goes to a host that can
-  read the build, and waits while that host is full or away. It can still reach a wrong host: after a rebalance, by its key, or when the build names no host. The run worker there starts nothing and gives it back, and the orchestrator sends it again. That was never tried with two real hosts. Set
-  `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
+- **Run workers on different hosts can all build** (artyomsv/code-spire#680; "A second Docker host", below). A check, a plan step or a retry goes to a host that can
+  read the build, and waits while that host is full or away. It can still reach a wrong host: after a rebalance, by its key, or when the build names no host. The run worker there starts nothing and gives it back, and the orchestrator sends it again. That was never tried with two real hosts.
+  The cleanup of finished builds runs on every run worker, also with
   the build lane off, and each one cleans up only the builds of its own host ("The name of the host", below).
-- **Before that, a run worker of another host could record a build as removed that was still there.** Those volumes stay on the host that built it, and nothing removes them later. An ended run is no proof
+- **Up to v0.6.0, a run worker of another host could record a build as removed that was still there.** Those volumes stay on the host that built it, and nothing removes them later. An ended run is no proof
   that its volumes can go: a later plan step or a retry can still start from them. Remove only what the system has recorded as removed and no build at work reads. This names those runs:
   `SELECT r.run_id FROM runworker.work_run r WHERE r.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runworker.work_run s WHERE s.start_from_run_id = r.run_id AND s.state = 'building')`.
   List the volumes of one of them with `docker volume ls --filter label=dev.codespire.runId=<run_id>`.
@@ -699,7 +699,232 @@ runWorker:
 - **A review waits in the line of its own run worker,** also when another one is free. Builds, checks, specifications and plans go to a worker with room.
 - **A run worker that has finished its drain takes no delivery any more.** Another run worker has four seconds to take it first. Else it gives the permit back, and the orchestrator sends another about a minute later. When no run worker is up at that moment, the item stops with `publication_permit_expired`.
 
-On Docker, Compose runs one run worker. Raise its slots there.
+On Docker, Compose runs one run worker for each host. Raise its slots first. When one machine is not enough, add a second one: the next section.
+
+### A second Docker host
+
+A second machine with Docker can run a run worker of its own. The two share the work. All other parts stay on the first host. **You need this only when one machine is too small.** A normal installation opens no new port.
+
+**This was not tried with two real hosts yet.** The tests have two hosts on one database, with stand-ins for Docker. What is open: docs/UNVERIFIED.md, "The host of a finished build".
+
+Know this before you begin:
+
+- **The second host gets the main keyset and the owner of the database.** Whoever is root there can read each stored token and key. Use a machine that you trust as much as the first one.
+- **The database and the broker have no TLS, and the broker has no password.** So the two hosts need a private network. A VPN such as WireGuard encrypts it. Never open these ports on a public address.
+- **A finished build stays on the disk of the host that made it,** with "Disk" selected in Settings → General → Build storage. While that host is off, its builds wait. With an S3 store, each host can read each build after its upload.
+  The store must answer from Docker's default bridge on **both** hosts ("Build storage", below).
+
+This guide is for two Linux hosts, `deploy/compose.ghcr.yml` and the published images. Docker Desktop was not tried. In the commands `10.77.0.1` is the first host and `10.77.0.2` the second one. Use your own addresses, IPv4 only.
+If you use `deploy/compose.socket.yml`, add it to each command of the first host, as always.
+
+**Step 1. Bring the first host to one fixed version.** Every run worker and the orchestrator need the version after v0.6.0, before the second host exists.
+
+1. Open `deploy/.env` on the first host. Set `SPIRE_VERSION` to a release version, or to a `sha-<short>` tag. Do not use `edge`: each host pulls it one time only, so the two hosts would run different images.
+2. Update as always: let the run worker drain first ("Let the run worker finish before you update or restart it", above), and then:
+
+   ```bash
+   docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory up -d
+   docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory logs run-worker | grep "makes its run units"
+   ```
+
+   You must see `this worker makes its run units on the host docker:...`. Write that name down.
+3. An agent image that you built yourself is on the first host only. Push it to a registry, and name it from there in `SPIRE_FACTORY_AGENT_IMAGE_CODEX` or `SPIRE_FACTORY_TOOLCHAIN_IMAGES`. For a private registry set the three `SPIRE_RUN_REGISTRY_*` values on both hosts.
+
+**Step 2. Make a private network.** Skip this when the two hosts have one that nobody else can use. With WireGuard on Debian or Ubuntu:
+
+1. On both hosts, make a key pair. The last command prints the public key:
+
+   ```bash
+   sudo apt install wireguard
+   sudo sh -c 'umask 077; wg genkey > /etc/wireguard/private.key'
+   sudo sh -c 'wg pubkey < /etc/wireguard/private.key'
+   ```
+
+2. On the first host, write `/etc/wireguard/wg0.conf`. Open UDP port 51820 for the second host in the firewall:
+
+   ```ini
+   [Interface]
+   Address = 10.77.0.1/24
+   ListenPort = 51820
+   PostUp = wg set %i private-key /etc/wireguard/private.key
+
+   [Peer]
+   PublicKey = <public key of the second host>
+   AllowedIPs = 10.77.0.2/32
+   ```
+
+3. On the second host, write the same file with these values:
+
+   ```ini
+   [Interface]
+   Address = 10.77.0.2/24
+   PostUp = wg set %i private-key /etc/wireguard/private.key
+
+   [Peer]
+   PublicKey = <public key of the first host>
+   Endpoint = <public address of the first host>:51820
+   AllowedIPs = 10.77.0.1/32
+   PersistentKeepalive = 25
+   ```
+
+4. On both hosts: `sudo systemctl enable --now wg-quick@wg0`. Then `ping -c 3 10.77.0.1` on the second host must get three answers.
+5. On the first host, Docker must start after the network, or it cannot open the ports after a restart of the machine. Run `sudo systemctl edit docker`, add these lines and save:
+
+   ```ini
+   [Unit]
+   After=wg-quick@wg0.service
+   Wants=wg-quick@wg0.service
+   ```
+
+**Step 3. Open the first host to the second one.**
+
+| Port | What | Opened by |
+|---|---|---|
+| 34792 | the broker (Redpanda) | `compose.shared.yml`, on the private address only |
+| 34732 | the database | `compose.shared.yml`, on the private address only |
+| 34767 | the bundled Keycloak | the normal Compose file, on **every** address, for the browsers of your operators. With an identity provider of your own the second host needs that one instead |
+
+1. Add two lines to `deploy/.env`. The second number is at least the number of run workers. A topic never gets fewer again:
+
+   ```bash
+   SPIRE_SHARED_ADDRESS=10.77.0.1
+   SPIRE_RUN_TOPIC_PARTITIONS=2
+   ```
+
+2. **Drain the run worker first.** This step makes the broker, the database and the run worker new, so everything stops for about a minute. Then:
+
+   ```bash
+   docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env --profile factory up -d
+   docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env --profile factory ps
+   ```
+
+   You must see `10.77.0.1:34792->19092/tcp` for the broker and `10.77.0.1:34732->5432/tcp` for the database. **`0.0.0.0` there is wrong:** stop, and correct `SPIRE_SHARED_ADDRESS`. "Cannot assign requested address" means that this host does not have the address.
+3. The log of the run worker must name two partitions: `docker compose ... logs run-worker | grep "reads partitions"` ends with `reads partitions [0, 1] of cs.run-commands`.
+4. From now on use both `-f` in **every** command on this host. Without the second one Compose closes the two ports, and the second host stops working.
+5. On the second host, each of these three must print `open`:
+
+   ```bash
+   for port in 34792 34732 34767; do timeout 3 bash -c "</dev/tcp/10.77.0.1/$port" && echo "$port open"; done
+   ```
+
+**A firewall on the first host may not see these ports.** Docker writes its own rules, and they come before those of `ufw`. The private address keeps the two new ports away from other networks, and nothing else does. For a rule of your own use the `DOCKER-USER` chain.
+
+**Step 4. Prepare the second host.** It needs Docker with the Compose plugin, and no copy of this repository.
+
+1. Make a folder on the second host: `sudo mkdir -p /opt/spire-worker && sudo chown "$USER" /opt/spire-worker`.
+2. On the first host, send the file: `scp deploy/compose.worker.yml <user>@10.77.0.2:/opt/spire-worker/`.
+3. On the second host, find the group of the Docker socket with `stat -c '%g' /var/run/docker.sock`. Put the number into `/opt/spire-worker/compose.socket.yml`:
+
+   ```yaml
+   services:
+     run-worker:
+       group_add: ["999"]   # the number that the command printed
+   ```
+
+4. Write `/opt/spire-worker/.env`, and then run `chmod 600 /opt/spire-worker/.env`. It has these values. Where the table says "copy", take the line of `deploy/.env` as it is:
+
+   | Variable | Value |
+   |---|---|
+   | `SPIRE_SHARED_ADDRESS` | copy: the address of the **first** host |
+   | `SPIRE_RUN_TOPIC_PARTITIONS` | copy |
+   | `SPIRE_VERSION` | copy |
+   | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | copy |
+   | `SPIRE_ENCRYPTION_KEYSET` | copy. With another keyset the worker can read nothing that is stored |
+   | `SPIRE_OIDC_AUTH_SERVER_URL`, `SPIRE_OIDC_RUN_WORKER_SECRET` | copy |
+   | `SPIRE_TRUSTED_PROXIES` | copy |
+   | `SPIRE_RUN_CREDENTIAL_PROXY_MODE`, `SPIRE_RUN_EGRESS_MODE`, `SPIRE_RUN_REGISTRY_*` | copy, when the first host has them |
+   | `SPIRE_RUN_BUILD_CONCURRENCY`, `SPIRE_RUN_REVIEW_CONCURRENCY`, `SPIRE_RUN_AGENT_*` | what this machine has room for |
+   | `SPIRE_RUN_HOST_ID` | leave it out. Set a name of its own for a cloned machine and for Podman ("The name of the host", above) |
+
+   Do not copy the webhook keyset, the password of the gateway or the other client secrets. This host does not need them.
+   A setting that a Compose file of your own gives to the first run worker, a company proxy for example, belongs in `compose.socket.yml` here too.
+
+**Step 5. Start the second run worker.**
+
+```bash
+cd /opt/spire-worker
+docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory up -d
+docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory logs -f run-worker
+```
+
+In the log you must see:
+
+- `this worker makes its run units on the host docker:...`, with **another** name than on the first host. The same name means a cloned machine: stop it at once, set `SPIRE_RUN_HOST_ID` and start it again.
+- `run slots of this worker: ...`, with the numbers that you gave.
+- `run worker ... reads partitions [...] of cs.run-commands`, with at least one number. With `[]` there are fewer partitions than run workers.
+
+Compose names each value that is missing. When the worker starts again and again, its log names the part that it cannot reach. Look at step 3 again.
+
+Then ask the database on the first host:
+
+```bash
+docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env exec postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT host, build_slots, partitions, seen_at FROM orchestrator.run_worker WHERE NOT is_stopped ORDER BY host"'
+```
+
+You must see two rows with two names, each with a partition, and a `seen_at` that is less than a minute old. The next factory runs then go to the host with the most free slots.
+
+**Updates.** Always the first host first, with its orchestrator. Then set the same `SPIRE_VERSION` on the second host, drain its run worker (`... exec run-worker spire-drain 4260`, with the files of step 5) and run `up -d` there. Compare `compose.worker.yml` with the new version of the file each time.
+
+#### When a host is off
+
+- **For a short time, do nothing.** New work goes to the other host. Reviews do that too. A check, a plan step or a retry that needs a build on the disk of the host that is off waits for `SPIRE_FACTORY_HOST_WAIT` (60 minutes).
+  Then a check ends as "could not run", a plan step asks you, and a retry starts from the base. A delivery waits without a limit. The item and the bell say why. With an S3 store a stored build does not wait.
+- **What the host had in hand is lost.** A work item's build is reported as failed when its run worker is back, or after two hours by the other one. A review, a `/fix`, a specification or a plan is reported only when a run worker starts on that host again.
+- **When the first host is off, everything stops.** It has the database and the broker.
+
+**A host that will never come back.** Its builds on disk are lost. The rows still name it, so deliveries wait for it, and the files of its builds in a store are never deleted. These statements repair that.
+
+1. Be sure. If this host ever starts again after this, its run worker does not know the old builds any more, and their volumes stay there. A host that only has a new name needs the statements of "The name of the host" instead.
+2. Wait two hours after the host went away. Until then its open builds and deliveries have no end. The other run worker must be running, with its build lane on.
+3. Open the database on the first host:
+
+   ```bash
+   docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env exec postgres \
+     sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+   ```
+
+4. Look first. `<lost>` is the name of the host, with `docker:` in front:
+
+   ```sql
+   SELECT run_id, state, stored_at IS NOT NULL AS is_in_store FROM runworker.work_run WHERE held_on='<lost>' AND released_at IS NULL;
+   ```
+
+   When a row says `building` or `publishing`, wait some minutes and look again. The statements below leave such a row alone.
+5. Run all of these together, in this order:
+
+   ```sql
+   BEGIN;
+   -- In a store: any other Docker host goes on with it, and removes it at the end.
+   UPDATE runworker.work_run SET handoff_dropped_at=now() WHERE held_on='<lost>' AND stored_at IS NOT NULL
+     AND handoff_dropped_at IS NULL AND released_at IS NULL AND state IN ('ready','finished');
+   -- On its disk only: lost.
+   UPDATE runworker.work_run SET released_at=now(),release_pending=false WHERE held_on='<lost>' AND stored_at IS NULL
+     AND released_at IS NULL AND state IN ('ready','finished');
+   DELETE FROM runworker.work_guest WHERE host='<lost>';
+   UPDATE orchestrator.factory_run SET held_host=NULL WHERE held_host='<lost>';
+   COMMIT;
+   ```
+
+6. Look at your work items. A build in the store goes on by itself. For a lost build, a plan step asks you, and a retry starts from the base. A delivery of a lost build ends soon with `publication_permit_expired`, and its item stops: start that ticket again.
+
+These statements were read from the code and never run on a real loss.
+
+#### Back to one host
+
+1. On the second host, let the run worker drain: the command of "Updates". It must end with 0.
+2. Set `SPIRE_RUN_BUILD_LANE=off` in `/opt/spire-worker/.env` and run the `up -d` of step 5 again. This host now gets no new build, and it still delivers and cleans up the builds that it has.
+3. Finish or stop the items whose builds are there. The `SELECT` above, with the name of the second host, lists them. With S3, a row with `is_in_store` needs nothing more from this host after about an hour.
+4. When no row is left, stop it: `docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory down`. The build of a stopped item stays for 7 days (`SPIRE_RUN_HELD_RETENTION`).
+   If you do not want to wait, stop the host now and run the statements of "A host that will never come back".
+5. On the first host, drain the run worker, and then run `up -d` **without** `-f deploy/compose.shared.yml`. In `ps` the two ports must be gone. Remove `SPIRE_SHARED_ADDRESS` from `deploy/.env`. The partitions stay, and one run worker reads them all.
+6. Delete `/opt/spire-worker/.env`: it has the keyset. If somebody else can have read it, change the password of the database and the keys that you stored.
+
+#### A broker, a database or an identity provider of your own
+
+`compose.shared.yml` is not for them. `compose.worker.yml` builds the two addresses from `SPIRE_SHARED_ADDRESS`, so write a small file of your own beside `compose.socket.yml` that sets `QUARKUS_DATASOURCE_JDBC_URL` and
+`KAFKA_BOOTSTRAP_SERVERS` for `run-worker`. With TLS, `?sslmode=verify-full` belongs at the end of the database address, and the settings of the Kafka client go in as `KAFKA_...` variables. **TLS and logins to the broker were never tried with Code Spire.**
+Both hosts must reach your identity provider under the name in `SPIRE_OIDC_AUTH_SERVER_URL`.
 
 ### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 
@@ -1168,8 +1393,7 @@ there, and not only on the host or in the network of a Compose project.
 
 - **Behind a company proxy,** a store with `http://` needs a direct way from the default bridge: an upload, a check and a delivery never use the proxy for it. Only the clone of a build that starts from a stored one goes through the
   proxy, as a tunnel. When the proxy refuses that tunnel, name the store in `SPIRE_RUN_NO_PROXY`.
-- **Use one Docker host for each database.** A second one cannot read a build that the first one keeps on its disk, and it can still take the permit of a build in the store.
-  artyomsv/code-spire#680 is to change that.
+- **With two Docker hosts the store must answer from both.** Each one can then check and deliver the stored builds of the other one. A build that is only on a disk stays with its host ("A second Docker host", above).
 - **What is left of a stopped item.** With Disk, the workspace volume of its build can be read on the host until the retention ends. With S3 the same is
   true for a build whose disk was not deleted before the stop, for example in the 45 minutes after an `http://` upload. After the disk is deleted only the encrypted file is left.
 - **Test does not prove this way.** Look at "Kept in when finished" on the page of the next finished build.

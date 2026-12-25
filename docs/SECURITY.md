@@ -159,6 +159,17 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   for `spire-ui` → `spire-orchestrator` calls — but `spire-ui` is a browser application, not a
   service, so those are operator requests carrying an operator session, not machine-to-machine ones.
 
+### A second Docker host
+
+A second Docker host (deploy/README.md, "A second Docker host") moves the boundary of the installation, and an operator must choose that:
+
+- **Three ports leave the first host.** The broker (34792) and the database (34732) are opened only by `deploy/compose.shared.yml`, on the one address in `SPIRE_SHARED_ADDRESS`. It has no default. The bundled Keycloak (34767) is on every address in
+  any installation. `deploy/compose-worker.sh` fails in CI when the normal stack opens one of the two, or when they are on more than that address.
+- **None of the three has TLS, and the broker has no login.** Who can reach the broker can write commands to the run workers and results to the orchestrator. The network between the hosts is the only guard, so it must be private and encrypted, WireGuard for example.
+  The binding to one address is no firewall: another machine in that network reaches the ports.
+- **The second host holds the main keyset and the owner of the database.** Its run worker needs both, as the first one does. So root there can read every stored token and key, and can change every row. It does not get the webhook keyset or the secrets of the other services.
+- **It has a Docker socket too** ("What is NOT mitigated", below). A run that leaves its container there reaches the same secrets as on the first host. A second host is not a way to keep runs away from the secrets.
+
 ## Inbound webhook hardening (`spire-gateway`)
 
 1. Verify the SCM signature with the per-hook secret — reject on mismatch. **Scheme is per-provider**

@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
  */
 class RunWorkerStopGraceTest {
 
-    private static final List<String> COMPOSE_FILES = List.of("deploy/compose.yml", "deploy/compose.ghcr.yml");
+    private static final List<String> COMPOSE_FILES =
+            List.of("deploy/compose.yml", "deploy/compose.ghcr.yml", "deploy/compose.worker.yml");
 
     private static final String STOP_GRACE = "stop_grace_period: 90s";
 
@@ -28,7 +29,7 @@ class RunWorkerStopGraceTest {
     private static final Pattern BUDGET_DEFAULT = Pattern.compile("shutdown-budget: \\$\\{SPIRE_RUN_SHUTDOWN_BUDGET:(\\d+)s}");
 
     @Test
-    void theRunWorkerHasNinetySecondsToStopInBothStacks() {
+    void theRunWorkerHasNinetySecondsToStopInEachFile() {
         for (String file : COMPOSE_FILES) {
             Map<String, String> services =
                     DockerSocketMountsAreOptInTest.servicesIn(DockerSocketMountsAreOptInTest.repoRoot().resolve(file));

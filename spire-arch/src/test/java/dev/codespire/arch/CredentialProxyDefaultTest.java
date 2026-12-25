@@ -23,7 +23,8 @@ class CredentialProxyDefaultTest {
 
     private static final String WORKER = "spire-run-worker/src/main/resources/application.yml";
 
-    private static final List<String> COMPOSE_FILES = List.of("deploy/compose.yml", "deploy/compose.ghcr.yml");
+    private static final List<String> COMPOSE_FILES =
+            List.of("deploy/compose.yml", "deploy/compose.ghcr.yml", "deploy/compose.worker.yml");
 
     /** The worker's own property. Its test profile holds the same keys two spaces deeper, and is not a default. */
     private static final Pattern WORKER_MODE = Pattern.compile("(?m)^ {4}credential-proxy:\\n {6}mode: (.+)$");
@@ -41,7 +42,7 @@ class CredentialProxyDefaultTest {
 
     /** With egress off no unit has a model proxy, so an operator's choice in .env must reach the worker. */
     @Test
-    void bothComposeFilesForwardTheEgressMode() {
+    void everyComposeFileForwardsTheEgressMode() {
         for (String compose : COMPOSE_FILES) {
             assertEquals(List.of("${SPIRE_RUN_EGRESS_MODE:-report}"),
                     runWorkerVariable(compose, "SPIRE_RUN_EGRESS_MODE"), compose);

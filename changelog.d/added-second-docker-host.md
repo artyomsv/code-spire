@@ -1,0 +1,7 @@
+---
+headline: Run builds on a second Docker host
+refs: artyomsv/code-spire#680
+---
+- A second machine with Docker can run its own run worker and share the work with the first one. deploy/README.md, "A second Docker host", has each step, and also the way back. This was not tried with two real hosts yet.
+- `deploy/compose.worker.yml` starts the run worker of the second host. `deploy/compose.shared.yml` opens the broker and the database of the first host to it, on one private address that you must name in `SPIRE_SHARED_ADDRESS`.
+- An installation with one host stays as it is and opens no new port.

@@ -366,6 +366,7 @@ check_repo_config() {
     # not appear in the files a packaged deployment is built from.
     local packaged
     for packaged in "$REPO/deploy/compose.yml" "$REPO/deploy/compose.ghcr.yml" \
+                    "$REPO/deploy/compose.shared.yml" "$REPO/deploy/compose.worker.yml" \
                     "$REPO/deploy/.env.example"; do
         if grep -q 'SPIRE_SECURITY_ALLOW_INSECURE_PROVIDER_URLS' "$packaged" 2>/dev/null; then
             fail "$(basename "$packaged") mentions SPIRE_SECURITY_ALLOW_INSECURE_PROVIDER_URLS — that "\

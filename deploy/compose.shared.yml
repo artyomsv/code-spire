@@ -1,0 +1,36 @@
+# The first host of an installation with two Docker hosts: it opens the broker and the database to the run worker of the
+# second one (compose.worker.yml). Without a second host you do not need this file. deploy/README.md, "A second Docker
+# host", has every step.
+#
+#   docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env --profile factory up -d
+#
+# NEITHER PORT HAS TLS, AND THE BROKER HAS NO PASSWORD. Who reaches the broker can give orders to the run workers. So both
+# ports are bound to one address, SPIRE_SHARED_ADDRESS, and it must be an address of a private network, a VPN for example.
+# There is no default: an empty value stops Compose. Never give 0.0.0.0 or a public address.
+services:
+  redpanda:
+    # Compose replaces a command as a whole, so this is the one of compose.yml and compose.ghcr.yml with a second listener.
+    # deploy/compose-worker.sh fails when the rest of it differs.
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=1G
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=INTERNAL://0.0.0.0:9092,SHARED://0.0.0.0:19092
+      # A client goes on with the address that the broker names here, so this is the one that the second host can reach.
+      - --advertise-kafka-addr=INTERNAL://redpanda:9092,SHARED://${SPIRE_SHARED_ADDRESS:?set in .env}:34792
+    ports:
+      - "${SPIRE_SHARED_ADDRESS:?set in .env}:34792:19092"
+
+  postgres:
+    ports:
+      - "${SPIRE_SHARED_ADDRESS:?set in .env}:34732:5432"
+
+  # A partition is read by one run worker, so with the default of 1 the second one would get no build.
+  run-worker:
+    environment:
+      SPIRE_RUN_TOPIC_PARTITIONS: ${SPIRE_RUN_TOPIC_PARTITIONS:?set it in .env to at least the number of run workers}

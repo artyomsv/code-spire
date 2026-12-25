@@ -42,7 +42,14 @@ On Docker another host may check and publish a build that a build store has. Eac
 
 **What is open.**
 - **Nothing ran live.** No two hosts shared a database, no real daemon had a container for a build of another host, and no database of v0.6.0 was updated to V13.
-- **You still need one host for all builds.** The queue now sends a check, a plan step and a retry to a host that can read the build (`FactoryTwoHostsIT`, `WorkStepHostIT`: one real database, no run worker and no broker). A command can still reach a wrong host: after the broker
+- **The guide for a second Docker host was never followed** (deploy/README.md, "A second Docker host"). `deploy/compose-worker.sh` renders the two Compose files and compares them with the first host's. No second host ever reached the broker, the database or
+  Keycloak through them. Not tried either: the WireGuard steps, Docker Desktop, more than two hosts, a Docker host beside a Kubernetes one, and a broker or a database with TLS or with a login of its own.
+- **The statements for a host that is gone for ever** were read from the code and never run. The ones for a new name are tested (`RenamedHostTest`).
+- **Work on a host that is lost.** A build or a delivery that was open there is reported after two hours. A review, a `/fix`, a run started by hand, a specification or a plan is reported only when a run worker starts on that host again.
+  When the host goes away between a permit and its push, the item stops with `publication_permit_expired`, and the row of the build ends after two hours.
+- **The cancel of a seat sign-in** reaches one run worker only. With two hosts it can be the wrong one, and the sign-in then goes on until its own time limit.
+- **An `http` store that another host reads early.** The host that made a build opens the whole object before it deletes its disk. Another host can check or deliver the build before that.
+- **A command can reach a wrong host.** The queue sends a check, a plan step and a retry to a host that can read the build (`FactoryTwoHostsIT`, `WorkStepHostIT`: one real database, no run worker and no broker). It can still arrive at a wrong one: after the broker
   gives the partitions to other workers, by its key, and for a build that names no host, from an older run worker for example. The run worker there then gives it back and starts nothing (`HeldElsewhereTest`, `WorkMisplacedIT`: a real database each, but no broker between the two).
 - **A build that was given back because the store was silent keeps the narrow place** while its disk is there. The orchestrator then sends its work only to the host that made it, also when the store answers again. When that host is away, the work waits, and the limit below ends it; a delivery waits until that host is back.
   After the disk was dropped, any run worker of the arm makes the place wide again at its cleanup (`HeldPlacesTest`).
@@ -61,7 +68,7 @@ On Docker another host may check and publish a build that a build store has. Eac
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
 - **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statements. A delivery that was open under the old name ends as `PUBLICATION_UNKNOWN` after two hours, although its publisher may be on this host.
 - **A Docker daemon that stops to answer in the middle of a removal** keeps the lock of that build, and the other hosts wait for it. The question before the lock finds only a daemon that is silent already. The Docker client has no response timeout.
-- **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them. Its rows in `work_guest` stay too, and so do its containers until it is back.
+- **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them until a person runs the statements of deploy/README.md, "When a host is off". Its rows in `work_guest` stay too, and so do its containers until it is back.
   A check that it ran stays `running` in the run worker's table. The item does not wait for it: the orchestrator ends the check at its deadline.
 - **A delivery of a lost host that had pushed.** It ends as `PUBLICATION_UNKNOWN`, and a person must look at the branch. When that host comes back, the result that its own thread has is dropped.
 
@@ -236,7 +243,7 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **The leftovers of a check whose worker died,** when nothing else of the build is on the host. The code asks for them by the run id; no test does this for a stored build.
 - **The publisher that a give-back left when its worker died.** The next pass removes it. This is tested on a real database with a stand-in for the arm, not with a real container.
 - **The ended publisher of a delivery that failed for another reason.** Once the disk of the build is gone, the next pass removes it (`GuestUnits`, V13). While the build is on this host's disk, or with Disk selected, it keeps the forge credential until the build is released.
-- **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
+- **A second Docker host that reads the store.** Built with artyomsv/code-spire#680, and not tried with two real hosts ("The host of a finished build", above).
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
 - **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.
 - **A publisher image that was pruned.** The pull happens after the permit is claimed and can take longer than the permit lives. The delivery then ends as an expired permit, and the item stops. Nothing prevents this (artyomsv/code-spire#741).
@@ -914,9 +921,8 @@ answer of the database is a stand-in.
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
-- **Two Docker hosts on one deployment leave volumes behind.** Every run worker cleans up, also with the build lane off. One that does not find a finished build of its arm records it
-  as removed (`WorkRunStore.releasedWhenGone`, `WorkRunWorker.releasePublished`), and the volumes stay on the other host. The row names the arm and not the host
-  (artyomsv/code-spire#680). That comes from reading the code.
+- **Two Docker hosts on v0.6.0 or older left volumes behind.** A run worker that did not find a finished build of its arm recorded it as removed, and the volumes stayed on the other host. Since
+  artyomsv/code-spire#680 the row names the host. Nothing finds the volumes that stayed before that.
 - **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
 
 **What would settle it.** Two run workers on one cluster and on one Docker host with several partitions (artyomsv/code-spire#679), a check in one of them
