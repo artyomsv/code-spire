@@ -47,7 +47,7 @@ a deploy with four builds at work; a drain by hand; a permit that both drained w
 **What is open.**
 - **The repairs after the live run did not run live:** `35afb258f`, `7f99decda`, `304d1db20`, `7242221a6`, `137866de2`, `1fe53879d` and the commits after it. They are the last step before a publisher, the lease of a takeover that a stop ends, the end of `spire-drain`,
   the log line of a permit that a sibling uses, and the quota without a drain.
-- **Not run live with two run workers:** a model, a seat, a review, a specification or a plan, a `/fix`, a seat sign-in, a plan of several steps, a land fix, `runWorker.drainSeconds: 0`, a restart of the broker, an upgrade while work runs, and disks that can move between nodes.
+- **Not run live with two run workers:** a model, a seat, a review, a specification or a plan, a `/fix`, a seat sign-in, a plan of several steps, a land fix, `runWorker.drainSeconds: 0`, a restart of the broker, an upgrade while work runs, the update from v0.6.1, and disks that can move between nodes.
 - **The item of a lost build.** With an API key it cannot go on: two were readmitted live and stopped at `run_usage_unknown`. The guide says to make a new ticket, and that was not tried. That Readmit works when a seat paid comes from reading the code.
 - **A run worker that dies during a delivery stops the item, although its push may have landed.** Seen live, with a push that had landed. Another worker ends the publication after about 10 minutes. The orchestrator has stopped waiting by then: a permit lasts 300 seconds. The run then
   says that it pushed, the item says `publication_permit_expired`, and no pull request opens. A person must look at the branch. Whether the orchestrator should wait longer is not decided.

@@ -589,6 +589,8 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and with one run worker the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
   older chart nothing drains.
+- **Do not use the deploy strategy `Recreate` with a drain,** for example from a kustomize patch of your own. No new run worker starts until the old pod is gone, for up to `drainSeconds`, and a command that waits for the
+  rollout fails. Remove the patch, or set `runWorker.drainSeconds: 0`.
 - **A scale to 0 and the drain of a node wait too.** Before `helm uninstall`, `runWorker.enabled: false`, or a change of `runWorker.runs.namespace` or
   `runWorker.runs.createNamespace`, scale the run worker to 0 and wait until its pod is gone. Each of them takes away the rights that the worker needs to
   finish. When the chart made the run namespace, the disks of builds that wait for a decision go with it. A cluster or a tool that gives a pod less time than this still loses its builds.
@@ -659,7 +661,7 @@ runWorker:
 - **With `runWorker.drainSeconds: 0`** the numbers are the same. A run worker that a deploy stops leaves the pods of its runs, and another one removes them about 10 minutes later. The deploy does not wait for that, so the new run workers need
   room beside those pods. Before you deploy again or lower the quota, wait until they are gone from the run namespace too, not only the pods of the old run workers.
 - **If you come from a version without `runWorker.replicas`, deploy two times.** First the new version with one run worker, while nothing runs. When the old pod is gone, deploy again with the
-  replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.0"). The second deploy does not replace the run worker that is there.
+  replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.1"). The second deploy does not replace the run worker that is there.
 - **To have fewer run workers, deploy two times too.** First lower `replicas`. The pods that go finish their work first, as in a deploy. When they are gone, lower the quota.
 - **12 is the most.** A run worker gets work only from partitions of its own, and the chart asks the broker for 12 in each topic of the runs. To have none, set `runWorker.enabled: false`.
 - **With a broker of your own, look at the partitions first.** When it refuses to make or raise them, the run workers start all the same, with a warning in the log. A topic with fewer partitions than run workers then leaves some of them

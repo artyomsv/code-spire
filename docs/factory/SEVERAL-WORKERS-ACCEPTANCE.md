@@ -48,12 +48,12 @@ delivery. Failed: the three builds of killed workers, and two at the start, beca
 
 ## What the proof did not cover
 
-- **The four repairs after `6ca52e9d2`** (above).
+- **The repairs after `6ca52e9d2`** (above).
 - **A model and a subscription seat.** So the resume of a lost build that a seat paid was not tried either.
 - **Reviews, specifications and plans, `/fix`, a seat sign-in, a plan of several steps and a land fix** with two run workers.
 - **More than two run workers.** Three were only rendered, and three on two nodes were not tried.
 - **Disks that can move between nodes,** and builds in an S3 store, with two run workers. Here all pods of one item stayed on one node.
-- **An upgrade from v0.6.0 while work runs, the way back to v0.6.0,** and `runWorker.drainSeconds: 0`.
+- **An upgrade from v0.6.0 while work runs, an upgrade from v0.6.1, the way back to either,** and `runWorker.drainSeconds: 0`.
 - **A frozen worker, a network split, a restart of the broker,** and a broker with access rules.
 - **A kill while a worker has a check,** and a permit that is lost at the moment of a stop. In the kill during a delivery it was not seen if the push landed before or after the kill.
 - **A build that is sent to a worker that has just died.** One check was, and it ran 36 s later.
