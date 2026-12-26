@@ -194,15 +194,13 @@ class WorkLandFixIT extends WorkContinuedLandFixture {
         assertEquals("land_fix_attempts_exhausted",latestEffect(id,"reason"));
         assertEquals("land_checks_failed",latestEffect(id,"note"),"the hand-off names what the last fix would have fixed");
     }
-    @Test void anItemOutOfRunsIsHandedNotStoppedDeeper() throws Exception {
+    @Test void anItemOutOfRepairsIsHandedNotStoppedDeeper() throws Exception {
         String id=approved();
-        WorkItemEvent item=store.load(id);WorkProgress p=item.progress();
-        append(id,WorkItemLifecycle.state(item,item.workflowStatus(),item.reason(),"TEST_RUNS_USED",item.gate(),new WorkProgress(p.attemptId(),p.attemptPhase(),
-                p.attemptState(),p.reserved(),p.startedAt(),item.policy().limits().maxRunsPerItem(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),p.execution())));
+        repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM);
         openAt(HEAD,"unstable","failure");
         land.drain();
         assertEquals(0,fixes(id));handedAtLand(id,"land_item_limit_reached");
-        assertEquals("maxRunsPerItem",latestEffect(id,"note"));
+        assertEquals("maxRepairsPerItem",latestEffect(id,"note"));
         assertEquals(1,heldCommands.size(),"no fix run");
     }
     /** A land fix builds no plan step (A11): an item whose steps reached the step limit still gets its fix, never a hand-off. */

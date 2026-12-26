@@ -8,6 +8,7 @@ import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.FactoryPullRequests;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.test.junit.QuarkusMock;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -54,12 +55,13 @@ abstract class WorkSpecRunFixture extends WorkPreparedFixture {
                 List.of(), null, BuildDefaults.GENERATED), "TEST-spec-admin");
         specApproveProfile();
         QuarkusMock.installMockForType(new WorkPrepareTransport() {
-            @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkDraftRun command) {
+            @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {
                 try {
                     assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE run_id=? AND state='uncertain'", command.runId()),
                             "The draft claim must be committed before dispatch");
                 } catch (SQLException failure) { throw new AssertionError(failure); }
                 draftRuns.add(command);
+                targets.put(command.runId(), target);
                 if (transportFailure != null) throw transportFailure;
                 return new RunLaunch.Dispatched();
             }

@@ -4780,6 +4780,101 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: see "Upgrading from v0.6.0". A quota of your own must grow, or set `drainSeconds: 0`.
 
+- **Work goes to a run worker with a free slot (2026-12-25, artyomsv/code-spire#679).** Third task of part 4 of artyomsv/code-spire#666, first pull request. Live-proven the same day with the second one (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md).
+  One total for all workers sent work behind a full worker, and the runs of a draining one kept the new one idle. Now each worker reports the partitions that it reads and the runs that it
+  has (V183), `SlotCount` counts the slots of each worker apart, and the claim chooses the worker and its partition. The run worker gives the two topics their partitions (`RunTopics`).
+  - **A list on each effect was not enough.** When a run leaves the list of its worker, something must still say that it was there, or it counts again as one that nobody took. So the lists are a
+    table of their own.
+  - **A worker lists a command before its claim.** One that comes twice and is refused is listed for a moment by the second worker, and that hid the run of a dead one. Now the list of the dead worker is stronger.
+  - **The broker gives the partitions of a killed worker away after 45 s, and its last status counts for 90 s.** In between the new worker is asked while the old status still counts. The run of the killed one did not count
+    against anybody then. It does now, because its containers are still there.
+  - **A `/fix` chose its worker without the lock of the queue,** so two of them at one moment could take the same worker while another was idle. It tries the lock for 200 ms now, and never waits for it.
+  - **The partitions were raised once, at the start.** A broker that was away for 10 seconds left one partition until the next restart. The worker tries again each minute now, also when the name of the broker
+    was not known at the start.
+  - **The slot followed the chosen worker, and the command its partition.** After a rebalance they are two workers. The partition is stored now, and it counts for the worker that reads it.
+  - **A partition that is gone could be chosen.** The broker is asked before each claim now, outside of the lock, and a partition that it does not name is not used.
+  - **The bell and the slots had two rules for "past the limit".** For up to 45 seconds a slot was given back and the bell said nothing. `SlotCount` decides both now.
+  - **The record that a run left its worker was removed after a day,** also when the run was still open, and the run took a slot again. The record stays as long as the run now.
+
+  Upgrading: see "Upgrading from v0.6.0".
+
+- **Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679).** Second pull request of the same task. Two run workers live-proven the same day on local kind with a stand-in agent (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md), before the repairs that the review found. `runWorker.replicas` (1 by default, at most the 12 partitions) in the chart. The quota check counts
+  every run worker, and their pods go to different nodes when they can. Two attacks on the plan found these faults in what two living workers do beside each other:
+  - **A dead worker's builds waited behind a publication.** One recovery pass settled all of it in one row, and sent the results only at its end. A publication can take many minutes. Now the builds are settled and reported first.
+  - **Twenty builds could hide a publication.** The pass read the 20 oldest open rows, and the builds that work in other workers are in that list too. Builds and publications are read apart now.
+  - **The watchdog could report a finished run as lost.** It listed the units and then read the leases, and a sibling can end its run between the two. When it finds no lease, it lists the units again.
+  - **A drained worker still took a permit,** and the stop after the drain would cut that delivery. It gives the permit back now, and the orchestrator sends another about a minute later. The first idea, to leave the permit
+    to the next worker, would have lost it: a worker reads no permit from before its start.
+
+  A third attack, on the finished code, found more:
+  - **A worker that stops without a drain claimed a permit and left it,** so no other worker could deliver and the item stopped. Now it gives the permit back, also when the stop comes during the claim or while the publisher is prepared.
+  - **A drained worker was faster than its sibling.** A declined permit is refused to all workers, so each delivery could wait a minute. It waits four seconds first now (`PermitHandBack`), and a stop waits for it.
+  - **More than 20 builds of living workers could still hide a dead one,** and a recovery in a stop went on to take over publications that it then left.
+  - **One node drain could take every run worker at once.** The chart has a `PodDisruptionBudget` now.
+  - **Four gaps were left in the hand-back at a stop.** The stop did not wait for a permit whose unit was still looked for, nor for the report of one that went back. A failure in the stop, after the claim and before a publisher
+    was asked for, kept the claim. And a thread that was already interrupted still waited four seconds.
+
+  The review found more:
+  - **A stop could come between the look at it and the call of the runtime.** The two are one step now (`RunRegistry.unlessStopping`), for a permit and for a publication that is taken over.
+  - **A takeover that a stop ended kept its fresh lease,** and no other worker could go on before that was stale. Now the lease goes back at once, as long as the runtime was not asked for a publisher.
+    The stop waits for that. It goes back without a stop too, after a short fault of the database for example, and also when the claim of a permit fails.
+  - **A `spire-drain` call that was ended counted as one that was told,** and the worker made no delivery any more. Only a written answer counts now.
+    The script renames its directory before it ends and looks once more after its time, so an answer of the last moment is heard or not given. A call that is ended with Ctrl+C says so when the worker had just drained.
+  - **The results of a dead worker's builds could be left out** behind a broker that was away, because the 20 rows of a pass were chosen before the runs. The runs are in the query now, also for a build that just ended.
+  - **The stop looked for a publisher too early.** The step after which a permit stays with its worker was the call of the runtime, and that can wait long before there
+    is a publisher. It is now right before the mark of the permit on Kubernetes and the start of the container on Docker. A lease that the database does not take back in a stop is tried again,
+    also while a permit is still in hand. On Docker the stop is looked at once more when the mark is in the row and before it is committed, because the row can be locked for long.
+  - **The quota without a drain forgot the new worker of a deploy.** And a worker that stops leaves its pods for about ten minutes, for which no deploy waits. With more than one run worker it counts each one twice now, as with a drain.
+
+  Upgrading: see "Upgrading from v0.6.1".
+
+- **A permit survives a fault of a moment (2026-12-26, artyomsv/code-spire#679).** Built, not live-proven. Two remarks of the last review of the change above. The first fault is older than several run workers.
+  - **One failed question ended a finished build.** The orchestrator sends a permit once. When the list of the units or the database failed at that moment, the run worker dropped the permit and wrote nothing. The item stopped with
+    `publication_permit_expired` and its finished build was ended. Now the worker tries again each second until the permit ends, for 5 minutes at most (`PermitTries`), also when it is drained, and in a stop as long as that has time. It never tries again
+    once a publisher may push. A cancel does not wait for it.
+    When the fault took half of the permit's life (of 5 minutes for a longer permit), the permit goes back and the orchestrator sends another about a minute later: a publisher that starts late would not be done in time.
+  - **A drained worker could send the same delivery back again and again** beside a living worker that needed more than four seconds for its claim. It waits twice as long now after each permit that came back as `publisher_not_ready`, at most half of
+    what is left of the permit. Only such a return makes the wait longer.
+  - **Permits that wait hold no thread that a cancel needs.** Each permit runs on a thread of its own now. Before, enough of them could fill the pool of the control channel, and a cancel waited behind them.
+    At most 20 of them ask the runtime and the database at once (`PermitTurns`), so they do not use up the connections that a cancel needs either.
+
+  Upgrading: nothing to do.
+
+- **The limits of a stopped work item can be raised (2026-12-25, artyomsv/code-spire#755).** Part 1 of 3. Built, not live-proven.
+  Seen in production: 9 plan steps and 6 repairs used 15 of 15 runs, and the repair of the failed checks could not start. A higher limit in the profile changed nothing,
+  because the limits are pinned at admission, and the screen said "Raise it and recheck". Now an admin has **Raise limits**: the item takes the current limits of its
+  profile and the ceiling, or gets more builds for itself only, and goes on (ADR-045 amended; docs/CONTRACT.md, "Raise limits").
+  - **The grant is added after the meet.** Written into the pinned limits it would do nothing, because the profile and the ceiling still bind. Added last, a ceiling lowered later still brakes the item.
+  - **The save of the profile hid the state that the raise needs.** The next scan writes `POLICY_OBSERVED`, and the Recheck of checks that were left looked at the last event only.
+    It now looks past the events that keep the item's place.
+  - **A profile save also refuses the last allowed repair while it waits for a slot,** and its run is already counted. That stop counts as a stop at a limit too.
+  - **A stop at a limit ended the builds of the item,** because only a readmission could go on. Now they are kept for the approval lifetime (ADR-052 amended).
+  - **Tried live in part on 2026-12-26,** on a copy of the dev database: two ways to raise an item that stopped at build started its build phase again (docs/UNVERIFIED.md).
+
+  Upgrading: see "Upgrading from v0.6.0".
+
+- **A stuck work item tries again by itself, once (2026-12-26, artyomsv/code-spire#754).** Part 2 of 3. Live-tried up to the start of a repair, without a run worker (docs/UNVERIFIED.md).
+  Seen in production: two items waited for a person after a failed repair while their pull requests got a new conflict, and Recheck answered that the conflict was already tried. That was
+  never true. Now the pull request watch continues such an item when a fact changed: a new conflict that matters, a review that passed, or a land that is clear (ADR-047 and ADR-048 amended;
+  docs/CONTRACT.md, "Automatic try").
+  - **The false "already tried" had two ways in.** One was the Recheck of checks that were left. The other was an ordinary Recheck, which found the round of the checks and did not look at what it had merged.
+    Now a round answers a conflict only when it merged this base commit.
+  - **A round that a conflict replaced must still count.** Otherwise a conflict that goes away would buy a second repair of the same checks.
+  - **`cancelled` does not say who cancelled.** Each hand-off holds the runs of the item, and the worker ends them seconds later. A stored cancel, or a run that was stopped while it worked, says that it was a person.
+  - **The first design was replaced after two critical readings.** It put the item back in review and let the review sweep decide. A conflict beside a posted review could then never start, and
+    an item could wait with no button. Now the mark and what it starts are one transaction.
+
+  Upgrading: see "Upgrading from v0.6.1".
+
+- **Repairs have a count of their own (2026-12-26, artyomsv/code-spire#767).** Part 3 of 3. Built, not live-proven (docs/UNVERIFIED.md).
+  The steps of a plan and the repairs of its pull request used one limit, so a long plan left less room for repairs. Now each item has 15 repairs beside the builds of its plan, and
+  an admin can give one item more (ADR-045 amended; docs/CONTRACT.md, "Raise limits").
+  - **The number is in the code, not in the profile.** A stored profile, ceiling or admission without it would read as 0, and 0 stops everything.
+  - **0 builds in a profile still stops repairs too.** An operator uses it as the brake.
+  - **Only the build of a repair asks for the count.** A repair that is under way uses one already, so the last one can still be verified, delivered and reviewed.
+
+  Upgrading: see "Upgrading from v0.6.1".
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -4878,10 +4973,13 @@ message of the new worker can come after you emptied it and makes a row again, s
    - Compose:
      `docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env exec redpanda rpk group describe spire-orchestrator-run-worker-status`.
    - Your own broker: ask its tool for the lag of the group `spire-orchestrator-run-worker-status`.
-3. Run `DELETE FROM orchestrator.run_worker;`.
+3. Run `DELETE FROM orchestrator.run_worker;`. The table can hold more than one row: a worker that stopped keeps its row for some time, with `build_slots` 0. This was seen after the update of
+   2026-12-25 too, beside the row of the new worker.
 4. Wait one minute. `SELECT count(*) FROM orchestrator.run_worker;` must give 0, and `GET /api/factory-queue` must give null in
    `slots`. If not, go back to step 2.
-5. Start the older run worker, with the publisher and proxy images of its own version. On Kubernetes, `kubectl set image`,
+5. **Only when you go back from a version after v0.6.0:** when `cs.run-commands` has more than one partition, give each one a saved place now, while no run worker runs: "Upgrading from v0.6.0", "Work goes to a run worker with a free slot", step 2 of the way back. Else the older worker
+   can skip a `/fix` without a word. The run of 2026-12-23 did not have this step.
+6. Start the older run worker, with the publisher and proxy images of its own version. On Kubernetes, `kubectl set image`,
    `kubectl set env` and `--replicas=1` do this for the one Deployment.
 
 **While the older run worker runs, do not let the factory repair a merge conflict or a branch behind its base.** The new
@@ -4894,8 +4992,9 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V182 and run worker V11. **This order was not run.** It comes from
-reading the code of both versions.
+For everything after v0.5.0, up to orchestrator V182 and run worker V11. **This update ran on 2026-12-25 on `spired.dev`,** with
+Disk selected. The broker was not restarted. Before that, the migrations V163 to V182 and V8 to V11 ran clean on a copy of its database. It is not recorded that each step below
+was followed as it is written. The steps come from reading the code of both versions, and the ways back were not tried.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
    query of "Upgrading from v0.4.0" gives 0 in every row. It is right for v0.5.0 too: this change adds no state to an effect.
@@ -4929,7 +5028,8 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
 - The check keeps its place among the build slots for that time. With one slot the line waits.
 - A retry or a next step from that build fails with `RUNTIME_UNAVAILABLE` and the detail `held_build_in_use`, and it is not delivered.
 - After a normal stop, an update for example, it is reported within seconds.
-- **To go back to an older run worker,** do steps 1 and 3 first. It ignores the three new columns, so no migration is undone.
+- **To go back to an older run worker,** do steps 1 and 3 first. It ignores the three new columns, so no migration is undone. When you go back from a version after
+  v0.6.0, first give each partition of `cs.run-commands` a saved place: "Upgrading from v0.6.0", "Work goes to a run worker with a free slot".
 
 **A run worker can finish its work before an update** (artyomsv/code-spire#678), on Docker: deploy/README.md, "Let the run worker finish before you update or restart it".
 - **This update still needs steps 1 and 3.** The worker of v0.5.0 has no `spire-drain`. The first update that can use it is the one after this.
@@ -5029,7 +5129,7 @@ newest run, and the page then shows no run.
 **Work items without a factory label leave the list** (V179, artyomsv/code-spire#638). An item that only ever recorded such a ticket is hidden
 from the lists and counts at the first scan after the update. Nothing is deleted, and a factory label brings it back. Do not run an older orchestrator beside
 the new one: it makes such items again, and it does not show a hidden item again when its ticket gets a label. After going back to an older one, run
-`UPDATE work_item SET left_out = false WHERE left_out;` before you update again.
+`SET search_path TO orchestrator; UPDATE work_item SET left_out = false WHERE left_out;` before you update again.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
@@ -5048,7 +5148,7 @@ lost.
    WHERE released_at IS NULL AND (handoff_dropped_at IS NOT NULL OR (stored_at IS NOT NULL AND state IN ('ready', 'publishing')));
    ```
 
-5. When it gives 0, start the older run worker. When it gives more, start the new one again, and go on with step 2.
+5. When it gives 0, start the older run worker. When you go back from a version after v0.6.0, first give each partition of `cs.run-commands` a saved place (below). When it gives more, start the new one again, and go on with step 2.
 
 A build that failed or was stopped counts until its retention ends (`SPIRE_RUN_HELD_RETENTION`, 7 days). If you do not need any of
 the builds that are left, you may go back earlier.
@@ -5056,6 +5156,8 @@ the builds that are left, you may go back earlier.
 **To go back with the run worker only,** start the older one with the publisher and proxy images of its own version. The table `run_worker`
 needs no change here: the run worker of v0.5.0 reports its slots. The older one does not delete the objects: the new one does that when it is back, for builds that were released meanwhile too.
 On Docker, let open deliveries end before you stop the new run worker, also with Disk selected.
+When you go back from a version after v0.6.0 and `cs.run-commands` has more than one partition (always on Kubernetes), give each one a saved place while no run worker runs, before the older one starts: "Upgrading from v0.6.0", "Work goes to a run worker with a free slot". Else it can
+skip a `/fix` without a word.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. One reason is new, `review_fix_head_moved`: the older one loads the item, but does not show that it was handed to you. Stop such an item. A deleted place has no keys, and the older setting page cannot read it. Then use the backup. With S3 selected, first select Disk, let the new
@@ -5074,6 +5176,9 @@ checks at the start of the run worker. There you can let the worker of v0.6.0 fi
 1. **Look at the quota of your run namespace.** The default is larger now (27 pods, 32 CPUs and 35Gi at the limits), because the old and the new worker work together, so each slot counts twice. If
    you set `runWorker.runs.quota` yourself, the render refuses one that is too small and names each key. Raise it, or set `runWorker.drainSeconds: 0`,
    which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
+   The render reads only forms such as `27`, `500m` and `35Gi`, and does not check another one.
+   **If you changed the strategy of the run worker's Deployment to `Recreate`,** for example with a kustomize patch, remove that change or set `runWorker.drainSeconds: 0`. With `Recreate` the new pod starts only when the old one is gone.
+   So each later deploy leaves you without a run worker for new work until the old one has finished, up to about 102 minutes.
 2. **Update when nothing runs: this update itself still stops running work.** The pod that it replaces was made by the chart of v0.6.0, which asks for no drain and gives it 60 seconds. The worker of v0.6.0
    has `spire-drain`, so you can also call it by hand in the old pod before the update. Nobody tried that on Kubernetes.
 
@@ -5098,6 +5203,115 @@ If you come from v0.5.0 or older, follow the sections above before these.
 - **On Docker that check leaves out** the clone and the pull of images, because nothing bounds them there. With slow ones, give both record ages more than the log asks for.
 - **If you raised `SPIRE_RUN_SHUTDOWN_BUDGET`** to 49.5 seconds or more, lower it, or set `runWorker.drainSeconds: 0`. With a drain the worker refuses to start with it.
 - **`helm upgrade --reuse-values` gives no drain,** because the older values do not have the key. Set `runWorker.drainSeconds` and the quota to have it.
+
+**Work goes to a run worker with a free slot** (artyomsv/code-spire#679). On Kubernetes the run worker gives `cs.run-commands` and `cs.review-runs` 12 partitions at its first
+start. A topic that has more keeps them. On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`.
+- **All run workers that build must share one Docker daemon or one run namespace,** also in v0.6.1. A check, a plan step or a retry can go to another worker than the build before it, and a
+  build that is kept on the disk of another host is not found there. With more hosts, set `SPIRE_RUN_BUILD_LANE=off` on all but one. A version after v0.6.1 can have several: "Upgrading from v0.6.1".
+  Volumes of finished builds can then stay behind on that one: see deploy/README.md, "Several builds at a time".
+- **`SPIRE_FACTORY_SLOT_HOLD_LIMIT` means less now, on Docker too.** A run that a working run worker reports keeps its slot without a limit, and the bell does not name it. A run that left its worker gives its
+  slot back after 2 minutes. The limit is left for a run that no working worker reports.
+- **If you come from v0.5.0 or older,** step 3 of "Upgrading from v0.5.0" has a second reason: that worker starts a new partition at its end, so beside a new worker it can skip the first command on it. The worker of v0.6.0 reads from the start.
+- **Your own broker must allow it.** The run worker's user needs the right to describe, create and alter these two topics. Without it the worker logs one warning for
+  each topic, with the commands that you can run yourself, and starts. With one partition only one run worker gets builds. When the broker is only away, the worker tries again each minute.
+- **The orchestrator asks the broker for the partitions of `cs.run-commands` before it sends work.** The right to describe the topic comes with its right to write to it. Without an answer in 2 seconds the work goes by its key, to any run worker, and the log says so.
+- **Partitions can never be lowered.** To go back does not take them away.
+- **A new partition is read from its start.** A run worker group that is new reads all that the topics still hold. The claims, the cancels and the end of each check refuse what ran or is too old.
+- **V183 only adds** (the orchestrator logs it; the run worker has no new migration): a table and six columns. An older orchestrator works beside it and counts one total, as before. Roll the orchestrator first: beside an older one the new worker's lists are ignored.
+- **To go back to v0.6.0,** the partitions need nothing: its worker reads a partition without a saved place from the start. This was not tried.
+- **To go back to v0.5.0 or older on Kubernetes,** and on Docker when you raised the number, the older worker needs a saved place on each partition, or it can skip the first `/fix` on one after any restart. **This was not tried.**
+  1. Let the queue and the `/fix` runs end. Stop the orchestrator, then every run worker.
+  2. In the broker's pod: `rpk group seek spire-run-worker --to start --topics cs.run-commands`. Then `rpk group describe spire-run-worker` must show a place for every partition that `rpk topic describe cs.run-commands -p` names. That can be more than the 12 of the chart.
+     From the start and not from the end: the claims refuse what ran, and nothing is lost.
+  3. Start the older versions, with one run worker.
+
+**Raise limits on a work item** (artyomsv/code-spire#755). No migration, and nothing changes for the run worker.
+- **Update every orchestrator before the first raise.** An older one does not know the decision. Its next event of the item loses the extra builds for good, and the
+  item stops again at the old limit. The same happens when you go back to v0.6.0: raise the limits again after the next update.
+- **A build of an item that stopped at a limit now keeps its disk for the approval lifetime** of the item's profile, and only then the 7 days of
+  `runWorker.runs.heldRetention` begin. If many items stop at a limit, look at the claims in the quota of your run namespace.
+- **Items that stopped at a limit before the update** can be raised too. Their builds were ended at the stop. So a plan goes on at its next step while the kept build and its build store are there, and an item that stopped at
+  verify or deliver needs **Re-admit under current policy**.
+
+## Upgrading from v0.6.1
+
+If you come from v0.6.0 or older, follow the sections above too. One update does both: the first deploy below is then the update of "Upgrading from v0.6.0", with its quota and with nothing running.
+
+**Several run workers** (artyomsv/code-spire#679). The number of run workers does not change until you set `runWorker.replicas`: the default is 1, and a missing value is 1 too. Two things are new with one run worker too: the last two points below. No migration. To have two or more on Kubernetes, do two deploys:
+1. **Deploy the new version with one run worker, best while nothing runs.**
+   - **From v0.6.1** the old run worker drains: it finishes its work beside the new one, for up to `runWorker.drainSeconds`. With `drainSeconds: 0` in your release the deploy cuts running work, so wait until nothing runs.
+   - **From v0.6.0** wait until nothing runs. That worker does not drain in a deploy.
+   - **Why only one:** the workers of v0.6.0 and v0.6.1 are not made to work beside others all the time. They leave alone what another worker shows as alive. But their watchdog can report a run as lost when another worker ends it at that moment, and more than 20
+     builds of others can hide work that a dead worker left. The one of v0.6.1 also still takes a delivery after its drain has ended, and its stop can cut that: the item then stops with `publication_permit_expired`, so look at the branch.
+     With one new worker this lasts only until the old one has ended, and there is less to go wrong.
+2. **When the old pod is gone, set `runWorker.replicas` and the larger quota together** and deploy again. deploy/README.md, "Several run workers", has the numbers. The render refuses a quota that is too small, also with `runWorker.drainSeconds: 0`. This deploy starts
+   the new run workers and leaves the one that is there alone.
+
+The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. From v0.6.1 they were not tried: what is said of its worker comes from reading the code.
+
+- **To have fewer,** first lower `replicas`. When the pods that go are gone, lower the quota.
+- **Before you go back to v0.6.1 or older,** go back to one run worker, let the work end, and wait until every other pod is gone. For v0.6.0 or older then follow "Upgrading from v0.6.0", "Work goes to a run worker with a free slot". This was not tried.
+- **A worker that is drained or stops makes no new delivery,** on Kubernetes and on Docker. It gives the permit back, and the delivery is made after the next start. Before, it began one, and the stop could cut it.
+  Until the drain ends (on Docker, until `spire-drain` ends with 0), a delivery is still made.
+- **The chart makes a `PodDisruptionBudget`** (`policy/v1`) in the release namespace when the run worker is on. If the user of your deploy has only chosen rights, give it the right to create, read, change and delete `poddisruptionbudgets`.
+
+**A build has the name of its host** (artyomsv/code-spire#680). Only the host that made a build now removes its disk and says that it is gone. Once the disk was dropped, any Docker host can close the build. Before, a run worker on another host could record a build as removed that was still there.
+- **A second Docker host is possible now,** with two new files, `deploy/compose.shared.yml` and `deploy/compose.worker.yml`. deploy/README.md, "A second Docker host", has every step, and also the way back. It needs a firewall rule on each host before the ports are opened, or the containers of the runs reach the broker. Tried with two Docker hosts on one PC and a stand-in agent, not with two machines, WireGuard or systemd (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md). Without a second host you have nothing to do: no new port is open.
+- **Roll the orchestrator before the run workers.** A run worker can now give work back (`RunWorkHeldElsewhere`). An older orchestrator drops that message: a check then ends at its time limit, and a build stays in the line for ever. With one host nothing is given back.
+- **Run workers on different hosts can all build.** A check, a plan step or a retry goes to a host that can read the build before it, and
+  waits while that host is full or away. When it still reaches a wrong host, after a rebalance for example, the run worker there gives it back and it is sent again. Tried live once, with one check that a person sent to the wrong host by hand; not with a plan step, a retry or a rebalance (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).
+  When you had several hosts before this update, volumes of finished builds can have stayed behind: see deploy/README.md, "Several builds at a time".
+- **With Podman, set `SPIRE_RUN_HOST_ID` before this update,** also with one host. Podman gives no fixed id, and without a name the run worker refuses to start. A proxy in front of the Docker socket that refuses `/info` needs the setting too.
+  deploy/README.md, "The name of the host", has the two other cases: cloned machines, and two clusters with one namespace name.
+- **On Docker, stop every run worker of v0.6.1 or older on a daemon before the first one of this version starts there.** Let it drain first (deploy/README.md). The restart of the one worker of Compose does it in this order.
+  The old worker does not know the new lock of a removal. So a new one beside it could remove a delivery or a check that the old one has just started: the delivery then ends as `PUBLICATION_UNKNOWN`, or the check fails for good code.
+- **V12 of the run worker only adds** one column (`work_run.held_on`) and one table (`run_host`, each host whose run worker has started). The first start gives the builds that are there the name of its host, when its build lane is on and no other host is known. With one host you do nothing.
+- **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has, and the last one then knows that it is not alone. Update the host that builds last.
+  If it starts first, it takes all builds, and those of the other hosts are recorded as removed while their volumes stay. Nothing in the database can tell it that another host exists. After the last start some builds can still have no host. Nobody removes them, and the log says so:
+  deploy/README.md, "The name of the host", has what to do.
+- **V13 of the run worker only adds** four columns (`work_verify.ran_on`, `work_run.published_on`, `work_run.given_back_on`, `run_host.seen_at`) and the table `work_guest`: which host ran a check, which one had the last permit and which one gave it back, when a host last gave a sign of life, and which ones may have containers of a build that a build store has.
+  A check of an older run worker that names no host is ended by any host of its runtime, as before. A delivery that names none, and whose publisher was started, is read by the host that has its publisher. When no host has it, it ends as `PUBLICATION_UNKNOWN`: look at the branch then. When the publisher read the disk, the host of the build ends it at its next cleanup. When it read a build store, it ends after two hours.
+- **V14 of the run worker only adds** a sequence (`held_place_order`), which says which of two answers about the place of a build is the later one.
+- **V184 of the orchestrator only adds** four columns (`run_worker.host`, `factory_run.held_host_order`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
+  Roll the orchestrator first (above). A worker that does not name its host gets work as before.
+- **A development database that already ran V184 or V185 from the branch of this change must be made new.** Both files changed before their first release, and Flyway refuses a file that changed. A released version never had them.
+- **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect` and a third one, `dispatched_at`, to `work_run_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
+- **`SPIRE_FACTORY_HOST_WAIT` is new** (60m; chart value `factory.hostWait`). It is how long a check or a build waits for the host that has its build, while that host takes no work and another one does. After it a check ends as "could not run", a later
+  plan step asks a person, and a retry starts from the base. A delivery waits without a limit, with its reason on the item. With one host that keeps its name nothing waits for this, so you have nothing to set.
+- **An older orchestrator** ignores the columns and sends this work to any host. Do not have a second host when you go back.
+- **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. At each cleanup (each 10 minutes) a host names the builds that its runtime lists. One of which only a volume is left is not listed, so with two hosts it can need a name by hand.
+- **When you change the name of a host,** the log gives one group of statements for each other host with open work. Run only the group with a name that this same host had before, and run all seven of that group (deploy/README.md, "The name of the host"). The group of another host would give its builds to this one, and they would be recorded as removed while they are still there.
+- **To go back** needs nothing in the database: an older run worker ignores the columns and the tables. On Docker, stop the new run worker before the older one starts, for the same reason as above. The older one then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names.
+  When a host had another name before, run the statements for its name first. Then this query lists the runs whose containers can go, and says for which ones you must look for the build first:
+
+  ```sql
+  SELECT g.host, g.run_id, r.released_at IS NULL AND r.handoff_dropped_at IS NULL AS look_for_the_build FROM runworker.work_guest g JOIN runworker.work_run r USING (run_id)
+  WHERE (r.released_at IS NOT NULL OR r.handoff_dropped_at IS NOT NULL OR r.held_on <> g.host)
+    AND r.state <> 'publishing'
+    AND NOT EXISTS (SELECT 1 FROM runworker.work_verify v WHERE v.run_id = g.run_id AND v.state = 'running');
+  ```
+
+  When `look_for_the_build` is true, run `docker volume ls --filter label=dev.codespire.runId=<run_id>` on that host first. When it lists a volume whose name ends with `-handoff`, this host made the build under another name, and the build is still on its disk: remove nothing of that run.
+  Remove only containers of these runs, and only on the host that the row names: `docker ps -a --filter label=dev.codespire.runId=<run_id>`. The containers of every other run may be a build or a delivery that somebody still needs.
+
+**A stuck work item tries again by itself** (artyomsv/code-spire#754). No migration, and nothing changes for the run worker.
+- **Stop every old orchestrator before the new one starts.** An older one still refuses a new conflict with the false reason "already tried", and can write it on an item that the new one would repair.
+- **Items that wait now can start a repair within minutes,** without a click: each one that was handed over after a failed repair, whose pull request has a conflict that was never merged.
+  Several builds can start together. The slots of the run workers and the limits of each item hold them back. To keep an item from it, stop it before the update.
+- **A land approval can appear by itself,** when a review passed or a land is clear again. It expires as every approval does, and the item then stops.
+- **An item with no repairs left,** or with its time, cost or calls used up, is handed over once more, and its page offers **Raise limits**.
+- **To go back to v0.6.1,** nothing is needed. The rounds and the history stay, and stuck items wait for a person again. This was not tried.
+
+**Repairs have a count of their own** (artyomsv/code-spire#767). No migration, and nothing changes for the run worker.
+- **Stop every old orchestrator before the new one starts.** An older one drops the count of the repairs and the repairs that an admin gave, and counts a repair as a build again.
+- **"Maximum runs per item" in a profile now counts the builds of the plan only,** and its name on the page is "Maximum builds of the plan". Each item can start 15 repairs of its pull request beside them, so an item can start more builds than before. Its time, cost and calls
+  still limit both together. If you raised the number only to leave room for repairs, you can lower it in a new version of the profile. 0 still stops every build.
+- **Items that are under way** keep the builds that they used, their earlier repairs included, and get 15 repairs in addition.
+- **An item that waits for another reason,** for example for checks that a repair left, may start one repair by itself when its pull request gets a new conflict (see the note above on stuck items), also when its builds were used up before the update.
+- **An item that stopped at a limit does not go on by itself.** When a review or a land waits because the builds were used up, choose **Raise limits**: the panel says that the limits already allow the item to go on, and
+  you confirm it. **Recheck** (at review) or **Retry land** (at land) works too. When a repair had started and then stopped at the limit, the item is at no limit any more, so only Recheck or Retry land is there.
+- **Reload the dashboard after the update.** A page that was open before it does not know the repairs, and its raise is refused with `limits_changed`.
+- **To go back to v0.6.1** loses the count and the granted repairs in the same way, so an item can stop earlier than you expect. Nothing runs without a limit. This was not tried.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
@@ -5397,3 +5611,17 @@ between two tries breaks it.
 **Upgrade:** roll the run worker for the second repair. `V182` and the run worker's `V11` run by themselves.
 
 **Merge order.** V181 is on master with artyomsv/code-spire#744. V182 comes after it, and Flyway runs without out-of-order: a change that merges after this one takes a number above V182.
+
+## Profile versions that move repositories (2026-12-25, artyomsv/code-spire#758)
+
+Every new version of a profile made three screens longer, and the operator then changed each repository by hand. Now the panel that creates a version can move the
+repositories that use the profile, after a list of them (`WorkProfileVersions`, one transaction, no migration), and "Move to vN" does it later. The Profiles page and the
+Factory tab show each profile once, at its newest version. A repository still never follows a version by itself. Not live-proven (docs/UNVERIFIED.md).
+
+The review found these faults worth remembering:
+
+- **A folded list is not a shown list.** Repositories behind "Show all" were moved too. The confirm button now waits until all are on screen, and again when a re-read changes the list.
+- **A late answer is not a newer one.** The answer to a move replaced a policy that was read after it. The revisions are compared, and every policy is read again.
+- **A path does not name a repository.** Two forges can hold the same `team/service`; the list then shows the forge address, and the kind of forge when the address is the same too.
+- **React Query pauses a read when the browser is offline.** A paused read is neither fetching nor failed. Test `fetchStatus !== 'idle'` before a list counts as complete.
+- **A choice that is only masked comes back.** The box looked off while a policy could not be read, and was on again after the next good read. A failed read now clears it.

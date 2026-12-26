@@ -33,8 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * records for the dispatcher and the launcher: the logic on each side is tested and the line
  * joining them is not.
  *
- * <p>Docker-free: constructing the runtime opens no socket, and this asserts what it was HANDED
- * rather than what it can reach.
+ * <p>Docker-free, but for the name of the host: constructing the runtime opens no socket, and this asserts what it was
+ * HANDED rather than what it can reach.
  */
 class WorkerRuntimesTest {
 
@@ -134,6 +134,27 @@ class WorkerRuntimesTest {
 
         assertEquals(RuntimeType.KUBERNETES, runtime.type());
         assertEquals("TEST-runs", ((KubernetesRunRuntime) runtime).config().namespace());
+    }
+
+    /** Every worker on one run namespace sees the same units, and one on another namespace sees none of them. */
+    @Test
+    void theHostOfTheClusterArmIsItsRunNamespace() {
+        WorkerRuntimes runtimes = with(Optional.empty());
+        RunRuntime runtime = runtimes.select("kubernetes", WorkerRuntimesTest::unusedClient, () -> clusterConfig("TEST-runs"));
+
+        assertEquals(Optional.of("TEST-runs"), runtimes.hostId(runtime));
+    }
+
+    /** The one case here that asks a daemon: the other tests of this module need one too. */
+    @Test
+    void theHostOfTheDockerArmIsWhatItsDaemonSays() {
+        WorkerRuntimes runtimes = with(Optional.empty());
+        DockerRunRuntime runtime = (DockerRunRuntime) docker(runtimes);
+
+        Optional<String> host = runtimes.hostId(runtime);
+
+        assertTrue(host.isPresent());
+        assertEquals(runtime.daemonId(), host);
     }
 
     /** Its anchor stays and carries the mark, so nothing of a publication on Docker may change it. */

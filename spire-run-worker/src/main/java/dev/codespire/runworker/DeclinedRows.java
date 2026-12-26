@@ -17,6 +17,31 @@ final class DeclinedRows {
     private DeclinedRows() {
     }
 
+    /**
+     * What the rows say when a permit comes.
+     *
+     * @param notReadyBefore earlier permits of the same delivery that went back because no publisher was ready, by any worker
+     */
+    record Standing(boolean isDeclined, int notReadyBefore) {
+    }
+
+    static Standing standing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+        Timestamp issuedAt = Timestamp.from(request.permit().issuedAt());
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT count(*) FILTER (WHERE issued_at=?), count(*) FILTER (WHERE issued_at<? AND cause=?)
+                FROM runworker.work_publication_declined WHERE attempt_id=?
+                """)) {
+            ps.setTimestamp(1, issuedAt);
+            ps.setTimestamp(2, issuedAt);
+            ps.setString(3, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
+            ps.setObject(4, request.permit().deliveryAttemptId());
+            try (ResultSet row = ps.executeQuery()) {
+                row.next(); // A count always has a row.
+                return new Standing(row.getInt(1) > 0, row.getInt(2));
+            }
+        }
+    }
+
     /** @param cause of the report, or null when the build store gave no answer. A report that is sent again says the same */
     static void insert(Connection c, RunCommand.PublishWorkRun request, String cause) throws SQLException {
         deleteOld(c);
@@ -33,6 +58,18 @@ final class DeclinedRows {
         }
     }
 
+    /** Whether a permit of this build was given back for this cause. */
+    static boolean isGivenBackFor(Connection c, String runId, String cause) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_publication_declined WHERE run_id=? AND cause=?")) {
+            ps.setString(1, runId);
+            ps.setString(2, cause);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+
     /** A permit lives for minutes. After a day neither its copy nor its report can change anything. */
     private static void deleteOld(Connection c) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -41,12 +78,9 @@ final class DeclinedRows {
         }
     }
 
-    static List<RunWorkStoreUnavailable> unreported(Connection c, int limit) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,attempt_id,issued_at,cause FROM runworker.work_publication_declined
-                WHERE reported_at IS NULL ORDER BY random() LIMIT ?
-                """)) {
-            ps.setInt(1, limit);
+    static List<RunWorkStoreUnavailable> unreported(Connection c, UnsentRows chosen) throws SQLException {
+        try (PreparedStatement ps = chosen.prepared(c,
+                "SELECT run_id,attempt_id,issued_at,cause FROM runworker.work_publication_declined WHERE reported_at IS NULL")) {
             List<RunWorkStoreUnavailable> reports = new ArrayList<>();
             try (ResultSet rows = ps.executeQuery()) {
                 while (rows.next()) {

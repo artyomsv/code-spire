@@ -82,6 +82,18 @@ class DockerDiskPublicationIT {
         assertEquals(List.of(), lines);
     }
 
+    /** Another worker reads what this permit's publisher did. It may have pushed, so no mark is asked for. */
+    @Test
+    void aPublisherOfAnEarlierCallIsToldAndNotMarkedAgain() {
+        run = units.finished("disk-found");
+        publish(new HeldStart(() -> true, () -> true));
+        List<String> asked = new ArrayList<>();
+
+        publish(new HeldStart(() -> true, () -> asked.add("marked"), () -> true, () -> asked.add("found")));
+
+        assertEquals(List.of("found"), asked);
+    }
+
     /** A worker died between the mark and the start. */
     @Test
     void aPublisherThatWasOnlyMadeIsStartedAlsoWhenNoOtherOneMayBeMade() {

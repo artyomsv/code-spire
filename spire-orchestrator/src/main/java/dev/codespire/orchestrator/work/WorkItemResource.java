@@ -78,12 +78,26 @@ public class WorkItemResource {
      *     decision from an earlier attempt must not read as approval of the current one.
      * @param gateArtifact what the gate binds: the head for land, so two approvals of one phase read apart
      * @param gateChannel where the resolver answered; a dashboard resolver is an OIDC subject, see {@link View#operators}
-     * @param operator the operator of a land command (Stop land, Retry land), null on any other entry
-     * @param note the note that land command carried
+     * @param operator the operator of a land command (Stop land, Retry land) or of a raise of the limits, null on any other entry
+     * @param note the note that command carried
+     * @param raise what a raise of the limits changed, null on any other entry
      */
     public record Milestone(long sequence, String type, String reason, Instant occurredAt,String phase,String workflowStatus,
                             UUID attemptId,UUID gateId,String gateState,String resolver,long generation,
-                            String gateArtifact,String gateChannel,String operator,String note) {}
+                            String gateArtifact,String gateChannel,String operator,String note,Raise raise) {}
+    /**
+     * @param extraRuns all builds of the plan granted to the item so far
+     * @param extraRepairs all repairs granted to the item so far
+     * @param profiles every profile that the ticket's labels selected then, as the preview names them
+     */
+    public record Raise(WorkLimitRaise.Numbers from,WorkLimitRaise.Numbers to,boolean adopted,long extraRuns,
+                        List<WorkLimitRaise.ProfileRef> profiles,WorkLimitRaise.ProfileRef ceiling,long extraRepairs) {}
+    /**
+     * @param limit the limit reached, null when the limits allow the item to go on again
+     * @param buildKeptUntil when the finished build of an item that stopped at verify or deliver is given up at the latest,
+     *     else null; {@link WorkLimitRaises#preview} says whether it was ended already
+     */
+    public record LimitStop(String limit,Instant buildKeptUntil) {}
     /** @param deliveryReason why the last permit of this build came back, while its delivery is open ({@link WorkDeliveryStores}), or null */
     public record Build(UUID attemptId,String state,String runId,String reason,long generation,String deliveryReason) {}
     public record View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl,
@@ -123,14 +137,20 @@ public class WorkItemResource {
                        /** The newest pull request of this attempt, also while a later build runs; null before the first. */
                        dev.codespire.contract.scm.PullRequestRef pullRequest,
                        /** The ticket's title when it was last observed; null when there is none to show (docs/CONTRACT.md). */
-                       String title) {}
+                       String title,
+                       /** Set while the item is stopped at a limit that an admin can raise (artyomsv/code-spire#755). */
+                       LimitStop limitStop,
+                       /** What Spire still starts by itself while the item waits for a person (artyomsv/code-spire#754); null in the list. */
+                       WorkAutomaticRetryView.AutomaticRetry automaticRetry,
+                       /** The repairs this item may have, granted ones included; null when its history cannot be read. */
+                       Long maxRepairs) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
      * @param checks the check summary last read, for "n of m done" and the failed names
      * @param branchDeleted true once the branch is gone, false when deleting it gave up, null before
      * @param attempt the counted land fixes of this generation; a branch behind its base is fixed without counting
-     * @param attemptsAllowed the smaller of the repository's fix attempts and the build runs the item has left (§7.5)
+     * @param attemptsAllowed the counted fixes and those that may still start: the repository's fix attempts, held to the repairs the item has left (§7.5)
      * @param fixInProgress a land fix is running; readmit is refused then, and the screen cannot see the history that says so
      * @param handedOver land handed the item to the operator: Retry land and Stop land are the ways on
      * @param stoppable Stop land may end the item now
@@ -191,9 +211,9 @@ public class WorkItemResource {
     /** One row of the list. A search shows the item's row when no view can be made of its history, whatever is wrong with it. */
     private View listed(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
         UnreadableWorkItem fallback = facts.fallback();
-        if (fallback == null) return view(facts, places);
+        if (fallback == null) return view(facts, places, null);
         if (!facts.events().isEmpty()) {
-            try { return UnreadableWorkItem.whole(view(facts, places)); }
+            try { return UnreadableWorkItem.whole(view(facts, places, null)); }
             catch (RuntimeException damaged) {
                 // Without the exception: its message can quote the event.
                 LOG.warnf("Work item %s has a damaged history (%s), so a search shows its row alone", facts.id(), damaged.getClass().getSimpleName());
@@ -207,11 +227,11 @@ public class WorkItemResource {
         WorkItemSnapshot.Moment<WorkItemSnapshot.Facts> moment;
         try { moment = snapshot.item(id); }
         catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
-        return view(moment.read(), moment.places());
+        return view(moment.read(), moment.places(), automaticRetry.of(moment.read().events()));
     }
 
     /** The names, the land row and the settings are read here, a moment after the snapshot. */
-    private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
+    private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places, WorkAutomaticRetryView.AutomaticRetry retry) {
         String id = facts.id();
         List<EventEnvelope> events = facts.events();
         if (events.isEmpty()) throw new NotFoundException();
@@ -226,7 +246,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title());
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs());
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {
@@ -236,6 +256,8 @@ public class WorkItemResource {
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
 
     @Inject WorkLandView land;
+
+    @Inject WorkAutomaticRetryView automaticRetry;
 
     @Inject WorkPreparationComposer composer;
 

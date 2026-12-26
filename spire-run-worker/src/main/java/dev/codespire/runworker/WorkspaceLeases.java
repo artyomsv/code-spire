@@ -136,10 +136,24 @@ public class WorkspaceLeases {
      * and the preservation was invisible again.
      *
      * <p>Only a lease that this worker holds: the run may be another worker's by now (artyomsv/code-spire#677).
+     *
+     * @return false when the database did not take it; then the lease still looks alive
      */
-    public void preserve(String runId) {
-        update("UPDATE runworker.run_lease SET preserved_at = now() WHERE run_id = ? AND owner_id = ?",
+    public boolean preserve(String runId) {
+        return update("UPDATE runworker.run_lease SET preserved_at = now() WHERE run_id = ? AND owner_id = ?",
                 "mark the preserved unit for", runId, statement -> {
+                    statement.setString(1, runId);
+                    statement.setString(2, ownerId);
+                });
+    }
+
+    /**
+     * {@link #preserve}, and the lease names nobody. For a publication that another host must settle: a lease in this worker's
+     * name would keep it in this worker's recovery and in its drain, and so would no lease at all.
+     */
+    public boolean disown(String runId) {
+        return update("UPDATE runworker.run_lease SET preserved_at=now(),owner_id='nobody' WHERE run_id=? AND owner_id=?",
+                "give away the lease of", runId, statement -> {
                     statement.setString(1, runId);
                     statement.setString(2, ownerId);
                 });

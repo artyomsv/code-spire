@@ -164,6 +164,15 @@ jobs:
       - name: The factory profile interpolates
         run: docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory config -q
 
+      # The same for the two files of a second Docker host. Their two values are not in deploy/.env: one host needs neither.
+      - name: The files of a second Docker host interpolate
+        env:
+          SPIRE_SHARED_ADDRESS: 192.0.2.10
+          SPIRE_RUN_TOPIC_PARTITIONS: "2"
+        run: |
+          docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env --profile factory config -q
+          docker compose -f deploy/compose.worker.yml --env-file deploy/.env --profile factory config -q
+
       - name: Up
         run: docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env up -d
 

@@ -156,6 +156,7 @@ services:
       SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS:-1800}
       SPIRE_WORK_PUBLICATION_PERMIT_SECONDS: ${SPIRE_WORK_PUBLICATION_PERMIT_SECONDS:-30}
       SPIRE_FACTORY_SLOT_HOLD_LIMIT: ${SPIRE_FACTORY_SLOT_HOLD_LIMIT:-90m}
+      SPIRE_FACTORY_HOST_WAIT: ${SPIRE_FACTORY_HOST_WAIT:-60m}
 
   gateway:
     image: ghcr.io/artyomsv/spire-gateway:${SPIRE_VERSION:-edge}
@@ -214,6 +215,12 @@ services:
       # this host; see deploy/README.md, "Several builds at a time", before you raise one.
       SPIRE_RUN_REVIEW_CONCURRENCY: ${SPIRE_RUN_REVIEW_CONCURRENCY:-2}
       SPIRE_RUN_BUILD_CONCURRENCY: ${SPIRE_RUN_BUILD_CONCURRENCY:-1}
+      # How many partitions the topics of the runs get. Several run workers need at least one each.
+      # One on another host: compose.shared.yml and compose.worker.yml (deploy/README.md, "A second Docker host").
+      SPIRE_RUN_TOPIC_PARTITIONS: ${SPIRE_RUN_TOPIC_PARTITIONS:-1}
+      SPIRE_RUN_BUILD_LANE: ${SPIRE_RUN_BUILD_LANE:-on}
+      # What the rows call this host. Empty: the id of its Docker daemon. Podman needs a name here.
+      SPIRE_RUN_HOST_ID: ${SPIRE_RUN_HOST_ID:-}
       # The most memory (MiB) and CPU (millicores) one agent, or one check command, may use.
       SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
       SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}

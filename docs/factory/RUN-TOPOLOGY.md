@@ -391,14 +391,15 @@ waits behind a build. The run worker reads two command topics:
 | review | `cs.review-runs` | `spire-run-worker-reviews` | `SPIRE_RUN_REVIEW_CONCURRENCY` (default 2), its own pool |
 
 On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
-hold and a publish permit ride `cs.run-control` and never wait for a slot. The worker's start logs both numbers.
+hold and a publish permit ride `cs.run-control` and never wait for a slot. A permit runs on a thread of its own, so permits that wait leave the channel's threads to the cancels; its record is acked at its end. At most 20 permits ask the runtime and the database at once (`PermitTurns`); none of them counts while it waits or while its publisher works. The worker's start logs both numbers.
 
 **Before the worker stops,** it can drain (artyomsv/code-spire#678): `spire-drain <seconds>` in its container. The worker then
 refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker
 gives those commands to the next worker. Runs, checks and sign-ins end in their own time. `cs.run-control` stays open: a cancel, a hold and a permit work as before.
 Only the cancel of a sign-in waits for the next worker, because it comes on the topic that starts one.
+After the worker has said that it is drained, it takes no permit and takes over no publication. The same holds in a stop. It gives a living worker four seconds to claim the permit (longer in a drain after an earlier permit of the delivery came back as `publisher_not_ready`; only such a return makes the wait longer), then it declines it, and the orchestrator sends another (`PermitHandBack`).
 The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. The worker makes `/tmp/spire-drain` at its start for its own user alone, and uses no link and no directory of
-another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again and waits for a publication that began meanwhile. A channel that the worker left does not count in its
+another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again. A channel that the worker left does not count in its
 liveness. The operator runs the drain on Docker. On
 Kubernetes the pod's `preStop` hook runs it, so a deploy waits for the old worker's runs while the new worker takes new work. The chart gives it
 `runWorker.drainSeconds` (6000), the worker refuses to start when that is shorter than its longest run (`DrainTime`), and 0 switches it off.
@@ -439,8 +440,43 @@ so a command sent before the group's first assignment, or onto a new partition, 
 replay safe. Its ack budget follows
 the build lane's rule (wall clock + drain + 300 s, or the longest run of the lane when that is more; one record per poll). The concurrency is **per instance**: with
 replicas the total multiplies, and `cs.review-runs` needs at least as many partitions as replicas for the extra
-instances to receive any. Nothing creates the topic with a partition count today; Kafka auto-creates it with the
-broker default.
+instances to receive any. The run worker raises `cs.run-commands` and `cs.review-runs` to `SPIRE_RUN_TOPIC_PARTITIONS` before its
+channels start (`RunTopics`; 1 by default, which asks the broker nothing; 12 from the chart). It never lowers a number. A broker
+that refuses gets one warning in the log with the commands for a person, and the worker starts. After a cause that can pass, a broker that is away for example, it
+tries again each minute, but not in a drain.
+
+**Which worker gets a build** (artyomsv/code-spire#679). A worker says which partitions of `cs.run-commands` it reads and which runs hold its build slots
+(`RunWorkerStatus`). `SlotCount` has the rule for whose slot a command takes:
+
+| A command that is open in the database | Counts against |
+|---|---|
+| listed by a worker at work (seen in the last 90 s, not stopped), and not a finished build | that worker only, with no limit of time |
+| still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes. When another host takes builds and that worker's host is known: a worker that gives slots on its host, else nobody |
+| a finished build whose item did not go on yet, also when a worker still lists it | the total, for at most 2 minutes from the moment its result was stored. When only some hosts can read the build: the worker there with the most free slots, for the same time |
+| never listed, and a worker at work reads the partition it was sent to | that worker, also when another one was chosen: a run until the hold limit passes, a check until its deadline ends it |
+| never listed, and sent by key or to a partition that no worker at work reads | the total, with the same two ends |
+| gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
+| gone from the list for longer | nothing |
+
+**Several run workers** (artyomsv/code-spire#679; two of them live-proven 2026-12-25 on local kind, SEVERAL-WORKERS-ACCEPTANCE.md). The chart runs `runWorker.replicas` of them, at most one for each of the 12 partitions. Each has all the slots, and the quota must hold them twice for every one
+(once for a single worker without a drain). What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
+pushed is only read, never made a second time.
+
+**On which host a build can be read** (artyomsv/code-spire#680; live-proven with two Docker hosts on one PC, SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md; the set-up is deploy/README.md, "A second Docker host"). The result of a build names the place (`HeldIn.host`, `HostPlace`): one host, or each host of an arm when a build store has it. A check goes to a worker
+that can read its build. So does a next step or a retry (`WorkStarts` finds the build that it starts from; the claim asks again). A land fix, a review fix, a first build and a draft go to any host. A row with no free slot on its hosts
+waits, and the rows behind it go on (`NoRoomOnItsHost`). `WorkHostWait` ends the wait for a host that takes no work for `SPIRE_FACTORY_HOST_WAIT` (60 minutes) while another one does. A permit goes out only while a worker that can read the build is at work
+(`WorkDeliveryHosts`). `HeldPlaces` corrects what the orchestrator knows: the host of the disk names itself, or the whole arm when a store has the build too and no other host gave a permit back for want of it, and after the disk was dropped each worker of the arm names the arm. While another host takes builds too, such a command never goes by its key.
+
+A command can still reach a wrong host, after a rebalance for example. `HeldElsewhere` then answers `RunWorkHeldElsewhere` before the worker lists, claims or starts anything, and `WorkMisplaced` corrects the
+place of the build and puts the work back in the line. It does so only for the send that the answer names (`dispatchedAt` of a build, `expiresAt` of a check), and it keeps a place only when no later look is known (`placeOrder`). A Docker host takes the work of another one when the build store has the whole build, or when the disk was dropped and the store is all that is left.
+
+A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
+stronger.
+
+The claim chooses the worker with the most room, writes the partition and the worker (`dispatched_partition`, `dispatched_to`) in its own transaction, and the record goes to that partition. Before
+the claim the orchestrator asks the broker, for 2 seconds at most, how many partitions the topic has (`WorkTopic`); one that is gone is never chosen. A partition belongs to the worker that was seen last of those that name it, because the broker gives the partitions of a dead worker
+away after about 45 s and its last status counts for 90 s. When no worker names a partition that is there, the record goes to one of the topic's partitions by its id and no worker is stored. When the broker gave no answer, it goes by its key. A `/fix` and a manual run never wait: they
+take the free worker, or the least loaded one (`RunPlacement`). It tries the claims' lock five times in 200 ms, so it sees where the last one went, and then chooses without it. A review still goes by its key.
 
 The unit is the read-only topology of §4.4: init clones the pull request with the REVIEWER account's token, the
 agent never holds it, and the publisher runs `spire-publish-none` with no write credential. Init clones shallow
@@ -895,6 +931,9 @@ run id, so its end is still reported (`HeldUnits.recoverable`). In a row without
 when the permit ends. When the permit ended longer ago than the stale time and no living worker has the lease, the run worker ends the row as
 `PUBLISHER_FAILED` (`UnstartedPublication`), and the retention can release what is left. A mark that comes at the same moment wins or finds the row ended.
 
+All this is for the host that claimed the permit (`published_on`): another one cannot see the publisher. On Kubernetes it leaves the row alone. On Docker it only ends the row, after 12 stale times without a sign of life of the row and when no run worker of that host is alive (`LostPublication`): `PUBLICATION_UNKNOWN` with the mark set, "nothing was pushed"
+without it. It never looks for a publisher and never makes one. A worker does this only after it wrote its own heartbeat for one stale time: after an outage of the database every other host looks silent. What a check or a publisher left on a host is removed by a worker of that host (`GuestUnits`, table `work_guest`).
+
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The Kubernetes arm says `PUBLISHER_NOT_READY` for a publisher that it did not start, when the policy was not in place in 20 seconds, or in 5 for one that reads the disk (`LatePolicy`). Both give the permit back, and only the first blames the store. The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
 permit does it, the next permit before it is claimed.
@@ -942,12 +981,13 @@ An attempt removes only its own objects before it starts. It asks for its row be
 start of the checks' egress proxy and of each check. Whoever takes the check over removes that claim or container, and without it no container with a credential
 starts.
 
-Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no speed
-yet: the topic has one partition, and nobody ran two of them live.
+Two run workers of one version on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work of its own when
+the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEVERAL-WORKERS-ACCEPTANCE.md), and on one Docker daemon on 2026-12-26 (SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim
-(`HeldBuildRows`), and the claim says who is let in:
+(`HeldBuildRows`), and the claim says who is let in. On Docker they also share a second lock, of the build on their own host. It is taken by the name of the host and by the id of its daemon, because two names can be on one daemon.
+A removal or a stop there has that one for itself while the daemon works, so no other host waits for the daemon (`lockForRemoval`). The claim says:
 
 - A check is refused when the build is published or retired, or when another build starts from it. Its row is stored
   finished with "could not run" in the claim, and it made nothing.

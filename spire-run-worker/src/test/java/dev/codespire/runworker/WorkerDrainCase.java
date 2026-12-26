@@ -33,6 +33,7 @@ abstract class WorkerDrainCase {
                 done.add("status, draining " + hand.isDraining());
             }
         };
+        drain.status.hand = hand; // The one that report() reads: a field of the reporter hides the field of this class.
         drain.channels = new RunChannels() {
             @Override
             void leaveAll() {

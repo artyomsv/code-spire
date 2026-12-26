@@ -86,6 +86,20 @@ class BuildStoreMessagesTest {
         assertNull(older(check, "expiresAt").expiresAt());
     }
 
+    /** A wither that forgets it would make each answer to this build look like one from an old worker. */
+    @Test
+    void aBuildKeepsTheMomentOfItsSendThroughEveryRebuild() throws Exception {
+        java.time.Instant sent = java.time.Instant.EPOCH.plusSeconds(680);
+        RunCommand.ExecuteWorkRun build = new RunCommand.ExecuteWorkRun(execution(), WORK).sentAt(sent);
+
+        RunCommand.ExecuteWorkRun rebuilt = build.withMergedBaseTip(null).allowingEmpty().withStore(STORE).withStartStore(null).withoutStores()
+                .withExecution(execution().fromCheckpoint("TEST-previous", "b".repeat(40))).requiringCheckpoint();
+
+        assertEquals(sent, rebuilt.dispatchedAt());
+        assertEquals(rebuilt, JSON.readValue(JSON.writeValueAsString((RunCommand) rebuilt), RunCommand.class));
+        assertNull(older(build, "dispatchedAt").dispatchedAt());
+    }
+
     /** What an orchestrator from before this change sent, and a spec that a worker stored then. */
     @Test
     void anOlderMessageMeansTheDisk() throws Exception {

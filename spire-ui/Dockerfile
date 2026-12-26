@@ -82,5 +82,6 @@ COPY LICENSE /LICENSE
 
 EXPOSE 8080
 
+# The address and not localhost: that can be ::1, and nginx listens on IPv4 only.
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
-  CMD wget -qO- http://localhost:8080/healthz || exit 1
+  CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

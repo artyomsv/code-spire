@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dollarsToMillicentsPerMillion, formatCost, millicentsPerMillionToDollars } from './money';
+import { dollarsToMillicentsPerMillion, formatCost, formatExactCost, millicentsPerMillionToDollars } from './money';
 
 describe('formatCost', () => {
   it('renders an asserted zero as a zero, and only an absent cost as a dash', () => {
@@ -12,6 +12,15 @@ describe('formatCost', () => {
   it('formats millicents as dollars', () => {
     expect(formatCost(2500)).toBe('$0.025'); // 2500 mc = $0.025
     expect(formatCost(250_000)).toBe('$2.500');
+  });
+});
+
+describe('formatExactCost', () => {
+  it('shows every millicent, also of a small and of the largest amount', () => {
+    expect(formatExactCost(0)).toBe('$0.00000');
+    expect(formatExactCost(7)).toBe('$0.00007');
+    expect(formatExactCost(2_000_001)).toBe('$20.00001');
+    expect(formatExactCost(Number.MAX_SAFE_INTEGER)).toBe('$90071992547.40991');
   });
 });
 

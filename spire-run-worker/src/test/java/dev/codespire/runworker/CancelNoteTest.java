@@ -31,7 +31,6 @@ class CancelNoteTest {
     @Test
     void theSameCancelAgainWritesNoSecondLine() {
         RunControlListener listener = new RunControlListener();
-        listener.hand = new WorkInHand();
         listener.runtime = new RunControlListenerTest.FakeRuntime();
         listener.registry = registry;
         listener.claims = new RunControlListenerTest.FakeClaims();

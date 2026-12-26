@@ -14,6 +14,7 @@ import jakarta.json.Json;
 import java.io.IOException;
 import java.lang.reflect.Parameter;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -105,12 +106,32 @@ class WorkerDrainTest extends WorkerDrainCase {
         assertTrue(lookedAndLogged().contains("is drained"));
         assertEquals("", lookedAndLogged());
 
-        hand.during("TEST-publication", () -> {
-            assertTrue(lookedAndLogged().contains("has work again"));
-            assertEquals("", lookedAndLogged());
-        });
+        hand.owe("TEST-permit"); // It was given back, and the broker has not taken that yet.
+        assertTrue(lookedAndLogged().contains("has work again"));
+        assertEquals("", lookedAndLogged());
 
+        hand.paid("TEST-permit");
         assertTrue(lookedAndLogged().contains("is drained"));
+    }
+
+    /** Whoever asked stops the worker now. Until somebody has the answer, a permit is used here. */
+    @Test
+    void onlyAnAnswerThatWasWrittenEndsThePublications() throws IOException {
+        boolean[] isRefused = {true};
+        uses(new DrainRequests(directory) {
+            @Override
+            Answer answer(Path request, String text) {
+                return isRefused[0] ? Answer.NOT_WRITTEN : super.answer(request, text);
+            }
+        });
+        ask();
+
+        drain.look();
+        assertTrue(hand.during("TEST-publication", () -> { }));
+
+        isRefused[0] = false;
+        drain.look();
+        assertFalse(hand.during("TEST-publication", () -> { }));
     }
 
     /** It still takes new work, so "nothing is left" would be true for a moment only. */

@@ -66,20 +66,22 @@ class DrainAtTheDispatchersTest {
     void aPermitIsTakenAndIsInHandMeanwhile() {
         List<List<String>> inHand = new ArrayList<>();
         RunControlListener listener = new RunControlListener();
-        listener.hand = new WorkInHand();
+        WorkInHand hand = new WorkInHand();
         listener.workRuns = new WorkRunWorker() {
             @Override
-            public void publish(RunCommand.PublishWorkRun request) {
-                inHand.add(listener.hand.names());
+            void publish(PermitTries tries, HeldPublication held) {
+                inHand.add(hand.names());
             }
         };
-        listener.hand.drain();
+        listener.workRuns.hand = hand;
+        listener.workRuns.runtime = new BlockingArm();
+        hand.drain();
         RunCommand.PublishWorkRun permit = HeldBuildFixture.permitOf(HeldRunLauncherTest.COMMAND);
 
         listener.onControl(permit);
 
         assertEquals(List.of(List.of(permit.runId())), inHand);
-        assertTrue(listener.hand.isEmpty());
+        assertTrue(hand.isEmpty());
     }
 
     private Message<HarnessSignInCommand> message(HarnessSignInCommand command) {

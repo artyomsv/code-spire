@@ -22,7 +22,6 @@ import com.github.dockerjava.transport.DockerHttpClient;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
-import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.HostMount;
 import dev.codespire.runtime.Mount;
@@ -212,6 +211,11 @@ public final class DockerRunRuntime implements PublicationRuntime {
     @Override
     public RuntimeType type() {
         return RuntimeType.DOCKER;
+    }
+
+    /** What this daemon calls itself. Empty when it gives no name, or another one each time. */
+    public Optional<String> daemonId() {
+        return DaemonId.of(() -> client.infoCmd().exec().getId());
     }
 
     /** A build here could download packages before its credential moved to a model proxy, and must still. */
@@ -796,6 +800,11 @@ public final class DockerRunRuntime implements PublicationRuntime {
         new DockerVerifyUnits(this, client, networks).remove(handle, attemptId);
     }
 
+    @Override
+    public List<UUID> verifiesHere(RunHandle handle) {
+        return new DockerVerifyUnits(this, client, networks).attemptsHere(handle);
+    }
+
     /** The publication precondition, shared with verify: the hold matches and the build processes have stopped. */
     void requireHeldAndStopped(RunHandle handle, PublicationKey binding, String what) {
         requireHeld(handle, binding);
@@ -1037,8 +1046,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                                      RunUnitSpec publication, Consumer<String> lines,
                                      java.util.function.BooleanSupplier mayStart) {
         // This caller keeps no mark, so nothing is asked about one.
-        return diskPublication().publish(handle, new HeldPublish(binding, permitId, publication, lines,
-                new HeldStart(mayStart, () -> true)));
+        return diskPublication().publish(handle, new HeldPublish(binding, permitId, publication, lines, mayStart));
     }
 
     /** A build that a build store has is published without its unit ({@link DockerStoredPublication}). */

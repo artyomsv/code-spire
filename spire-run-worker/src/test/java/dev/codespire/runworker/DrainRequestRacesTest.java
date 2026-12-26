@@ -63,7 +63,7 @@ class DrainRequestRacesTest extends WorkerDrainCase {
         assertEquals(2, done.size(), "the drain began twice: " + done);
     }
 
-    /** A delivery that is approved after the drain is still made. */
+    /** A permit that came after the end was given back, say, and the broker has not taken that yet. */
     @Test
     void whoAsksAfterTheEndHearsOfWorkThatCameSince() throws IOException {
         ask();
@@ -71,10 +71,10 @@ class DrainRequestRacesTest extends WorkerDrainCase {
 
         DrainRequestFiles later = ask();
 
-        hand.during("TEST-publication", () -> {
-            drain.look();
-            assertFalse(later.isAnswered(), "it would hear that nothing is left");
-        });
+        hand.owe("TEST-permit");
+        drain.look();
+        assertFalse(later.isAnswered(), "it would hear that nothing is left");
+        hand.paid("TEST-permit");
         drain.look();
 
         assertEquals(WorkerDrain.DRAINED, later.answer());
@@ -86,7 +86,7 @@ class DrainRequestRacesTest extends WorkerDrainCase {
         List<Boolean> locked = new ArrayList<>();
         uses(new DrainRequests(directory) {
             @Override
-            boolean answer(Path request, String text) {
+            Answer answer(Path request, String text) {
                 locked.add(Thread.holdsLock(hand));
                 return super.answer(request, text);
             }
@@ -173,7 +173,56 @@ class DrainRequestRacesTest extends WorkerDrainCase {
     void aCallerThatIsGoneIsNotAnsweredForEver() throws IOException {
         DrainRequests files = new DrainRequests(directory);
 
-        assertTrue(files.answer(directory.resolve(DrainRequests.PREFIX + "TEST-gone"), "TEST"));
+        assertEquals(DrainRequests.Answer.NOBODY_WAITS,
+                files.answer(directory.resolve(DrainRequests.PREFIX + "TEST-gone"), "TEST"));
+    }
+
+    private void looksAndNamesTheAnswersIn(List<Path> answered) {
+        uses(new DrainRequests(directory) {
+            @Override
+            Answer answer(Path request, String text) {
+                answered.add(request);
+                return super.answer(request, text);
+            }
+        });
+    }
+
+    /** Its call was ended, or its time was over. Nobody stops this worker now, so it still makes the deliveries that come. */
+    @Test
+    void aCallerThatIsGoneClosesNothing() throws IOException {
+        List<Path> answered = new ArrayList<>();
+        looksAndNamesTheAnswersIn(answered);
+        hand.enter("TEST-run");
+        DrainRequestFiles gone = ask();
+        drain.look();
+        gone.end();
+
+        hand.leave("TEST-run");
+        drain.look();
+        drain.look();
+
+        assertEquals(List.of(gone.directory()), answered, "it is asked for once");
+        assertTrue(hand.during("TEST-publication", () -> { }), "nobody was told, so no stop follows");
+    }
+
+    /** Each of them gets its answer, whatever became of the one before. */
+    @Test
+    void oneCallerThatWaitsIsEnoughBesideOneThatIsGone() throws IOException {
+        hand.enter("TEST-run");
+        DrainRequestFiles first = ask();
+        drain.look();
+        DrainRequestFiles second = ask();
+        drain.look();
+        DrainRequestFiles gone = ask();
+        drain.look();
+        gone.end();
+
+        hand.leave("TEST-run");
+        drain.look();
+
+        assertEquals(WorkerDrain.DRAINED, first.answer());
+        assertEquals(WorkerDrain.DRAINED, second.answer());
+        assertFalse(hand.during("TEST-publication", () -> { }), "its stop would cut the publication");
     }
 
     @Test
@@ -227,6 +276,7 @@ class DrainRequestRacesTest extends WorkerDrainCase {
 
         assertTrue(script.contains("\ndir=" + DrainRequests.DIRECTORY.toString().replace('\\', '/') + "\n"));
         assertTrue(script.contains("mktemp -d \"$dir/" + DrainRequests.PREFIX + "XXXXXX\""));
+        assertTrue(script.contains("over=\"$dir/" + DrainRequests.WITHDRAWN + "${mine##*/}\""));
         assertTrue(script.contains("touch \"$mine/" + DrainRequests.ASK + "\""));
         assertTrue(script.contains("mv \"$mine/" + DrainRequests.ASK + "\" "));
         assertTrue(script.contains("-e \"$mine/" + DrainRequests.TAKEN + "\""));

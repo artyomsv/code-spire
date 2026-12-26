@@ -19,6 +19,7 @@ public class WorkItemControl {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
     @Inject WorkLandTransitions landTransitions;
+    @Inject WorkLandRetry landRetry;
     @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts accounts;
     @Inject WorkResumePreview previews;
@@ -60,18 +61,16 @@ public class WorkItemControl {
     }
 
     /**
-     * Retry land on an item land handed over (spec §7.6, A3). The pull request's head is read through the lander before
+     * Retry land on an item land handed over (spec §7.6, A3). The open pull request's head is read through the lander before
      * any lock, as every forge read is; the transition compares it with the verified head under the lock.
      */
     public WorkItemTransitions.Outcome retryLand(LandRequest request) {
         WorkItemEvent reference=landCommand(request);
-        WorkExecution execution=reference.progress().execution();
-        if(execution==null || execution.pullRequest()==null)return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",reference);
+        WorkLandReads.Head head=landReads.pullRequestHead(reference);
+        if(head.refused()!=null)return head.refused();
         WorkItemTransitions.Observation observed=transitions.observe(reference);
         if(observed.evidence().failure()!=null)return new WorkItemTransitions.Outcome(503,observed.evidence().failure(),reference);
-        dev.codespire.contract.port.PullRequestLander.LandState pullRequest=landReads.readPullRequest(reference,execution.pullRequest().number());
-        if(pullRequest==null || pullRequest.headSha()==null)return new WorkItemTransitions.Outcome(503,"retry_land_head_unavailable",reference);
-        return landTransitions.retryLandControlled(request,observed,pullRequest.headSha());
+        return landRetry.controlled(request,observed,head.sha());
     }
     /**
      * Stop on an item waiting at land, or on a land that has sent no merge yet (spec §7.6, review of slice 9 and of the

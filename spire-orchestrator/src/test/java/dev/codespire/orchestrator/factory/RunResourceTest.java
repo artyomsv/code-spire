@@ -589,7 +589,7 @@ class RunResourceTest {
         List<RunCommand> sent = new java.util.ArrayList<>();
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 sent.add(command);
             }
         }, RunCommandEmitter.class);
@@ -759,7 +759,7 @@ class RunResourceTest {
 
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 // Non-retriable, so the client is telling us the record never left. This is the
                 // ONLY shape that may re-arm: everything else has to fail closed.
                 throw BrokerAckFailure.rejected("run command ExecuteRun",
@@ -781,7 +781,7 @@ class RunResourceTest {
 
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 // the broker is back
             }
         }, RunCommandEmitter.class);
@@ -813,7 +813,7 @@ class RunResourceTest {
 
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 throw BrokerAckFailure.notAcknowledged("No broker ack within 10s", null);
             }
         }, RunCommandEmitter.class);
@@ -831,7 +831,7 @@ class RunResourceTest {
         // certain case above is 201 at exactly this point, which is what makes the two differ.
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 throw new AssertionError("an uncertain run must not be published again");
             }
         }, RunCommandEmitter.class);
@@ -848,7 +848,7 @@ class RunResourceTest {
 
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 // the broker is back
             }
         }, RunCommandEmitter.class);
@@ -875,7 +875,7 @@ class RunResourceTest {
 
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 throw new IllegalStateException("something the ack helper did not classify");
             }
         }, RunCommandEmitter.class);

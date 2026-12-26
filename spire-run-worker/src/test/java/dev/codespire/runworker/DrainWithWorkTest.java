@@ -15,6 +15,7 @@ import jakarta.inject.Inject;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** A drain while every kind of run works: each ends in its own time, and what comes later goes to the next worker. */
@@ -67,7 +68,7 @@ class DrainWithWorkTest extends DrainCase {
 
         assertEachReportedItsOwnResult();
         status.report();
-        await(this::saysTwiceThatItHasNoSlots);
+        await(this::saysThatItHasNoSlotsAndNoWork);
     }
 
     private void everyKindWorks() throws Exception {
@@ -125,9 +126,14 @@ class DrainWithWorkTest extends DrainCase {
         assertFalse(registry.isStopping());
     }
 
-    private boolean saysTwiceThatItHasNoSlots() {
-        List<Integer> slots = sent("cs.run-worker-status", leases.ownerId()).stream()
-                .map(said -> said.get("buildSlots").asInt()).toList();
-        return slots.equals(List.of(SLOTS, 0, 0));
+    private boolean saysThatItHasNoSlotsAndNoWork() {
+        List<JsonNode> said = sent("cs.run-worker-status", leases.ownerId());
+        List<Integer> slots = said.stream().map(status -> status.get("buildSlots").asInt()).toList();
+        assertEquals(SLOTS, slots.getFirst());
+        assertTrue(said.getFirst().get("partitions").size() > 0, "it reads its partitions: " + said.getFirst());
+        assertEquals(Set.of(0), Set.copyOf(slots.subList(slots.indexOf(0), slots.size())), "the slots came back in a drain");
+        JsonNode last = said.getLast();
+        assertTrue(said.stream().anyMatch(status -> status.get("holds").size() == SLOTS), "each kind of work was listed");
+        return last.get("holds").isEmpty() && last.get("partitions").isEmpty() && !last.get("stopped").asBoolean();
     }
 }

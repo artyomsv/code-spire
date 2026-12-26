@@ -59,6 +59,9 @@ dependencies {
     // KindRuntime: the Kubernetes arm on the kind cluster, for the tests tagged kind.
     testImplementation(testFixtures(project(":spire-runtime-k8s")))
     testImplementation(testFixtures(project(":spire-object-store")))
+    // PostgresByHand: a kind test runs no application, so no Dev Service gives it a database.
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.flywaydb:flyway-database-postgresql")
     testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
 }
@@ -90,6 +93,10 @@ tasks.test {
     // DrainTimeTest compares the chart's longest drain with the worker's.
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/templates/run-worker.yaml"))
         .withPropertyName("chartRunWorker")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // TestBrokerTest compares their broker with the one of the tests.
+    inputs.files(listOf("deploy/compose.yml", "deploy/compose.ghcr.yml").map { rootProject.layout.projectDirectory.file(it) })
+        .withPropertyName("shippedBroker")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     // TestImages builds an agent from this script. Undeclared, a change to it takes the old result from the cache.
     inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))

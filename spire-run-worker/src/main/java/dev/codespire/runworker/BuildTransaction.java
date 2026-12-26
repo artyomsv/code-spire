@@ -8,7 +8,7 @@ import javax.sql.DataSource;
 /** One transaction around a change of a held build and what the change stands for in the runtime (artyomsv/code-spire#677). */
 final class BuildTransaction {
 
-    /** Whoever has the lock uses the build. The next pass asks again. */
+    /** For each lock. Whoever has it uses the build, and the next pass asks again. */
     private static final Duration LOCK_WAIT = Duration.ofSeconds(1);
 
     /** PostgreSQL's code for a lock that was not free within {@code lock_timeout}. */
@@ -22,6 +22,11 @@ final class BuildTransaction {
 
         /** @return whether its changes stay */
         boolean run(Connection c) throws SQLException;
+    }
+
+    @FunctionalInterface
+    interface Lock {
+        void take(Connection c) throws SQLException;
     }
 
     /**
@@ -53,10 +58,18 @@ final class BuildTransaction {
      * @return false also when somebody else has the lock
      */
     static boolean underTheLock(DataSource source, String heldRunId, Work work) throws SQLException {
+        return under(source, c -> HeldBuildRows.lock(c, heldRunId), work);
+    }
+
+    /**
+     * {@link #underTheLock} with other locks of the build, or with none. Each one is waited for a second. A row that somebody
+     * else has locked counts too.
+     */
+    static boolean under(DataSource source, Lock lock, Work work) throws SQLException {
         try {
             return committed(source, c -> {
                 HeldBuildRows.limitLockWaits(c, LOCK_WAIT);
-                HeldBuildRows.lock(c, heldRunId);
+                lock.take(c);
                 return work.run(c);
             });
         } catch (SQLException failure) {

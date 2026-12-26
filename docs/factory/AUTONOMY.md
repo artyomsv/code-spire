@@ -146,7 +146,7 @@ factory:
     "spire:assisted":  assisted
     "spire:auto":      autonomous
   caps:
-    maxRunsPerItem: 5
+    maxRunsPerItem: 5                     # builds of the plan; repairs of the pull request have 15 of their own
     maxStepsPerPlan: 20
     maxWallClock: 2h
     maxCostUsd: 20
@@ -186,6 +186,18 @@ This follows a distinction the project already draws: a per-repository **prompt*
 operator-owned change to the reviewer's instructions, while `.codespire` is contributor-owned
 **data** that can only add text into a fenced slot. Autonomy is instructions with authority attached.
 It belongs on the operator side.
+
+**A version of a profile never changes, and a repository never follows a new one by itself.** The ceiling and each
+label name one version. The administrator who creates a version can move the repositories that use the profile to it
+in the same step, or move them later to the newest version. Both are one transaction (`WorkProfileVersions`):
+
+- Only the repositories in the request move, each at the policy revision that the administrator saw. When one of them
+  changed since then, nothing is saved, the new version included.
+- Every older version of this profile moves, in the ceiling and in the labels. Other profiles stay. The policy revision
+  goes up by one.
+- Only the newest version can be a target. To go back, create a new version from the old one.
+- A move acts on running work as any policy change does: an open approval must be answered again, and a build that
+  waits to start can be refused. An admitted item never gains rights.
 
 ### Rule 2 — a label may only lower
 
@@ -231,6 +243,24 @@ hold. Five concrete bypasses, all closed by a registry read per phase:
 
 ADR-024 had to enforce retirement at **six** separate paths because no single choke point saw them
 all. The same is true here, and the read is cheap.
+
+**One exception, for numbers only: Raise limits** (artyomsv/code-spire#755, ADR-045; live-tried only for a stop at build). When an item
+stopped at a limit, an admin can choose **Raise limits** on its page and enter a note. The item then takes the current limits of
+its profile and the ceiling, or gets more builds or repairs for itself only, or both, and goes on where it stopped. The generation, the
+branch, the pull request and the completed plan steps stay.
+
+- More builds may go over the profile and the ceiling. They are added on top, so a ceiling that you lower later still lowers the
+  sum: 15 and 5 more becomes 10 and 5 more. A maximum of 0 still stops the item.
+- An item that waits for a repair gets more repairs, and any other gets more builds of its plan. The page shows the right field. Each item has 15 repairs
+  of its own (artyomsv/code-spire#767), and no profile and no ceiling changes that number.
+- Modes, gates and the protected paths pinned at admission do not change.
+- A higher limit in the profile alone still changes no admitted item.
+- The history of the item names the person, the note, and the old and the new numbers.
+- It is not offered while a decision is open or while the item's usage is unknown. At a verify decision, choose **Retry build**
+  first: at the limit it stops the item, and then Raise limits is there.
+- A finished build of an item that stopped at a limit is kept for the item's approval lifetime. After that a plan can still go on at
+  its next step while the kept checkpoint is there, but an item that stopped at verify or deliver needs a readmission. So does a plan whose
+  checkpoint is in a build store that an admin deleted.
 
 ### The rule these rules generalise
 
@@ -669,15 +699,41 @@ the blocking ones first, on the same pull request, verifies it, pushes it and le
 the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land. The severity ladder
 lowers what blocks from round to round, so the loop does not chase every nit for ever. The loop exists to save people
 work: no finding is left for a person on purpose.
-It has no round limit of its own: the item's limits (runs, wall time, cost, calls) end it, and an item limit hands the
+Each item has 15 repairs, separate from the builds of its plan (artyomsv/code-spire#767; built, not live-proven). A land fix and a Retry build inside a
+repair use them too. The item's wall time, cost and calls end the loop as well, and a `maxRunsPerItem` of 0 stops every build. Each of these limits hands the
 item over. A failed run, a stop and a blocking finding the fixer judged wrong hand it over too. A judged-wrong blocking finding
 pushes nothing (option A): a fix that skips one would only meet it again in the next review. A judged-wrong lesser
 finding is skipped and the rest is pushed. When the fix and
 the review run on the same model, the batch records it and the work item page warns: the rule above still applies.
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
+<<<<<<< HEAD
 the item over. A person's `/fix` must wait while the factory owns the repair. If it was queued first
 and pushes while the factory waits, the item is handed over. Readmission stays blocked while the
 repair holds the pull request. An interrupted fix build offers Continue. Stop leaves the pull request open.
+=======
+the item over, and their `/fix` is refused only while a batch is fixing. A `/fix` queued first is waited for; if it
+pushes, the item is handed over. An item handed over, or taken over, keeps its pull request open, so it cannot be
+re-admitted or resumed: the operator fixes the findings by hand, or stops it. An item handed over at one of its limits has
+one more way: an admin raises its limits ([Rule 4](#rule-4--policy-is-re-resolved-at-every-phase-transition)). The review is then
+read again, and a repair starts if it is still needed.
+
+**What starts by itself after a hand-off, and what waits for a person** (artyomsv/code-spire#754, ADR-047 and ADR-048; built, not live-proven).
+Every 2 minutes the factory looks at the pull requests of at most 20 items, so with more items one waits for a later pass. It goes on when a fact has changed, not after a time:
+
+| What changed | What the factory does |
+|---|---|
+| The pull request has a new conflict with its base branch | One repair: it merges the base, is verified, is pushed and is reviewed |
+| The review of the commit passed after the hand-off | It asks for the land approval, without a build |
+| A failed land fix, and nothing blocks the merge any more | It asks for a new land approval, without a build |
+
+- At most one repair starts by itself for one commit, also when the base branch moves again. It counts as one of the item's 15 repairs.
+- A person decides when a person stopped or cancelled the work, rejected a gate or let it expire, set the pull request back to draft, or pushed to the branch. The same holds for
+  a finding that the fixer left, protected files, and a land that was handed over without a fix.
+- The other ways stay: Recheck, Raise limits, Retry land and Stop. A Recheck also repairs a conflict that appeared after a repair of checks.
+- A merge always needs a new approval.
+- The page of the item says what the factory waits for, what it tried, and when a person must decide.
+- Not noticed: checks that are red in another way than before, and a run that failed for a cause that passed by itself, such as a rate limit. Use Recheck where it is offered.
+>>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
 
 ## 8. The measurement loop
 

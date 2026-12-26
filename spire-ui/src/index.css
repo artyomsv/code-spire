@@ -1107,6 +1107,20 @@
      body text until the style contract learned to read a class out of a template literal. */
   .prov-error { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--crit); }
   .prov-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  /* The Profiles page: a profile's older versions open under its own row, and a repository on one of them says so. */
+  .profile-toggle {
+    display: flex; align-items: center; gap: 4px; margin-top: 3px; padding: 0; background: none; border: 0; cursor: pointer;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 400; color: var(--text-3);
+  }
+  .profile-toggle:hover { color: var(--text); }
+  .prov-table .profile-older td { background: var(--panel-2); color: var(--text-2); }
+  .prov-sub.profile-behind { color: var(--warn); }
+  /* The repositories that a move to a new profile version changes, one line each. */
+  .move-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 12.5px; }
+  .move-list ul { align-self: stretch; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .move-list li { display: flex; align-items: baseline; gap: 10px; overflow-wrap: anywhere; }
+  .move-where { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
+  .move-change { max-width: 50%; text-align: right; overflow-wrap: normal; }
 
   .btn-danger { background: var(--crit); }
   .btn-ghost.danger:hover:not(:disabled) { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 40%, transparent); }

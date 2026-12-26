@@ -97,8 +97,11 @@ class DockerStoredPublicationGuardsIT {
                 () -> publish(reading("sleep 5; echo TEST-pushed"), MAY_START));
         StoredUnits.until(() -> units.isRunning(run.runId(), DockerRunRuntime.DELIVERY));
 
-        Finalization read = publish(WITHOUT_ITS_BUILD, MAY_NOT_START);
+        List<String> asked = new CopyOnWriteArrayList<>();
+        Finalization read = publish(WITHOUT_ITS_BUILD,
+                new HeldStart(() -> false, () -> asked.add("marked"), () -> true, () -> asked.add("found")));
 
+        assertEquals(List.of("found"), asked, "the caller must know that this one may push");
         assertTrue(read.salvaged(), read.detail());
         assertEquals(0, read.exitCode());
         first.get(30, TimeUnit.SECONDS);

@@ -127,7 +127,7 @@ public class WorkReviewCheckRepairs {
     private boolean still(Connection c, List<EventEnvelope> history, Decision decision) throws SQLException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         WorkReviewStatusReader.Observation observed = decision.skip().observed();
-        if (WorkReviewRecheck.start(history) >= 0 && (!decision.skip().item().equals(item)
+        if (WorkReviewRecheckHistory.start(history) >= 0 && (!decision.skip().item().equals(item)
                 || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(decision.measured().authority().source()))))
             return false;
         if (!WorkReview.sameAttempt(decision.skip().item(), item) || !WorkReview.reviewAuto(item)
@@ -141,9 +141,9 @@ public class WorkReviewCheckRepairs {
             throws SQLException, IOException {
         String review = decision.skip().observed().review();
         if (!WorkReviewFixRows.manualFixHolds(c, review)) {
-            return reviewFixes.checks(c, history, new WorkReviewFixes.CheckRepair(review,
+            return reviewFixes.checks(c, history, new WorkReviewCheckRepair(review,
                     decision.measured().evidence(), decision.measured().sameModel(), decision.measured().base(), decision.skip().waiting()
-                    ? WorkReviewFixes.CheckRepair.Cause.CONFLICT_WAIT : WorkReviewFixes.CheckRepair.Cause.CHECKS_FAILED));
+                    ? WorkReviewCheckRepair.Cause.CONFLICT_WAIT : WorkReviewCheckRepair.Cause.CHECKS_FAILED));
         }
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (!WorkReviewFixes.MANUAL_FIX_RUNNING.equals(item.reason()))

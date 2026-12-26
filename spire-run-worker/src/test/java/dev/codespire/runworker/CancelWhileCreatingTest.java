@@ -80,7 +80,6 @@ class CancelWhileCreatingTest {
 
     private static RunControlListener listener(HoldingRuntime runtime) {
         RunControlListener listener = new RunControlListener();
-        listener.hand = new WorkInHand();
         listener.runtime = runtime;
         listener.registry = new RunRegistry();
         listener.claims = new RunControlListenerTest.FakeClaims();

@@ -152,7 +152,7 @@ class PrivateDrainDirectoryTest {
         Path victim = Files.writeString(tmp.resolve("TEST-victim"), "TEST");
         Files.createSymbolicLink(request.resolve(DrainRequests.ANSWER + ".part"), victim);
 
-        assertFalse(worker.answer(request, WorkerDrain.DRAINED));
+        assertEquals(DrainRequests.Answer.NOT_WRITTEN, worker.answer(request, WorkerDrain.DRAINED));
 
         assertEquals("TEST", Files.readString(victim));
     }

@@ -11,14 +11,17 @@ import javax.sql.DataSource;
 
 /**
  * Lets the watchdog stop a held build only while nobody uses it, in this worker or in another one
- * (artyomsv/code-spire#677). A check and a publication are claimed under the build's lock. So one that began is seen here,
- * and one that begins during the stop waits for its end and is not killed by it.
+ * (artyomsv/code-spire#677). A check and a publication are claimed under a lock that the stop takes too. So one that began is
+ * seen here, and one that begins on this host during the stop waits for its end and is not killed by it.
  */
 @ApplicationScoped
 public class HeldStops {
 
     @Inject
     DataSource dataSource;
+
+    @Inject
+    RunHost host;
 
     /**
      * Stops what still works of a held build that nobody uses. An abandoned build may still be running, but its checkpoint
@@ -41,7 +44,7 @@ public class HeldStops {
      */
     boolean whileUnused(String heldRunId, Duration staleAfter, Runnable stop) {
         try {
-            return BuildTransaction.underTheLock(dataSource, heldRunId, c -> {
+            return BuildTransaction.under(dataSource, c -> HeldBuildRows.lockForRemoval(c, host, heldRunId), c -> {
                 if (HeldBuildRows.isInUse(c, heldRunId, staleAfter)) {
                     return false;
                 }

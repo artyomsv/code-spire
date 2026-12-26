@@ -79,6 +79,23 @@ class WorkInHandTest {
         assertTrue(hand.isEmpty());
     }
 
+    /** The stop follows that answer and would cut it. */
+    @Test
+    void nothingIsTakenOnceSomebodyWasToldThatNothingIsLeft() {
+        hand.drain();
+        List<String> done = new ArrayList<>();
+        assertTrue(hand.whenEmpty(() -> false));
+        assertTrue(hand.during("TEST-run", () -> done.add("told nobody")), "nobody stops this worker");
+
+        assertTrue(hand.whenEmpty(() -> true));
+        assertFalse(hand.during("TEST-run", () -> done.add("too late")));
+        assertTrue(hand.whenEmpty(() -> false));
+        assertFalse(hand.during("TEST-run", () -> done.add("much too late")), "it cannot be taken back");
+
+        assertEquals(List.of("told nobody"), done);
+        assertTrue(hand.isEmpty());
+    }
+
     @Test
     void anAnswerForAnEmptyHandIsGivenOnlyThen() {
         List<String> given = new ArrayList<>();

@@ -59,7 +59,7 @@ class HeldUnstartedPublicationTest extends HeldBuildCase {
     /** A thread of the last worker marked it after this worker had read the row. The next recovery reads the mark. */
     @Test
     void aMarkThatComesMeanwhileKeepsTheClaim() {
-        fixture.runtime.beforeThePublisherIsLookedFor = () -> assertTrue(places.starts(permit));
+        fixture.runtime.beforeThePublisherIsLookedFor = () -> assertTrue(places.starts(permit, () -> true));
 
         recover();
 

@@ -212,7 +212,15 @@ runWorker:
   # kept where it ran, so beside a Docker run worker set "off" here: a later step that the other arm takes
   # cannot read the build before it.
   buildLane: "on"
-  # How many reviews, and how many factory runs, the run worker does at once. A specification, a plan, a build, a /fix and
+  # What the rows of the builds call this run namespace. Empty: its name. Set one only when another cluster on the same
+  # database has a run namespace of the same name; it may be any name that no other one has. A change needs a statement on
+  # the database: deploy/README.md, "The name of the host".
+  hostId: ""
+  # How many run workers there are: a whole number from 1 to 12. Each one has all the slots below, and runs.quota must hold
+  # them for every one: raise both together. deploy/README.md, "Several run workers", has what to add for one more, and says
+  # which deploy comes first. A missing value is 1.
+  replicas: 1
+  # How many reviews, and how many factory runs, one run worker does at once. A specification, a plan, a build, a /fix and
   # a check each take one build slot until they end. Each is a whole number of at least 1. The render checks runs.quota
   # against both and names each key that it finds too small (runs.quota below says which
   # forms it reads); deploy/README.md, "Several builds at a time", has what to add for one more slot. With buildLane "off" there are no build slots.
@@ -243,8 +251,8 @@ runWorker:
   #   a /fix or a manual run: 4660 + 3 x A; a review, a specification or a plan: 3690 + 2 x A
   #   a seat sign-in: 840 for its person + 75 for its end + 3 x A = 1005
   # The pod gets 90 seconds more for its stop. The old and the new run worker are at work together, so the quota below
-  # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once. A
-  # missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
+  # must hold every slot twice. 0: no drain, a deploy cuts running work, and the quota holds each slot once, or
+  # twice too with more than one run worker. A missing value is 0 (helm upgrade --reuse-values). deploy/README.md, "A deploy waits for running work".
   drainSeconds: 6000
   extraEnv: []
   extraEnvFrom: []
@@ -281,18 +289,19 @@ runWorker:
     # quota below with it: every slot counts one agent.
     limits: {cpu: "2", memory: 4Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
-    # render. Sized for reviewConcurrency 2 and buildConcurrency 1, two times, because a deploy lets the old run worker finish
-    # beside the new one (drainSeconds): one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # render. Sized for replicas 1, reviewConcurrency 2 and buildConcurrency 1, two times, because a deploy lets the old run worker finish
+    # beside the new one (drainSeconds). With drainSeconds 0 the render counts one run worker once, and more than one
+    # two times too. One unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
     # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more
-    # pod (0.5 CPU / 256 MiB at its limits). Raise the quota with reviewConcurrency and buildConcurrency: the render
+    # pod (0.5 CPU / 256 MiB at its limits). Raise the quota with replicas, reviewConcurrency and buildConcurrency: the render
     # fails when a key is too small for these slots, the self-check and one sign-in. It reads only these forms: pods
     # and claims as 14, CPU as 2 or 500m, memory and storage as 5Gi or 512Mi. A key in another form (0.5, 1.5Gi, 18G) is
     # not checked. Nor are requests.cpu and requests.memory when that value of runs.requests is in another form, or
     # requests.storage when runs.disk.size is. A pod the quota has no room for fails its start with 403, named in the
     # run worker's log.
-    # The chart knows only the new values. So to lower the slots, runs.limits, runs.requests, runs.disk.size or
+    # The chart knows only the new values. So to lower replicas, the slots, runs.limits, runs.requests, runs.disk.size or
     # drainSeconds, or to set buildLane: "off", together with a smaller quota, deploy two times: first those values with the
     # old quota, then, when the old pod is gone, the smaller quota. Builds that wait or failed keep their claims at the old size.
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=41'. Any other
@@ -333,9 +342,14 @@ factory:
   # disk and clone; otherwise the orchestrator's own default of 30, which fits a run worker on a Docker host. Raise it
   # when deliveries stop with publication_permit_expired, for example on slow network storage.
   publicationPermitSeconds: ""
-  # How long a factory run may count against the run workers' build slots without an end (SPIRE_FACTORY_SLOT_HOLD_LIMIT),
-  # as whole seconds, minutes or hours: "90m". Empty: the orchestrator's own default of 90m.
+  # How long a factory run may count against the build slots when no working run worker reports it
+  # (SPIRE_FACTORY_SLOT_HOLD_LIMIT). A run that a working worker reports keeps its slot. Give it as whole
+  # seconds, minutes or hours: "90m". Empty: the orchestrator's own default of 90m.
   slotHoldLimit: ""
+  # How long a check or a build waits for the host that has the build it needs, while that host takes no work and another
+  # one does (SPIRE_FACTORY_HOST_WAIT). The run workers of one run namespace are one host. Give it as whole seconds, minutes
+  # or hours: "60m". Empty: the orchestrator's own default of 60m.
+  hostWait: ""
   # Harness name -> agent image, rendered as SPIRE_FACTORY_AGENT_IMAGE_<NAME> on the orchestrator (the
   # name upper-cased, a dash becoming an underscore). A new harness is a value here, never a template.
   # A name with no value: when this chart deploys the run worker, <image.registry>/spire-agent-<name> at the chart's

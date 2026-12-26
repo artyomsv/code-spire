@@ -155,6 +155,15 @@ everything reads it" above.
   for the download would leave some builds in the store for ever. The worker waits up to 600 seconds for a publisher that has started. The pull of its image
   comes before that and may take 600 seconds more, so the record of a permit may stay open for 28 minutes (`RunAckBudget`).
 
+**Amended 2026-12-25 (artyomsv/code-spire#680, step 5: several Docker hosts; live-proven 2026-12-26 with two Docker hosts on one PC, docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).** "Only the arm that holds a build reads it" stays. Inside one arm the host counts now.
+- **The row names the host that made the build** (`work_run.held_on`), and only a run worker of that host removes its disk. With the arm alone, a worker on another host found nothing and recorded the build as removed.
+- **A build without a host is nobody's.** An older run worker wrote no host. A worker names the builds that its runtime lists, and all others only while no other host of its arm has ever started (`runworker.run_host`). So one host needs no step, and with more a build can wait for a person. Rejected: the arm as proof. A host whose list failed would lose its builds to another one.
+- **A Docker host reads a build of another one from the store only.** Disks are never copied between hosts. While the first host still has the disk, the store must say that it has the whole object. After the disk was dropped, any host may record the build as removed.
+- **A command on a wrong host goes back** before the worker starts anything (`RunWorkHeldElsewhere`), and the orchestrator corrects the place and sends it again. Rejected: a topic for each host. A host that is gone would leave commands in it that nobody reads.
+- **A host that is away: a wait with an end, and then a retry from the base.** The code of the base is in the forge, so any host can build again. Rejected: to wait for ever, and to call the build lost at once, because a restart takes minutes. A delivery waits without a limit: the build is paid for and approved.
+- **A host that is gone for ever is for a person to say.** No code can tell it from one that is only off. The guide has the statements.
+- **The second host is a run worker and no more.** It reaches the broker and the database of the first one over a private network. Rejected: ports with TLS and logins made by Code Spire. It ends no TLS anywhere (docs/TLS.md), and a VPN does it for both ports.
+
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
 saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.
@@ -269,7 +278,7 @@ the list above, so a Codex seat can pay for a review on Kubernetes.
   publisher image gains `spire-courier`; it has no Tink and gets none.
 - **The key lives in the run worker's memory.** One key pair per sign-in, in a map by unit id, never written anywhere.
   A worker restart loses it: the sign-in fails and the sweep says "start it again"; the credential is not exposed. A
-  second run-worker replica could not read a result; the chart runs one.
+  second run-worker replica could not read a result; the worker that started a sign-in must finish it.
 - **The arm makes the policy.** The design's chart-wide `sign-in` policy is not built. The arm creates
   `signin-<digest>` after the pod, owned by the pod (its uid from the created pod), so the pod is the election and the
   policy goes with it. It allows DNS and TCP 443 to public addresses only (the private ranges and the configured denied
@@ -386,6 +395,11 @@ this arm.
   its checkpoint is sent for one hour (`spire.work-hold-resend-seconds`), at least once, and again for an hour after a
   takeover or a closed ticket: a run that the worker retired by itself
   answers nothing, and its hold was sent every 5 seconds for ever after every merge of an item with a retry or a step.
+  *Amended 2026-12-25 (artyomsv/code-spire#755; live-tried in part):* an item that stopped at a limit can go on now (ADR-045), so
+  `stopped / policy_cap_reached` keeps its builds for the item's own approval lifetime, counted from the stop. Then
+  `WorkLimitStopExpiry` writes the hold. From then on the build store may be deleted, because the run worker does not report
+  when it removes a held build; a raise that needs a checkpoint in a deleted store is refused (`limit_build_ended`). A readmit writes it at once for the builds of the older generation. All other
+  stops hold as before.
 - **A permit's lifetime is a setting** (2026-12-18, `spire.work-publication-permit-seconds`, 30 to 3600). It was 30
   seconds in code, enough for a publisher container that already runs and too short for a pod that must start, mount a
   disk and clone. The default stays 30; the chart sets 300 with its run worker. Rejected: a lifetime sent by the run
@@ -458,8 +472,44 @@ has 2 seconds for its close (twice that at most), and only the one for the resul
 when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can
 still come there. It can lose a result that was being sent again, the result of a refused run and the end of a transcript. More time was not chosen for that, because a dead worker would hold its leases longer.
 
+**Amended 2026-12-24 (artyomsv/code-spire#679, work goes to a worker with a free slot; live-proven 2026-12-25 with two workers on local kind, docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md).** One total for all workers sent work behind a full worker, and the
+runs of a draining worker blocked the new one. Now each worker lists the runs that hold its slots, and a listed run counts against that worker only.
+- **The list is a table (`run_worker_hold`), not a mark on each effect.** When an id leaves the list, something must still say that a worker had it, or the command counts again
+  as one that nobody took.
+- **A run of a dead or stopped worker counts against the total until its row closes.** Its pods stay for about ten minutes and fill the quota, and a new build beside
+  them would fail. `stopped` is in the status for this: a draining worker says 0 slots too, and its runs do not block the new one.
+- **A finished build counts against the total, also while a worker still lists it.** Its thread is about to end, and its check may go to any worker. Counted on its own worker it reserved
+  nothing when that one was full or drained, and two slots when two workers listed it. `SlotCountStatesTest` goes through every small state.
+- **The worker is chosen inside the claim, under its lock, and written in the same transaction.** Chosen after the commit, two orchestrators could fill one worker.
+- **The broker is asked how many partitions the topic has, before each claim** (`WorkTopic`, amended 2026-12-25). A worker's list can be older than a topic that was made again with fewer
+  partitions, and a send to a partition that is gone blocks for a minute and ends as uncertain. The producer is not asked: its answer is up to five minutes old. The question has 2 seconds and is outside the
+  claim's transaction and the queue's lock. No answer costs only the choice: the command goes by its key, with no worker stored, and it is still sent once.
+- **The partition is stored, and the slots count for its present owner.** The name of the chosen worker is wrong after a rebalance: the command goes to the worker that reads the partition then.
+- **The run worker raises the partitions, and only when it is told to.** The first client may have made the topic with one. An existing Docker setup needs no new right at its broker.
+
+**Amended 2026-12-25 (artyomsv/code-spire#679, several run workers at work; live-proven the same day with two of them on local kind, before the last repairs of the review, docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md).** What a worker does for a dead one must not harm a living one.
+- **The chart has `runWorker.replicas`, from 1 to 12, and 1 by default.** 12 is the number of partitions, written in one place. One more worker would read nothing, without a word, so the render refuses it. The quota check counts every
+  worker twice: after a whole deploy all the old ones may still drain, and without a drain each one that stopped leaves its pods for about ten minutes, which no deploy waits for. It counts one self-check: a deploy starts one new worker at a time.
+  One worker without a drain is counted once, and its self-check is not. Such a quota was always accepted, and an update that keeps its values must go on with it. *Rejected: `maxSurge: 0`.* A new worker that refuses to start would then cost an old one.
+- **The workers are spread with `topologySpreadConstraints`, as a wish.** A node that is full or cordoned still counts in the spread, so a rule could leave a worker waiting although another node has room. *Rejected: the preferred anti-affinity that the units use.* It counts the old pods too, which can drain for
+  100 minutes. With `matchLabelKeys: [pod-template-hash]` only the pods of the same version count.
+- **A `PodDisruptionBudget` with `maxUnavailable: 1`.** Two workers can be on one node, and one node drain would take both at once. The budget counts ready workers and not finished ones: the second may go when the replacement of the first is ready, while the first still finishes its work. When no other node has room for the replacement, the drain waits. *Rejected: `minAvailable: 1`.* With one worker it would block every node drain. `AlwaysAllow` for a
+  worker that is not ready, or a worker that never starts would do the same.
+- **A seat sign-in stays with the worker that started it,** because the key is in its memory.
+- **A recovery settles builds first, sends their results, and ends publications last.** A publication can take many minutes, and nothing else may wait for it. The two are read with a limit each, so that neither
+  hides the other, and work of living workers is not in the list. *Rejected: publications first.* The report of a dead build would then wait for them.
+- **The watchdog lists the units again when it finds no lease.** Its first list can be older than the end of a run in another worker. *Rejected: the leases read first.* That needs a second rule for what a lease that went away
+  means, and the list of the units already says it.
+- **A worker that has said "drained" takes no permit and takes over no publication, and neither does one that stops.** The stop would cut it. It waits four seconds, so that a living worker can claim the permit first, because a declined permit is refused to every worker. The wait is there in a stop
+  too: on Kubernetes the stop follows "drained" at once. A drained worker that has no stop yet waits twice as long after each permit of the delivery that came back as `publisher_not_ready`, so that a slow living worker gets its turn. Only such a return makes the wait longer. Then it declines the permit through the table that a silent build store uses, so the orchestrator sends another.
+  *Rejected: to leave the permit alone.* Each worker reads `cs.run-control` from its own start on and a permit is sent once, so the next worker would never see it.
+- **A permit is tried again when the runtime or the database gives no answer,** by a living, a drained and a stopping worker, until the permit ends, for 5 minutes at most, and never once a publisher may push. After a fault, or a wait for the permits before it, that took half of the permit's life, a living worker gives it back too instead of claiming it, because a publisher needs time to start. That has a cause of its own (`fault_before_the_claim`), so it does not make a later wait for a living worker longer. Nobody else knows of a permit that was
+  not claimed: no row names it, so no recovery goes on with it. *Rejected: a row for each permit that arrives.* The database is one of the two that may be away.
+- **Open: the late answer.** The orchestrator stops an item at the end of its permit, and a takeover comes later than that. Waiting longer would open the pull request of a push that landed, and would hold every failed
+  delivery for that time. It was not decided (docs/UNVERIFIED.md, "Several run workers on Kubernetes").
+
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
-do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
+do not harm each other's checks and publications. A second one gets work of its own when the topic has a partition for it (artyomsv/code-spire#679, above). Two of them ran live on Kubernetes on 2026-12-25, and on one Docker daemon on 2026-12-26 (SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
   renews it. A worker ends its own checks, and those of its arm's builds whose owner was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
   conditional update that makes it the owner. A worker that stops gives its checks up, so the next one ends them at once.
@@ -544,6 +594,9 @@ the row locks it holds. A `/fix` and a manual run are sent at once, because a pe
 A pass ends at the first claim that finds no slot, because a slot that becomes free a moment later belongs to the row that
 missed it. While no worker has ever reported there is no limit, which is what an install with an older worker needs. Rejected: a number of
 slots in the orchestrator's own settings, because it would drift from the workers'; and priorities in Kafka, which has none.
+
+**Amended 2026-12-25 (artyomsv/code-spire#680, a place in the line; live-proven 2026-12-26 with two Docker hosts on one PC, not for a later step).** A check, a later step or a retry goes only to a host that can read the build before it. When that host has no free slot, this row waits and the rows behind it go on: the
+one exception to the order of the line. The wait for a free slot there has no end. Only the wait for a host that takes no builds has one, `SPIRE_FACTORY_HOST_WAIT` (60 minutes), counted while another host does take them. Reviews have no place: any worker can do each of them.
 
 **Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,
 `build-runs`, with `SPIRE_RUN_BUILD_CONCURRENCY` slots for each run worker (default 1). A specification, a plan, a build,
@@ -1060,7 +1113,7 @@ operator's decisions and section 10 the review amendments.
   (`WorkPublicationPermit.expectedRemoteHead`). Verify runs; the build and deliver gates are skipped (the
   operator's decision: the next land approval is the human check); the reviewer reviews the push; a new land
   gate opens on the new head. A failed check or a conflict spends one of the repository's fix attempts
-  (default 3); a branch behind does not. Spent attempts, the item's run limits, a review with open blockers,
+  (default 3); a branch behind does not. Spent attempts, a limit of the item (its repairs, time, cost or calls), a review with open blockers,
   and a failed or stopped fix run hand the item over.
 - **Handed over means the operator.** `LAND_HANDED` leaves the item at `land / awaiting_input / <reason>` with
   no gate. The operator retries land, which opens a fresh gate on the verified and reviewed head and is
@@ -1096,7 +1149,8 @@ operator's decisions and section 10 the review amendments.
   reaches land waits there, and Stop land is its only way on. A readmit after that Stop builds the work
   again beside the delivered pull request, which is still open (`docs/UNVERIFIED.md`, M4 land).
 - The recorded method is an observation only for the factory's own merge; a person's merge records `unknown`.
-- Each fix is a build run: the seat or key pricing, the spend checks and `maxRunsPerItem` apply to it.
+- Each fix is a build run: the seat or key pricing and the spend checks apply to it. Since 2026-12-26 it counts as a repair of the item
+  and not on `maxRunsPerItem`, but a maximum of 0 still stops it (ADR-045).
 
 **Rejected.**
 - **GitHub's update-branch API for a branch behind its base.** Its merge commit would reach a land gate
@@ -1134,6 +1188,17 @@ open, and a branch that requires every thread resolved then held an approved lan
 
 **Rejected.** Resolving the threads when the review is posted, because nobody has agreed to it then. Resolving every open thread, because a person's
 question would disappear.
+
+**Amended 2026-12-26 (artyomsv/code-spire#754; live-tried in part;
+[design](superpowers/specs/2026-12-26-retry-stuck-items-design.md)): an automatic try after a land fix always ends at a new gate.**
+A land fix whose run failed, or whose push did not succeed, no longer waits for Retry land alone.
+- When the pull request conflicts with a base commit that nobody merged into this head, one repair starts by itself. It is a review fix, so its push is reviewed
+  and then a new land gate opens. It needs a fix attempt that is left. When it fails, the item waits at review, not at land.
+- When nothing blocks the merge any more, a new land gate opens by itself, as Retry land opens it.
+- **Nothing is merged without a new approval,** and no earlier approval is used again.
+- A land that was handed over without a fix (`land_blocked` and the others) still waits for Retry land. So does a fix that a person stopped.
+- **A gate that opened by itself can expire,** and the item then stops, as at every gate. An item that is handed over does not expire. This price was accepted, because it saves the person a step.
+- Retry land is refused for a pull request that is closed or merged. Before, it opened an approval that could lead to nothing.
 
 ---
 
@@ -1347,6 +1412,24 @@ Major that a late round finds is not posted.
 (24 hours) are now settings, with a switch (Settings → General, "Automatic restart"), shared with the restart of failed
 reviews (ADR-016). Off, or unreadable, neither the sweep nor a check webhook revives a skipped head; a revival already
 claimed is still finished.
+
+**Amended 2026-12-26 (artyomsv/code-spire#754; live-tried in part;
+[design](superpowers/specs/2026-12-26-retry-stuck-items-design.md)): one automatic try, and one round for each base commit.**
+A review fix that failed handed its item to a person, and nothing looked at it again, also when the cause was gone. And Recheck refused a
+conflict that appeared after a repair of checks, with the false reason that it was already tried.
+- **One round for each base commit.** A round answers a conflict only when it merged this base commit. Without a conflict one round for each head stays the rule,
+  and a round that a conflict replaced still counts, so a conflict that goes away buys no second repair of the same checks.
+- **One automatic try.** The pull request watch continues a handed-over item when its pull request has a new conflict that matters, or when the review of its head
+  passed. At most one repair starts by itself for each generation and head, whatever changes later. The mark `AUTOMATIC_RETRY` and what it starts are one
+  transaction, so a restart or a second orchestrator starts nothing twice.
+- **A change is a fact, not a time.** A base that moved without touching a file of the pull request is no change after a merge that failed. Without that test a busy
+  repository would pay for each failed merge twice.
+- **A person's decision stays.** A cancel, a Stop, a gate that was rejected or expired, a takeover, a draft and a push by a person are never undone. The item's limits stay too.
+- **A finding that the fixer left stays with a person,** also with a new conflict: the merge would be a paid build that does not answer it.
+
+**Rejected.** Putting the item back in review and letting the review sweep decide: a conflict beside a posted review could never start, and the item could wait there with no
+button. A table with a due time, as for failed reviews: time changes nothing here, and it would be a second source beside the item's history (ADR-010). Pressing Recheck
+by timer: it repeats the same failure until a limit stops it. The `push` webhook of the base branch: it needs one more event in the webhook, and the pull request must be read anyway.
 ---
 
 ## ADR-046 — Verify runs the operator's checks on a clean copy of the checkpoint
@@ -1424,7 +1507,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
 **Consequences.**
 - A verify holds one of the run worker's build slots. Its time limit (prepare and checks together)
   is bounded by the run worker's maximum wall clock, which sizes the Kafka ack window.
-- `maxRunsPerItem` ends a retry loop. Automatic retries belong to the plan coordinator (a later M4
+- `maxRunsPerItem` ends a retry loop of the plan, and the repair limit of the item ends one inside a repair (ADR-045). Automatic retries belong to the plan coordinator (a later M4
   slice).
 - The Docker arm enforces no egress for checks, as for builds (UNVERIFIED).
 
@@ -1472,6 +1555,33 @@ widen an admitted generation; an operator must explicitly re-admit. Remote obser
 registry locks, and the commit compares source/account/repository and policy revisions. A concurrent
 edit or unavailable observation cannot grant permission. This is a fresh check at a phase boundary,
 not instantaneous cancellation of an effect already accepted by a remote service.
+
+**Amended 2026-12-25 (artyomsv/code-spire#755; live-tried in part).** An admin may raise the numeric limits of an item
+that stopped at one, without a readmission. The act adopts the current numbers of the profiles and the ceiling, or grants
+builds to this item only, or both. A grant is added after the meet, so it may exceed every label and the ceiling for
+`maxRunsPerItem`; a ceiling lowered later still lowers the sum, and 0 still stops. The pin never falls. Modes, gates and
+pinned protected paths stay as admitted. The act is a durable event with the operator, the note and both sets of numbers.
+Raising a profile alone still widens nothing.
+
+- **Rejected:** writing the higher numbers into the pinned limits only (the meet still takes the lower profile or ceiling);
+  leaving the profile and the ceiling out for such an item (a ceiling lowered later would not stop it); a readmission (it
+  replaces the modes, starts the plan at step 1, and is refused while the pull request is open); a table of grants (a
+  second source beside the event history).
+- Design: [the raise-limits design](superpowers/specs/2026-12-25-raise-item-limits-design.md).
+
+**Amended 2026-12-26 (artyomsv/code-spire#767; built, not live-proven).** Repairs have a count of their own. A repair is a build that keeps
+the pull request it changes: a review fix, a land fix, and each Retry build inside one. Each item may have 15, and
+`maxRunsPerItem` counts the builds of the plan only. The number is fixed: no profile and no ceiling has it, and only a raise by an admin
+gives one item more. `maxRunsPerItem` 0 still stops every build. Time, cost and calls stay one limit for both. The count
+survives a readmission, so the total for an item is bounded.
+
+- **Why:** 9 steps and 6 repairs used 15 of 15 builds, and the next repair could not start. A long plan left less room for
+  repairs, although it needs more of them.
+- **Rejected:** a seventh number in the profile (each stored profile, ceiling and admission lacks it, and an absent number reads as 0,
+  which stops all repairs); a count from the history (three readers have only the item); no number (a bad loop can use
+  much of a subscription).
+- **The price:** an item can start more builds than its ceiling's `maxRunsPerItem` says.
+- Design: [the own-repairs design](superpowers/specs/2026-12-26-own-repairs-design.md).
 
 The phase order is `intake → spec → plan → build → verify → deliver → review → land`. Delivery must
 precede the existing PR reviewer because that reviewer needs a pushed PR. Slice 8a corrects the
@@ -1612,6 +1722,7 @@ Profiles have immutable numbered versions and operator-owned unique precedence. 
 behavior. Missing phases are off; the effective vector meets every eligible label, the combined
 mode vector at admission and the current ceiling. Admission retains the selected version and
 every effective mode, so removing another restrictive label cannot widen the original grant.
+An admin may raise the numeric limits of a stopped item, never its modes (ADR-045, amended 2026-12-25).
 Events retain applied-label provenance and all local authority revisions. The detail screen
 shows these restrictions separately from the display profile. Automatic specification waits
 for real input; disabled and approval modes remain stopped or explicitly unavailable.
@@ -2313,7 +2424,8 @@ ADR-024 had to enforce retirement at **six** paths precisely because no single c
 all; the same is true here, and a registry read per phase is cheap. Where two profile labels are
 present, the **lowest wins**, consistent with "a label may only lower". Editing a profile definition
 does not retroactively change an in-flight item: the item carries the version it was admitted under,
-and moving it is an explicit re-admission.
+and moving it is an explicit re-admission. (Amended 2026-12-25: an admin may raise the numeric limits of an item that
+stopped at one without a re-admission; its modes stay. See ADR-045.)
 
 **Gates are durable state, not blocking calls.** An `approve` phase persists a row that appears in the
 existing attention panel and is answerable from the dashboard, a tracker comment, or a pull-request

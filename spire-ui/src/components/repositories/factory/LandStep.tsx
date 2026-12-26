@@ -87,7 +87,7 @@ export default function LandStep({ repositoryId, settings, open, setOpen, change
           <input type="radio" name={`ticket-rule-${repositoryId}`} value={rule} checked={form.ticketRule === rule}
             onChange={() => setForm(previous => ({ ...previous, ticketRule: rule }))} /><span>{TICKET_RULE_LABEL[rule]}</span></label>)}
       </fieldset>
-      <SettingField label="Fix attempts" scope="land setup" hint="How many agent fixes one land may spend on failed checks or a conflict. A seat costs nothing extra; an API key does.">
+      <SettingField label="Fix attempts" scope="land setup" hint="How many agent fixes one land may spend on failed checks or a conflict. Each one also counts as one of the repairs of the item. A seat costs nothing extra; an API key does.">
         <input aria-label="Fix attempts" type="number" min={0} max={MAX_FIX_ATTEMPTS} step={1} value={form.fixAttempts}
           onChange={event => setForm(previous => ({ ...previous, fixAttempts: event.target.value }))} /></SettingField>
       {!attemptsValid && <p className="prov-error">{workReason('fix_attempts_invalid')}</p>}

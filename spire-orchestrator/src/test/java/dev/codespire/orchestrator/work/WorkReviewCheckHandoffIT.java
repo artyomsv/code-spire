@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkProgress;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -25,8 +26,8 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         return transitions.underLock(id, (c, history, item) -> {
             String reviewId = ReviewIds.reviewId(repo, item.progress().execution().pullRequest().number());
             WorkReviewFixRows.lock(c, reviewId);
-            return fixes.checks(c, history, new WorkReviewFixes.CheckRepair(reviewId, evidence, false, null,
-                    WorkReviewFixes.CheckRepair.Cause.CHECKS_FAILED));
+            return fixes.checks(c, history, new WorkReviewCheckRepair(reviewId, evidence, false, null,
+                    WorkReviewCheckRepair.Cause.CHECKS_FAILED));
         });
     }
 
@@ -71,22 +72,24 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
     }
 
     @Test void aLimitClosesThePreviousPushAndNamesTheLimitWithoutDispatch() throws Exception {
-        String id = delivered(61, "autonomous-two-runs");
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         var fix = firstBatch(id);
         pushed(id, fix, built(id, fix, FIXED));
         int commands = heldCommands.size();
-        assertEquals("maxRunsPerItem", decide(id, READY).detail());
+        assertEquals("maxRepairsPerItem", decide(id, READY).detail());
         handedAtReview(id, "review_fix_item_limit_reached", FIXED);
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
-        assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
+        assertEquals("maxRepairsPerItem", batchColumn(id, 2, "note"));
         assertEquals("checks", batchColumn(id, 2, "target_kind"));
         assertEquals("handed", batchColumn(id, 2, "state"));
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
-        assertEquals("maxRunsPerItem", decide(id, READY).detail());
+        assertEquals("maxRepairsPerItem", decide(id, READY).detail());
         assertEquals(2, fixResource.get(id).rounds().size());
         dispatcher.drain();
         assertEquals(commands, heldCommands.size());
-        assertEquals(2, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(WorkProgress.REPAIRS_PER_ITEM, store.load(id).progress().repairs());
     }
 
     @Test void unresolvedCheckHoldsTheCheckpointAndChargesUnknownUsageOnce() throws Exception {

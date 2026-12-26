@@ -173,6 +173,15 @@ class RunAckBudgetPublishTest {
         assertEquals(Duration.ofSeconds(2280 + 90), budget.longestRun());
     }
 
+    /** Without held builds: one takes as long on this arm, and would hide a run that pushes and forgot the look. */
+    @Test
+    void aRunThatPushesLooksForItsImageToo() {
+        arm.refusals.put(LaneWork.HELD_BUILD, "TEST-holds-no-build");
+        arm.describeWindow = Duration.ofSeconds(90);
+
+        assertEquals(Duration.ofSeconds(3240 + 90), budget.longestRun());
+    }
+
     /** The allowance of 300 s covers a review that waits two times 150 s, and a run that pushes three times 100 s. */
     @Test
     void eachRecordAgeMustCoverTheWaitsForTheBroker() {

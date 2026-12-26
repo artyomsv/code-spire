@@ -377,7 +377,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   pod for a permit whose pod is gone: it may have pushed. `HeldRetention` releases
   work that can no longer be published after `SPIRE_RUN_HELD_RETENTION` (7 days), on Docker too; `work_run.held_by` names the
   arm, and a worker of another arm leaves the row alone. An item that becomes `stopped`, `failed` or
-  `not_eligible`, and a land fix that is handed over, hold their runs (`WorkRunHoldOutbox`, step 6; a Stop at the verify gate live-proven 2026-12-19): the build that waited is ended and the retention releases it. Never hold on `waiting_approval`: Retry
+  `not_eligible`, and a land fix that is handed over, hold their runs (`WorkRunHoldOutbox`, step 6; a Stop at the verify gate live-proven 2026-12-19): the build that waited is ended and the retention releases it. A stop at a limit holds only after the approval lifetime ("Raise limits" below). Never hold on `waiting_approval`: Retry
   build starts from that build. `WorkRunHolds` sends a hold to a run at `awaiting_delivery` for one hour only.
 
   **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
@@ -409,7 +409,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart).
   **Two run workers** (artyomsv/code-spire#677, run worker V10; built, not live-proven): on one run namespace, or on one Docker daemon, they do not harm
-  each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live. A check's row
+  each other's checks and publications. A second one gets work only when the topic has a partition for it ("Work goes to a free worker", below), and nobody ran two of them live. A check's row
   names its worker (`owner_id`, `owner_seen_at`). A new user of a held build must be visible in the database under `HeldBuildRows.lock`, never only
   in `RunRegistry` (`HeldBuildRows.isInUse`, `HeldStops`). Only the owner or `WorkVerifyStore.takeOver` ends a check's row: never end one from
   a build, and drop the result when `finish` says that the row is not yours. An arm removes only the objects of its own attempt, and it asks
@@ -425,18 +425,36 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   files of its own in `/tmp/spire-drain`, which only the worker's user can enter (`DrainRequests`: change them there and in the script together, and never keep an answer for a later call). A drain is not a stop: never call `RunRegistry.stop()` in it. What is not in `WorkInHand` is cut by the stop that follows: a new consumer of new work
   must `enter` before its claim and leave the command unacked when refused, and long work outside the two dispatchers needs its own `during`. An answer that the broker has not taken stays in hand: `UnsentAnswers` and `UnsentChecks` for a stored one, `OwedResults` (memory only) for the others. Anything new that a worker can owe needs a
   row in the table of docs/factory/RUN-TOPOLOGY.md §6B and a test. `RunChannels` closes an
-  internal class of the messaging library; `LeaveGroupTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
+  internal class of the messaging library; `LeaveGroupTest`, `LeaveGroupPartitionsTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
   once, with the claim, and never counted again. Cancel a manual run or a `/fix` through `RunCancels` (V181): a `CancelRun` that is only sent is lost when no worker is up, and the cancel of a review run still is. In a transaction use
   `RunCancels.record`, and send after the commit: never wait for the broker under a lock,
   nor in the consumer of `cs.run-results` or the factory's queue (`sendSoon`). A list that is sent again must change its order after a failure, or one that is always refused starves the rest.
   The chart's `runWorker.drainSeconds` (6000, missing = 0) must cover `LongestWork`: a new wait inside a run or a sign-in goes into that sum, with its setting, then into
   `values.yaml`, the README and the token's life. With a drain the quota counts every slot twice, because two workers are at work.
   After a broker restart some channels of both services can stay deaf with health UP (artyomsv/code-spire#749): restart both.
+  **Work goes to a free worker** (artyomsv/code-spire#679, V183; built, not live-proven): `SlotCount` is the one rule for whose slot a command takes, pure and with one test for each
+  case: never count slots another way. A listing is stronger than the row. The runs of a stopped or silent worker count against the total until their rows close, because their
+  pods still fill the quota. The claim chooses the worker and writes `dispatched_partition` in its own transaction; the slot is that of the partition's present owner, and
+  `dispatched_to` is for a person only. Ask for the partitions (`FactoryTurn.topic`) after the remote reads and before the claim opens, never inside it. No broker text or setting value in a log line: `RunTopics.kindsOf`. Read the workers and their lists in one statement. In the run
+  worker, `BuildLaneWork` is what holds a slot: enter before the claim, leave after the result. `WorkPartitions` runs on the thread that polls: it must not throw or wait. A null list
+  is an older worker and an empty one is none: never mix them. `RunTopics` raises the partitions and never stops the start.
+  **Work goes to the host of its build** (artyomsv/code-spire#680, V184; built, not live-proven; one host is still the rule for operators): `HostPlace.admits` is the one test of whether a worker can read a build; a null place or host admits all.
+  A row without room on its hosts is passed by (`NoRoomOnItsHost`), unlike `NoFreeSlot`, which ends the pass. Never send by key or without a worker while `Usage.isReadByAll(place)` is false. A finished build keeps a slot on its host only when
+  not every worker can read it, or one host would count in another way than before. `WorkStarts.startOf` must make the same choice as `WorkRunAssembly`: change both together.
+  `WorkHostWait` (V185) ends a wait for a host that takes no work while another one does; the clock is the row's `waits_for_host_since`, never its age. A build that a retry gave up has a `work_run_hold_outbox` row: ask `WorkVerifyHistory.canStartFrom`,
+  never `checkpointReadable` alone, before a build starts from it. Make no permit while `WorkDeliveryHosts` finds no worker at work for the place: a permit that nobody takes stops the item.
+  Only `HeldPlaces` says unasked where a build is: the host of the disk says itself, or the arm when a store has the build too; after the drop each worker of the arm says the arm; else nothing. Another rule would let two workers write over each other.
+  A run worker that gets work of another host gives it back (`HeldElsewhere`, `RunWorkHeldElsewhere`, applied by `WorkMisplaced`): before the list, the claim and the container, never once it is claimed, and the ack only after the broker has
+  the answer. Any new command that reads a held build needs its case in `HeldElsewhere.of`. A permit goes to all workers: decline it for the place once for each build, or no host can publish it.
+  **Several run workers** (artyomsv/code-spire#679, chart `runWorker.replicas`, 1 to 12; built, not live-proven): the quota counts every one, twice with a drain, and `spire.runWorker.partitions` is the one place of the 12.
+  In `UnfinishedWork` settle and send the builds before any publication, which can take many minutes. What a sweep listed can be over by the time it acts: ask again before it reports a loss
+  (`OrphanWatchdog.isGone`). A drained or stopping worker must give a permit back (`PermitHandBack`: after a wait, because a declined permit is refused to its living siblings too), never ignore it: a permit is sent once, and the next worker does not read it. A worker killed in a delivery still stops its item although the push may
+  have landed (docs/UNVERIFIED.md, "Several run workers on Kubernetes"). In a test make a second worker with `StoresByHand`.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
   with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
   claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
-  wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
+  wait for the `factory-queue` lock (`RunPlacement` tries it for 200 ms and goes on without it), and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
   ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit. A finished build
   keeps its slot until its item completes the attempt, for `HANDOVER_LIMIT` (2 minutes) at most, or a new build goes before its
   check. A new state of an effect table needs a place in the query of docs/HISTORY.md, "Upgrading from v0.4.0" (`FactoryDrainQueryIT`).
@@ -527,6 +545,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `check-release` on the tag. The dashboard shows `/changelog` from a top-bar icon and `WhatsNewDialog` once per new
   release, against `operator_seen.changelog_seen_version` (V143) (docs/CICD-AND-PACKAGING.md §12; docs/UNVERIFIED.md).
 
+- **Profile versions** (branch `fix/profiles`; built, not live-proven). `WorkProfileVersions` creates a version of an autonomy profile and moves the named repositories to it in one
+  transaction, or moves them to the newest version later. Never move a repository that the request does not name, and lock in this order: repositories by id, their policies, the
+  profile. A repository never follows a new version by itself (docs/factory/AUTONOMY.md, Rule 1; docs/UNVERIFIED.md, "Profile versions that move repositories").
+
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,
   90d) for the deployment or one repository: reviews, rounds (agents of one run counted once), tokens by type, models, kinds,
@@ -581,6 +603,27 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit. Init makes that merge (`BaseMerge`,
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
+
+- **A stuck item tries again by itself** (artyomsv/code-spire#754, ADR-047 and ADR-048 amended 2026-12-26; live-tried up to the start of a repair, land not). `WorkPullRequestWatch` gives the pull
+  request it read to `WorkAutomaticRetries`: a new conflict that matters starts one repair, and a review that passed or a land that is clear opens a land gate, without a build. The table of
+  hand-offs is `WorkAutomaticRetry` (`spire-contract`): a new hand-off reason needs a row there. At most one repair for a generation and head: the mark `AUTOMATIC_RETRY` and what it starts are one
+  transaction, so never write one without the other, and read "once" from the history under the item lock. A round answers a conflict only when it merged this base commit
+  (`WorkReviewFixHeads`): never ask only whether the head had a round. `cancelled` and a hold row do not say that a person stopped a run; `run_cancel` and a missing `work_ready_at` do. The item page's
+  `automaticRetry` comes from the functions of the watch: never compute it another way. Stop every old orchestrator before the update
+  (docs/CONTRACT.md, "Automatic try"; docs/UNVERIFIED.md, "A stuck work item tries again by itself").
+
+- **Raise limits** (artyomsv/code-spire#755, ADR-045 and ADR-052 amended 2026-12-25; live-tried 2026-12-26 on a copy of the dev database for items stopped at build by the run limit; a review stopped
+  at a limit, a real build after a raise and Kubernetes not). An admin raises the six numbers, or the repairs, of
+  an item that stopped at a limit (`WorkLimitRaises`, `/api/work-items/{id}/limit-raise`): it adopts the current profile and ceiling, or gets more builds (repairs when a repair comes next) for
+  itself, or both, and goes on in the same generation. Modes and pinned protected paths never change. The grant is `WorkItemEvent.raise` and is
+  added after the meet in `WorkPolicy.select`: every rebuild of an event must carry `raise`, and `baseLimits()` is what a pin may take, or the grant counts
+  twice. `WorkLimitStop.of` is the one answer to "stopped at a limit": never test the reasons another way. Such an item keeps its builds for its approval lifetime
+  (`WorkLimitStopExpiry` then writes the hold), and `BuildStoreUse` counts them. Update every orchestrator before the first raise
+  (docs/CONTRACT.md, "Raise limits"; docs/UNVERIFIED.md, "Raise the limits of a stopped work item").
+
+- **Repairs have a count of their own** (artyomsv/code-spire#767, ADR-045 amended 2026-12-26; built, not live-proven). `maxRunsPerItem` counts the builds of the plan (`WorkProgress.runs`). A review fix, a land fix and a
+  Retry build inside one count in `WorkProgress.repairs`: 15 for an item and what an admin gave (`WorkLimitRaise.extraRepairs`). Ask `WorkItemEvent.repairLimitReached` whether a repair may start, never
+  `limitReached`; 0 builds stops repairs too. Every copy of `WorkProgress` must carry `repairs` (docs/CONTRACT.md, "Raise limits"; docs/UNVERIFIED.md, "Repairs have a count of their own").
 
 - **The review on the work item page** (artyomsv/code-spire#624; built, not live-proven). "Open pull request" and the findings
   of the newest review, from `GET /api/work-items/{id}/review` (`PullRequestFindings`). What is open and what blocks comes from
@@ -695,7 +738,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   remembers the publication (`PublicationPlaces`): the place is chosen once for a permit, and the mark is written after the container was made and just before its start, for a publisher of the
   disk too, with Disk selected as well. Marked and gone means "may have pushed": never make a second one, and never start a publisher on Docker without `HeldStart.marked`. A disk goes only after `ready_sent_at`
   (`HeldDisks`, both arms). A build that another arm holds cannot be read here (`HeldObjects.isOfAnotherArm`): a step is `CHECKPOINT_MISSING`, a retry
-  starts from the base, and no link is signed. Never answer `RUNTIME_UNAVAILABLE` for it: that fails the item. A pass over `work_run` that removes something or ends a publication asks for `held_by`.
+  starts from the base, and no link is signed. Never answer `RUNTIME_UNAVAILABLE` for it: that fails the item. A pass over `work_run` that ends a publication asks for `held_by`.
+  One that removes something, or records that it is gone, asks for the host with `HeldHosts.IS_HERE` or `MAY_BE_RECORDED_GONE` (`held_on`, run worker V12, artyomsv/code-spire#680): a worker on another host finds nothing, whether the build is there or not.
+  A check and a permit name their own host (`ran_on`, `published_on`, V13), which is not always that of the build. A claim that lets a Docker host make a container for a stored build calls `GuestRows.expect` in its own transaction, or nobody removes that container. Never look for, or start, a publisher of another host: `LostPublication` only writes the end. Another name can be an older name of this same host: before you remove something of a build that names another host, ask for its disk (`checkpointReadable`), as `GuestUnits` does.
 
 - **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; live-proven the same day on Docker with this repository, in docs/factory/JAVA-BUILDS-ACCEPTANCE.md). An operator lists
   images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image

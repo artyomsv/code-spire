@@ -37,12 +37,13 @@ public interface PublicationRuntime extends RunRuntime {
 
     /**
      * The same for a build that may be in a build store: its publisher then has a {@link StoreLink} and mounts no disk of the
-     * build. An arm with a mark of its own asks only {@link HeldStart#allowed}, which is the default. Every other arm asks for
-     * the mark before each start, also of a publisher that reads the disk.
+     * build. Every arm asks for the mark before each start ({@link HeldStart#marked}), also of a publisher that reads the disk.
+     * The default is for an arm that cannot say when it starts one: for its caller there may be one from the call on.
      *
      * <p>A publication with neither a link nor a mount is only good to read a publisher that is there. It starts none.
      */
     default Finalization publishHeld(RunHandle handle, HeldPublish publish) {
+        publish.start().found().run();
         return publishHeld(handle, publish.binding(), publish.permitId(), publish.publication(), publish.lines(),
                 publish.start().allowed());
     }
@@ -189,6 +190,15 @@ public interface PublicationRuntime extends RunRuntime {
      *                    hold, or a check that another worker took over)
      */
     VerifyRun verifyHeld(RunHandle handle,PublicationKey binding,VerifyUnitSpec spec,java.util.function.BooleanSupplier mayContinue);
+
+    /**
+     * The verify attempts of which something is here, for a build that is about to be removed with all its parts. A host that got
+     * a new name has the checks of its old name too, and only this list shows them. The default is for an arm that has no
+     * such host.
+     */
+    default java.util.List<UUID> verifiesHere(RunHandle handle) {
+        return java.util.List.of();
+    }
 
     /** Removes one verify attempt's containers and volume. Idempotent: an absent resource is already removed. */
     void removeVerify(RunHandle handle,UUID attemptId);

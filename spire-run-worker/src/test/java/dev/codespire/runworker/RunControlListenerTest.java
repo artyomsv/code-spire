@@ -227,7 +227,6 @@ class RunControlListenerTest {
 
     private RunControlListener listener() {
         RunControlListener listener = new RunControlListener();
-        listener.hand = new WorkInHand();
         listener.runtime = runtime;
         listener.registry = registry;
         listener.claims = claims;

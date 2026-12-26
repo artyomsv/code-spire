@@ -107,6 +107,21 @@ class WorkDeliveryWaitShownIT extends WorkBuildStoreCase {
         assertEquals(1, effects(attempt, "state = 'pending'"));
     }
 
+    /** From no reason too, for the same cause. The build is on a disk, and the item page says that its host is away. */
+    @Test
+    void anOpenPageIsToldThatTheHostIsAway() throws Exception {
+        execute("UPDATE factory_run SET held_in = 'DISK', held_store_id = NULL WHERE run_id = ?", command.runId());
+        execute("UPDATE work_delivery_effect SET reason = NULL WHERE attempt_id = ?", attempt);
+        try (NoticeTap tap = NoticeTap.listen()) {
+            tap.drain(QUIET);
+
+            execute("UPDATE work_delivery_effect SET reason = 'build_host_away' WHERE attempt_id = ?", attempt);
+
+            assertTrue(tap.drain(QUIET).contains(itemOf(command)), "the trigger does not know build_host_away");
+        }
+        shownOnItem(command, "build_host_away");
+    }
+
     private List<String> notReadyRows() {
         return bell.collect().stream().filter(row -> WorkAttentionRows.PUBLISHER_NOT_READY.equals(row.code()))
                 .map(AttentionView::action).toList();

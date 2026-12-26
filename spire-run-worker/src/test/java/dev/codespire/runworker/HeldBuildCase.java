@@ -28,7 +28,8 @@ import org.junit.jupiter.api.BeforeEach;
 abstract class HeldBuildCase {
     static final String COULD_NOT_RUN = "verify_could_not_run";
     static final List<String> TABLES =
-            List.of("work_verify", "work_publication_revocation", "work_publication_declined", "work_run", "run_claim", "run_lease");
+            List.of("work_verify", "work_publication_revocation", "work_publication_declined", "work_guest", "work_run", "run_claim",
+                    "run_lease");
 
     @Inject
     WorkRunStore runs;
@@ -49,6 +50,9 @@ abstract class HeldBuildCase {
     PublicationPlaces places;
 
     @Inject
+    GuestRows guests;
+
+    @Inject
     DataSource dataSource;
 
     final ExecutorService threads = Executors.newCachedThreadPool();
@@ -59,19 +63,24 @@ abstract class HeldBuildCase {
     HeldBuildFixture fixture;
 
     @BeforeEach
-    void wire() {
+    void wire() throws SQLException {
+        // The start of the application is its only sign of life here, and a case has host A silent or alive as it needs it.
+        execute("UPDATE runworker.run_host SET seen_at=NULL WHERE host=?", "docker:" + TestHosts.APPLICATION);
         users = limitedUsers();
         fixture = new HeldBuildFixture(runs, verifies, users);
         users.runtime = fixture.runtime;
         users.registry = fixture.builds.registry;
+        users.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
         publications = new WorkPublicationClaims();
         publications.dataSource = dataSource;
         publications.store = runs;
         publications.leases = leases;
         publications.users = users;
+        publications.host = users.host;
         fixture.builds.publications = publications;
         fixture.builds.declined = declined;
         fixture.builds.places = places;
+        fixture.builds.guests = guests;
         fixture.builds.claims = claims;
         fixture.checks.claims = claims;
         fixture.builds.leases = leases;
@@ -88,6 +97,7 @@ abstract class HeldBuildCase {
             }
         };
         limited.dataSource = dataSource;
+        limited.staleAfterSeconds = TwoWorkersCase.STALE_AFTER_SECONDS;
         limited.pause = Duration.ofMillis(20);
         return limited;
     }
@@ -179,20 +189,25 @@ abstract class HeldBuildCase {
     /** The checks of the build that the next user must end or remove. */
     List<UUID> owedChecks(RunCommand.ExecuteWorkRun held) {
         try (Connection c = dataSource.getConnection()) {
-            return HeldBuildRows.owedChecks(c, held.runId());
+            return HeldBuildRows.owedChecks(c, users.host, held.runId());
         } catch (SQLException unreadable) {
             throw new IllegalStateException(unreadable);
         }
     }
 
-    /** Someone who holds the build's lock, and how many claims wait for exactly that lock. */
+    /** Someone who has a build for itself, on this host and on all others, and how many wait for exactly that. */
     final class LockHolder implements AutoCloseable {
         private final Connection connection;
         private final int process;
 
         LockHolder(RunCommand.ExecuteWorkRun held) throws SQLException {
+            this(held, users.host);
+        }
+
+        LockHolder(RunCommand.ExecuteWorkRun held, RunHost host) throws SQLException {
             connection = dataSource.getConnection();
             connection.setAutoCommit(false);
+            HeldBuildRows.lockAlone(connection, host, held.runId());
             HeldBuildRows.lock(connection, held.runId());
             try (PreparedStatement ps = connection.prepareStatement("SELECT pg_backend_pid()"); ResultSet row = ps.executeQuery()) {
                 row.next();

@@ -10,6 +10,16 @@ V72 removes that unused column. Source actor allowlists remain independent of re
 Unknown label attribution selects no profile even when an accompanying actor hint is allowed.
 Every eligible label, the pinned admission policy and the current ceiling restrict continuation.
 
+One act widens an admitted item, and only its numbers (artyomsv/code-spire#755, ADR-045). A verified operator with
+`spire-admin` may raise the limits of an item that stopped at one: to the current numbers of the profiles and the ceiling, or
+by at most 50 builds of the plan and 50 repairs in one act for this item only. Those builds may exceed the ceiling, so an admin can spend more on one item than the
+ceiling allows. Several acts add up. Modes, gates and pinned protected paths never change. Each act needs a note and is a
+durable event with the operator and both sets of numbers, encrypted in the database. On `cs.work-events` it is plain JSON, as every operator note is (ADR-014). No tracker command can do it. Deployment caps, key
+budgets and vendor limits still apply.
+
+The ceiling's `maxRunsPerItem` limits the builds of the plan only. Each item can start 15 repairs of its pull request beside them
+(artyomsv/code-spire#767). The ceiling's time, cost and calls cover both, and a `maxRunsPerItem` of 0 stops both.
+
 Dashboard gate answers use the verified operator subject. Tracker answers require authenticated
 delivery, this source's membership and an explicit command binding gate, generation and artifact.
 GitHub native PR approval additionally re-reads the named latest decisive review, linked current
@@ -158,6 +168,22 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   browser and SCM webhooks. An earlier version of this document specified OAuth2 client-credentials
   for `spire-ui` → `spire-orchestrator` calls — but `spire-ui` is a browser application, not a
   service, so those are operator requests carrying an operator session, not machine-to-machine ones.
+
+### A second Docker host
+
+A second Docker host (deploy/README.md, "A second Docker host") moves the boundary of the installation, and an operator must choose that:
+
+- **Three ports leave the first host.** The broker (34792) and the database (34732) are opened only by `deploy/compose.shared.yml`, on the one address in `SPIRE_SHARED_ADDRESS`. It has no default. Before either port opens, `deploy/shared-address.sh` refuses `0.0.0.0`, a public address, anything but IPv4, and an address that is not the one in `deploy/.env`. It cannot see whether the firewall rule names that address. The bundled Keycloak (34767) is on every address in
+  any installation. `deploy/compose-worker.sh` fails in CI when the normal stack opens one of the two, or when they are on more than that address.
+- **None of the three has TLS, and the broker has no login.** Who can reach the broker can write commands to the run workers and results to the orchestrator. The network between the hosts must be private and encrypted, WireGuard for example.
+  The binding to one address is no firewall: another machine in that network reaches the ports.
+- **The containers of the runs are inside that network, so each host needs a firewall rule.** A check runs code that a model wrote, on Docker's default bridge when its repository has no internet setting. The egress proxy of a run is there too, and with the egress mode `off` the agent itself.
+  Without a rule they reach the broker: on the first host through the published port, on the second one through the tunnel. The guide makes the rules a step before the ports are opened, with a check from a container.
+  They are in the `raw` table, before Docker's own rules. The first host lets in only what comes from the private interface. The second one lets out only the bridge of its run worker, `spire-worker`. Both close all other bridges by default. `deploy/compose-worker.sh` compares the text of the rules in the guide, for WireGuard and for systemd, and the name of the bridge. In the live try a start script made the rules: neither WireGuard nor systemd did it.
+  **Nothing checks at run time that the rules are there.** They do not stop any person or program on either host, a host-network container, a container on the bridge `spire-worker`, or another machine in the private network. A broker with a login would, and Code Spire does not have one.
+  **They work for a Docker service that runs as root on that host only.** The traffic of rootless Docker and Podman comes from a normal program of the host and goes around them, and a daemon on another machine has no rule at all. The guide is not for those.
+- **The second host holds the main keyset and the owner of the database.** Its run worker needs both, as the first one does. So root there can read every stored token and key, and can change every row. It does not get the webhook keyset or the secrets of the other services.
+- **It has a Docker socket too** ("What is NOT mitigated", below). A run that leaves its container there reaches the same secrets as on the first host. A second host is not a way to keep runs away from the secrets.
 
 ## Inbound webhook hardening (`spire-gateway`)
 

@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 
 import static dev.codespire.runworker.HeartbeatLivenessTest.JUST_PAST;
 import static dev.codespire.runworker.HeartbeatLivenessTest.at;
@@ -35,6 +36,7 @@ class LeaseHeartbeatLivenessTest {
         leases.liveness = liveness;
         leases.checks = new CheckHeartbeat();
         leases.checks.dataSource = ofTheChecks;
+        leases.checks.host = TestHosts.of(new HeldBuildArm(List.of(), List.of()), TestHosts.APPLICATION);
         return leases;
     }
 

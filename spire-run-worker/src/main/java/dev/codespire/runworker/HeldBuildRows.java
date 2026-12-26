@@ -43,23 +43,34 @@ final class HeldBuildRows {
     static final String CHECKED_BUILD_HELD_BY =
             "(SELECT r.held_by FROM runworker.work_run r WHERE r.run_id=work_verify.run_id)";
 
+    /** The time of its one parameter, moved back to {@link #NOBODY_ENDS_IT} stale times ago. */
+    static final String LONG_AGO = "now() - (now() - CAST(? AS timestamptz)) * " + NOBODY_ENDS_IT;
+
     /**
-     * Whether a worker may call a build abandoned that is still being made. Only a worker of its arm can stop what is left of
-     * it, so one of another arm waits for {@link #NOBODY_ENDS_IT} stale times. After that nobody comes any more, and its item
-     * waits for an answer. Four parameters: the time before which a worker is silent, the asking worker's arm, and that time
-     * twice. For an update of {@code runworker.work_run}.
+     * Nothing of this row changed for {@link #NOBODY_ENDS_IT} stale times, and no worker kept its lease alive in that time.
+     * Then a worker of another host may write its end: its own host does not come any more. Two parameters, both the time
+     * before which a worker is silent. For an update of {@code runworker.work_run}.
      */
-    static final String MAY_BE_ABANDONED = NO_LIVE_OWNER + """
-            AND (held_by IS NULL OR held_by=? OR (updated_at < %1$s
-                AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.heartbeat_at >= %1$s)))
-            """.formatted("now() - (now() - CAST(? AS timestamptz)) * " + NOBODY_ENDS_IT);
+    static final String LONG_SILENT = """
+            (updated_at < %1$s
+                AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.heartbeat_at >= %1$s))
+            """.formatted(LONG_AGO);
+
+    /**
+     * Whether a worker may call a build abandoned that is still being made. Only a worker of its host can stop what is left of
+     * it, so one of another host waits until it is {@link #LONG_SILENT}. After that nobody comes any more, and its item waits
+     * for an answer. Four parameters: the time before which a worker is silent, that of {@link HeldHosts#IS_HERE}, and that
+     * time twice. For an update of {@code runworker.work_run}.
+     */
+    static final String MAY_BE_ABANDONED =
+            NO_LIVE_OWNER + " AND (held_by IS NULL OR " + HeldHosts.IS_HERE + " OR " + LONG_SILENT + ")\n";
 
     private HeldBuildRows() {
     }
 
     /**
-     * Taken before a claim reads or writes a row, and its only advisory lock: two of them could wait for each other. The
-     * prefix keeps it apart from the orchestrator's own locks in the same database.
+     * Taken before a claim reads or writes a row. Nothing else is asked for while it is held but the locks of rows. The prefix
+     * keeps it apart from the orchestrator's own locks in the same database.
      */
     static void lock(Connection claim, String heldRunId) throws SQLException {
         try (PreparedStatement ps = claim.prepareStatement(
@@ -67,6 +78,20 @@ final class HeldBuildRows {
             ps.setString(1, heldRunId);
             ps.executeQuery().close();
         }
+    }
+
+    /** {@link HeldBuildLocks#forUse}, for a claim that does not count the time of all of them together. */
+    static void lockForUse(Connection claim, RunHost host, String heldRunId) throws SQLException {
+        HeldBuildLocks.take(claim, HeldBuildLocks.forUse(host, heldRunId));
+    }
+
+    /** {@link HeldBuildLocks#forRemoval}, for a removal that does not count the time of all of them together. */
+    static void lockForRemoval(Connection removal, RunHost host, String heldRunId) throws SQLException {
+        HeldBuildLocks.take(removal, HeldBuildLocks.forRemoval(host, heldRunId));
+    }
+
+    static void lockAlone(Connection removal, RunHost host, String heldRunId) throws SQLException {
+        HeldBuildLocks.take(removal, HeldBuildLocks.aloneOnHost(host, heldRunId));
     }
 
     /** Each lock that this transaction asks for from now on is waited for this long, then SQL state 55P03. */
@@ -77,12 +102,34 @@ final class HeldBuildRows {
         }
     }
 
-    /** The checks of this held build that run, or that may have left something in the runtime. */
-    static List<UUID> owedChecks(Connection c, String heldRunId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL ORDER BY created_at")) {
+    /**
+     * The checks of this held build that run, or that may have left something in the runtime. One on another host is not among
+     * them: it reads the build from its store, so it is in nobody's way, and this host could not end it. A check of an older
+     * worker names no host.
+     */
+    static List<UUID> owedChecks(Connection c, RunHost host, String heldRunId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL
+                    AND (ran_on IS NULL OR ran_on=?) ORDER BY created_at
+                """)) {
             ps.setString(1, heldRunId);
+            ps.setString(2, host.id());
             return attempts(ps);
+        }
+    }
+
+    /**
+     * Whether a living worker runs a check of this build, under whatever name of its host. {@link #owedChecks} leaves out one of
+     * another name, and that one can be on this daemon too, with no container yet that would show it.
+     */
+    static boolean isBeingChecked(Connection c, String heldRunId, long staleAfterSeconds) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_verify WHERE run_id=? AND state='running' AND NOT (" + OWNER_IS_SILENT + ")")) {
+            ps.setString(1, heldRunId);
+            ps.setDouble(2, staleAfterSeconds);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
         }
     }
 
@@ -174,15 +221,6 @@ final class HeldBuildRows {
             try (ResultSet row = ps.executeQuery()) {
                 return row.next();
             }
-        }
-    }
-
-    /** After a give-back, once the arm has nothing more of that permit. The caller holds {@link #lock}. */
-    static void forgetPermit(Connection c, String heldRunId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE runworker.work_run SET permit_id=NULL WHERE run_id=? AND state='ready'")) {
-            ps.setString(1, heldRunId);
-            ps.executeUpdate();
         }
     }
 

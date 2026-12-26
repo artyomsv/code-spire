@@ -57,7 +57,7 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
 
     @Test
     void aStartedPublisherThatIsGoneIsNeverMadeAgain() {
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         fixture.runtime.isPublisherGone = true;
 
         recover();
@@ -76,7 +76,7 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
 
     @Test
     void aStartedPublisherOfABuildThatIsGoneIsReported() {
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
 
         passOverABuildThatNoListHas();
 
@@ -108,7 +108,7 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
     /** Such an arm knows its publishers by the unit, and a unit that it does not list says nothing. */
     @Test
     void anArmThatKeepsItsUnitsLeavesOneThatItDoesNotList() {
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         fixture.runtime.isUnitKept = true;
 
         passOverABuildThatNoListHas();
@@ -119,7 +119,7 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
     /** A worker can die between the mark and the start, so the publisher that is here may start. No other one is made. */
     @Test
     void aMarkedPublisherThatIsHereMayStartAndNoOtherOneIsMade() {
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
 
         recover();
 
@@ -168,8 +168,8 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
 
     @Test
     void onlyTheOwnerStartsAPublisherOfTheDisk() {
-        assertFalse(places.starts(later(permit)), "one delivery gets several permits");
-        assertFalse(places.starts(permitOf(held)));
+        assertFalse(places.starts(later(permit), () -> true), "one delivery gets several permits");
+        assertFalse(places.starts(permitOf(held), () -> true));
 
         assertEquals(Optional.empty(), places.of(permit));
     }

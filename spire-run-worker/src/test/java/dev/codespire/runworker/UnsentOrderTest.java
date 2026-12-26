@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunVerification;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import io.quarkus.test.junit.QuarkusTest;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -14,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,6 +27,8 @@ class UnsentOrderTest extends HeldBuildCase {
 
     /** Enough passes for any order: the chance to miss one of two each time is as good as none. */
     private static final int PASSES = 200;
+
+    private static final int MORE_THAN_A_PASS = 21;
 
     private final List<RunResult> asked = new ArrayList<>();
 
@@ -97,6 +101,41 @@ class UnsentOrderTest extends HeldBuildCase {
         fixture.builds.flushResults();
 
         assertTrue(declined.unreported().stream().noneMatch(report -> report.runId().equals(permit.runId())));
+    }
+
+    /** Behind a broker that was away more answers can wait than a pass reads of any run, and these are owed now. */
+    @Test
+    void ofTheRunsThatAreNamedEveryAnswerIsSentAndNoOther() {
+        List<String> named = new ArrayList<>();
+        for (int i = 0; i < MORE_THAN_A_PASS; i++) {
+            RunCommand.ExecuteWorkRun build = fixture.waiting();
+            assertTrue(declined.decline(permitOf(build)));
+            named.add(build.runId());
+        }
+        RunCommand.ExecuteWorkRun other = fixture.waiting();
+        takes(result -> true);
+
+        fixture.builds.answers.send(UnsentRows.of(named));
+
+        assertEquals(Set.copyOf(named), runsOf(RunResult.RunWorkReady.class));
+        assertEquals(Set.copyOf(named), runsOf(RunWorkStoreUnavailable.class));
+        assertTrue(isReadyOwed(other));
+    }
+
+    /** By its name, and not as one of the few that a pass over any run reads: its item waits for this answer. */
+    @Test
+    void aBuildThatEndedSendsItsOwnAnswer() {
+        fixture.waiting();
+        RunCommand.ExecuteWorkRun build = fixture.command();
+        takes(result -> true);
+
+        fixture.build(build);
+
+        assertEquals(List.of(build.runId()), asked.stream().map(RunResult::runId).toList());
+    }
+
+    private Set<String> runsOf(Class<? extends RunResult> kind) {
+        return asked.stream().filter(kind::isInstance).map(RunResult::runId).collect(Collectors.toSet());
     }
 
     @Test

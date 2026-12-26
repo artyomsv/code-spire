@@ -7,7 +7,7 @@ import { actorLabel } from '../actorsApi';
 import { JOURNEY, itemReason, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
 import { queueHint, queuePlace, queueText } from './workQueue';
 import { workReason } from './workReasons';
-import VerifyResult from './VerifyResult';
+import VerifyResult, { resultReason } from './VerifyResult';
 import DeliveryEvidence from './DeliveryEvidence';
 import DraftArtifact from './DraftArtifact';
 import StepRows from './StepRows';
@@ -19,7 +19,7 @@ import { workKeys } from './workQueries';
 import { deliveredPullRequest } from './workReviewApi';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest'>;
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'limitStop'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: Item, generation: number | undefined) => generation !== undefined && generation === item.generation;
@@ -91,7 +91,7 @@ function Prepared({ item, part }: { item: Item; part: 'specification' | 'plan' }
  * A recorded subject as the person it names: an operator by the name they signed in with, a forge person by handle,
  * otherwise the id itself, so the record stays readable for an operator never seen on this dashboard.
  */
-function personName(item: Item, subject: string | null | undefined) {
+export function personName(item: Pick<Item, 'operators' | 'people'>, subject: string | null | undefined) {
   if (!subject) return 'an unknown actor';
   const operator = item.operators?.find(candidate => candidate.subject === subject);
   if (operator) return operator.displayName || operator.username || subject;
@@ -150,7 +150,7 @@ function Verification({ item }: { item: Item }) {
   if (!execution || !current(item, execution.build.generation)) return null;
   // The outcome decides the look: a recorded attempt is not a pass (M4).
   return execution.verification
-    ? <VerifyResult verification={execution.verification} />
+    ? <VerifyResult verification={execution.verification} reason={resultReason(item)} />
     : <p className="factory-note">{execution.verificationAttempt ? 'Verification recorded without a result' : 'Verification not recorded'}</p>;
 }
 

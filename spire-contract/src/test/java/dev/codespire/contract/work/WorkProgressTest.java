@@ -37,7 +37,7 @@ class WorkProgressTest {
     @Test void callCapStopsTheNextPhase(){assertFalse(usage(0,0,0,0,40).within(limits,"plan"));}
     @Test void legacyProfilesCannotStartExecution(){assertFalse(WorkProgress.empty().within(WorkPolicyLimits.inactive(),"build"));assertEquals(0,WorkPolicyLimits.inactive().maxRunsPerItem());}
     // A plan step is counted when it completes, not when its build starts (M4 slice 3, A11): a retried step counts once.
-    @Test void startingABuildConsumesItsRunButNoStep(){var progress=usage(1,2,3,4,5).start(UUID.randomUUID(),"build",Instant.EPOCH);assertEquals(2,progress.runs());assertEquals(2,progress.steps());assertTrue(progress.reserved());}
+    @Test void startingABuildConsumesItsRunButNoStep(){var progress=usage(1,2,3,4,5).start(UUID.randomUUID(),"build",Instant.EPOCH);assertEquals(2,progress.runs());assertEquals(2,progress.steps());assertEquals(0,progress.repairs(),"a build of the plan is no repair");assertTrue(progress.reserved());}
     @Test void stepsCountCompletionsNotStarts(){
         var started=usage(1,2,3,4,5).start(UUID.randomUUID(),"build",Instant.EPOCH);
         assertEquals(2,started.steps(),"a start counts no step");
@@ -47,13 +47,34 @@ class WorkProgressTest {
         var spec=usage(5,0,0,0,0).start(UUID.randomUUID(),"spec",Instant.EPOCH);
         assertEquals(5,spec.runs());assertEquals(5,spec.start(UUID.randomUUID(),"plan",Instant.EPOCH).runs());
     }
-    // A land fix after a plan that used every step is one more build, never a plan step (A11, decision 12).
-    @Test void aLandFixAfterAPlanIsNotAStep(){
-        var delivered=usage(1,20,0,0,0);
-        assertFalse(delivered.within(limits,"build"),"a plan step past the limit is refused");
-        assertTrue(delivered.withinKeepingExecution(limits,"build"),"a land fix is not checked against the step limit");
-        assertNull(delivered.limitReachedKeepingExecution(limits));
-        assertFalse(usage(5,0,0,0,0).withinKeepingExecution(limits,"build"),"a land fix still counts toward the run limit");
+    WorkProgress repaired(long runs,long steps,long repairs) {return new WorkProgress(UUID.randomUUID(),"build","completed",false,Instant.EPOCH,runs,steps,3,4,5,false,null,repairs);}
+    // A repair after a plan that used every step or every build is no plan step (A11, decision 12) and no build of the plan (artyomsv/code-spire#767).
+    @Test void aRepairIsRefusedByItsOwnCountAndNotByThePlan(){
+        assertFalse(repaired(1,20,0).within(limits,"build"),"a plan step past the limit is refused");
+        assertNull(repaired(1,20,0).repairLimitReached(limits,15),"a repair is no plan step");
+        assertNull(repaired(5,0,14).repairLimitReached(limits,15),"a repair is no build of the plan");
+        assertEquals("maxRepairsPerItem",repaired(0,0,15).repairLimitReached(limits,15));
+        assertNull(repaired(0,0,15).repairLimitReached(limits,16));
+    }
+    @Test void usedUpRepairsDoNotStopThePlan(){assertNull(repaired(4,19,15).limitReached(limits,"build"));}
+    @Test void everyCopyKeepsBothCounts(){
+        WorkProgress progress=repaired(2,1,7);
+        UUID id=UUID.randomUUID();
+        Map<String,WorkProgress> copies=Map.of("reserve",progress.reserve(true),"unknownUsage",progress.unknownUsage(),"withExecution",progress.withExecution(null),
+                "start",progress.start(id,"verify",Instant.EPOCH),"startKeepingExecution",progress.startKeepingExecution(id,"verify",Instant.EPOCH),
+                "finish",progress.finish(1,1,1),"account",progress.account(1,1,1),"completeStep",progress.completeStep(),"withSteps",progress.withSteps(0));
+        copies.forEach((name,copy)->{assertEquals(7,copy.repairs(),name);assertEquals(2,copy.runs(),name);});
+        assertEquals(7,progress.start(id,"build",Instant.EPOCH).repairs(),"a build of the plan keeps the repairs");
+    }
+    static WorkExecution execution() {return new WorkExecution("TEST-run",new WorkRunBinding("TEST-item",1,UUID.randomUUID(),"a".repeat(64)),"b".repeat(40),null,null,null);}
+    @Test void onlyTheUsageStaysForAResumedItem(){
+        WorkProgress used=new WorkProgress(UUID.randomUUID(),"build","started",true,Instant.EPOCH,2,1,3,4,5,true,execution(),7);
+        assertEquals(new WorkProgress(null,null,null,false,null,2,1,3,4,5,true,null,7),used.usageOnly());
+    }
+    @Test void progressMadeWithoutRepairsHasNone(){
+        WorkExecution execution=execution();
+        WorkProgress progress=new WorkProgress(UUID.randomUUID(),"build","started",true,Instant.EPOCH,2,1,3,4,5,true,execution);
+        assertEquals(0,progress.repairs());assertEquals(execution,progress.execution());assertTrue(progress.usageUnknown());
     }
     @Test void readmissionCanResetTheStepCount(){assertEquals(0,usage(1,2,3,4,5).withSteps(0).steps());}
     @Test void otherPhasesDoNotConsumeBuildAttempts(){var progress=usage(1,2,3,4,5).start(UUID.randomUUID(),"spec",Instant.EPOCH);assertEquals(1,progress.runs());assertEquals(2,progress.steps());}
@@ -61,11 +82,11 @@ class WorkProgressTest {
     @Test void negativeWallIsRejected(){assertThrows(IllegalArgumentException.class,()->WorkProgress.empty().finish(-1,0,0));}
     @Test void negativeCostIsRejected(){assertThrows(IllegalArgumentException.class,()->WorkProgress.empty().finish(0,-1,0));}
     @Test void negativeCallsAreRejected(){assertThrows(IllegalArgumentException.class,()->WorkProgress.empty().finish(0,0,-1));}
-    // A land fix builds on the pull request it fixes (M4 land, spec §7.5): the run is counted and the execution kept.
-    @Test void startKeepingExecutionCountsTheRun(){
-        WorkExecution execution=new WorkExecution("TEST-run",new WorkRunBinding("TEST-item",1,UUID.randomUUID(),"a".repeat(64)),"b".repeat(40),null,null,null);
+    // A land fix builds on the pull request it fixes (M4 land, spec §7.5): the build is counted as a repair and the execution kept.
+    @Test void startKeepingExecutionCountsARepair(){
+        WorkExecution execution=execution();
         WorkProgress progress=usage(1,2,3,4,5).withExecution(execution).startKeepingExecution(UUID.randomUUID(),"build",Instant.EPOCH);
-        assertEquals(2,progress.runs());assertEquals(2,progress.steps(),"a fix is not a plan step");assertTrue(progress.reserved());
+        assertEquals(1,progress.repairs());assertEquals(1,progress.runs(),"a fix is no build of the plan");assertEquals(2,progress.steps(),"a fix is not a plan step");assertTrue(progress.reserved());
         assertEquals("started",progress.attemptState());assertEquals(execution,progress.execution());
     }
     // A specification or plan run counts toward wall clock, cost and calls, never toward runs or steps (A11).

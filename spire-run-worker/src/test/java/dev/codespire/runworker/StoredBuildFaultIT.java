@@ -72,7 +72,7 @@ class StoredBuildFaultIT extends StoredBuildCase {
         RunCommand.ExecuteWorkRun command = command("stored-refused");
         execute(command.withStore(storeFor(command.runId(), "TEST-SECRET-NOT-REAL-WRONG")));
 
-        assertEquals(HeldIn.disk("access_denied"), readyOf(command).heldIn());
+        assertEquals(HeldIn.disk("access_denied").at(TwoHostsCase.HOST_A), readyOf(command).heldIn());
         assertChecked(command, null);
         control.onControl(verifiedTestPermit(command, readyOf(command)));
 

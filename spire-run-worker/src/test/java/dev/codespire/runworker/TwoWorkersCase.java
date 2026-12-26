@@ -32,9 +32,6 @@ abstract class TwoWorkersCase extends HeldBuildCase {
     @Inject
     EncryptionService encryption;
 
-    @Inject
-    HeldObjects objects;
-
     Sibling other;
 
     @BeforeEach
@@ -44,55 +41,23 @@ abstract class TwoWorkersCase extends HeldBuildCase {
 
     /** One more worker, wired as the application wires its own. */
     final class Sibling {
-        final WorkspaceLeases leases = new WorkspaceLeases();
-        final WorkVerifyStore verifies = new WorkVerifyStore();
-        final WorkRunStore runs = new WorkRunStore();
-        final HeldBuildFixture worker;
+        private final StoresByHand stores = new StoresByHand(
+                new StoresByHand.Tables(dataSource, mapper, encryption), fixture.runtime, limitedUsers());
+        final WorkspaceLeases leases = stores.leases;
+        final WorkVerifyStore verifies = stores.verifies;
+        final WorkRunStore runs = stores.runs;
+        final HeldBuildFixture worker = new HeldBuildFixture(runs, verifies, fixture.runtime);
         final OrphanWatchdog watchdog = new OrphanWatchdog();
 
         Sibling() {
-            leases.dataSource = dataSource;
-            leases.liveness = new HeartbeatLiveness();
-            leases.checks = new CheckHeartbeat();
-            leases.checks.dataSource = dataSource;
-            verifies.dataSource = dataSource;
-            verifies.mapper = mapper;
-            verifies.encryption = encryption;
-            verifies.leases = leases;
-            verifies.staleAfterSeconds = STALE_AFTER_SECONDS;
-            runs.dataSource = dataSource;
-            runs.mapper = mapper;
-            runs.encryption = encryption;
-            runs.leases = leases;
-            runs.runtime = fixture.runtime;
-            runs.objects = objects;
-            worker = new HeldBuildFixture(runs, verifies, fixture.runtime);
-            wireTheConsumers();
+            stores.wire(worker.builds, worker.checks);
             wireTheWatchdog();
-        }
-
-        private void wireTheConsumers() {
-            HeldBuildUsers ending = limitedUsers();
-            ending.runtime = fixture.runtime;
-            ending.registry = worker.builds.registry;
-            worker.uses(ending);
-            WorkPublicationClaims permits = new WorkPublicationClaims();
-            permits.dataSource = dataSource;
-            permits.store = runs;
-            permits.leases = leases;
-            permits.users = ending;
-            worker.builds.publications = permits;
-            worker.builds.declined = declined;
-            worker.builds.places = places;
-            worker.builds.claims = claims;
-            worker.builds.leases = leases;
-            worker.checks.claims = claims;
         }
 
         private void wireTheWatchdog() {
             watchdog.runtime = fixture.runtime;
             watchdog.leases = leases;
-            watchdog.claims = claims;
+            watchdog.claims = stores.claims;
             watchdog.registry = worker.builds.registry;
             watchdog.results = worker.builds.results;
             watchdog.enabled = true;
@@ -100,6 +65,7 @@ abstract class TwoWorkersCase extends HeldBuildCase {
             watchdog.heartbeatEvery = Duration.ofSeconds(30);
             watchdog.stops = new HeldStops();
             watchdog.stops.dataSource = dataSource;
+            watchdog.stops.host = stores.runs.host;
         }
     }
 
@@ -135,14 +101,17 @@ abstract class TwoWorkersCase extends HeldBuildCase {
         return worker.checked.get(check.attemptId());
     }
 
-    /** How many transactions wait for the lock of this held build, whoever has it. */
+    /** How many transactions wait for a lock of this held build, whoever has it: for all hosts, or for this one. */
     int waitingFor(String heldRunId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT count(*) FROM pg_locks l CROSS JOIN (SELECT hashtextextended('held-build:' || ?, 0) AS id) k
+                SELECT count(*) FROM pg_locks l CROSS JOIN (SELECT hashtextextended('held-build:' || ?, 0) AS id
+                    UNION ALL SELECT hashtextextended('held-build-on:' || ? || ' ' || ?, 0)) k
                 WHERE l.locktype='advisory' AND NOT l.granted
                     AND l.classid::bigint = ((k.id >> 32) & 4294967295) AND l.objid::bigint = (k.id & 4294967295)
                 """)) {
             ps.setString(1, heldRunId);
+            ps.setString(2, users.host.id());
+            ps.setString(3, heldRunId);
             try (ResultSet row = ps.executeQuery()) {
                 row.next();
                 return row.getInt(1);

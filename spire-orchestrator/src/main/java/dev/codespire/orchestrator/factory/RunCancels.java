@@ -92,6 +92,24 @@ public class RunCancels {
         send(runId);
     }
 
+    /**
+     * Whether this run failed only to be sent, and its work item sends it again when there is room: the wait can be long
+     * when the build that it starts from is on another host. The worker that then gets it answers the cancel.
+     */
+    boolean isSentAgain(String runId) {
+        try (Connection c = dataSource.getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT 1 FROM factory_run r JOIN work_run_effect e ON e.run_id = r.run_id"
+                        + " WHERE r.run_id = ? AND r.status = '" + FactoryRunProjection.FAILED + "' AND r.failure_cause = '"
+                        + FactoryRunProjection.DISPATCH_FAILED + "' AND e.state = 'pending'")) {
+            ps.setString(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException failure) {
+            throw failed(runId, failure);
+        }
+    }
+
     /** In the caller's transaction, and sent by nobody before its commit. {@link #sendSoon} is for after it. */
     public static void record(Connection c, String runId, String reason) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(STORE)) {

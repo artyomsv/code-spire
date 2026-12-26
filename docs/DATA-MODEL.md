@@ -142,6 +142,13 @@ V162 adds `work_review_fix.superseded`: a Recheck set aside this handed-over rou
 the same head (artyomsv/code-spire#694). The unique index on `(work_item_id, generation, reviewed_head)` now covers only
 rows that are not superseded.
 
+Since artyomsv/code-spire#754 a round is superseded in one more case, with no migration: a new round that merges a base commit which this one did
+not merge replaces it. The older row is set in the transaction that inserts the new one, because the index needs that. When a limit
+stops the start, nothing is inserted beside it and the older row stays. Such a row still counts as the one repair of its head once the conflict is
+gone: a superseded row with no `base_tip` and no limit note counts while a later row of the same head has a `base_tip`. Rows that
+were superseded in the other cases do not count. The mark of an automatic try, `AUTOMATIC_RETRY`, is an event of the item only: no table, no
+column and no new component of `WorkItemEvent`.
+
 V157 adds `work_check_log_notice`, one row per `(work_item_id, generation)`: the latest read of failed checks met logs
 longer than the CI log limit. `head_commit`, `limit_kib`, `logs` (read), `oversized`, `largest_bytes` (null when unknown).
 Sizes only, so nothing is encrypted. A read whose logs all fit deletes the row; one that fetched no log leaves the row of the same head. Its trigger sends `work_item_changed`.
@@ -223,6 +230,18 @@ start, and a `CHECKPOINT_MISSING` failure records that run as lost. V103 replace
 The draft itself is a fact on the item event, `WorkItemEvent.draft` (`WorkDraft`): the mode, the stored specification
 and plan references, the revision counts, the two approvals, the base commit the specification read and the setup
 revision. It holds references only; the text is stored encrypted, as a composed task's is.
+
+Raised limits are a fact on the item event too, `WorkItemEvent.raise` (`WorkLimitRaise`, artyomsv/code-spire#755): the total of the builds of the plan and
+the total of the repairs granted to this item, whether the latest raise adopted the current limits, the seven numbers before and after it (the six limits and the repairs), the operator,
+the note, and the name and version of each profile that took part. `policy.extraRuns` is the grant inside the effective limits. In the
+database both are in the encrypted event only: no table, no column and no migration. The event also goes to `cs.work-events` as JSON that
+the application does not encrypt, with the operator and the note, as every other operator note does. There the short retention and the
+disk encryption of the broker protect it (ADR-014). An event from before reads as no raise and 0. An older orchestrator ignores both, and its next event
+of the item loses the grant.
+
+The repairs of an item are counted in `WorkItemEvent.progress.repairs`, beside `runs`, which counts the builds of the plan only (artyomsv/code-spire#767). There is no
+table, no column and no migration. An event from before reads as 0 repairs, and its `runs` hold the repairs of that time. An older orchestrator drops the count and the
+granted repairs with its next event of the item, and counts a repair as a build again.
 
 ## M3 repository ownership (ADR-042, slices 1–2)
 
@@ -431,7 +450,30 @@ V160 adds `run_worker`: `worker_id` (key), `arm` (`DOCKER`, `KUBERNETES`), `buil
 worker's own count of its statuses; a status that is not higher is dropped) and `seen_at`, the
 database's time when the worker's last `RunWorkerStatus` was stored. An empty table means that no worker ever reported,
 and then nothing waits for a slot. Rows not seen for 24 hours are deleted when another status is stored, so the table never
-becomes empty by itself. It also adds to `work_verify_effect`:
+becomes empty by itself.
+
+V184 adds `host` to it: the host that the worker names, `<arm>:<name>`, null from an older worker. It also adds to `work_run_effect` the build that
+this one starts from, `start_run_id`, and `start_known`. The queue writes them before it looks at its rows (`WorkStarts`). Known and null: the build
+starts from the base or from the branch of its pull request. The claim makes the same choice again and decides.
+`factory_run.held_host_order` is the number of the look that found `held_host` (`RunWorkHeldElsewhere.placeOrder`). A place with a lower number, or with none, does not replace one that has a number.
+Null: the end of the build said it, an older run worker, or a worker of another arm after the disk was dropped.
+
+V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
+another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the
+row is sent again only a minute later. A build that waited too long is `refused` with the reason `host_away`, or it starts from the base; then the build that it
+leaves has a row in `work_run_hold_outbox`, which also says that nobody starts from it again.
+It also adds `work_run_effect.dispatched_at`: the send that the row is at, the same moment as `factory_run.started_at` and `ExecuteWorkRun.dispatchedAt`. The claim writes both rows in one commit.
+The answer of the broker changes the row only while it has that send. Null: no send, the build came back, or an older orchestrator sent it. That orchestrator settles its own send and does not look at this column.
+
+V183 adds to it `partitions` (of `cs.run-commands`; null from an older worker, empty when it reads none) and `is_stopped` (it said its last
+word; a worker in a drain did not). `run_worker_hold` has one row for each id that a worker listed: `worker_id`, `hold_id` (a run, or the attempt of a
+check), `is_held`, and `seen_at` (when it was listed last, or when it left the list). A row stays after the id left, for 24 hours and for as long as its run or check is open, because a run that left its worker
+is not one that no worker took. The rows go with their worker, and the worker stays as long as such a row. `dispatched_partition` of `factory_run` and
+`work_verify_effect` is the partition that the command was sent to. The slots count the command for the worker that reads this partition now. Null means
+that it went by its key, because the broker did not say what the topic has. `dispatched_to` beside it names the worker that was chosen, for a person who looks: nothing counts by it, and it
+is null when none was chosen.
+
+V160 also adds to `work_verify_effect`:
 
 - `sent_at` (nullable): when the check was claimed for its send. Its deadline counts from it, or from `created_at` for a row from
   before V160.
@@ -481,7 +523,7 @@ is a new row. `factory_run` gets `asked_store_id` (the store that was selected w
 `held_why` is written at the dispatch: `keys_unreadable`, when the saved keys could not be opened and the build was sent without a store. No foreign keys, because the ids come back in a
 message. A place cannot be deleted while a build of an item that has not ended is held in it, or was sent with it and has not
 said where it is. An upload that was not confirmed leaves only `asked_store_id`; the settings page warns about it before a delete, and
-does not refuse the delete. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, one whose publisher could not be made ready has `'publisher_not_ready'`, and
+does not refuse the delete. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, one whose publisher could not be made ready has `'publisher_not_ready'`, one whose host has no run worker at work has `'build_host_away'`, and
 `not_before` says when a pass looks at it again (one minute later), so it does not take a place from other deliveries. Its `permit` holds no store.
 
 **Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`
@@ -514,8 +556,22 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
 A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
 
+**Run worker V14** (artyomsv/code-spire#680) adds the sequence `held_place_order`. A run worker takes a number before it reads where a build is, and sends it with the answer, so a later look always has a higher one.
+
+**Run worker V13** (artyomsv/code-spire#680) names the hosts that used a build. Null in the row of an older worker, and then the arm of the build decides, with one exception that `published_on` has:
+
+- `work_verify.ran_on`: the host whose worker claimed the check. Only a worker of that host ends the check when it is silent, waits for it, or records that nothing of it is left.
+- `work_run.published_on`: the host whose worker claimed the last permit. Only a worker of that host looks for the publisher. Null again when the permit was given back. The start names it in an open publication of an older worker, under the same condition as `held_on`, but on Docker only when the publisher reads the disk: where one that reads a build store is, the build does not say. A recovery that takes one over writes its own host, when no publisher was started and the disk was not chosen. On an arm that keeps no unit of a stored build, another host ends the row after 12 stale times without a sign of life of the row and its lease, and only when `run_host.seen_at` of that host is older than one stale time. When it is null and the publisher reads the disk, the host of the build (`held_on`) settles the row, and another host of the arm only after the same 12 stale times. When it is null and the publisher reads a build store, each host of the arm looks for the publisher. The one that has it reads it. One that does not find it calls it gone only after the 12 stale times, and only once it wrote its own heartbeat for one stale time.
+- `work_run.given_back_on`: the host that had the permit which was given back last. Only a worker of that host removes what is left of its publisher. Null in the row of an older worker, and then the host of the build decides. The claim of an older worker writes neither column, so `published_on` must not keep the old name.
+- `work_guest` (`host`, `run_id`): this host may have containers of a stored build beside the build itself. Written in the transaction that claims a check or a permit, or that names the host of a recovery, also on the host that made the build, and only on an arm that keeps no unit.
+  A worker of that host removes the containers and the row when nothing there uses the build. On the host that made the build it waits until the disk was dropped or the build was released. The disk decides too: while the handoff volume of a build is on this host and was not dropped, nothing is removed, because the host may have had another name.
+
+**Run worker V12** (artyomsv/code-spire#680) adds `held_on` to `work_run`: the host that made the unit, as `<arm>:<name>` (the id of the Docker daemon or the run namespace, or `SPIRE_RUN_HOST_ID`). Null in the row of an older worker, until a
+worker names it at its start or in a cleanup: each row whose unit its runtime lists, and every row of its arm while no other host of that arm is known. V12 also adds `run_host` (`host`, `arm`): each host whose worker has started, with a build or without one. A name in it is never removed. V13 adds `seen_at` to it, which each start and each heartbeat of a run worker of that host writes.
+A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. For a row without a host nobody may. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
+
 **Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
-(`publisher_not_ready`). A report that is sent again says the same.
+(`publisher_not_ready`, `fault_before_the_claim`, and `held_elsewhere` since artyomsv/code-spire#680; only the first makes a drained worker wait longer for a sibling). A report that is sent again says the same.
 
 **Run worker V10** (artyomsv/code-spire#677) adds three columns to `work_verify`:
 

@@ -95,6 +95,19 @@ it('explains a lost checkpoint even with build runs left', async () => {
   expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
 });
 
+it('does not point to Raise limits, which an open refusal does not offer', async () => {
+  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
+    refusal: { attemptId: 'TEST-second', runId: 'TEST-run', step: 2, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
+  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
+    refusalDecision: { totalSteps: 2, acceptedSteps: [1], remainingBuildRuns: 3, actions: ['stop'], retryUnavailableReason: 'policy_cap_reached', deliveryUnavailableReason: 'policy_cap_reached' } });
+  show();
+  const details = await screen.findByLabelText('Protected changes');
+  expect(details).toHaveTextContent('Retry is unavailable. A limit of this item is used up.');
+  expect(details).toHaveTextContent('Delivery is unavailable. A limit of this item is used up.');
+  expect(details).not.toHaveTextContent('Raise limits');
+});
+
 it('shows the flagged step in a reused generated plan bound to its digest', async () => {
   const digest = item.preparation.plan.sha256;
   vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate: { ...row.gate, artifact: digest } }]);

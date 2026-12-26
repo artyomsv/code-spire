@@ -15,6 +15,7 @@ import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import dev.codespire.orchestrator.factory.RunCredentials;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
@@ -111,8 +112,8 @@ abstract class ReviewRunDispatchFixture {
             @Override public Outcome launch(RunCommand.ExecuteReviewRun command) { reviewLane.add(command); return launchOutcome; }
             @Override public Outcome launch(RunCommand.ExecuteUntrustedReviewRun command) { reviewLane.add(command); return launchOutcome; }
             @Override public Outcome launch(RunCommand.ExecuteRun command) { buildLane.add(command); return launchOutcome; }
-            @Override public Outcome launch(RunCommand.ExecuteWorkRun command) { buildLane.add(command); return launchOutcome; }
-            @Override public Outcome launch(RunCommand.ExecuteWorkDraftRun command) { buildLane.add(command); return launchOutcome; }
+            @Override public Outcome launch(RunCommand.ExecuteWorkRun command, RunTarget target) { buildLane.add(command); return launchOutcome; }
+            @Override public Outcome launch(RunCommand.ExecuteWorkDraftRun command, RunTarget target) { buildLane.add(command); return launchOutcome; }
         };
     }
 

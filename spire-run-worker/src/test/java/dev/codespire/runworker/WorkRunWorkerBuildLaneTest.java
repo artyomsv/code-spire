@@ -40,7 +40,7 @@ class WorkRunWorkerBuildLaneTest {
             @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution) { return HeldClaim.claimed(List.of()); }
             @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) { return false; }
             @Override public void buildResult(RunResult result) { stored.add(result); }
-            @Override public List<RunResult> pendingResults() { return List.of(); }
+            @Override List<RunResult> pendingResults(UnsentRows chosen) { return List.of(); }
             @Override boolean isUnsent(String id) { return false; }
         };
         worker.claims = new RunClaimStore() {
@@ -48,7 +48,7 @@ class WorkRunWorkerBuildLaneTest {
         };
         worker.leases = new WorkspaceLeases() {
             @Override public boolean take(String id) { events.add("take-lease"); return true; }
-            @Override public void preserve(String id) { events.add("preserve"); }
+            @Override public boolean preserve(String id) { return events.add("preserve"); }
         };
         worker.launcher = new RunLauncher() {
             @Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution, RunObserver observer,

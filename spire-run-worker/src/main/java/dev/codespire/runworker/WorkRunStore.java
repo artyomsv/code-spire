@@ -19,13 +19,21 @@ public class WorkRunStore {
     @Inject ObjectMapper mapper;
     @Inject EncryptionService encryption;
     @Inject WorkspaceLeases leases;
-    /** Only for its name: a row says which arm holds its unit, and a worker of another arm leaves that unit alone. */
-    @Inject dev.codespire.runtime.RunRuntime runtime;
+    /** A row says which host holds its unit, and a worker of another one leaves that unit alone. */
+    @Inject RunHost host;
     @Inject HeldObjects objects;
 
+    /** @param publishedOn the host that claimed the last permit; null when none did, or an older worker */
     public record Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId,
                        String state, RunResult.RunWorkReady ready, RunResult terminal,
-                       RunCommand.PublishWorkRun permit, java.time.Instant updatedAt) {}
+                       RunCommand.PublishWorkRun permit, java.time.Instant updatedAt, String publishedOn) {
+        /** A row that names no host of a publication. */
+        public Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId, String state,
+                    RunResult.RunWorkReady ready, RunResult terminal, RunCommand.PublishWorkRun permit,
+                    java.time.Instant updatedAt) {
+            this(execution, unit, unitId, state, ready, terminal, permit, updatedAt, null);
+        }
+    }
 
     public void revoke(RunCommand.HoldWorkRun command) {
         update("INSERT INTO runworker.work_publication_revocation(run_id,binding) VALUES (?,?) ON CONFLICT DO NOTHING",
@@ -52,11 +60,11 @@ public class WorkRunStore {
             c.setAutoCommit(false);
             // The start the command asked for, even when the build later starts from the base: that run is retired too.
             String start = execution.execution().startFromRunId();
-            if (start != null) HeldBuildRows.lock(c, start);
+            if (start != null) HeldBuildRows.lockForUse(c, host, start);
             if (!claimed(c, execution.runId())) { c.rollback(); return HeldClaim.REDELIVERED; }
             // Asked before this build's own row exists: it would be a successor itself.
             boolean taken = start != null && HeldBuildRows.isTaken(c, start);
-            List<UUID> checks = start == null || taken ? List.of() : HeldBuildRows.owedChecks(c, start);
+            List<UUID> checks = start == null || taken ? List.of() : HeldBuildRows.owedChecks(c, host, start);
             insert(c, execution, payload);
             if (taken) refuse(c, execution.runId());
             else if (execution.store() != null) objects.assign(c, execution);
@@ -75,14 +83,15 @@ public class WorkRunStore {
 
     private void insert(Connection c, RunCommand.ExecuteWorkRun execution, byte[] payload) throws SQLException {
         try (PreparedStatement insert = c.prepareStatement("""
-                INSERT INTO runworker.work_run(run_id,binding,execution,state,start_from_run_id,held_by)
-                VALUES (?,?,?,'building',?,?)
+                INSERT INTO runworker.work_run(run_id,binding,execution,state,start_from_run_id,held_by,held_on)
+                VALUES (?,?,?,'building',?,?,?)
                 """)) {
             insert.setString(1, execution.runId());
             insert.setString(2, execution.work().publicationKey());
             insert.setBytes(3, payload);
             insert.setString(4, execution.execution().startFromRunId());
-            insert.setString(5, arm());
+            insert.setString(5, host.arm());
+            insert.setString(6, host.id());
             insert.executeUpdate();
         }
     }
@@ -142,47 +151,25 @@ public class WorkRunStore {
                         && !finished.agentUnobserved(), result.runId());
     }
 
-    /** Only the arm that holds a build can say anything about its publication, so another one gets no such row. */
-    public List<Held> unfinished() {
+    /** What a recovery may settle. Another arm can say nothing about a publication, and another host only that it is lost. */
+    public List<Held> unfinished(java.time.Instant staleBefore) {
         List<Held> held = new ArrayList<>();
-        try (Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
-                """
-                SELECT * FROM runworker.work_run WHERE state='building' OR (state='publishing' AND held_by=?)
-                    OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
-                        WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
-                    OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
-                        WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
-                ORDER BY updated_at LIMIT 20
-                """)) {
-            ps.setString(1,arm());
+        try (Connection c=dataSource.getConnection(); PreparedStatement ps=UnfinishedRows.unfinished(c, this, staleBefore)) {
             try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         } catch(SQLException e){throw database(e);}
         return List.copyOf(held);
     }
 
-    /** The owed removals of this worker's arm. */
+    /** The owed removals that this worker can do or may record ({@link HeldHosts#MAY_BE_RECORDED_GONE}). */
     public List<Held> awaitingRelease() {
         List<Held> held = new ArrayList<>();
         try(Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
-                "SELECT * FROM runworker.work_run WHERE release_pending AND held_by=? ORDER BY updated_at LIMIT 20")) {
-            ps.setString(1,arm());
+                "SELECT * FROM runworker.work_run WHERE release_pending AND "+HeldHosts.MAY_BE_RECORDED_GONE+" ORDER BY updated_at LIMIT 20")) {
+            ps.setString(1,host.id());ps.setString(2,host.armOfDropped());
             try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         }catch(SQLException e){throw database(e);}
         return List.copyOf(held);
     }
-    /**
-     * Records that nothing of a finished build is left, for a worker that found no unit to remove: only when this
-     * worker's arm is the one that held it. Another arm's worker cannot see the unit, so it records nothing.
-     *
-     * @return whether the row was marked
-     */
-    public boolean releasedWhenGone(String runId) {
-        return update("""
-                UPDATE runworker.work_run SET release_pending=false,released_at=now()
-                WHERE run_id=? AND final_result IS NOT NULL AND held_by=?
-                """,runId,arm())==1;
-    }
-    String arm() { return runtime.type().name(); }
 
     /**
      * Closes a held build a retried build replaced (M4). Its result is stored for the record and marked sent, so
@@ -198,47 +185,59 @@ public class WorkRunStore {
                 """, encode(runId, "final", result), runId) == 1;
     }
 
-    /** The kept work was removed: called only after the removal returned. */
-    public void released(String runId) {
-        update("UPDATE runworker.work_run SET release_pending=false,released_at=now() WHERE run_id=? AND final_result IS NOT NULL",runId);
+    /** Call it before the removal, or {@link #released} records nothing for a row of an older worker. */
+    void nameBeforeRemoval(UnnamedBuild build) { build.name(dataSource, host); }
+
+    /**
+     * Records that nothing of a finished build is left: called only after its removal returned, or when no unit was found.
+     * Only for a build of this worker's host, or one whose disk was dropped. A worker of another host finds nothing in
+     * either case, so it records nothing.
+     *
+     * @return whether the row was marked; when not, its lease stays too
+     */
+    public boolean released(String runId) {
+        return update("UPDATE runworker.work_run SET release_pending=false,released_at=now() WHERE run_id=? AND final_result IS NOT NULL AND "
+                +HeldHosts.MAY_BE_RECORDED_GONE,runId,host.id(),host.armOfDropped())==1;
     }
 
     /**
      * Only a stale/preserved owner can be replaced; the claimed publisher itself is never recreated. Under the build's
-     * lock, like the claim of a permit, so it cannot begin while a watchdog stops the build.
+     * lock, like the claim of a permit, so it cannot begin while a watchdog stops the build. The rule of the list is asked again.
      */
     public boolean claimPublicationRecovery(String runId, java.time.Instant staleBefore) {
         try {
-            return BuildTransaction.underTheLock(dataSource, runId, c -> changed(c, """
+            return BuildTransaction.under(dataSource, c -> HeldBuildRows.lockForUse(c, host, runId), c ->
+                    UnfinishedRows.maySettle(c, this, runId, staleBefore) && changed(c, """
                     INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,unit_id)
                     SELECT run_id,?,now(),unit_id FROM runworker.work_run WHERE run_id=? AND state='publishing'
                     ON CONFLICT(run_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),
                         unit_id=EXCLUDED.unit_id,preserved_at=NULL
                     WHERE runworker.run_lease.preserved_at IS NOT NULL OR runworker.run_lease.heartbeat_at < ?
-                    """, leases.ownerId(),runId,Timestamp.from(staleBefore))==1);
+                    """, leases.ownerId(),runId,Timestamp.from(staleBefore))==1 && UnfinishedRows.namesThePublisher(c,host,runId));
         } catch (SQLException e) { throw database(e); }
     }
 
-    /** @param stop runs only when the build is unfinished and {@link HeldBuildRows#MAY_BE_ABANDONED}; when it throws, the build stays as it was. */
+    /** @param stop runs only when the build is unfinished and {@link HeldBuildRows#MAY_BE_ABANDONED}; when it throws, the build stays as it was. A row that another worker is stopping is left to a later pass. */
     public boolean abandonBuild(RunResult.RunFailed failure, java.time.Instant staleBefore, Runnable stop) {
         byte[] result = encode(failure.runId(), "final", failure);
         try {
-            return BuildTransaction.committed(dataSource, c -> {
+            return BuildTransaction.under(dataSource, c -> { }, c -> {
                 if (changed(c, "UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now() WHERE run_id=?"
                         + " AND state='building' AND " + HeldBuildRows.MAY_BE_ABANDONED, result, failure.runId(),
-                        Timestamp.from(staleBefore), arm(), Timestamp.from(staleBefore), Timestamp.from(staleBefore)) != 1) return false;
+                        Timestamp.from(staleBefore), host.id(), Timestamp.from(staleBefore), Timestamp.from(staleBefore)) != 1) return false;
                 stop.run();
                 return true;
             });
         } catch (SQLException e) { throw database(e); }
     }
 
-    public List<RunResult> pendingResults() {
+    public List<RunResult> pendingResults() { return pendingResults(UnsentRows.SOME); }
+
+    List<RunResult> pendingResults(UnsentRows chosen) {
         List<RunResult> results = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
-                WHERE %s ORDER BY random() LIMIT 20
-                """.formatted(HeldBuildRows.UNSENT)); ResultSet rows = ps.executeQuery()) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = chosen.prepared(c,
+                "SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run WHERE "
+                        + HeldBuildRows.UNSENT); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");
                 if (rows.getTimestamp("ready_sent_at") == null && rows.getBytes("ready_result") != null)
@@ -268,7 +267,8 @@ public class WorkRunStore {
                 decode(id, "unit", row.getBytes("unit_spec"), RunUnitSpec.class), row.getString("unit_id"), row.getString("state"),
                 decode(id, "ready", row.getBytes("ready_result"), RunResult.RunWorkReady.class),
                 decode(id, "final", row.getBytes("final_result"), RunResult.class),
-                decode(id, "permit", row.getBytes("permit"), RunCommand.PublishWorkRun.class),row.getTimestamp("updated_at").toInstant());
+                decode(id, "permit", row.getBytes("permit"), RunCommand.PublishWorkRun.class),row.getTimestamp("updated_at").toInstant(),
+                row.getString("published_on"));
     }
 
     byte[] encode(String id, String slot, Object value) {

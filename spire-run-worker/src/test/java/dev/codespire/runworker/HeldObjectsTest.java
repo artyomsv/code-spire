@@ -124,7 +124,7 @@ class HeldObjectsTest extends HeldObjectCase {
         String ended = stored(store).runId();
         runs.terminal(new RunResult.RunFailed(ended, "CANCELLED", "TEST", false, null, List.of()));
         String ofAnotherArm = stored(store).runId();
-        execute("UPDATE runworker.work_run SET held_by='KUBERNETES' WHERE run_id=?", ofAnotherArm);
+        execute("UPDATE runworker.work_run SET held_by='KUBERNETES',held_on=NULL WHERE run_id=?", ofAnotherArm);
 
         List<String> owed = ofThisTest(disks.owed());
 
@@ -185,17 +185,16 @@ class HeldObjectsTest extends HeldObjectCase {
         assertEquals(0, removals.get());
     }
 
-    /** Both ways in which a build is marked released; every place in the worker uses one of them. */
     @Test
-    void eachReleaseLeavesTheObjectOwedUntilItIsDeleted() {
+    void aReleaseLeavesTheObjectOwedUntilItIsDeleted() {
         UUID store = knownStore();
         String removed = finished(store).runId();
         String gone = finished(store).runId();
         String waits = ready(store).runId();
         assertEquals(List.of(), owedDeletes(), "a build that was not released keeps its object");
 
-        runs.released(removed);
-        assertTrue(runs.releasedWhenGone(gone));
+        assertTrue(runs.released(removed));
+        assertTrue(runs.released(gone));
 
         List<String> owed = owedDeletes();
         assertTrue(owed.containsAll(List.of(removed, gone)));
