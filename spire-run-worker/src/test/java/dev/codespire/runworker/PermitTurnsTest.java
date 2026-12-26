@@ -50,6 +50,7 @@ class PermitTurnsTest extends PermitCase {
         assertTrue(othersTakeAllTurns(), "the case this test is for");
         fixture.runtime.duringTheList = asked::incrementAndGet;
         Future<?> permitted = threads.submit(() -> controlOf(fixture).onControl(permit));
+        waitsForMoreThan(0); // Its time runs from its arrival, which is over now.
         assertThrows(TimeoutException.class, () -> permitted.get(500, TimeUnit.MILLISECONDS));
         assertEquals(0, asked.get(), "it asked the arm without a turn");
         return permitted;
@@ -81,7 +82,7 @@ class PermitTurnsTest extends PermitCase {
     /** At half of the life for the publication, and at the end for the way back. */
     @Test
     void theWaitForATurnEndsWithThePermit() {
-        permit = endingIn(Duration.ofSeconds(2));
+        permit = endingIn(Duration.ofSeconds(4));
 
         String logged = LoggedText.of(WorkRunWorker.class, () -> isDone(theWaitingPermit()));
 

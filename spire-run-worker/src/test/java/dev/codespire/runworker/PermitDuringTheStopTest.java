@@ -225,7 +225,7 @@ class PermitDuringTheStopTest extends PermitCase {
             @Override
             public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
                 fixture.builds.publications = publications;
-                assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
+                assertTrue(!isCommitted || publications.claim(request, tries), "the case this test is for");
                 then.run();
                 throw new IllegalStateException("TEST database away");
             }

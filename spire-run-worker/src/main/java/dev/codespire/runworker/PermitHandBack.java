@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.secrets.WithoutText;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -179,13 +180,14 @@ final class PermitHandBack {
     }
 
     /**
-     * For the thread that claimed this permit itself and started no publisher. Never for a recovery: the
-     * publisher of an older claim may have pushed. The row refuses it when another worker took the publication over meanwhile.
+     * For the thread that claimed this permit itself and started no publisher. Never for a recovery, and never for a claim of
+     * an earlier try or copy: a recovery of this worker has the same owner, and its publisher may have pushed. The row refuses
+     * it when another worker took the publication over meanwhile.
      *
      * @return whether the worker stops, or it is too late for a publisher, and the build waits again
      */
     boolean gaveBack(PermitTries tries) {
-        if (!worker.registry.isStopping() && tries.mayClaim()) {
+        if (!tries.isClaimOwn() || !worker.registry.isStopping() && tries.mayClaim()) {
             return false;
         }
         return uninterrupted(() -> {
@@ -200,8 +202,8 @@ final class PermitHandBack {
     }
 
     /**
-     * {@link #gaveBack}, or else the lease at least: then a living worker goes on with the claim at once. Never again after
-     * that, because a recovery of this worker has the same owner. A failure is only logged.
+     * {@link #gaveBack}, or else the lease at least: then a living worker goes on with the claim at once. A failure is
+     * only logged.
      */
     void givesUp(PermitTries tries) {
         boolean isBack = false;

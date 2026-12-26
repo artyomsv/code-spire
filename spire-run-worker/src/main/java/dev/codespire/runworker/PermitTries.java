@@ -44,6 +44,8 @@ final class PermitTries {
 
     private boolean isGoingBack;
 
+    private boolean isClaimOwn;
+
     private boolean isAnswerKept;
 
     private boolean isSiblingWaitedFor;
@@ -90,6 +92,15 @@ final class PermitTries {
 
     private boolean isTooLate() {
         return hasLostTime && !Instant.now().isBefore(lateFrom);
+    }
+
+    /** @param isOwn whether the last claim is in the row, or may be. Then the build was ready before it, so nobody published it */
+    void ownsTheClaim(boolean isOwn) {
+        isClaimOwn = isOwn;
+    }
+
+    boolean isClaimOwn() {
+        return isClaimOwn;
     }
 
     /** For a permit that this worker did not claim. {@link PermitHandBack#handBack} looks at the time of a stop itself. */
