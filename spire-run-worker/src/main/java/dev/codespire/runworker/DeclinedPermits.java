@@ -187,7 +187,7 @@ public class DeclinedPermits {
             Optional<LeftPermits.GivenBack> left = LeftPermits.of(c, host, runId);
             if (left.isPresent()) {
                 takeBack.accept(left.orElseThrow().binding(), left.orElseThrow().permit());
-                HeldBuildRows.forgetPermit(c, runId);
+                LeftPermits.forget(c, host, runId);
                 c.commit();
             }
         } finally {

@@ -189,6 +189,7 @@ class PermitDuringTheStopTest extends PermitCase {
             }
         };
         fixture.builds.places.dataSource = dataSource;
+        fixture.builds.places.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
 
         controlOf(fixture).onControl(permit);
 

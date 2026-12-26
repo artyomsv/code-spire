@@ -56,6 +56,19 @@ final class LeftPermits {
         }
     }
 
+    /**
+     * Once this host has nothing more of that permit. The caller holds {@link HeldBuildRows#lock}. A row that got another host
+     * since the look keeps the permit: that host may have its publisher.
+     */
+    static void forget(Connection c, RunHost host, String runId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE runworker.work_run SET permit_id=NULL WHERE " + IS_LEFT_HERE + " AND run_id=?")) {
+            bind(ps, host);
+            ps.setString(4, runId);
+            ps.executeUpdate();
+        }
+    }
+
     private static void bind(PreparedStatement ps, RunHost host) throws SQLException {
         ps.setString(1, host.arm());
         ps.setString(2, host.id());

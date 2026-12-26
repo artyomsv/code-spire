@@ -127,7 +127,8 @@ public class PublicationPlaces {
 
     /**
      * Ends the publication of this permit when no publisher of it was started and no worker has it in hand. After it,
-     * {@link #starts} answers no. A row of a worker from before the mark is left: nobody knows whether that one started.
+     * {@link #starts} answers no. A row of a worker from before the mark is left: nobody knows whether that one started. So is
+     * one that got another host since it was listed: that host may have the build, and can give the permit back.
      *
      * @param result the terminal result, encrypted for the row
      */
@@ -136,10 +137,35 @@ public class PublicationPlaces {
                 UPDATE runworker.work_run SET state='finished',updated_at=now(),final_result=?
                 WHERE run_id=? AND permit_id=? AND permit_issued_at=? AND state='publishing' AND final_result IS NULL
                     AND publisher_started_at IS NULL AND
-                """ + HeldBuildRows.NO_LIVE_OWNER)) {
+                """ + UnfinishedRows.IS_LEFT_TO_THIS_HOST)) {
             ps.setBytes(1, result);
             bindPermit(ps, 2, permit);
             ps.setTimestamp(5, Timestamp.from(staleBefore));
+            int next = UnfinishedRows.nameTheHost(ps, 6, host);
+            ps.setTimestamp(next, Timestamp.from(staleBefore));
+            ps.setTimestamp(next + 1, Timestamp.from(staleBefore));
+            return ps.executeUpdate() == 1;
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    /**
+     * Ends the publication of this permit whose publisher may have pushed and is not here. The host is asked for once more: the
+     * row can have got another one since the recovery took it over, and that host can still read the publisher.
+     *
+     * @param result the terminal result, encrypted for the row
+     * @return false when it is left to another host, or is over
+     */
+    boolean endsUnseen(RunCommand.PublishWorkRun permit, byte[] result, Instant staleBefore) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run SET state='finished',updated_at=now(),final_result=?
+                WHERE run_id=? AND permit_id=? AND (permit_issued_at IS NULL OR permit_issued_at=?) AND state='publishing'
+                    AND final_result IS NULL AND
+                """ + UnfinishedRows.MAY_BE_CALLED_GONE)) {
+            ps.setBytes(1, result);
+            bindPermit(ps, 2, permit);
+            ps.setTimestamp(UnfinishedRows.nameTheHost(ps, 5, host), Timestamp.from(staleBefore));
             return ps.executeUpdate() == 1;
         } catch (SQLException failure) {
             throw failed(failure);

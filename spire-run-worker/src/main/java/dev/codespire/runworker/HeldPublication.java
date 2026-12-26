@@ -32,10 +32,6 @@ final class HeldPublication {
     /** Why a publisher that needs a link to the build, or its disk, was not started. */
     private static final String NOT_MADE = "it could be given no way to the build, or its container was made and never started";
 
-    /** The name that an arm with a mark of its own uses for the same. */
-    private static final String NOT_KNOWN = "PUBLICATION_UNKNOWN: the publisher may have pushed, and its container is gone"
-            + " with what it did; nothing is published a second time";
-
     private final WorkRunWorker worker;
     private final PublicationRuntime publication;
     private final PublicationResults results;
@@ -114,9 +110,7 @@ final class HeldPublication {
         boolean isLeft = false;
         try {
             Optional<RunResult> result = observed(held, handle);
-            if (result.isPresent()) {
-                record(held, result.orElseThrow());
-            }
+            result.ifPresent(end -> worker.store.terminal(finalOf(held, end)));
         } catch (WorkerStopped stopped) {
             // The row stays 'publishing' and its lease ages: the next worker observes the same publisher, if there can be one.
             isLeft = isAsked;
@@ -139,10 +133,15 @@ final class HeldPublication {
     }
 
     /** Paid usage and publication evidence are durable before any send, and {@link #cleanUp} comes after both. */
-    private void record(WorkRunStore.Held held, RunResult observed) {
-        String id = held.execution().runId();
+    private RunResult finalOf(WorkRunStore.Held held, RunResult observed) {
         RunResult result = isStopped(held) ? worker.cancelledResult(held.execution(), observed) : observed;
-        worker.store.terminal(result.withPayer(held.execution().execution().payer()));
+        return result.withPayer(held.execution().execution().payer());
+    }
+
+    /** The row says whether this host may end it, so its end is written there and not by the caller. */
+    private Optional<RunResult> unseen(WorkRunStore.Held held) {
+        new UnseenPublication(worker).end(held.permit(), finalOf(held, results.notKnown(held)));
+        return Optional.empty();
     }
 
     /**
@@ -236,7 +235,7 @@ final class HeldPublication {
         String id = held.execution().runId();
         Earlier earlier = earlierOf(held, handle);
         if (earlier == Earlier.NOT_KNOWN) {
-            return Optional.of(results.failed(held, NOT_KNOWN, null));
+            return unseen(held);
         }
         if (earlier == Earlier.NEVER_STARTED) {
             // A thread of the last worker may start it right now: then its mark is there, and the next recovery reads that.
@@ -262,7 +261,7 @@ final class HeldPublication {
             }
             // It was here a moment ago. When it is gone now, nobody saw whether it had been started.
             return earlier == Earlier.A_PUBLISHER && isPublisherGone(held, handle)
-                    ? Optional.of(results.failed(held, NOT_KNOWN, null)) : givenBack(held, NOT_MADE,
+                    ? unseen(held) : givenBack(held, NOT_MADE,
                             permit -> worker.declined.giveBack(permit, cause));
         }
         if (!end.salvaged()) {
