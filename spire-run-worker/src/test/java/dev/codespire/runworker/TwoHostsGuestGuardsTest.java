@@ -134,11 +134,7 @@ class TwoHostsGuestGuardsTest extends TwoHostsCase {
     }
 
     private boolean isListedOnA(RunCommand.ExecuteWorkRun build) {
-        return isListedOn(a, build);
-    }
-
-    private static boolean isListedOn(HostWorker host, RunCommand.ExecuteWorkRun build) {
-        return host.stores.runs.unfinished(Instant.now().minusSeconds(60)).stream()
+        return a.stores.runs.unfinished(Instant.now().minusSeconds(60)).stream()
                 .anyMatch(held -> held.execution().runId().equals(build.runId()));
     }
 
@@ -186,18 +182,36 @@ class TwoHostsGuestGuardsTest extends TwoHostsCase {
         assertInstanceOf(RunResult.RunFailed.class, rowOf(build).terminal());
     }
 
-    /** No host had a worker for hours, and an older one had claimed the permit. Host B, which has the publisher, starts last. */
-    @Test
-    void aWorkerThatJustCameBackLeavesAPublisherThatCanBeOnAnyHost() throws SQLException {
+    /** No host had a worker for hours, and an older one had claimed the permit. Host A is the first that is back. */
+    private RunCommand.ExecuteWorkRun silentPublicationThatNamesNoHost() throws SQLException {
         RunCommand.ExecuteWorkRun build = silentPublicationOfB();
         execute("UPDATE runworker.work_run SET published_on=NULL,publish_from='STORE',publisher_started_at=now() WHERE run_id=?",
                 build.runId());
         fixture.runtime.isPublisherGone = true;
-        HeartbeatLiveness back = hostAJustCameBack();
+        return build;
+    }
+
+    /** Without the name of host A in the lease, or a drain of host A would wait for what only host B can say. */
+    @Test
+    void aWorkerThatJustCameBackLeavesAPublisherThatCanBeOnAnyHost() throws SQLException {
+        RunCommand.ExecuteWorkRun build = silentPublicationThatNamesNoHost();
+        hostAJustCameBack();
 
         fixture.builds.recover();
         assertEquals("publishing", rowOf(build).state());
-        assertTrue(isListedOn(b, build), "host B can take it at once");
+        assertFalse(runs.isUnsent(build.runId()), "host A owes nothing for it");
+
+        b.arm.isPublisherHere = true;
+        b.worker.builds.recover();
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void aSteadyWorkerEndsAPublicationThatNoHostCanRead() throws SQLException {
+        RunCommand.ExecuteWorkRun build = silentPublicationThatNamesNoHost();
+        HeartbeatLiveness back = hostAJustCameBack();
+        fixture.builds.recover();
+        assertEquals("publishing", rowOf(build).state());
 
         back.clock = HeartbeatLivenessTest.at(Duration.ofSeconds(60));
         fixture.builds.recover();

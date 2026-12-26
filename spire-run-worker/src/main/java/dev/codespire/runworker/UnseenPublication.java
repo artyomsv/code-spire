@@ -37,7 +37,7 @@ final class UnseenPublication {
             return;
         }
         if (!isSteady() && namesNoHost(result.runId())) {
-            worker.leases.disown(result.runId());
+            worker.leases.disown(result.runId()); // The lease goes back anyway. In this worker's name it would hold up its drain.
             return;
         }
         byte[] sealed = worker.store.encode(result.runId(), "final", result);
