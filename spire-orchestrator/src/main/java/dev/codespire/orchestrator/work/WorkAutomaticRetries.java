@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkAutomaticRetry.Change;
@@ -37,6 +38,7 @@ class WorkAutomaticRetries {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkBaseMove baseMove;
     @Inject WorkLandReads reads;
+    @Inject WorkLandTargets landTargets;
     @Inject WorkItemTransitions transitions;
     @Inject WorkReviewFixModel models;
     @Inject WorkAutomaticRetryMemory memory;
@@ -53,8 +55,8 @@ class WorkAutomaticRetries {
         try {
             // First what the change is worth: a limit is no reason to take the item from what it still waits for.
             if (seen.change().kind() == Kind.REPAIR && !baseMoveMatters(seen)) return;
-            if (WorkAutomaticRetryStart.limitReached(seen) != null) log(seen, start.handOver(seen));
-            else attempt(seen);
+            if (WorkAutomaticRetryStart.limitReached(seen) == null) attempt(seen);
+            else readAgain(seen).ifPresent(now -> log(now, start.handOver(now)));
         } catch (NotStarted reason) {
             memory.missed(item.workItemId(), facts);
             LOG.infof("Work item %s: %s, but the automatic try cannot start (%s); it is looked at again in %d minutes",
@@ -87,9 +89,9 @@ class WorkAutomaticRetries {
         WorkItemEvent item = seen.item();
         WorkItemTransitions.Observation authority = transitions.observe(item.sourceId(), item.issue());
         if (authority.evidence().failure() != null) throw new NotStarted(authority.evidence().failure());
-        if (seen.change() == Change.LAND_CLEAR && mergeMethodRefused(item)) throw new NotStarted("land_merge_method_not_allowed");
+        if (seen.change() == Change.LAND_CLEAR) requireLandable(item);
         boolean sameModel = seen.change().kind() == Kind.REPAIR && models.sameModel(item);
-        Seen now = readAgain(seen);
+        Seen now = readAgain(seen).orElse(null);
         if (now == null) return;
         WorkItemTransitions.Outcome outcome = start.start(new WorkAutomaticRetryStart.Try(now, authority, sameModel));
         if (outcome != null) memory.started(item.workItemId());
@@ -98,26 +100,33 @@ class WorkAutomaticRetries {
 
     /**
      * The same try with the pull request as it is now: a person may have made it a draft since the watch read it, and no
-     * lock of this service sees that. Null when its base moved too, so the next pass looks again.
+     * lock of this service sees that. Empty when its base moved too, so the next pass looks again.
      */
-    private Seen readAgain(Seen seen) {
+    private Optional<Seen> readAgain(Seen seen) {
         WorkItemEvent item = seen.item();
         LandState pullRequest = reads.readPullRequest(item, item.progress().execution().pullRequest().number());
         if (pullRequest == null) throw new NotStarted("pull_request_unreadable");
         WorkAutomaticRetryLook look = seen.look();
-        return Objects.equals(pullRequest.baseSha(), look.pullRequest().baseSha())
-                ? new Seen(seen.revision(), item, new WorkAutomaticRetryLook(pullRequest, look.review(), look.posted()), seen.mergedBases(), seen.change())
-                : null;
+        if (!Objects.equals(pullRequest.baseSha(), look.pullRequest().baseSha())) return Optional.empty();
+        return Optional.of(new Seen(seen.revision(), item, new WorkAutomaticRetryLook(pullRequest, look.review(), look.posted()),
+                seen.mergedBases(), seen.change()));
     }
 
-    /** A gate for a merge that the repository forbids would only use up the head's one try. */
-    private boolean mergeMethodRefused(WorkItemEvent item) {
+    /**
+     * A gate whose approval can only fail would use up the head's one try. Asks what the land sweep asks after the approval,
+     * with the same account and method.
+     */
+    private void requireLandable(WorkItemEvent item) {
+        WorkLandTarget target = landTargets.of(item);
+        if (target == null) throw new NotStarted("land_account_unavailable");
+        PullRequestLander.AllowedMethods methods;
         try {
-            return reads.mergeMethodRefused(item);
+            methods = target.lander().allowedMethods(target.repo());
         } catch (RuntimeException unread) {
             LOG.warnf("Work item %s: the merge methods of its repository could not be read (%s)", item.workItemId(), WorkLandTarget.cause(unread));
             throw new NotStarted("land_read_failed");
         }
+        if (methods.checked() && !methods.allowed().contains(target.method())) throw new NotStarted("land_merge_method_not_allowed");
     }
 
     /** After a merge that failed, only a move of the base that touches the pull request is worth another build. */

@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunResult;
@@ -107,6 +108,36 @@ class WorkAutomaticRetryGuardIT extends WorkAutomaticRetryFixture {
         int revision = store.history(id).size();
         watch.check();
         assertEquals(revision, store.history(id).size());
+    }
+
+    /** The hand-off for a limit is written after requests to the forge too, and it ends what the item waited for. */
+    @Test void aDraftMadeMeanwhileNamesNoLimit() throws Exception {
+        String id = conflictLeft();
+        costUsedUp(id);
+        conflictsNow(MOVED_TIP);
+        baseMoved(TIP, MOVED_TIP, SHARED_FILE);
+        String ready = pullJson("open", false, HEAD, "dirty", null);
+        String draft = ((ObjectNode) mapper.readTree(ready)).put("draft", true).toString();
+        forge.stubFor(get(urlPathEqualTo(pulls())).inScenario("TEST-draft").whenScenarioStateIs(Scenario.STARTED).willSetStateTo("TEST-drafted")
+                .willReturn(okJson(ready)));
+        forge.stubFor(get(urlPathEqualTo(pulls())).inScenario("TEST-draft").whenScenarioStateIs("TEST-drafted").willReturn(okJson(draft)));
+        theWatchStartsNothing(id);
+        assertEquals("review_fix_conflict_left", store.load(id).reason());
+    }
+
+    /** The repair is refused after its mark is written, and the one try must not be spent on it. */
+    @Test void aBuildThatThePolicyTurnedOffLeavesNoMark() throws Exception {
+        String id = checksLeft();
+        conflictsNow(TIP);
+        LimitRaiseCalls.MappedLabel label = new LimitRaiseCalls.MappedLabel(policies, repository, "TEST-autonomous-land");
+        WorkPolicyLimits limits = new WorkPolicyLimits(3600, 4, 20, 7200, 2_000_000, 40, Set.of("TEST-sensitive/**"));
+        label.limitedTo(limits, Map.entry(WorkPolicy.Phase.BUILD, "off"));
+        theWatchStartsNothing(id);
+        assertEquals(List.of(), marks(id));
+
+        label.limitedTo(limits, Map.entry(WorkPolicy.Phase.BUILD, "auto"));
+        watch.check();
+        repairOf(id, TIP);
     }
 
     @Test void aRunningManualFixIsWaitedFor() throws Exception {

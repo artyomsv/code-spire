@@ -11,7 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /** Whether a move of the base branch is a reason to merge it again (artyomsv/code-spire#754). */
@@ -24,12 +25,12 @@ class WorkBaseMoveTest {
 
     /** Answers by range; a range without an answer is a failed read. */
     private static final class Fake implements DiffSource {
-        private final Map<String, Optional<Set<String>>> answers;
+        private final Map<String, Optional<Map<String, String>>> answers;
         private final List<String> reads = new ArrayList<>();
 
-        private Fake(Map<String, Optional<Set<String>>> answers) { this.answers = answers; }
+        private Fake(Map<String, Optional<Map<String, String>>> answers) { this.answers = answers; }
 
-        @Override public Optional<Set<String>> fetchChangedPaths(RepoRef repo, String base, String head) {
+        @Override public Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
             assertEquals(REPO, repo);
             String range = base + "..." + head;
             reads.add(range);
@@ -43,44 +44,57 @@ class WorkBaseMoveTest {
         @Override public Diff fetchDiff(RepoRef repo, long pr, String sha) { throw new AssertionError(); }
     }
 
-    private static boolean touches(Optional<Set<String>> moved, Optional<Set<String>> changed) {
-        return WorkBaseMove.touches(new Fake(Map.of(BASE_MOVE, moved, DROPPED, Optional.of(Set.of()), PULL_REQUEST, changed)), REPO, MOVE);
+    /** Each file with a content of its own, or nothing when the list is not whole. */
+    private static Optional<Map<String, String>> files(String... paths) {
+        return Optional.of(Stream.of(paths).collect(Collectors.toMap(path -> path, path -> "TEST-blob-" + path)));
+    }
+
+    private static boolean touches(Optional<Map<String, String>> moved, Optional<Map<String, String>> changed) {
+        return WorkBaseMove.touches(new Fake(Map.of(BASE_MOVE, moved, DROPPED, files(), PULL_REQUEST, changed)), REPO, MOVE);
     }
 
     @Test void aSharedFileTouches() {
-        assertTrue(touches(Optional.of(Set.of("a", "shared")), Optional.of(Set.of("shared", "b"))));
+        assertTrue(touches(files("a", "shared"), files("shared", "b")));
     }
 
     @Test void otherFilesDoNotTouch() {
-        assertFalse(touches(Optional.of(Set.of("a")), Optional.of(Set.of("b"))));
+        assertFalse(touches(files("a"), files("b")));
     }
 
     /** The port gives a renamed file under both names, so its old name meets a change of the old file. */
     @Test void aRenamedFileTouchesUnderItsOldName() {
-        assertTrue(touches(Optional.of(Set.of("old", "new")), Optional.of(Set.of("old"))));
+        assertTrue(touches(files("old", "new"), files("old")));
     }
 
     @Test void aListThatIsNotWholeTouches() {
-        assertTrue(touches(Optional.empty(), Optional.of(Set.of("b"))));
-        assertTrue(touches(Optional.of(Set.of("a")), Optional.empty()));
+        assertTrue(touches(Optional.empty(), files("b")));
+        assertTrue(touches(files("a"), Optional.empty()));
     }
 
     /** The base was reset to an older commit: nothing was added, and a change of the pull request's file is gone. */
     @Test void aFileThatAResetDroppedTouches() {
-        Fake reset = new Fake(Map.of(BASE_MOVE, Optional.of(Set.of()), DROPPED, Optional.of(Set.of("shared")), PULL_REQUEST, Optional.of(Set.of("shared"))));
+        Fake reset = new Fake(Map.of(BASE_MOVE, files(), DROPPED, files("shared"), PULL_REQUEST, files("shared")));
         assertTrue(WorkBaseMove.touches(reset, REPO, MOVE));
-        assertTrue(WorkBaseMove.touches(new Fake(Map.of(BASE_MOVE, Optional.of(Set.of("a")), DROPPED, Optional.empty())), REPO, MOVE));
+        assertTrue(WorkBaseMove.touches(new Fake(Map.of(BASE_MOVE, files("a"), DROPPED, Optional.empty())), REPO, MOVE));
+    }
+
+    /** The change of the pull request's file was picked onto the new base: both sides name it, and it is the same. */
+    @Test void aFileThatIsTheSameOnBothTipsDoesNotTouch() {
+        Fake picked = new Fake(Map.of(BASE_MOVE, files("shared", "other"), DROPPED, files("shared"), PULL_REQUEST, files("shared")));
+        assertFalse(WorkBaseMove.touches(picked, REPO, MOVE));
+        Fake another = new Fake(Map.of(BASE_MOVE, files("shared"), DROPPED, Optional.of(Map.of("shared", "TEST-other-content")), PULL_REQUEST, files("shared")));
+        assertTrue(WorkBaseMove.touches(another, REPO, MOVE));
     }
 
     @Test void aMoveWithoutFilesNeedsNoReadOfThePullRequest() {
-        Fake source = new Fake(Map.of(BASE_MOVE, Optional.of(Set.of()), DROPPED, Optional.of(Set.of())));
+        Fake source = new Fake(Map.of(BASE_MOVE, files(), DROPPED, files()));
         assertFalse(WorkBaseMove.touches(source, REPO, MOVE));
         assertEquals(List.of(BASE_MOVE, DROPPED), source.reads);
     }
 
     @Test void aFailedReadIsNoAnswer() {
         assertThrows(IllegalStateException.class, () -> WorkBaseMove.touches(new Fake(Map.of()), REPO, MOVE));
-        Fake half = new Fake(Map.of(BASE_MOVE, Optional.of(Set.of("a")), DROPPED, Optional.of(Set.of())));
+        Fake half = new Fake(Map.of(BASE_MOVE, files("a"), DROPPED, files()));
         assertThrows(IllegalStateException.class, () -> WorkBaseMove.touches(half, REPO, MOVE));
     }
 }

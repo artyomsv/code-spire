@@ -9,7 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
-import java.util.Set;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -46,42 +46,50 @@ class GitHubChangedPathsTest {
     }
 
     private void compareAnswersFiles(int count) {
-        compareAnswers(200, IntStream.range(0, count).mapToObj(file -> "{\"filename\":\"TEST-file-" + file + "\"}")
+        compareAnswers(200, IntStream.range(0, count).mapToObj(file -> "{\"filename\":\"TEST-file-" + file + "\",\"sha\":\"TEST-blob\"}")
                 .collect(Collectors.joining(",", "{\"files\":[", "]}")));
     }
 
     @Test
-    void aRenameGivesBothNames() {
+    void eachPathHasItsContentAndARenameBothNames() {
         compareAnswers(200, """
-                {"files":[{"filename":"src/New.java","previous_filename":"src/Old.java","status":"renamed"},
-                          {"filename":"README.md","status":"modified"}]}
+                {"files":[{"filename":"src/New.java","previous_filename":"src/Old.java","status":"renamed","sha":"TEST-new"},
+                          {"filename":"README.md","status":"modified","sha":"TEST-readme"},
+                          {"filename":"Gone.md","status":"removed","sha":"TEST-was"}]}
                 """);
-        assertEquals(Optional.of(Set.of("src/New.java", "src/Old.java", "README.md")), source.fetchChangedPaths(repo, BASE, HEAD));
+        assertEquals(Optional.of(Map.of("src/New.java", "TEST-new", "src/Old.java", "", "README.md", "TEST-readme", "Gone.md", "")), source.fetchChangedFiles(repo, BASE, HEAD));
+    }
+
+    /** Without it two sides cannot be compared, and "the same" would be a guess. */
+    @Test
+    void aFileWithoutItsContentIdIsNotAWholeAnswer() {
+        compareAnswers(200, "{\"files\":[{\"filename\":\"README.md\",\"status\":\"modified\"}]}");
+        assertEquals(Optional.empty(), source.fetchChangedFiles(repo, BASE, HEAD));
     }
 
     @Test
     void aListAtGitHubsCapIsNotWhole() {
         compareAnswersFiles(300);
-        assertEquals(Optional.empty(), source.fetchChangedPaths(repo, BASE, HEAD));
+        assertEquals(Optional.empty(), source.fetchChangedFiles(repo, BASE, HEAD));
     }
 
     @Test
     void aListBelowTheCapIsWhole() {
         compareAnswersFiles(299);
-        assertEquals(299, source.fetchChangedPaths(repo, BASE, HEAD).orElseThrow().size());
+        assertEquals(299, source.fetchChangedFiles(repo, BASE, HEAD).orElseThrow().size());
     }
 
     @Test
     void noFilesInTheAnswerIsNotNoChange() {
         compareAnswers(200, "{\"status\":\"ahead\"}");
-        assertEquals(Optional.empty(), source.fetchChangedPaths(repo, BASE, HEAD));
+        assertEquals(Optional.empty(), source.fetchChangedFiles(repo, BASE, HEAD));
         compareAnswers(200, "{\"status\":\"identical\",\"files\":[]}");
-        assertEquals(Optional.of(Set.of()), source.fetchChangedPaths(repo, BASE, HEAD));
+        assertEquals(Optional.of(Map.of()), source.fetchChangedFiles(repo, BASE, HEAD));
     }
 
     @Test
     void aFailedReadThrows() {
         compareAnswers(404, "{\"message\":\"Not Found\"}");
-        assertThrows(GitHubApiException.class, () -> source.fetchChangedPaths(repo, BASE, HEAD));
+        assertThrows(GitHubApiException.class, () -> source.fetchChangedFiles(repo, BASE, HEAD));
     }
 }

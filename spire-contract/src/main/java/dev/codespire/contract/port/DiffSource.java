@@ -10,8 +10,8 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /** SCM read adapter. Diffs are fetched on demand and never persisted (ADR-011). */
 public interface DiffSource {
@@ -57,11 +57,11 @@ public interface DiffSource {
     }
 
     /**
-     * The paths changed from the merge base of {@code base} and {@code head} up to {@code head}, a renamed file under
-     * both names. Empty when the forge cannot give the whole list, so a caller never takes a part of it for all of it;
-     * a read that failed throws.
+     * The files changed from the merge base of {@code base} and {@code head} up to {@code head}: each path with the forge's
+     * id of its content at {@code head}, or an empty string when it is gone there. A renamed file is under both names. Empty
+     * when the forge cannot give the whole list, so a caller never takes a part of it for all of it; a read that failed throws.
      */
-    default Optional<Set<String>> fetchChangedPaths(RepoRef repo, String base, String head) {
+    default Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
         return Optional.empty();
     }
 

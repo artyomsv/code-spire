@@ -311,7 +311,7 @@ Must stay green unchanged: `WorkReviewConflictGuardIT`, `WorkReviewCheckRaceIT` 
   - `static Optional<WorkItemEvent> used(List<WorkItemEvent> history, String head, Kind kind)`;
   - `static WorkItemEvent marked(WorkItemEvent item, Change change)`.
 - `P/PullRequestLander.java`: `LandState` gets a last component `Boolean draft`, null when the read does not say, and keeps the shorter constructor. `G/GitHubPullRequestLander.java` fills it from `draft`.
-- `P/DiffSource.java`: `default Optional<Set<String>> fetchChangedPaths(RepoRef repo, String base, String head)`, empty when the forge cannot give the whole list. `G/GitHubDiffSource.java`: `compare/{base}...{head}`, `files[].filename` and `previous_filename`, empty at 300 files. It uses the metered client.
+- `P/DiffSource.java`: `default Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head)`, each path with the content id at `head`, so that a file with the same content on both base tips is no move; empty when the forge cannot give the whole list. `G/GitHubDiffSource.java`: `compare/{base}...{head}`, `files[].filename` and `previous_filename`, empty at 300 files. It uses the metered client.
 - `O/WorkAutomaticRetryFacts.java` (new): rounds, runs, land payloads (`WorkLandFixes.mergedBases(Connection c, WorkItemEvent item, String head)`), guards 1, 2 and 4 to 7. Database only. Used by the watch and by the view.
 - `O/WorkBaseMove.java` (new): `boolean touches(WorkItemEvent item, String merged, String tip)`: the paths of `merged...tip` against those of `tip...head`.
 
@@ -393,7 +393,7 @@ All tests below answer the hold of the hand-off with `CANCELLED` before `watch.c
 
 | Document | Change |
 |---|---|
-| `docs/CONTRACT.md` | "Review fix": the rule per base commit, `superseded`, the new section "Automatic try" with the table; "A conflict" and "Recheck after an unresolved check"; `automaticRetry` in the item view; `fetchChangedPaths` and `draft` in the ports |
+| `docs/CONTRACT.md` | "Review fix": the rule per base commit, `superseded`, the new section "Automatic try" with the table; "A conflict" and "Recheck after an unresolved check"; `automaticRetry` in the item view; `fetchChangedFiles` and `draft` in the ports |
 | `docs/factory/AUTONOMY.md` | The review fix loop and land: what starts by itself and what waits for a person |
 | `docs/DECISIONS.md` | ADR-047 (one automatic try, one round per base commit) and ADR-048 (an automatic try after a land fix always ends at a new gate) |
 | `docs/DATA-MODEL.md` | `work_review_fix`: when a round is superseded, and when a superseded one still counts |

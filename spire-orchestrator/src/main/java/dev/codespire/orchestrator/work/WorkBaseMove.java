@@ -10,6 +10,8 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.NotFoundException;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -42,15 +44,23 @@ class WorkBaseMove {
     record Move(String merged, String tip, String head) {}
 
     static boolean touches(DiffSource source, RepoRef repo, Move move) {
-        Optional<Set<String>> added = source.fetchChangedPaths(repo, move.merged(), move.tip());
-        if (added.isEmpty()) return true;
+        Optional<Map<String, String>> now = source.fetchChangedFiles(repo, move.merged(), move.tip());
+        if (now.isEmpty()) return true;
         // A base that was reset also dropped commits, and only the other direction shows them.
-        Optional<Set<String>> dropped = source.fetchChangedPaths(repo, move.tip(), move.merged());
-        if (dropped.isEmpty()) return true;
-        Set<String> moved = new HashSet<>(added.orElseThrow());
-        moved.addAll(dropped.orElseThrow());
+        Optional<Map<String, String>> before = source.fetchChangedFiles(repo, move.tip(), move.merged());
+        if (before.isEmpty()) return true;
+        Set<String> moved = differing(before.orElseThrow(), now.orElseThrow());
         if (moved.isEmpty()) return false;
-        Optional<Set<String>> changed = source.fetchChangedPaths(repo, move.tip(), move.head());
-        return changed.isEmpty() || !Collections.disjoint(moved, changed.orElseThrow());
+        Optional<Map<String, String>> changed = source.fetchChangedFiles(repo, move.tip(), move.head());
+        return changed.isEmpty() || !Collections.disjoint(moved, changed.orElseThrow().keySet());
+    }
+
+    /** The paths that differ between two commits, from what each changed since the commit they share. */
+    private static Set<String> differing(Map<String, String> one, Map<String, String> other) {
+        Set<String> paths = new HashSet<>(one.keySet());
+        paths.addAll(other.keySet());
+        // The same content on both sides, for example of a commit that was picked onto the new base, is no move.
+        paths.removeIf(path -> Objects.equals(one.get(path), other.get(path)));
+        return paths;
     }
 }

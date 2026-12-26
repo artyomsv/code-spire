@@ -1232,7 +1232,7 @@ interface DiffSource {                                  // scm adapter
   PullRequest fetchPullRequest(RepoRef repo, long prId);
   Diff fetchDiff(RepoRef repo, long prId, String commit);   // canonical FilePatch list
   Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head);  // default empty: cannot say (round-aware re-review)
-  Optional<Set<String>> fetchChangedPaths(RepoRef repo, String base, String head);  // both names of a rename; default empty: not the whole list (GitHub: 300 files)
+  Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head);  // path → content id at head, "" when gone; both names of a rename; default empty: not the whole list (GitHub: 300 files)
 }
 interface CommentSink {                                 // scm adapter
   ScmType type();

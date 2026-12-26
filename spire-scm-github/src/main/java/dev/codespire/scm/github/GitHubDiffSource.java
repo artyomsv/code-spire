@@ -21,10 +21,10 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * GitHub read adapter (SCM-MAPPING §2/§3). {@code workspace}=owner, {@code slug}=repo,
@@ -130,23 +130,25 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
 
     /** The compare answer names at most {@link #MAX_COMPARED_FILES} files and does not say that it left some out. */
     @Override
-    public Optional<Set<String>> fetchChangedPaths(RepoRef repo, String base, String head) {
+    public Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
         JsonNode files = client.getJson("/repos/" + repo.full() + "/compare/" + base + "..." + head).path("files");
         if (!files.isArray() || files.size() >= MAX_COMPARED_FILES) {
             return Optional.empty();
         }
-        Set<String> paths = new HashSet<>();
+        Map<String, String> contents = new HashMap<>();
         for (JsonNode file : files) {
             String path = file.path("filename").asText("");
-            if (path.isBlank()) {
+            String blob = "removed".equals(file.path("status").asText("")) ? "" : file.path("sha").asText(null);
+            if (path.isBlank() || blob == null) {
                 return Optional.empty();
             }
-            paths.add(path);
-            if (file.path("previous_filename").isTextual()) {
-                paths.add(file.path("previous_filename").asText());
+            contents.put(path, blob);
+            // A copy keeps its source, and a rename leaves nothing at the old path unless another entry names it.
+            if ("renamed".equals(file.path("status").asText("")) && file.path("previous_filename").isTextual()) {
+                contents.putIfAbsent(file.path("previous_filename").asText(), "");
             }
         }
-        return Optional.of(paths);
+        return Optional.of(contents);
     }
 
     /**

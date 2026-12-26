@@ -4,7 +4,6 @@ import dev.codespire.contract.port.ActorDirectory;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.orchestrator.factory.LandSettings;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
@@ -29,7 +28,6 @@ public class WorkLandReads {
     @Inject WorkSourceRegistry sources;
     @Inject RepositoryAccounts accounts;
     @Inject ProviderClients clients;
-    @Inject LandSettings settings;
 
     /**
      * The pull request as GitHub reports it now; null when it cannot be read. The reader only reads, so the reviewer's
@@ -46,17 +44,6 @@ public class WorkLandReads {
             LOG.warnf("Work item %s: pull request #%d could not be read (%s)",item.workItemId(),pullRequest,WorkLandTarget.cause(unreadable));
             return null;
         }
-    }
-    /**
-     * Whether the repository reports that it forbids the merge method of its land settings. Asked with the FACTORY account,
-     * which is the one that merges: a forge tells the methods only to an account that may push. A read that failed throws.
-     */
-    boolean mergeMethodRefused(WorkItemEvent item) {
-        ScmProvider account=accounts.resolve(item.repositoryId(),ProviderRole.FACTORY).orElseThrow(()->new IllegalStateException(
-                "Work item "+item.workItemId()+": no enabled FACTORY account can land it"));
-        PullRequestLander.AllowedMethods methods=clients.pullRequestLander(account)
-                .allowedMethods(sources.get(item.sourceId()).orElseThrow(NotFoundException::new).repository());
-        return methods.checked() && !methods.allowed().contains(settings.get(item.repositoryId()).mergeMethod());
     }
     /** One of the two is null. */
     record Head(Outcome refused,String sha) {}

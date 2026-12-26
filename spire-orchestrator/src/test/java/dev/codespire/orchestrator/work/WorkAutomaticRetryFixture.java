@@ -116,7 +116,7 @@ abstract class WorkAutomaticRetryFixture extends WorkReviewRecheckFixture {
 
     private void compared(String base, String head, String file) {
         forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/compare/" + base + "..." + head))
-                .willReturn(okJson("{\"files\":[{\"filename\":\"" + file + "\"}]}")));
+                .willReturn(okJson("{\"files\":[{\"filename\":\"" + file + "\",\"sha\":\"TEST-blob-" + head + "\"}]}")));
     }
 
     int ticketReads() {

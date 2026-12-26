@@ -110,6 +110,18 @@ class WorkAutomaticLandRetryIT extends WorkAutomaticRetryFixture {
         asksForLand(id);
     }
 
+    /** The land sweep refuses an account without a login, so its gate could only fail too. */
+    @Test void anAccountThatCannotLandAsksForNothing() throws Exception {
+        String id = landFixFailed();
+        openAt(HEAD, "clean", "success");
+        execute("UPDATE scm_provider SET bot_username=NULL WHERE id=?", account);
+        theWatchStartsNothing(id);
+        clockAt(Instant.now().plus(WorkAutomaticRetryMemory.ASK_AGAIN_AFTER));
+        execute("UPDATE scm_provider SET bot_username='TEST-bot' WHERE id=?", account);
+        watch.check();
+        asksForLand(id);
+    }
+
     private void mergeCommitsAllowed(boolean allowed) {
         forge.stubFor(get(urlEqualTo("/repos/" + scope)).willReturn(okJson(mapper.createObjectNode().put("id", 10001)
                 .put("full_name", scope).put("html_url", forge.baseUrl() + "/" + scope).put("allow_merge_commit", allowed)

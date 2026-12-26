@@ -15,9 +15,9 @@ import dev.codespire.contract.scm.ScmApiException;
 import org.jboss.logging.Logger;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
-import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -102,8 +102,8 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
-    public Optional<Set<String>> fetchChangedPaths(RepoRef repo, String base, String head) {
-        return withRetry("fetchChangedPaths", () -> delegate.fetchChangedPaths(repo, base, head));
+    public Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
+        return withRetry("fetchChangedFiles", () -> delegate.fetchChangedFiles(repo, base, head));
     }
 
     @Override

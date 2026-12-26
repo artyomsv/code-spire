@@ -57,13 +57,15 @@ land any more. It never undoes what a person decided. A Recheck repairs a confli
 
 **What was tried live.** On 2026-12-26, on a copy of the dev database with no run worker and with real pull requests of `artyomsv/spire-test` on GitHub. The hand-offs were written by a test helper; the
 watch did the rest. A new conflict started one repair and no second one in later passes. After a conflict that was left, a commit on the base branch in another file started nothing, and a commit in a file of the pull request
-started one repair. A used-up limit was named and Raise limits was offered. A clean pull request with an open blocking finding was left alone. Each repair ended at `effort_unverifiable`, because the copy has no run worker,
+started one repair. A used-up limit was named and Raise limits was offered. A clean pull request with an open blocking finding was left alone. After a failed land fix, a land
+that was clear opened a new land gate, and nothing was merged. Each repair ended at `effort_unverifiable`, because the copy has no run worker,
 so no build ran.
 
 **Why nothing catches the rest today.** The other tests run in CI against a real database, and they play the forge, the tracker and the run worker.
 
 **What is open.**
-- **All of land is proven by such tests only:** a repair after a failed land fix, and a new gate because the land is clear.
+- **A repair after a failed land fix** is proven by such tests only, and so is the merge after the new land gate.
+- **Two base tips are compared by the content ids that GitHub gives.** A change of the file mode alone is not seen as a move.
 - **Two orchestrators** are two threads in one test. No two processes were run against each other.
 - **The number of requests** is computed from the code (docs/factory/REQUEST-BASELINE.md). A real account was not measured.
 - **A draft made while a repair waits for its slot** is not seen: the pull request is read just before the start, and not again before the build is sent. Stop ends such a repair.
@@ -75,7 +77,7 @@ so no build ran.
 - **A repair can cost a second build,** when the checks are still red after the merge.
 
 **What would settle it.** On a test repository with a run worker: a repair of checks that leaves one check, then a commit on the base branch that conflicts, and no click. One repair must start, build and push. Write down
-the rounds, the mark and the number of requests. Then the same once after a failed land fix, and once for a land that became clear.
+the rounds, the mark and the number of requests. Then the same once after a failed land fix.
 
 ---
 
