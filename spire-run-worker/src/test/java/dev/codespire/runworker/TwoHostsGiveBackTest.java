@@ -157,6 +157,18 @@ class TwoHostsGiveBackTest extends TwoHostsCase {
         assertEquals(0, a.hosts.nameOldRows(), "it is named, and no pass names it again");
     }
 
+    /** In a namespace the publisher is always beside its build. */
+    @Test
+    void aStartNamesThePublisherWhereNoOtherHostPublishesItsBuilds() throws SQLException {
+        RunCommand.ExecuteWorkRun build = claimedByAnOlderWorker();
+        execute("UPDATE runworker.work_run SET publish_from='STORE',publisher_started_at=now() WHERE run_id=?", build.runId());
+        fixture.runtime.isUnitKept = true;
+
+        a.hosts.nameOldRows();
+
+        assertEquals(HOST_A, text("published_on", build.runId()));
+    }
+
     /** Host A gave its permit back, and host B the next one. The row names host B only. */
     private RunCommand.PublishWorkRun givenBackOnBoth(RunCommand.ExecuteWorkRun build) {
         RunCommand.PublishWorkRun second = later(givenBackOnA(build));
