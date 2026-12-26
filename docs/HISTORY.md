@@ -5141,6 +5141,9 @@ checks at the start of the run worker. There you can let the worker of v0.6.0 fi
 1. **Look at the quota of your run namespace.** The default is larger now (27 pods, 32 CPUs and 35Gi at the limits), because the old and the new worker work together, so each slot counts twice. If
    you set `runWorker.runs.quota` yourself, the render refuses one that is too small and names each key. Raise it, or set `runWorker.drainSeconds: 0`,
    which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
+   The render reads only forms such as `27`, `500m` and `35Gi`, and does not check another one.
+   **If you changed the strategy of the run worker's Deployment to `Recreate`,** for example with a kustomize patch, remove that change or set `runWorker.drainSeconds: 0`. With `Recreate` the new pod starts only when the old one is gone.
+   So each later deploy leaves you without a run worker for new work until the old one has finished, up to about 102 minutes.
 2. **Update when nothing runs: this update itself still stops running work.** The pod that it replaces was made by the chart of v0.6.0, which asks for no drain and gives it 60 seconds. The worker of v0.6.0
    has `spire-drain`, so you can also call it by hand in the old pod before the update. Nobody tried that on Kubernetes.
 
