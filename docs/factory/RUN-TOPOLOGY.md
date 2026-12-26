@@ -391,7 +391,7 @@ waits behind a build. The run worker reads two command topics:
 | review | `cs.review-runs` | `spire-run-worker-reviews` | `SPIRE_RUN_REVIEW_CONCURRENCY` (default 2), its own pool |
 
 On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
-hold and a publish permit ride `cs.run-control` and never wait for a slot. A permit runs on a thread of its own, so permits that wait leave the channel's threads to the cancels; its record is acked at its end. The worker's start logs both numbers.
+hold and a publish permit ride `cs.run-control` and never wait for a slot. A permit runs on a thread of its own, so permits that wait leave the channel's threads to the cancels; its record is acked at its end. At most 20 permits ask the runtime and the database at once (`PermitTurns`); none of them counts while it waits or while its publisher works. The worker's start logs both numbers.
 
 **Before the worker stops,** it can drain (artyomsv/code-spire#678): `spire-drain <seconds>` in its container. The worker then
 refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker

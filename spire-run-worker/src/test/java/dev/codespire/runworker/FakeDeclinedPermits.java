@@ -32,8 +32,8 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return giveBack(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
     }
 
-    @Override boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
-        return giveBackUnstarted(request);
+    @Override boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
+        return giveBack(request, cause);
     }
 
     @Override void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
