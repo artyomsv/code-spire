@@ -59,6 +59,9 @@ dependencies {
     // KindRuntime: the Kubernetes arm on the kind cluster, for the tests tagged kind.
     testImplementation(testFixtures(project(":spire-runtime-k8s")))
     testImplementation(testFixtures(project(":spire-object-store")))
+    // PostgresByHand: a kind test runs no application, so no Dev Service gives it a database.
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.flywaydb:flyway-database-postgresql")
     testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
 }

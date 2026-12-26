@@ -125,7 +125,7 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
 
     /** Its lease is this worker's own, and nothing else marks it as over: the heartbeat would keep it fresh for ever. */
     @Test
-    void aDrainWaitsForAPublicationThatFailedAfterItsClaim() {
+    void aDrainWaitsForAPublicationThatFailedAfterItsClaim() throws Exception {
         RunCommand.ExecuteWorkRun held = failedAfterItsClaim();
         assertEquals(unsent(held), fixture.builds.hand.names());
 
@@ -135,15 +135,16 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         assertTrue(fixture.builds.hand.isEmpty(), "a drain would never end");
     }
 
-    /** The recovery had just made the lease its own and fresh. */
+    /** The recovery had just made the lease its own and fresh. It goes back with no stop too: that can come before the next pass. */
     @Test
-    void aRecoveryThatFailedAfterItTookTheLeaseIsTakenUpByTheNext() {
+    void aRecoveryThatFailedAfterItTookTheLeaseGivesItBack() throws Exception {
         RunCommand.ExecuteWorkRun held = failedAfterItsClaim();
         fixture.builds.store = awayAfterTheFirstTake();
 
         fixture.builds.recover();
         assertEquals("publishing", rowOf(held).state());
-        assertFalse(leases.find(held.runId()).orElseThrow().preserved(), "the case this test is for");
+        assertEquals(leases.ownerId(), leases.find(held.runId()).orElseThrow().ownerId(), "the case this test is for");
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep every living worker away");
         assertEquals(unsent(held), fixture.builds.hand.names());
 
         fixture.builds.recover();
@@ -185,11 +186,11 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
      * knows its end, once the lease is old, and not this one a moment after its stop.
      */
     @Test
-    void aStoppingWorkerDoesNotSayThatAPublisherIsGone() {
+    void aStoppingWorkerDoesNotSayThatAPublisherIsGone() throws Exception {
         RunCommand.ExecuteWorkRun held = failedAfterItsClaim();
         fixture.runtime.isUnitKept = false;
         fixture.runtime.isPublisherGone = true;
-        assertTrue(places.starts(rowOf(held).permit()));
+        assertTrue(places.starts(rowOf(held).permit(), () -> true));
         fixture.builds.registry.stop();
 
         fixture.builds.recover();
@@ -199,8 +200,8 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         assertFalse(leases.find(held.runId()).orElseThrow().preserved());
     }
 
-    /** The claim is committed, and its answer does not come back. */
-    private RunCommand.ExecuteWorkRun failedAfterItsClaim() {
+    /** The claim is committed, its answer does not come back, and the database is away for the give-back of the lease too. */
+    private RunCommand.ExecuteWorkRun failedAfterItsClaim() throws Exception {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         runs.acknowledged(HeldBuildFixture.ready(held));
         WorkPublicationClaims real = fixture.builds.publications;
@@ -215,7 +216,7 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         assertThrows(IllegalStateException.class, () -> fixture.builds.publish(permitOf(held)));
         fixture.builds.publications = real;
         assertEquals("publishing", rowOf(held).state());
-        assertFalse(leases.find(held.runId()).orElseThrow().preserved(), "the case this test is for");
+        execute("UPDATE runworker.run_lease SET preserved_at=NULL WHERE run_id=?", held.runId());
         return held;
     }
 

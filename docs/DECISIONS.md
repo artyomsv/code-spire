@@ -269,7 +269,7 @@ the list above, so a Codex seat can pay for a review on Kubernetes.
   publisher image gains `spire-courier`; it has no Tink and gets none.
 - **The key lives in the run worker's memory.** One key pair per sign-in, in a map by unit id, never written anywhere.
   A worker restart loses it: the sign-in fails and the sweep says "start it again"; the credential is not exposed. A
-  second run-worker replica could not read a result; the chart runs one.
+  second run-worker replica could not read a result; the worker that started a sign-in must finish it.
 - **The arm makes the policy.** The design's chart-wide `sign-in` policy is not built. The arm creates
   `signin-<digest>` after the pod, owned by the pod (its uid from the created pod), so the pod is the election and the
   policy goes with it. It allows DNS and TCP 443 to public addresses only (the private ranges and the configured denied
@@ -463,7 +463,7 @@ has 2 seconds for its close (twice that at most), and only the one for the resul
 when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can
 still come there. It can lose a result that was being sent again, the result of a refused run and the end of a transcript. More time was not chosen for that, because a dead worker would hold its leases longer.
 
-**Amended 2026-12-24 (artyomsv/code-spire#679, work goes to a worker with a free slot; built, not live-proven).** One total for all workers sent work behind a full worker, and the
+**Amended 2026-12-24 (artyomsv/code-spire#679, work goes to a worker with a free slot; live-proven 2026-12-25 with two workers on local kind, docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md).** One total for all workers sent work behind a full worker, and the
 runs of a draining worker blocked the new one. Now each worker lists the runs that hold its slots, and a listed run counts against that worker only.
 - **The list is a table (`run_worker_hold`), not a mark on each effect.** When an id leaves the list, something must still say that a worker had it, or the command counts again
   as one that nobody took.
@@ -478,8 +478,27 @@ runs of a draining worker blocked the new one. Now each worker lists the runs th
 - **The partition is stored, and the slots count for its present owner.** The name of the chosen worker is wrong after a rebalance: the command goes to the worker that reads the partition then.
 - **The run worker raises the partitions, and only when it is told to.** The first client may have made the topic with one. An existing Docker setup needs no new right at its broker.
 
+**Amended 2026-12-25 (artyomsv/code-spire#679, several run workers at work; live-proven the same day with two of them on local kind, before the last repairs of the review, docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md).** What a worker does for a dead one must not harm a living one.
+- **The chart has `runWorker.replicas`, from 1 to 12, and 1 by default.** 12 is the number of partitions, written in one place. One more worker would read nothing, without a word, so the render refuses it. The quota check counts every
+  worker twice: after a whole deploy all the old ones may still drain, and without a drain each one that stopped leaves its pods for about ten minutes, which no deploy waits for. It counts one self-check: a deploy starts one new worker at a time.
+  One worker without a drain is counted once, and its self-check is not. Such a quota was always accepted, and an update that keeps its values must go on with it. *Rejected: `maxSurge: 0`.* A new worker that refuses to start would then cost an old one.
+- **The workers are spread with `topologySpreadConstraints`, as a wish.** A node that is full or cordoned still counts in the spread, so a rule could leave a worker waiting although another node has room. *Rejected: the preferred anti-affinity that the units use.* It counts the old pods too, which can drain for
+  100 minutes. With `matchLabelKeys: [pod-template-hash]` only the pods of the same version count.
+- **A `PodDisruptionBudget` with `maxUnavailable: 1`.** Two workers can be on one node, and one node drain would take both at once. The budget counts ready workers and not finished ones: the second may go when the replacement of the first is ready, while the first still finishes its work. When no other node has room for the replacement, the drain waits. *Rejected: `minAvailable: 1`.* With one worker it would block every node drain. `AlwaysAllow` for a
+  worker that is not ready, or a worker that never starts would do the same.
+- **A seat sign-in stays with the worker that started it,** because the key is in its memory.
+- **A recovery settles builds first, sends their results, and ends publications last.** A publication can take many minutes, and nothing else may wait for it. The two are read with a limit each, so that neither
+  hides the other, and work of living workers is not in the list. *Rejected: publications first.* The report of a dead build would then wait for them.
+- **The watchdog lists the units again when it finds no lease.** Its first list can be older than the end of a run in another worker. *Rejected: the leases read first.* That needs a second rule for what a lease that went away
+  means, and the list of the units already says it.
+- **A worker that has said "drained" takes no permit and takes over no publication, and neither does one that stops.** The stop would cut it. It waits four seconds, so that a living worker can claim the permit first, because a declined permit is refused to every worker. The wait is there in a stop
+  too: on Kubernetes the stop follows "drained" at once. Then it declines the permit through the table that a silent build store uses, so the orchestrator sends another.
+  *Rejected: to leave the permit alone.* Each worker reads `cs.run-control` from its own start on and a permit is sent once, so the next worker would never see it.
+- **Open: the late answer.** The orchestrator stops an item at the end of its permit, and a takeover comes later than that. Waiting longer would open the pull request of a push that landed, and would hold every failed
+  delivery for that time. It was not decided (docs/UNVERIFIED.md, "Several run workers on Kubernetes").
+
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
-do not harm each other's checks and publications. A second one gets work of its own when the topic has a partition for it (artyomsv/code-spire#679, above). Nobody ran two of them live.
+do not harm each other's checks and publications. A second one gets work of its own when the topic has a partition for it (artyomsv/code-spire#679, above). Two of them ran live on Kubernetes on 2026-12-25, not on Docker.
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
   renews it. A worker ends its own checks, and those of its arm's builds whose owner was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
   conditional update that makes it the owner. A worker that stops gives its checks up, so the next one ends them at once.

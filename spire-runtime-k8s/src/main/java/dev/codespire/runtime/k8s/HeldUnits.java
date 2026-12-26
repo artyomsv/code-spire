@@ -1,9 +1,9 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
-import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -12,8 +12,6 @@ import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
 /**
  * The held builds of this arm. A held unit's anchor carries its publication binding from the moment it is created
@@ -26,17 +24,6 @@ final class HeldUnits {
     static final String CHECKPOINT_GONE = "the checkpoint this build starts from is gone: run ";
     static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
     static final String WRONG_RUN = "A publication must name its retained run";
-
-    /** One permit as the port hands it over. */
-    record Request(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec publication) {
-        Request {
-            Objects.requireNonNull(binding, "binding");
-            Objects.requireNonNull(permitId, "permitId");
-            if (!handle.runId().equals(publication.runId())) {
-                throw new IllegalArgumentException(WRONG_RUN);
-            }
-        }
-    }
 
     private final KubernetesClient client;
     private final String namespace;
@@ -113,10 +100,13 @@ final class HeldUnits {
         }
     }
 
-    Finalization publish(Request request, Consumer<String> lines, BooleanSupplier mayStart) {
-        ConfigMap anchor = requireHeld(request.handle(), request.binding());
-        return publication.publish(new HeldPublication.Permit(anchor, request.permitId(), request.publication()),
-                lines, mayStart);
+    Finalization publish(RunHandle handle, HeldPublish publish) {
+        if (!handle.runId().equals(publish.publication().runId())) {
+            throw new IllegalArgumentException(WRONG_RUN);
+        }
+        ConfigMap anchor = requireHeld(handle, publish.binding());
+        return publication.publish(new HeldPublication.Permit(anchor, publish.permitId(), publish.publication()),
+                publish.lines(), publish.start());
     }
 
     /** Frees the disk of a parked unit. The anchor with its hold stays, so the unit is still found and still held. */

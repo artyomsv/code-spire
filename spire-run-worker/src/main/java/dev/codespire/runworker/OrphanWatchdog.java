@@ -200,14 +200,9 @@ public class OrphanWatchdog {
     }
 
     private void reapIfOrphaned(RunHandle unit, Instant staleBefore) {
-        if (registry.isExecuting(unit.runId())) {
-            // This process is running it. No lease state can outrank that.
-            return;
-        }
+        if (registry.isExecuting(unit.runId())) return; // This process is running it. No lease state can outrank that.
         Optional<WorkspaceLeases.Lease> lease = leases.find(unit.runId());
-        if (lease.isPresent() && !isOrphaned(lease.orElseThrow(), staleBefore)) {
-            return;
-        }
+        if (lease.isPresent() ? !isOrphaned(lease.orElseThrow(), staleBefore) : isGone(unit)) return;
         if (stops.keeps(runtime, unit, Duration.ofSeconds(staleAfterSeconds))) return;
         AbandonedPublication publication = AbandonedPublication.of(runtime, unit);
         if (publication.isRunning()) return; // it needs no worker, and its own deadline ends it
@@ -216,6 +211,11 @@ public class OrphanWatchdog {
                 ? "a lease marked preserved" : lease.isPresent()
                 ? "a lease nobody has heartbeated" : "no lease at all");
         reap(unit, preserved, publication);
+    }
+
+    /** A run that ended since the list was read: its worker removes the unit first and the lease then. A throw spares it. */
+    private boolean isGone(RunHandle unit) {
+        return runtime.discoverUnits().stream().noneMatch(listed -> listed.runId().equals(unit.runId()));
     }
 
     /**

@@ -10,6 +10,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -73,12 +78,39 @@ class ClusterSelfCheckIT {
         assertTrue(refused.detail().startsWith("open: "), refused.detail());
     }
 
+    /** Two workers that start together (artyomsv/code-spire#679): neither removes a pod that the other one still asks. */
+    @Test
+    void twoWorkersCheckOneNamespaceAtOnce() throws Exception {
+        ClusterSelfCheck first = asTheChartRole("test-selfcheck-two");
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (KubernetesClient client = ChartRoleIT.asTheBoundAccount(namespace);
+             ExecutorService threads = Executors.newFixedThreadPool(2)) {
+            ClusterSelfCheck second = new ClusterSelfCheck(client, ClusterUnits.config(namespace));
+            List<Future<Boolean>> checks = new ArrayList<>();
+            for (ClusterSelfCheck check : List.of(first, second)) {
+                checks.add(threads.submit(() -> {
+                    start.await(30, TimeUnit.SECONDS);
+                    check.verify(canaryWorker());
+                    return true;
+                }));
+            }
+            for (Future<Boolean> check : checks) {
+                assertTrue(check.get(10, TimeUnit.MINUTES));
+            }
+        }
+        assertNothingIsLeft();
+    }
+
     @Test
     void afterItNoSelfCheckObjectIsLeft() throws InterruptedException {
         ClusterSelfCheck check = asTheChartRole("test-selfcheck-clean");
 
         assertDoesNotThrow(() -> check.verify(canaryWorker()));
 
+        assertNothingIsLeft();
+    }
+
+    private void assertNothingIsLeft() throws InterruptedException {
         // A deleted pod is listed until its kubelet has stopped it, so the removal is awaited, bounded.
         long deadline = System.nanoTime() + REMOVAL_LIMIT.toNanos();
         List<String> left = selfCheckObjects();

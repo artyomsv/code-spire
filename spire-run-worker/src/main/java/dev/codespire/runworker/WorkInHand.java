@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 import org.jboss.logging.Logger;
 
 /**
@@ -33,6 +34,9 @@ public class WorkInHand {
 
     private boolean isDraining;
 
+    /** Somebody was told that nothing is in hand, and the stop follows. */
+    private boolean isClosed;
+
     /** @return false in a drain: then nothing was entered, the work must not begin, and there is nothing to leave */
     synchronized boolean enter(String name) {
         if (isDraining) {
@@ -42,9 +46,17 @@ public class WorkInHand {
         return true;
     }
 
-    /** For work that is taken in a drain too: a permit ends in minutes, and there may be no other worker to use it. */
-    void during(String name, Runnable work) {
+    /**
+     * For work that is taken in a drain too: a permit ends in minutes, and there may be no other worker to use it.
+     *
+     * @return false once {@link #whenEmpty} has told somebody that nothing is in hand: the stop that follows would cut it, so
+     *         nothing was done
+     */
+    boolean during(String name, Runnable work) {
         synchronized (this) {
+            if (isClosed) {
+                return false;
+            }
             inHand.enter(name);
         }
         try {
@@ -52,6 +64,7 @@ public class WorkInHand {
         } finally {
             leave(name);
         }
+        return true;
     }
 
     synchronized void leave(String name) {
@@ -81,16 +94,17 @@ public class WorkInHand {
     }
 
     /**
-     * Runs {@code answer} when nothing is in hand, and lets nothing begin meanwhile. So the answer is true when it is given;
-     * a permit can still bring work after it.
+     * Runs {@code answer} when nothing is in hand, and lets nothing begin meanwhile. Once it was given nothing begins any
+     * more, so it stays true.
      *
+     * @param answer says whether somebody was told; nobody stops a worker that told nobody, so that one goes on
      * @return whether nothing was in hand
      */
-    synchronized boolean whenEmpty(Runnable answer) {
+    synchronized boolean whenEmpty(BooleanSupplier answer) {
         if (!isEmpty()) {
             return false;
         }
-        answer.run();
+        isClosed |= answer.getAsBoolean();
         return true;
     }
 

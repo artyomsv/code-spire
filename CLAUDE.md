@@ -438,6 +438,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `dispatched_to` is for a person only. Ask for the partitions (`FactoryTurn.topic`) after the remote reads and before the claim opens, never inside it. No broker text or setting value in a log line: `RunTopics.kindsOf`. Read the workers and their lists in one statement. In the run
   worker, `BuildLaneWork` is what holds a slot: enter before the claim, leave after the result. `WorkPartitions` runs on the thread that polls: it must not throw or wait. A null list
   is an older worker and an empty one is none: never mix them. `RunTopics` raises the partitions and never stops the start.
+  **Several run workers** (artyomsv/code-spire#679, chart `runWorker.replicas`, 1 to 12; built, not live-proven): the quota counts every one, twice with a drain, and `spire.runWorker.partitions` is the one place of the 12.
+  In `UnfinishedWork` settle and send the builds before any publication, which can take many minutes. What a sweep listed can be over by the time it acts: ask again before it reports a loss
+  (`OrphanWatchdog.isGone`). A drained or stopping worker must give a permit back (`PermitHandBack`: after a wait, because a declined permit is refused to its living siblings too), never ignore it: a permit is sent once, and the next worker does not read it. A worker killed in a delivery still stops its item although the push may
+  have landed (docs/UNVERIFIED.md, "Several run workers on Kubernetes"). In a test make a second worker with `StoresByHand`.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
   with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
