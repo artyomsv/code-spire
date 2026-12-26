@@ -1,0 +1,62 @@
+name: ci
+on:
+  push:
+    branches: ['tmp/mutate-680-bd']
+permissions:
+  contents: read
+jobs:
+  break:
+    name: break ${{ matrix.row }}
+    strategy:
+      fail-fast: false
+      matrix:
+        row: [send-1, send-2, older]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Break
+        if: ${{ !cancelled() }}
+        run: |
+          node .github/mutate/run.mjs ${{ matrix.row }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dumps-${{ matrix.row }}
+          path: dumps/
+          if-no-files-found: ignore
+
+  stable:
+    name: WorkSendRaceIT 5 times
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Repeat
+        if: ${{ !cancelled() }}
+        run: |
+          bad=0; mkdir -p repeats
+          for n in 1 2 3 4 5; do
+            rm -rf spire-orchestrator/build/test-results/test
+            code=0; bash .github/mutate/run.sh :spire-orchestrator:test --rerun --tests '*.WorkSendRaceIT' || code=$?
+            cat spire-orchestrator/build/test-results/test/*WorkSendRaceIT.xml > repeats/$n.xml || code=1
+            grep -o '<testsuite [^>]*' repeats/$n.xml | sed "s/^/REPEAT $n exit $code /"
+            [ "$code" -eq 0 ] || bad=$((bad + 1))
+          done
+          echo "REPEATS RED $bad of 5"; [ "$bad" -eq 0 ]
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repeats
+          path: repeats/
+          if-no-files-found: ignore
