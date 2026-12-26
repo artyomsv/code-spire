@@ -230,14 +230,17 @@ class HeldElsewhereTest extends HeldElsewhereCase {
         assertFalse(claims.taken(check.runId(), slotOf(check)));
     }
 
+    /** A silent store would take the time that the stop has for the work in hand. */
     @Test
-    void aStoppingWorkerAnswersNothing() throws SQLException {
-        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
+    void aStoppingWorkerAsksAndAnswersNothing() throws SQLException {
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(stored());
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
         b.worker.builds.registry.stop();
 
         assertFalse(b.gets(check).acked);
 
         assertEquals(List.of(), b.worker.reported);
+        assertEquals(0, storeOf(b).asked);
     }
 
     /** It is on no host. To send the command round would only hide that. */

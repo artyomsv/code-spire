@@ -80,7 +80,7 @@ public class HeldElsewhere {
      */
     boolean isGivenBack(Message<RunCommand> message, RunCommand command) {
         if (registry.isStopping()) {
-            return false; // Each kind of work leaves its command to the next worker by itself.
+            return false; // Each kind of work leaves its command to the next worker. A question to the store takes time that a stop has not.
         }
         Optional<RunWorkHeldElsewhere> answer = of(command);
         if (answer.isEmpty()) {
