@@ -34,7 +34,7 @@ final class LostPublication {
         this.worker = worker;
     }
 
-    /** A row of an older worker names no host, and its arm decided for it when it was listed. */
+    /** A row of an older worker names no host, and the usual recovery ends it. */
     boolean isOf(WorkRunStore.Held held) {
         return "publishing".equals(held.state()) && held.publishedOn() != null
                 && worker.places.isElsewhere(held.publishedOn());

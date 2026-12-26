@@ -5240,7 +5240,7 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
   If it starts first, it takes all builds, and those of the other hosts are recorded as removed while their volumes stay. Nothing in the database can tell it that another host exists. After the last start some builds can still have no host. Nobody removes them, and the log says so:
   deploy/README.md, "The name of the host", has what to do.
 - **V13 of the run worker only adds** two columns (`work_verify.ran_on`, `work_run.published_on`) and the table `work_guest`: which host ran a check, which one had the last permit, and which ones may have containers of a build that a build store has.
-  A check or a delivery of an older run worker that names no host is ended by any host of its runtime, as before.
+  A check of an older run worker that names no host is ended by any host of its runtime, as before. A delivery that names none is too, but one that reads the disk is left to the host of the build for two hours.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. At each cleanup (each 10 minutes) a host names the builds that its runtime lists. One of which only a volume is left is not listed, so with two hosts it can need a name by hand.
 - **When you change the name of a host,** run all the statements that the log gives (deploy/README.md, "The name of the host").
 - **To go back** needs nothing in the database: an older run worker ignores the columns and the tables. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names.
