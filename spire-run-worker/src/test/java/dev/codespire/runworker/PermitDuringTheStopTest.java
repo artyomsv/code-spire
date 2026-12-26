@@ -11,7 +11,6 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -202,7 +201,7 @@ class PermitDuringTheStopTest extends PermitCase {
     void aGiveBackThatFailsLeavesTheClaimToALivingWorker() {
         fixture.builds.declined = new DeclinedPermits() {
             @Override
-            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
+            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
                 throw new IllegalStateException("TEST database away");
             }
         };
@@ -224,9 +223,9 @@ class PermitDuringTheStopTest extends PermitCase {
     private void theClaimFails(boolean isCommitted, Runnable then) {
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
+            public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
                 fixture.builds.publications = publications;
-                assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
+                assertTrue(!isCommitted || publications.claim(request, tries), "the case this test is for");
                 then.run();
                 throw new IllegalStateException("TEST database away");
             }

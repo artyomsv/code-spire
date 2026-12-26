@@ -33,8 +33,7 @@ import java.util.concurrent.Executor;
  * <p><b>Every replica reads every control record</b> (the channel's group id is per instance), so a
  * command for a run this replica is not executing is the ordinary case rather than an error, and is
  * passed over quietly. Whether the run exists at all is answered synchronously by the endpoint that
- * publishes the command, which can see the run's status; a listener cannot, because "not here" and
- * "nowhere" look identical from one replica.
+ * publishes the command; a listener cannot, because "not here" and "nowhere" look identical to it.
  */
 @ApplicationScoped
 public class RunControlListener {
@@ -51,19 +50,15 @@ public class RunControlListener {
     private static final String CANCELLED = "CANCELLED";
 
     @Inject RunRegistry registry;
-
     @Inject RunClaimStore claims;
-
     @Inject RunRuntime runtime;
-
     @Inject HarnessRegistry harnesses;
-
     @Inject WorkRunWorker workRuns;
 
     /**
-     * Where permits run: one can wait for minutes, and must hold nothing that a cancel needs. The threads of the method below
-     * are Vert.x's default worker pool, which the whole process shares (Quarkus: 8 for each processor, at least 200), and the
-     * channel hands out at most 256 records whose call or returned stage has not ended. Replaceable for a test.
+     * Where permits run: one can wait for minutes, and must hold nothing that a cancel needs. The method below runs on Vert.x's
+     * default worker pool, which the whole process shares (8 for each processor, at least 200), and the channel hands out at
+     * most 256 records at once. {@link PermitTurns} bounds what the permits ask. Replaceable for a test.
      */
     Executor permits = task -> Thread.ofVirtual().name("permit").start(task);
 
@@ -74,16 +69,23 @@ public class RunControlListener {
     public CompletionStage<Void> onMessage(Message<RunCommand> message) {
         try {
             if (message.getPayload() instanceof RunCommand.PublishWorkRun permit) {
-                Runnable publication = workRuns.taken(permit);
-                permits.execute(() -> untilItsEnd(message, publication));
+                begin(message, workRuns.taken(permit));
                 return RunExecution.DONE;
             }
             onControl(message.getPayload());
-        } catch (Throwable failure) {
-            // Thrown on, it would end the channel; the failure strategy only logs it. An Error counts too.
+        } catch (Throwable failure) { // Thrown on, it would end the channel; the failure strategy only logs it.
             return message.nack(failure);
         }
         return message.ack();
+    }
+
+    private void begin(Message<RunCommand> message, TakenPermit permit) {
+        try {
+            permits.execute(() -> untilItsEnd(message, permit));
+        } catch (Throwable noThread) { // With no memory for one it is an Error.
+            permit.drop();
+            throw noThread;
+        }
     }
 
     private void untilItsEnd(Message<RunCommand> message, Runnable publication) {
@@ -106,10 +108,8 @@ public class RunControlListener {
         try {
             work.run();
         } catch (RuntimeException e) {
-            // The channel's failure strategy is `ignore`, so anything escaping here is dropped with
-            // no record at all — the precise silence this class exists to remove. Everything below
-            // is guarded individually; this is the backstop for whatever is not, and it must never
-            // rethrow: a control channel that fails stops delivering the cancels that still matter.
+            // The backstop for what is not guarded below. The channel's failure strategy is `ignore`, so
+            // anything thrown on would be dropped, which is the silence this class exists to remove.
             LOG.errorf(e, "run %s: its control command could not be handled (%s) and was not applied",
                     command.runId(), e.getClass().getSimpleName());
         } finally {

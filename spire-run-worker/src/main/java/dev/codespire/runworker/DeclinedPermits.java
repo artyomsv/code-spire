@@ -133,8 +133,8 @@ public class DeclinedPermits {
     }
 
     /** The same for the worker that claimed the permit and asked for no publisher: not once another one took it over. */
-    boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
-        return isGivenBack(request, new Return(WAIT_AGAIN_OWN, RunWorkStoreUnavailable.PUBLISHER_NOT_READY, ownerId));
+    boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
+        return isGivenBack(request, new Return(WAIT_AGAIN_OWN, cause, ownerId));
     }
 
     private boolean isGivenBack(RunCommand.PublishWorkRun request, Return back) {
