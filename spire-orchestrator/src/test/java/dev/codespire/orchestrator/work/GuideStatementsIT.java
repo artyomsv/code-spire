@@ -75,6 +75,7 @@ class GuideStatementsIT {
         execute("INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at) VALUES (?,'TEST-owner',now()-interval '11 minutes')", silent);
         String atWork = taken("at-work", "running", "TEST-guide-other");
         lease(atWork);
+        taken("just-taken", "running", "TEST-guide-other"); // On the other host, and no sign of life yet: only its host tells it.
         run("in-the-line", "queued");
         // The first worker died between the two, and the second one has the run at work.
         lease(taken("goes-on", "running", "TEST-guide-lost"));
