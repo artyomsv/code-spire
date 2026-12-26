@@ -316,10 +316,13 @@ public sealed interface RunCommand {
      *
      * <p>{@code store} is where this build is to be kept, and {@code startStore} is where the build it starts from is
      * kept. They differ after the setting was changed. Null means the worker's disk, also in an older command.
+     *
+     * <p>{@code dispatchedAt} says which send this is, as the row of the run has it: the same run is sent again after a worker
+     * gave it back. Null in an older command.
      */
     record ExecuteWorkRun(String runId,ExecuteRun execution,dev.codespire.contract.work.WorkRunBinding work,
                           String mergedBaseTip,boolean checkpointRequired,boolean emptyAllowed,
-                          SealedBuildStore store,SealedBuildStore startStore) implements RunCommand {
+                          SealedBuildStore store,SealedBuildStore startStore,java.time.Instant dispatchedAt) implements RunCommand {
         static final String ITEM_BRANCH_PREFIX="spire/work-";
         /** Every build written before plan steps (M4 slice 3) starts where its command says and may not finish empty. */
         public ExecuteWorkRun(String runId,ExecuteRun execution,dev.codespire.contract.work.WorkRunBinding work,String mergedBaseTip) {
@@ -328,7 +331,7 @@ public sealed interface RunCommand {
         /** Every build written before a build store could be selected: it is kept on the worker's disk, and so is its start. */
         public ExecuteWorkRun(String runId,ExecuteRun execution,dev.codespire.contract.work.WorkRunBinding work,
                               String mergedBaseTip,boolean checkpointRequired,boolean emptyAllowed) {
-            this(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,null,null);
+            this(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,null,null,null);
         }
         public ExecuteWorkRun(ExecuteRun execution,dev.codespire.contract.work.WorkRunBinding work) {
             this(execution.runId(),execution,work,null);
@@ -342,22 +345,24 @@ public sealed interface RunCommand {
             WorkCommandRules.requireMergedBase(execution,mergedBaseTip);
             WorkCommandRules.requireStart(execution,checkpointRequired,startStore);
         }
-        public ExecuteWorkRun withMergedBaseTip(String tip){return new ExecuteWorkRun(runId,execution,work,tip,checkpointRequired,emptyAllowed,store,startStore);}
+        public ExecuteWorkRun withMergedBaseTip(String tip){return new ExecuteWorkRun(runId,execution,work,tip,checkpointRequired,emptyAllowed,store,startStore,dispatchedAt);}
         /**
          * The same build over another execution of the same run; the base tip and both step flags are the orchestrator's and
          * stay. An execution that starts from the base reads no checkpoint, so its start store goes.
          */
         public ExecuteWorkRun withExecution(ExecuteRun next){
-            return new ExecuteWorkRun(runId,next,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,next.startFromRunId()==null?null:startStore);
+            return new ExecuteWorkRun(runId,next,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,next.startFromRunId()==null?null:startStore,dispatchedAt);
         }
         /** A later plan step's start, which must be read and is never replaced by the base (A2). */
-        public ExecuteWorkRun requiringCheckpoint(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,true,emptyAllowed,store,startStore);}
+        public ExecuteWorkRun requiringCheckpoint(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,true,emptyAllowed,store,startStore,dispatchedAt);}
         /** A plan step, which may finish with no commit (decision 14). */
-        public ExecuteWorkRun allowingEmpty(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,true,store,startStore);}
+        public ExecuteWorkRun allowingEmpty(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,true,store,startStore,dispatchedAt);}
         /** The build store that is selected now, null for the worker's disk. */
-        public ExecuteWorkRun withStore(SealedBuildStore selected){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,selected,startStore);}
+        public ExecuteWorkRun withStore(SealedBuildStore selected){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,selected,startStore,dispatchedAt);}
         /** The build store that holds the checkpoint this build starts from, null for the worker's disk. */
-        public ExecuteWorkRun withStartStore(SealedBuildStore holder){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,holder);}
+        public ExecuteWorkRun withStartStore(SealedBuildStore holder){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,holder,dispatchedAt);}
+        /** The same build as it is sent now. */
+        public ExecuteWorkRun sentAt(java.time.Instant now){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,startStore,now);}
         /** What a service may keep: a deleted build store must leave no copy of its keys behind. */
         public ExecuteWorkRun withoutStores(){return withStore(null).withStartStore(null);}
         @Override public String scmCredential(){return execution.scmCredential();}

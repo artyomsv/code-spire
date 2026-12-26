@@ -7,7 +7,7 @@ import { actorLabel } from '../actorsApi';
 import { JOURNEY, itemReason, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
 import { queueHint, queuePlace, queueText } from './workQueue';
 import { workReason } from './workReasons';
-import VerifyResult from './VerifyResult';
+import VerifyResult, { resultReason } from './VerifyResult';
 import DeliveryEvidence from './DeliveryEvidence';
 import DraftArtifact from './DraftArtifact';
 import StepRows from './StepRows';
@@ -150,7 +150,7 @@ function Verification({ item }: { item: Item }) {
   if (!execution || !current(item, execution.build.generation)) return null;
   // The outcome decides the look: a recorded attempt is not a pass (M4).
   return execution.verification
-    ? <VerifyResult verification={execution.verification} />
+    ? <VerifyResult verification={execution.verification} reason={resultReason(item)} />
     : <p className="factory-note">{execution.verificationAttempt ? 'Verification recorded without a result' : 'Verification not recorded'}</p>;
 }
 

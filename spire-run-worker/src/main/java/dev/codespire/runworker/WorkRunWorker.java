@@ -32,9 +32,11 @@ public class WorkRunWorker {
     @Inject HeldBuildUsers users;
     @Inject WorkPublicationClaims publications;
     @Inject DeclinedPermits declined;
+    @Inject HeldElsewhere elsewhere;
     @Inject PublicationPlaces places;
     @Inject GuestRows guests;
     @Inject HeartbeatLiveness liveness;
+    @Inject RunHost host;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
@@ -152,7 +154,7 @@ public class WorkRunWorker {
         boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
-            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(tries,held,unit);
+            isClaimed=!elsewhere.isLeftToItsHost(request) && !new StoredWork(this).isUnanswered(request) && claimed(tries,held,unit);
         } finally {active.leave(request.runId());}
         if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
         tries.sendAnswer(); // Before any removal: the orchestrator waits for the answer only while the permit lives.

@@ -64,13 +64,17 @@ public class StoredBuilds {
     /** Not final: a test answers for a name. */
     StoreAddressCheck addresses = new StoreAddressCheck(HostLookup.SYSTEM);
 
-    /** Keeps the stores that a command brought: they have the newest keys, and a worker may never have heard of them. */
-    void learn(String runId, SealedBuildStore... sent) {
+    /**
+     * Keeps the stores that a command brought: they have the newest keys, and a worker may never have heard of them.
+     *
+     * @return false when the database failed for one of them
+     */
+    boolean learn(String runId, SealedBuildStore... sent) {
+        boolean isKept = true;
         for (SealedBuildStore store : sent) {
-            if (store != null) {
-                stores.learn(store, SealedBuildStore.aadForRun(runId));
-            }
+            isKept &= store == null || stores.learn(store, SealedBuildStore.aadForRun(runId));
         }
+        return isKept;
     }
 
     /** The object of a build that its store confirmed. */
@@ -161,9 +165,32 @@ public class StoredBuilds {
 
     /**
      * Whether the store says now that it has the whole object: with the size that it confirmed before. A store that gives no
-     * answer has not said it. Every other answer than yes is logged here.
+     * answer has not said it, and here a store whose keys the database did not give is such a store. Every other answer than
+     * yes is logged.
      */
     boolean isWhole(String runId) {
+        try {
+            return isAnsweredWhole(runId);
+        } catch (BuildStores.Unread failure) {
+            LOG.warnf(WithoutText.of(failure), "run %s: the database did not say how to reach its build store", runId);
+            return false;
+        }
+    }
+
+    /**
+     * {@link #isWhole} for a command that brought the store, and for a caller that must not take a failed database for an answer.
+     *
+     * @param store null when the command named none
+     * @throws IllegalStateException when the database failed; a silent store is a "no"
+     */
+    boolean isSaidWhole(String commandRunId, SealedBuildStore store, String runId) {
+        if (!learn(commandRunId, store)) {
+            throw new IllegalStateException("The build store of a command could not be kept");
+        }
+        return isAnsweredWhole(runId);
+    }
+
+    private boolean isAnsweredWhole(String runId) {
         Optional<HeldObject.Place> stored = confirmed(runId);
         if (stored.isEmpty()) {
             return false;
@@ -176,6 +203,8 @@ public class StoredBuilds {
             }
             LOG.warnf("run %s: the build store does not have this whole build: %s now, %s when it was confirmed", runId,
                     named(there), named(expected));
+        } catch (BuildStores.Unread failure) {
+            throw failure;
         } catch (RuntimeException unanswered) {
             LOG.warnf(WithoutText.of(unanswered), "run %s: the build store did not say whether it has this whole build (%s)",
                     runId, BuildStoreCalls.nameOf(unanswered));

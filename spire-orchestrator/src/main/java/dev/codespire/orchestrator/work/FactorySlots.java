@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.store.HostPlace;
 import dev.codespire.orchestrator.factory.FactoryConfig;
 import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.runtime.StartupEvent;
@@ -18,6 +19,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
@@ -83,13 +86,23 @@ public class FactorySlots {
      *                     order only
      * @param now          the database's clock
      * @param workers      what each worker that takes factory work has
+     * @param hosts        the hosts of the workers that take builds, one that has no partition now included. A worker that does
+     *                     not name its host is not in it
+     * @param wanted       the places of the waiting rows that only some of those hosts can read. For {@link #target} only
      */
     public record Usage(boolean isGated, long capacity, int inUse, long unplaced, Map<UUID, Integer> byRepository, Instant now,
-                        List<WorkerLoad> workers) {
+                        List<WorkerLoad> workers, Set<String> hosts, Set<String> wanted) {
 
         /** The totals alone, with no worker known by name. */
         Usage(boolean isGated, long capacity, int inUse, Map<UUID, Integer> byRepository, Instant now) {
-            this(isGated, capacity, inUse, inUse, byRepository, now, List.of());
+            this(isGated, capacity, inUse, inUse, byRepository, now, List.of(), Set.of(), Set.of());
+        }
+
+        /** The same counts, for a choice that leaves room for these rows where it can. */
+        Usage besides(List<FactoryOrder.Pending> waiting) {
+            Set<String> places = waiting.stream().map(FactoryOrder.Pending::place).filter(place -> !isReadByAll(place))
+                    .collect(Collectors.toUnmodifiableSet());
+            return new Usage(isGated, capacity, inUse, unplaced, byRepository, now, workers, hosts, places);
         }
 
         /** The free slots; without a gate there is always one. A worker with too many runs takes nothing from the others. */
@@ -101,14 +114,62 @@ public class FactorySlots {
                     : workers.stream().mapToLong(WorkerLoad::free).sum() - unplaced);
         }
 
-        /**
-         * Where a command goes: to the worker with the most room, then the first by id. With no slot free it is the least loaded
-         * one, for the runs that do not wait. By its key when no worker says which partitions it reads.
-         */
+        /** The free slots for work that goes on from a build of this place. Never more than {@link #free()}. */
+        public long free(String place) {
+            if (!isGated || workers.isEmpty()) {
+                return free();
+            }
+            return Math.min(free(), readers(place).mapToLong(WorkerLoad::free).sum());
+        }
+
+        /** Workers take factory work now, and none of them can read a build of this place: its host is away, not full. */
+        boolean isAway(String place) {
+            return !workers.isEmpty() && readers(place).findAny().isEmpty();
+        }
+
+        private Stream<WorkerLoad> readers(String place) {
+            return workers.stream().filter(worker -> HostPlace.admits(place, worker.host()));
+        }
+
+        /** Whether it does not matter to which worker a command for a build of this place goes. */
+        boolean isReadByAll(String place) {
+            return SlotCount.isReadByAll(hosts, place);
+        }
+
+        /** {@link #target(String, String)} for a command that starts from no other build. */
         RunTarget target(String commandId) {
-            return workers.stream().max(Comparator.comparingInt(WorkerLoad::room)
-                            .thenComparing(WorkerLoad::workerId, Comparator.reverseOrder()))
-                    .map(worker -> worker.target(commandId)).orElse(RunTarget.BY_KEY);
+            return target(null, commandId);
+        }
+
+        /**
+         * Where a command goes: to the worker with the most room, then the first by id, of those that can read a build of this
+         * place. One with a free slot goes first: a slot that is kept for a check is not free. Of those, one goes first that no
+         * other waiting row needs which can go to fewer hosts. With no slot free it is the least loaded one, for the runs that do
+         * not wait. By its key when that worker does not say which partitions it reads.
+         */
+        RunTarget target(String place, String commandId) {
+            return choice(place).map(worker -> worker.target(commandId)).orElse(RunTarget.BY_KEY);
+        }
+
+        private Optional<WorkerLoad> choice(String place) {
+            return readers(place).max(Comparator.<WorkerLoad, Boolean>comparing(worker -> worker.free() > 0)
+                    .thenComparing(worker -> worker.free() == 0 || !isWanted(worker, place))
+                    .thenComparing(WorkerLoad.MOST_ROOM));
+        }
+
+        /**
+         * The counts after a command for a build of this place was sent, as the next claim will count it: on the worker that
+         * {@link #target} chooses. One that goes by its key has no worker yet, and counts against the total.
+         */
+        Usage afterOneFor(String place) {
+            Optional<WorkerLoad> chosen = choice(place).filter(worker -> !worker.partitions().isEmpty());
+            List<WorkerLoad> after = workers.stream().map(worker -> chosen.filter(worker::equals).isPresent() ? worker.withOneMore() : worker)
+                    .toList();
+            return new Usage(isGated, capacity, inUse + 1, chosen.isPresent() ? unplaced : unplaced + 1, byRepository, now, after, hosts, wanted);
+        }
+
+        private boolean isWanted(WorkerLoad worker, String byPlace) {
+            return wanted.stream().anyMatch(place -> !place.equals(byPlace) && HostPlace.admits(place, worker.host()));
         }
 
         /** Workers are known and none of them takes factory work now. */
@@ -160,7 +221,7 @@ public class FactorySlots {
 
     /** Where a run goes that does not wait for a slot ({@link RunPlacement}). */
     RunTarget leastLoaded(Connection c, String runId, KnownPartitions known) throws SQLException {
-        return known.target(usage(c, known), runId);
+        return known.target(usage(c, known).besides(FactoryQueueRows.pending(c)), runId);
     }
 
     /**
@@ -180,7 +241,13 @@ public class FactorySlots {
         }
         // The counts before the rows: a check whose row is made in between is then in the rows, or its build still in the counts.
         FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c, known), FactoryQueueRows.pending(c));
-        return now.usage().free() > 0 && turn.isStillFirst().test(now) ? Optional.of(now.usage()) : Optional.empty();
+        if (now.usage().free() == 0) {
+            return Optional.empty();
+        }
+        if (now.usage().free(turn.place()) == 0) {
+            throw new NoRoomOnItsHost();
+        }
+        return turn.isStillFirst().test(now) ? Optional.of(now.usage().besides(now.pending())) : Optional.empty();
     }
 
     /**
@@ -200,8 +267,10 @@ public class FactorySlots {
      *
      * @param known what {@link FactoryTurn#topic} said before the transaction
      * @return where the command goes. The claim writes it down, or the next claim would choose the same worker again
+     * @throws NoFreeSlot      when no slot is free for this row now, and none for the rows behind it
+     * @throws NoRoomOnItsHost when slots are free, and none on a host that can read the build of this row
      */
     RunTarget requireFree(Connection c, FactoryTurn turn, KnownPartitions known) throws SQLException {
-        return known.target(withFree(c, turn, known).orElseThrow(NoFreeSlot::new), turn.attemptId().toString());
+        return known.target(withFree(c, turn, known).orElseThrow(NoFreeSlot::new), turn.place(), turn.attemptId().toString());
     }
 }

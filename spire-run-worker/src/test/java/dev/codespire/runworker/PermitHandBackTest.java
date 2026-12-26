@@ -86,8 +86,9 @@ class PermitHandBackTest extends PermitCase {
     void aStopBeforeTheClaimClaimsNothing() {
         List<String> claimed = new CopyOnWriteArrayList<>();
         fixture.builds.stored = new FakeStoredBuilds() {
-            @Override void learn(String runId, SealedBuildStore... sent) {
+            @Override boolean learn(String runId, SealedBuildStore... sent) {
                 stops();
+                return true;
             }
         };
         fixture.builds.publications = new WorkPublicationClaims() {

@@ -77,6 +77,7 @@ class RunWorkerStatusReporterTest extends RunWorkerStatusReporterCase {
         assertEquals(reporter.leases.ownerId(), status.workerId());
         assertEquals(status.workerId(), sent.getFirst().key(), "one worker's statuses keep their order");
         assertEquals("DOCKER", status.arm());
+        assertEquals("docker:" + TestHosts.APPLICATION, status.host());
     }
 
     @Test

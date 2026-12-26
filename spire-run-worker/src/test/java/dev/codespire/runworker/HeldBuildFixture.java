@@ -70,10 +70,12 @@ final class HeldBuildFixture {
         checks.hand = builds.hand;
         builds.stored = checks.stored;
         builds.declined = new FakeDeclinedPermits();
+        builds.elsewhere = new NothingElsewhere();
         checks.successors = successors();
         checks.reporter = checkReporter();
         builds.store = runs;
         builds.runtime = runtime;
+        builds.host = TestHosts.of(runtime, TestHosts.APPLICATION);
         builds.successors = checks.successors;
         builds.registry = checks.registry;
         builds.failures = checks.failures;

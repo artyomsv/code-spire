@@ -11,4 +11,6 @@ export interface RunPublication {
   heldIn?: string | null;
   /** One word for why the build is on a disk although S3 was selected. */
   heldWhy?: string | null;
+  /** The host of that disk, as its run worker names it. Null when it did not say, and for a build in a store. */
+  heldHost?: string | null;
 }

@@ -22,6 +22,9 @@ import org.junit.jupiter.api.BeforeEach;
 abstract class TwoHostsCase extends HeldBuildCase {
 
     static final String HOST_A = "docker:" + TestHosts.APPLICATION;
+
+    /** Every host of the arm. */
+    static final String ARM = "docker";
     static final String HOST_B = "docker:TEST-host-b";
 
     @Inject
@@ -55,8 +58,13 @@ abstract class TwoHostsCase extends HeldBuildCase {
 
     HostWorker hostOn(HeldBuildArm arm, RunHost named) {
         HostWorker host = new HostWorker(HostWorker.tables(dataSource, mapper, encryption), arm, named);
-        ((FakeStoredBuilds) host.worker.builds.stored).isConfirmed = true;
+        storeOf(host).isConfirmed = true;
+        storeOf(host).answer = StoreAnswer.THERE;
         return host;
+    }
+
+    static FakeStoredBuilds storeOf(HostWorker host) {
+        return (FakeStoredBuilds) host.worker.builds.stored;
     }
 
     void isInAStore(String runId) throws SQLException {

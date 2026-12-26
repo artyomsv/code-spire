@@ -54,6 +54,7 @@ final class DispatcherFixture {
     private RunDispatcher dispatcher() {
         RunDispatcher d = new RunDispatcher();
         d.hand = new WorkInHand();
+        d.elsewhere = new NothingElsewhere();
         d.laneWork = new BuildLaneWork();
         d.status = statusOf(d.laneWork);
         d.owed = owedTo(d.hand, results);

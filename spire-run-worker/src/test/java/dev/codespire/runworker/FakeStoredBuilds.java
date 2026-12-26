@@ -24,10 +24,18 @@ class FakeStoredBuilds extends StoredBuilds {
     Runnable whenDropped = () -> { };
     final List<SealedBuildStore> learned = new ArrayList<>();
     int asked;
+    /** Runs when the store is asked for a build. */
+    Runnable whenAsked = () -> { };
     Duration gateLife;
 
-    @Override void learn(String runId, SealedBuildStore... sent) {
+    @Override boolean learn(String runId, SealedBuildStore... sent) {
         Arrays.stream(sent).filter(store -> store != null).forEach(learned::add);
+        return true;
+    }
+
+    @Override boolean isSaidWhole(String commandRunId, SealedBuildStore store, String runId) {
+        learn(commandRunId, store);
+        return isWhole(runId);
     }
 
     @Override Optional<HeldObject.Place> confirmed(String runId) {
@@ -44,6 +52,7 @@ class FakeStoredBuilds extends StoredBuilds {
 
     @Override StoreAnswer ask(String runId) {
         asked++;
+        whenAsked.run();
         return answer;
     }
 

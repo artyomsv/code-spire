@@ -5,6 +5,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 
 /** The real database, with one thing that fails. */
@@ -19,8 +20,13 @@ final class FailingDatabase {
 
     /** Each statement that has this part is refused. */
     static DataSource refusing(DataSource real, String part) {
+        return refusingWhile(real, part, () -> true);
+    }
+
+    /** The same, for as long as it is said. It is asked at each such statement. */
+    static DataSource refusingWhile(DataSource real, String part, BooleanSupplier isDown) {
         return connecting(real, connection -> (method, arguments) -> {
-            if ("prepareStatement".equals(method.getName()) && arguments[0].toString().contains(part)) {
+            if ("prepareStatement".equals(method.getName()) && arguments[0].toString().contains(part) && isDown.getAsBoolean()) {
                 throw new SQLException("TEST statement refused");
             }
             return called(connection, method, arguments);
