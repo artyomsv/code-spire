@@ -47,6 +47,28 @@ class PermitTooLateTest extends PermitCase {
         assertGivenBackAfterAFault();
     }
 
+    /** It began in time, so only the claim itself can see that it is too late now. */
+    @Test
+    void aSecondTryThatIsSlowItselfClaimsNothing() {
+        fixture.runtime.duringTheList = () -> {
+            fixture.runtime.duringTheList = this::isSlowOnce;
+            throw new IllegalStateException("TEST daemon away");
+        };
+        permit = endingIn(LIFE);
+
+        controlOf(fixture).onControl(permit);
+
+        assertEquals(List.of(), owners);
+        assertTrue(declined.isDeclined(permit));
+        permit = endingIn(Duration.ofSeconds(60));
+        assertGivenBackAfterAFault();
+    }
+
+    private void isSlowOnce() {
+        fixture.runtime.duringTheList = () -> { };
+        sleepsPastHalfOfIt();
+    }
+
     @Test
     void aLivingSiblingHasTheFirstWordForItToo() {
         theFirstListFails();
@@ -68,10 +90,7 @@ class PermitTooLateTest extends PermitCase {
     /** A slow arm is no fault. */
     @Test
     void aFirstTryThatWorksPublishesHoweverLateItIs() {
-        fixture.runtime.duringTheList = () -> {
-            fixture.runtime.duringTheList = () -> { };
-            sleepsPastHalfOfIt();
-        };
+        fixture.runtime.duringTheList = this::isSlowOnce;
 
         controlOf(fixture).onControl(endingIn(LIFE));
 

@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.runtime.PublicationRuntime;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,38 +65,67 @@ final class PermitHandBack {
         return worker.registry.isStopping() && open.contains(permit);
     }
 
-    void handBack(RunCommand.PublishWorkRun request) {
-        handBack(request, new PermitTries(worker, request));
+    /**
+     * A permit that arrived. It is in hand from here on: a drain and a stop wait for it, also before its thread begins.
+     *
+     * @return what this worker does with it, for any thread. The caller must run it
+     */
+    Runnable taken(RunCommand.PublishWorkRun request) {
+        String id = request.runId();
+        if (!worker.hand.enterInADrain(id)) { // This worker has said that it is drained, and the stop follows.
+            PermitTries tries = new PermitTries(worker, request);
+            begins(tries);
+            return () -> handBack(tries);
+        }
+        Runnable publication = publication(request);
+        return () -> {
+            try {
+                publication.run();
+            } finally {
+                worker.hand.leave(id);
+            }
+        };
+    }
+
+    /** As {@link #taken}, for a permit that is in hand already. */
+    Runnable publication(RunCommand.PublishWorkRun request) {
+        if (!(worker.runtime instanceof PublicationRuntime arm)) {
+            return () -> { };
+        }
+        HeldPublication held = new HeldPublication(worker, arm);
+        PermitTries tries = new PermitTries(worker, request);
+        begins(held); // Before the look at the stop, so one that comes later waits for this permit.
+        return () -> worker.publish(tries, held);
     }
 
     /**
-     * Declines the permit unless another worker claims it first. A failure is tried again as long as the permit lives. The
-     * control channel is not ordered, so no cancel waits behind this.
+     * Declines the permit unless another worker claims it first. A failure is tried again as long as the permit lives. Never
+     * once the time of a stop is over: the process would be ended by force, or its database closed under this.
      *
      * @param tries what this worker did with the permit already
      */
-    void handBack(RunCommand.PublishWorkRun request, PermitTries tries) {
-        Object permit = new Object();
-        begins(permit);
+    void handBack(PermitTries tries) {
+        begins(tries);
         try {
-            if (!tries.untilAnswered(() -> isDeclined(request, tries), () -> true)) {
+            if (!tries.isStopTimeLeft() || !tries.untilAnswered(() -> isDeclined(tries), () -> true)) {
                 return;
             }
-            LOG.infof("run %s: its permit goes back unused; the orchestrator is asked for another one", request.runId());
+            LOG.infof("run %s: its permit goes back unused; the orchestrator is asked for another one", tries.request().runId());
             if (!Thread.currentThread().isInterrupted()) {
-                worker.answers.sendOf(request.runId()); // Else any other worker sends it: the row has it.
+                tries.sendAnswer(); // Else any other worker sends it: the row has it.
             }
         } finally {
-            ends(permit);
+            ends(tries);
         }
     }
 
-    private boolean isDeclined(RunCommand.PublishWorkRun request, PermitTries tries) {
+    private boolean isDeclined(PermitTries tries) {
         boolean isLate = Thread.currentThread().isInterrupted(); // Then there is no time to wait for a sibling.
-        return uninterrupted(() -> isDeclined(request, tries, isLate));
+        return uninterrupted(() -> isDeclined(tries, isLate));
     }
 
-    private boolean isDeclined(RunCommand.PublishWorkRun request, PermitTries tries, boolean isLate) {
+    private boolean isDeclined(PermitTries tries, boolean isLate) {
+        RunCommand.PublishWorkRun request = tries.request();
         DeclinedRows.Standing standing = worker.declined.standing(request);
         if (standing.isDeclined()) {
             return true; // By the give-back below, or by an earlier copy.
@@ -105,7 +135,7 @@ final class PermitHandBack {
         }
         boolean isInterrupted = !isLate && tries.isInterruptedForTheSibling(standing.notReadyBefore());
         try {
-            return worker.declined.decline(request, tries.causeOfReturn());
+            return tries.isStopTimeLeft() && worker.declined.decline(request, tries.causeOfReturn());
         } finally {
             if (isInterrupted) {
                 Thread.currentThread().interrupt();
