@@ -633,12 +633,13 @@ Each finished build is kept on the host that made it, and its row in the databas
 - **for two clusters on one database whose run namespaces have the same name.** The run worker cannot see that either.
 
 **When the name of a host changes,** nothing cleans up the builds that it made before. The name changes when you set or change `SPIRE_RUN_HOST_ID`, and when Docker loses its id
-(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the first five statements. You can also run them yourself, with the two names from the log
+(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the first six statements. You can also run them yourself, with the two names from the log
 ("this worker makes its run units on the host ..."). The log has one group for each other host with open work. Run only the group with the old name of this host, and run all of that group:
 
 ```sql
 UPDATE runworker.work_run SET held_on='<new>' WHERE held_on='<old>';
 UPDATE runworker.work_run SET published_on='<new>' WHERE published_on='<old>';
+UPDATE runworker.work_run SET given_back_on='<new>' WHERE given_back_on='<old>';
 UPDATE runworker.work_verify SET ran_on='<new>' WHERE ran_on='<old>';
 INSERT INTO runworker.work_guest(host,run_id) SELECT '<new>',run_id FROM runworker.work_guest WHERE host='<old>' ON CONFLICT DO NOTHING;
 DELETE FROM runworker.work_guest WHERE host='<old>';

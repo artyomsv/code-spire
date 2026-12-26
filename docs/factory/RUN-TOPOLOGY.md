@@ -973,7 +973,7 @@ An attempt removes only its own objects before it starts. It asks for its row be
 start of the checks' egress proxy and of each check. Whoever takes the check over removes that claim or container, and without it no container with a credential
 starts.
 
-Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work of its own when
+Two run workers of one version on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work of its own when
 the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEVERAL-WORKERS-ACCEPTANCE.md), not on Docker.
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
