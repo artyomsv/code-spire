@@ -7,8 +7,8 @@ import java.util.UUID;
  * Attempt identities and usage survive generation changes. A held slot is released by a durable decision.
  *
  * @param runs the builds of the plan
- * @param repairs the builds that changed an open pull request (artyomsv/code-spire#767); 0 on every event written before
- *     them, whose repairs are in {@code runs}
+ * @param repairs the builds started to repair an open pull request (artyomsv/code-spire#767), also one that pushed nothing;
+ *     0 on every event written before them, whose repairs are in {@code runs}
  */
 public record WorkProgress(UUID attemptId, String attemptPhase, String attemptState, boolean reserved,
                            Instant startedAt, long runs, long steps, long wallSeconds, long costMillicents, long calls,boolean usageUnknown,
@@ -19,8 +19,12 @@ public record WorkProgress(UUID attemptId, String attemptPhase, String attemptSt
     public static final String REPAIR_LIMIT = "maxRepairsPerItem";
 
     public WorkProgress(UUID attemptId,String attemptPhase,String attemptState,boolean reserved,Instant startedAt,
+                        long runs,long steps,long wallSeconds,long costMillicents,long calls,boolean usageUnknown,WorkExecution execution) {
+        this(attemptId,attemptPhase,attemptState,reserved,startedAt,runs,steps,wallSeconds,costMillicents,calls,usageUnknown,execution,0);
+    }
+    public WorkProgress(UUID attemptId,String attemptPhase,String attemptState,boolean reserved,Instant startedAt,
                         long runs,long steps,long wallSeconds,long costMillicents,long calls,boolean usageUnknown) {
-        this(attemptId,attemptPhase,attemptState,reserved,startedAt,runs,steps,wallSeconds,costMillicents,calls,usageUnknown,null,0);
+        this(attemptId,attemptPhase,attemptState,reserved,startedAt,runs,steps,wallSeconds,costMillicents,calls,usageUnknown,null);
     }
     public WorkProgress(UUID attemptId,String attemptPhase,String attemptState,boolean reserved,Instant startedAt,
                         long runs,long steps,long wallSeconds,long costMillicents,long calls) {
@@ -30,6 +34,8 @@ public record WorkProgress(UUID attemptId, String attemptPhase, String attemptSt
     public WorkProgress reserve(boolean value) { return new WorkProgress(attemptId,attemptPhase,attemptState,value,startedAt,runs,steps,wallSeconds,costMillicents,calls,usageUnknown,execution,repairs); }
     public WorkProgress unknownUsage() { return new WorkProgress(attemptId,attemptPhase,attemptState,reserved,startedAt,runs,steps,wallSeconds,costMillicents,calls,true,execution,repairs); }
     public WorkProgress withExecution(WorkExecution value) { return new WorkProgress(attemptId,attemptPhase,attemptState,reserved,startedAt,runs,steps,wallSeconds,costMillicents,calls,usageUnknown,value,repairs); }
+    /** What was used, with no attempt and no execution: where a resumed item starts from. */
+    public WorkProgress usageOnly() { return new WorkProgress(null,null,null,false,null,runs,steps,wallSeconds,costMillicents,calls,usageUnknown,null,repairs); }
     public WorkProgress start(UUID id,String phase,Instant now) {
         boolean build="build".equals(phase);
         return new WorkProgress(id,phase,"started",true,now,runs+(build?1:0),steps,wallSeconds,costMillicents,calls,usageUnknown,build?null:execution,repairs);

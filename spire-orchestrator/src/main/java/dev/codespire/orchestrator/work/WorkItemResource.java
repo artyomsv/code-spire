@@ -147,7 +147,7 @@ public class WorkItemResource {
      * @param checks the check summary last read, for "n of m done" and the failed names
      * @param branchDeleted true once the branch is gone, false when deleting it gave up, null before
      * @param attempt the counted land fixes of this generation; a branch behind its base is fixed without counting
-     * @param attemptsAllowed the smaller of the repository's fix attempts and the repairs the item has left (§7.5)
+     * @param attemptsAllowed the counted fixes and those that may still start: the repository's fix attempts, held to the repairs the item has left (§7.5)
      * @param fixInProgress a land fix is running; readmit is refused then, and the screen cannot see the history that says so
      * @param handedOver land handed the item to the operator: Retry land and Stop land are the ways on
      * @param stoppable Stop land may end the item now

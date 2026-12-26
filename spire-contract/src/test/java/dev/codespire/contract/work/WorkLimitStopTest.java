@@ -15,11 +15,11 @@ class WorkLimitStopTest {
     private final WorkLandFixDecisionTest land = new WorkLandFixDecisionTest();
 
     private static WorkItemEvent used(WorkItemEvent item, long runs, long steps) {
-        return WorkItemEventTest.counted(item, runs, steps, item.progress().repairs());
+        return WorkItemRepairsTest.counted(item, runs, steps, item.progress().repairs());
     }
 
     private static WorkItemEvent repaired(WorkItemEvent item, long repairs) {
-        return WorkItemEventTest.counted(item, item.progress().runs(), item.progress().steps(), repairs);
+        return WorkItemRepairsTest.counted(item, item.progress().runs(), item.progress().steps(), repairs);
     }
 
     private static WorkItemEvent stopped(WorkItemEvent item, String reason) {

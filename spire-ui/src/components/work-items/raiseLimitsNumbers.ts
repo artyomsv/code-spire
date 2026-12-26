@@ -42,7 +42,7 @@ export function numbersAfter(base: LimitNumbers, { used, repairs }: Pick<LimitRa
 }
 
 /**
- * The limits that would still hold the item. Builds of the plan and steps count only where the server named them or such
+ * The limits that would still hold the item. Builds of the plan and its steps count only where the server named them or such
  * a build comes next, and repairs only where a repair comes next; a maximum of 0 builds holds a repair too. A limit missed
  * here is refused by the server with its name.
  */
@@ -51,9 +51,9 @@ function stillReached(preview: LimitRaisePreview, after: LimitNumbers): Limit[] 
     const used = usedOf(preview, limit);
     if (used === null || used < after[limit]) return false;
     if (limit === 'maxRepairsPerItem') return preview.repairs;
-    if (limit === 'maxStepsPerPlan') return preview.limit === limit;
-    if (limit !== 'maxRunsPerItem') return true;
-    return preview.repairs ? after.maxRunsPerItem === 0 : preview.limit === limit || preview.phase === 'build';
+    if (limit !== 'maxRunsPerItem' && limit !== 'maxStepsPerPlan') return true;
+    if (preview.repairs) return limit === 'maxRunsPerItem' && after.maxRunsPerItem === 0;
+    return preview.limit === limit || preview.phase === 'build';
   });
 }
 

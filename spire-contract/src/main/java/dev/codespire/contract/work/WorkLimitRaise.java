@@ -11,6 +11,11 @@ import java.util.List;
  */
 public record WorkLimitRaise(long extraRuns, boolean adopted, Numbers from, Numbers to, String operator, String note,
                              List<ProfileRef> profiles, long extraRepairs) {
+    /** A raise from before the repairs had a count: it grants none. */
+    public WorkLimitRaise(long extraRuns, boolean adopted, Numbers from, Numbers to, String operator, String note, List<ProfileRef> profiles) {
+        this(extraRuns, adopted, from, to, operator, note, profiles, 0);
+    }
+
     public WorkLimitRaise {
         if (extraRuns < 0) throw new IllegalArgumentException("Granted runs cannot be negative, but were " + extraRuns);
         if (extraRepairs < 0) throw new IllegalArgumentException("Granted repairs cannot be negative, but were " + extraRepairs);
@@ -38,6 +43,12 @@ public record WorkLimitRaise(long extraRuns, boolean adopted, Numbers from, Numb
      */
     public record Numbers(long gateTtlSeconds, long maxRunsPerItem, long maxStepsPerPlan, long maxWallClockSeconds,
                           long maxCostMillicents, long maxCallsPerItem, long maxRepairsPerItem) {
+        /** The numbers from before the repairs had a count; the repairs read as 0. */
+        public Numbers(long gateTtlSeconds, long maxRunsPerItem, long maxStepsPerPlan, long maxWallClockSeconds,
+                       long maxCostMillicents, long maxCallsPerItem) {
+            this(gateTtlSeconds, maxRunsPerItem, maxStepsPerPlan, maxWallClockSeconds, maxCostMillicents, maxCallsPerItem, 0);
+        }
+
         /** 2^53 - 1. */
         public static final long LARGEST = 9_007_199_254_740_991L;
 

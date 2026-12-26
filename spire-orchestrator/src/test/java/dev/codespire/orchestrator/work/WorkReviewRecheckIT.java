@@ -211,7 +211,10 @@ class WorkReviewRecheckIT extends WorkReviewRecheckFixture {
         repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         mixed(id);
         int revision = store.history(id).size();
-        assertEquals("maxRepairsPerItem", transitions.resume(id, revision, false).detail());
+        WorkItemTransitions.Outcome refused = transitions.resume(id, revision, false);
+        assertEquals(409, refused.status());
+        assertEquals("review_fix_item_limit_reached", refused.reason());
+        assertEquals("maxRepairsPerItem", refused.detail());
         assertEquals(revision, store.history(id).size());
         assertHeld(id);
     }

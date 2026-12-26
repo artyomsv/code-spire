@@ -105,7 +105,7 @@ export interface LandView {
   note: string | null;
   /** Counted fix attempts of this generation (a branch behind its base is not counted). */
   attempt: number;
-  /** The smaller of the repository's fix attempts and the repairs this item has left. */
+  /** The counted fixes and those that may still start: the repository's fix attempts, held to the repairs this item has left. */
   attemptsAllowed: number;
   /** A land fix is building, verifying, delivering or being reviewed; readmit would open a second pull request. */
   fixInProgress: boolean;

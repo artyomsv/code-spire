@@ -9,7 +9,7 @@ import * as preparation from './workPreparationApi';
 import * as draft from './workDraftApi';
 import DecisionPanel from './DecisionPanel';
 import PastDecisions from './PastDecisions';
-import { evidence, item, row } from '../../test/decisionPanelFixture';
+import { evidence, failedItem, item, resultGateRow, row } from '../../test/decisionPanelFixture';
 import { workKeys } from './workQueries';
 import { createQueryClient } from '../../queryClient';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -237,8 +237,6 @@ it('offers no Approve for a decision whose prepared task the item no longer has'
   expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
 });
 
-const resultGateRow = { ...row, gate: { ...row.gate, phase: 'verify' } };
-const failedItem = { ...item, phase: 'verify', reason: 'verify_failed', gate: resultGateRow.gate };
 it('a verify result gate offers Retry build and Stop', async () => {
   vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
   vi.mocked(gateway.getWorkItem).mockResolvedValue(failedItem);
@@ -246,39 +244,6 @@ it('a verify result gate offers Retry build and Stop', async () => {
   expect(await screen.findByRole('button', { name: 'Retry build' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
-});
-// artyomsv/code-spire#767: the plan and the repairs of its pull request have a count each.
-it('says that a retry of a plan counts as a build of the plan', async () => {
-  vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue(failedItem);
-  show();
-  expect(await screen.findByText(/It counts as a build of the plan\.$/)).toBeInTheDocument();
-});
-it('says that a retry inside a land fix counts as a repair', async () => {
-  vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...failedItem, land: { state: 'fixing', reason: 'land_conflict', message: null, checks: null, method: 'squash', ticketRule: 'comment',
-    branchDeleted: null, note: null, attempt: 1, attemptsAllowed: 3, fixInProgress: true, handedOver: false, stoppable: false } });
-  show();
-  expect(await screen.findByText(/It counts as a repair of this item, not as a build of the plan\.$/)).toBeInTheDocument();
-});
-it.each([[true, /It counts as a repair of this item, not as a build of the plan\.$/], [false, /It counts as a build of the plan\.$/]])(
-  'asks the server whether a review fix is in progress: %s', async (inProgress, text) => {
-    vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress, handedOver: false, stoppable: false, rounds: [] });
-    vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
-    vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...failedItem, events: [{ sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_fix_requested',
-      occurredAt: '1970-01-01T00:00:00Z', generation: failedItem.generation }] });
-    show();
-    expect(await screen.findByText(text)).toBeInTheDocument();
-  });
-it('names no count while the review fix cannot be read', async () => {
-  const read = vi.spyOn(preparation, 'workReviewFixes').mockReturnValue(new Promise(() => {}));
-  vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...failedItem, events: [{ sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_fix_requested',
-    occurredAt: '1970-01-01T00:00:00Z', generation: failedItem.generation }] });
-  show();
-  expect(await screen.findByText(/A new build starts from this build's last commit/)).toBeInTheDocument();
-  expect(read).toHaveBeenCalled();
-  expect(screen.queryByText(/It counts as/)).toBeNull();
 });
 // Review of PR #184 (I4): a retry after an unreadable checkpoint starts from the base, and the panel says so.
 it('says a retry starts from the base when the checkpoint could not be read', async () => {

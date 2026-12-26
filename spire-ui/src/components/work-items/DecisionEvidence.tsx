@@ -75,10 +75,16 @@ function useIsRepair(item: WorkItemDetail): boolean | undefined {
   return fixedReview ? reviewFix.data?.inProgress : false;
 }
 
-/** The limit that a retry counts on; nothing while that is not known. */
-function retryCount(isRepair: boolean | undefined): string {
-  if (isRepair === undefined) return '';
-  return isRepair ? ' It counts as a repair of this item, not as a build of the plan.' : ' It counts as a build of the plan.';
+/** What approving a failed check does, and the limit that it counts on; no limit is named while that is not known. */
+function retryText(item: WorkItemDetail, isRepair: boolean | undefined): string {
+  if (retryCannotChangeResult(item.progress?.execution?.verification) || isRepair === undefined) return retryCopy(item);
+  const { runs = 0, repairs = 0 } = item.progress ?? {};
+  const maxBuilds = item.effectiveLimits?.maxRunsPerItem;
+  if (maxBuilds === 0) return 'No build starts: the limit for builds of the plan is 0, which stops every build, repairs too.';
+  const allowed = isRepair ? item.maxRepairs : maxBuilds;
+  if (typeof allowed === 'number' && (isRepair ? repairs : runs) >= allowed)
+    return `No build starts: this item has no ${isRepair ? 'repairs' : 'builds of the plan'} left. It stops at that limit, and an administrator can raise it.`;
+  return `${retryCopy(item)} ${isRepair ? 'It counts as a repair of this item, not as a build of the plan.' : 'It counts as a build of the plan.'}`;
 }
 
 export default function DecisionEvidence({ item, approval, evidence, evidenceError }: Props) {
@@ -117,7 +123,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
     <section className="decision-sec" aria-label="If you approve">
       <h4>If you approve</h4>
       {isVerifyResultGate(item)
-        ? <p>{retryCopy(item)}{retryCannotChangeResult(item.progress?.execution?.verification) ? '' : retryCount(isRepair)}</p>
+        ? <p>{retryText(item, isRepair)}</p>
         : gate.phase === 'plan' && limits
         ? <p>One build starts. It stops at <b>{formatCost(limits.maxCostMillicents)}</b> or after <b>{hours(limits.maxWallClockSeconds)}</b>, and the plan may use up to <b>{limits.maxRunsPerItem}</b> builds. Repairs of the pull request have a limit of their own.</p>
         : <p>The {gate.phase} phase continues within this item's limits.</p>}

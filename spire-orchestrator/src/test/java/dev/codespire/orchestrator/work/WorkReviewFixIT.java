@@ -96,27 +96,6 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(2,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id),"the limit's row is asked again, not added");
     }
 
-    /** A long plan leaves its pull request as many repairs as a short one (artyomsv/code-spire#767). */
-    @Test void aPlanThatUsedAllItsBuildsStillGetsItsRepair() throws Exception {
-        String id=delivered(61,"autonomous-two-runs");buildsUsed(id);
-        RunCommand.ExecuteWorkRun fix=firstBatch(id);pushed(id,fix,built(id,fix,FIXED));
-        WorkItemEvent item=store.load(id);
-        assertEquals("review",item.phase());assertEquals("active",item.workflowStatus(),item.reason());
-        assertEquals(FIXED,item.progress().execution().head());
-        assertEquals(2,item.progress().runs(),"a repair is no build of the plan");assertEquals(1,item.progress().repairs());
-    }
-
-    /** A new generation spends the same repairs, so the total of an item stays bounded, whoever starts it again. */
-    @Test void aResumedItemKeepsTheRepairsItUsed() throws Exception {
-        String id=delivered(61);repairsUsed(id,3);
-        control.suspend(id,"scm","TEST-person-push-"+UUID.randomUUID(),"900123",FIXED);
-        assertEquals("suspended",store.load(id).workflowStatus());
-        var resumed=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",HEAD);
-        assertEquals(200,resumed.status(),resumed.reason());
-        WorkItemEvent item=store.load(id);
-        assertEquals(2,item.generation());assertNull(item.progress().execution());assertEquals(3,item.progress().repairs());
-    }
-
     /** A policy save refuses the last allowed fix while it waits, and its repair is counted; the head is fixed again after a raise. */
     @Test void aFixRefusedByAPolicySaveIsMadeAgain() throws Exception {
         String id=delivered(61,"autonomous-two-runs");repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-1);

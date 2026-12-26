@@ -18,7 +18,7 @@ const phaseHelp: Record<api.Phase, string> = {
 const limitHelp: Record<keyof typeof bounds, string> = {
   gateTtlSeconds: 'How long an unanswered approval remains valid; at least one second.',
   maxRunsPerItem: 'Builds of the plan for one item, retries included. Repairs of its pull request do not count here: each item has 15 of them. Zero stops every build, repairs too.',
-  maxStepsPerPlan: 'Maximum plan steps, at most 50. Each step needs at least one build, so a plan is also held to the builds of the plan that are left. Zero prevents execution.',
+  maxStepsPerPlan: 'Maximum plan steps, at most 50. Each step needs at least one build, so a plan is also held to the builds of the plan that are left. Zero prevents the builds of a plan.',
   maxWallClockSeconds: 'Time budget in seconds. Zero prevents execution.',
   maxCostMillicents: 'Spend budget: 100,000 millicents = $1. Zero prevents execution.',
   maxCallsPerItem: 'Maximum model calls for one item. Zero prevents execution.',

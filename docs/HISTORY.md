@@ -5294,6 +5294,7 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 - **"Maximum runs per item" in a profile now counts the builds of the plan only,** and its name on the page is "Maximum builds of the plan". Each item can start 15 repairs of its pull request beside them, so an item can start more builds than before. Its time, cost and calls
   still limit both together. If you raised the number only to leave room for repairs, you can lower it in a new version of the profile. 0 still stops every build.
 - **Items that are under way** keep the builds that they used, their earlier repairs included, and get 15 repairs in addition.
+- **An item that waits for another reason,** for example for checks that a repair left, may start one repair by itself when its pull request gets a new conflict (see the note above on stuck items), also when its builds were used up before the update.
 - **An item that stopped at a limit does not go on by itself.** When a review or a land waits because the builds were used up, choose **Raise limits**: the panel says that the limits already allow the item to go on, and
   you confirm it. **Recheck** (at review) or **Retry land** (at land) works too. When a repair had started and then stopped at the limit, the item is at no limit any more, so only Recheck or Retry land is there.
 - **Reload the dashboard after the update.** A page that was open before it does not know the repairs, and its raise is refused with `limits_changed`.

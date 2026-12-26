@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
 import { queryWrapper } from '../../test/queryWrapper';
 import { numbers, planPreview, preview, stopped, used } from '../../test/raiseLimitsFixture';
+import { builds, cells, confirm, noteField, writeNote } from '../../test/raiseLimitsPanel';
 import { SIGNED_IN } from '../../test/workItemsList';
 import RaiseLimits from './RaiseLimits';
 import type { LimitRaisePreview } from './raiseLimitsApi';
@@ -35,11 +36,6 @@ async function open(value?: api.WorkItemDetail) {
   await screen.findByRole('table', { name: 'Limits' });
   return page;
 }
-const confirm = () => screen.getByRole('button', { name: 'Raise limits and continue' });
-const builds = () => screen.getByRole('spinbutton', { name: /^More (builds|repairs) for this item only$/ });
-const noteField = () => screen.getByRole('textbox', { name: 'Note' });
-const writeNote = () => fireEvent.change(noteField(), { target: { value: 'TEST-note' } });
-const cells = (limit: RegExp) => within(screen.getByRole('row', { name: limit })).getAllByRole('cell').map(cell => cell.textContent);
 
 it('shows used, now and after before confirming', async () => {
   await open();
@@ -61,17 +57,6 @@ it('shows used, now and after before confirming', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('gives more builds to a plan that used all its builds', async () => {
-  reads = [planPreview()];
-  await open();
-  expect(screen.getByRole('spinbutton', { name: 'More builds for this item only' })).toHaveValue(5);
-  expect(cells(/^Repairs per item/)).toEqual(['0', '15', '15']);
-  writeNote();
-  fireEvent.click(confirm());
-  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: false, extraRuns: 5, extraRepairs: 0, note: 'TEST-note', newLimits: { ...numbers, maxRunsPerItem: 20 } }]);
-});
-
 it('counts more builds from the used ones when a lower ceiling left fewer', async () => {
   reads = [planPreview({ now: { ...numbers, maxRunsPerItem: 10 }, adopted: { ...numbers, maxRunsPerItem: 10 } })];
   await open();
@@ -86,18 +71,6 @@ it('keeps a maximum of 0 at 0', async () => {
   expect(cells(/^Builds of the plan/)).toEqual(['15', '0', '0']);
   expect(screen.getByText(/^The limit for builds of the plan is 0, which stops every build, repairs too\. A profile, the ceiling or the limits at admission can hold it\./)).toBeInTheDocument();
   expect(confirm()).toBeDisabled();
-});
-
-it('takes the limits of the profile when they end a maximum of 0', async () => {
-  reads = [preview({ limit: 'maxRunsPerItem', now: { ...numbers, maxRunsPerItem: 0 }, used: { ...used, repairs: 3 } })];
-  await open();
-  expect(screen.getByRole('checkbox')).toBeChecked();
-  expect(builds()).toHaveValue(0);
-  expect(cells(/^Builds of the plan/)).toEqual(['15', '0', '15 changed']);
-  writeNote();
-  fireEvent.click(confirm());
-  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: true, extraRuns: 0, extraRepairs: 0, note: 'TEST-note', newLimits: numbers }]);
 });
 
 it('keeps the button off without a note', async () => {

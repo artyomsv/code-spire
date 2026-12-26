@@ -44,6 +44,16 @@ class WorkProgressTest {
         copies.forEach((name,copy)->{assertEquals(7,copy.repairs(),name);assertEquals(2,copy.runs(),name);});
         assertEquals(7,progress.start(id,"build",Instant.EPOCH).repairs(),"a build of the plan keeps the repairs");
     }
+    static WorkExecution execution() {return new WorkExecution("TEST-run",new WorkRunBinding("TEST-item",1,UUID.randomUUID(),"a".repeat(64)),"b".repeat(40),null,null,null);}
+    @Test void onlyTheUsageStaysForAResumedItem(){
+        WorkProgress used=new WorkProgress(UUID.randomUUID(),"build","started",true,Instant.EPOCH,2,1,3,4,5,true,execution(),7);
+        assertEquals(new WorkProgress(null,null,null,false,null,2,1,3,4,5,true,null,7),used.usageOnly());
+    }
+    @Test void progressMadeWithoutRepairsHasNone(){
+        WorkExecution execution=execution();
+        WorkProgress progress=new WorkProgress(UUID.randomUUID(),"build","started",true,Instant.EPOCH,2,1,3,4,5,true,execution);
+        assertEquals(0,progress.repairs());assertEquals(execution,progress.execution());assertTrue(progress.usageUnknown());
+    }
     @Test void readmissionCanResetTheStepCount(){assertEquals(0,usage(1,2,3,4,5).withSteps(0).steps());}
     @Test void otherPhasesDoNotConsumeBuildAttempts(){var progress=usage(1,2,3,4,5).start(UUID.randomUUID(),"spec",Instant.EPOCH);assertEquals(1,progress.runs());assertEquals(2,progress.steps());}
     @Test void resultUsageAccumulatesWithoutResettingAttempts(){var progress=usage(1,2,3,4,5).finish(10,20,30);assertEquals(13,progress.wallSeconds());assertEquals(24,progress.costMillicents());assertEquals(35,progress.calls());assertEquals(1,progress.runs());assertFalse(progress.reserved());}
@@ -52,7 +62,7 @@ class WorkProgressTest {
     @Test void negativeCallsAreRejected(){assertThrows(IllegalArgumentException.class,()->WorkProgress.empty().finish(0,0,-1));}
     // A land fix builds on the pull request it fixes (M4 land, spec §7.5): the build is counted as a repair and the execution kept.
     @Test void startKeepingExecutionCountsARepair(){
-        WorkExecution execution=new WorkExecution("TEST-run",new WorkRunBinding("TEST-item",1,UUID.randomUUID(),"a".repeat(64)),"b".repeat(40),null,null,null);
+        WorkExecution execution=execution();
         WorkProgress progress=usage(1,2,3,4,5).withExecution(execution).startKeepingExecution(UUID.randomUUID(),"build",Instant.EPOCH);
         assertEquals(1,progress.repairs());assertEquals(1,progress.runs(),"a fix is no build of the plan");assertEquals(2,progress.steps(),"a fix is not a plan step");assertTrue(progress.reserved());
         assertEquals("started",progress.attemptState());assertEquals(execution,progress.execution());

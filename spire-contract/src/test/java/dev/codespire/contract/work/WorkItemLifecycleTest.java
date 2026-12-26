@@ -36,7 +36,7 @@ class WorkItemLifecycleTest {
     /** Counts of a delivered item, for each of the two fixes: its fixtures allow 5 builds of the plan. */
     private static WorkItemEvent delivered(WorkItemLifecycle.EntryMode fix,long repairs) {
         WorkItemEvent item=fix==WorkItemLifecycle.EntryMode.LAND_FIX?new WorkLandFixDecisionTest().atLand("auto"):new WorkReviewFixDecisionTest().atReview("auto");
-        return WorkItemEventTest.counted(item,5,0,repairs);
+        return WorkItemRepairsTest.counted(item,5,0,repairs);
     }
     private static WorkItemEvent entering(WorkItemEvent item,String phase,WorkItemLifecycle.EntryMode mode) {
         WorkReviewFixDecisionTest fixture=new WorkReviewFixDecisionTest();

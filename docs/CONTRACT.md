@@ -889,7 +889,7 @@ on a completed `review_fix_checks_left` build. If a log was cut short, raise **C
 Settings → General first. The command needs the current item revision, unchanged authority, the open
 pull request on the reviewed head and enough remaining item allowance. A completed review on that
 head resumes normal review without releasing the held build. A replacement requires a skipped review. Unknown
-usage or an exhausted limit leaves the hand-off intact; for a limit, "Raise limits" makes the same Recheck with higher limits. A manual fix in progress prevents admission.
+usage or an exhausted limit leaves the hand-off intact. Used-up repairs refuse it only when the head needs a repair: a review that completed since then goes on; for a limit, "Raise limits" makes the same Recheck with higher limits. A manual fix in progress prevents admission.
 
 The recorded dispatch, preparation, completed build, encrypted ready report, unresolved numbers,
 worker checkpoint and hold must agree. The worker may still be waiting for delivery or have acknowledged
@@ -905,7 +905,7 @@ If diagnostics are insufficient or unlocated and no batch starts, a fresh explic
 try again subject to the same proof and limits. Other check repair hand-offs with a batch remain ineligible for this retry.
 This proof guards a second build for the same checks. When the pull request conflicts with a base commit that no round merged into
 this head, the rule per base commit (above) decides instead, and the Recheck repairs the conflict together with the failed checks that are located. A
-review that waits on a conflict takes the ordinary Recheck and is not refused.
+review that waits on a conflict takes the ordinary Recheck and is refused only when no repair is left.
 
 **Automatic try (artyomsv/code-spire#754; built, not live-proven).** An item that a review fix or a land fix handed over goes on by itself, once,
 when something that matters has changed. `WorkPullRequestWatch` reads the pull requests of a batch of at most 20 items every 2 minutes, so with more items one waits for a later pass, and

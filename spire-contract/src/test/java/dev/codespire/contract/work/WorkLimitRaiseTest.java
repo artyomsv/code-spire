@@ -38,4 +38,14 @@ class WorkLimitRaiseTest {
 
         assertEquals(new WorkLimitRaise(5, false, null, null, "TEST-operator", "TEST-note", List.of(), 0), read);
     }
+
+    @Test
+    void aRaiseAndNumbersMadeWithoutRepairsHaveNone() {
+        WorkLimitRaise.Numbers numbers = new WorkLimitRaise.Numbers(3600, 5, 20, 7200, 2_000_000, 40);
+        List<WorkLimitRaise.ProfileRef> profiles = List.of(new WorkLimitRaise.ProfileRef("TEST-profile", 2));
+
+        assertEquals(new WorkLimitRaise.Numbers(3600, 5, 20, 7200, 2_000_000, 40, 0), numbers);
+        assertEquals(new WorkLimitRaise(5, true, numbers, numbers, "TEST-operator", "TEST-note", profiles, 0),
+                new WorkLimitRaise(5, true, numbers, numbers, "TEST-operator", "TEST-note", profiles));
+    }
 }
