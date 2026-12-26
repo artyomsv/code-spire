@@ -4836,6 +4836,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A drained worker could send the same delivery back again and again** beside a living worker that needed more than four seconds for its claim. It waits twice as long now after each permit that came back as `publisher_not_ready`, at most half of
     what is left of the permit. Only such a return makes the wait longer.
   - **Permits that wait hold no thread that a cancel needs.** Each permit runs on a thread of its own now. Before, enough of them could fill the pool of the control channel, and a cancel waited behind them.
+    At most 20 of them ask the runtime and the database at once (`PermitTurns`), so they do not use up the connections that a cancel needs either.
 
   Upgrading: nothing to do.
 

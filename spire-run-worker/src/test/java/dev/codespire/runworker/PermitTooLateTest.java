@@ -9,6 +9,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -62,6 +63,61 @@ class PermitTooLateTest extends PermitCase {
         assertTrue(declined.isDeclined(permit));
         permit = endingIn(Duration.ofSeconds(60));
         assertGivenBackAfterAFault();
+    }
+
+    /** The claim is committed in time, and its answer comes late. */
+    private void theSecondTryClaimsAndThen(Runnable meanwhile) {
+        theFirstListFails();
+        permit = endingIn(LIFE);
+        fixture.builds.publications = new WorkPublicationClaims() {
+            @Override
+            public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
+                assertTrue(publications.claim(request, before), "the case this test is for");
+                sleepsPastHalfOfIt();
+                meanwhile.run();
+                return true;
+            }
+        };
+
+        controlOf(fixture).onControl(permit);
+
+        assertEquals(List.of(), owners, "a publisher was asked for");
+    }
+
+    @Test
+    void aClaimWhoseAnswerCameTooLateGoesBack() {
+        theSecondTryClaimsAndThen(() -> { });
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        permit = endingIn(Duration.ofSeconds(60));
+        assertGivenBackAfterAFault();
+    }
+
+    @Test
+    void aLateClaimThatAnotherWorkerTookOverIsLeftAlone() {
+        theSecondTryClaimsAndThen(
+                () -> change("UPDATE runworker.run_lease SET owner_id='TEST-other-worker' WHERE run_id=?", held.runId()));
+
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(declined.isDeclined(permit));
+        assertFalse(leases.find(held.runId()).orElseThrow().preserved());
+    }
+
+    @Test
+    void aLateClaimThatCannotGoBackGivesItsLeaseBack() {
+        fixture.builds.declined = new DeclinedPermits() {
+            @Override
+            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+        fixture.builds.declined.dataSource = dataSource;
+        fixture.builds.declined.runtime = fixture.runtime;
+
+        theSecondTryClaimsAndThen(() -> { });
+
+        assertEquals("publishing", rowOf(held).state());
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
     }
 
     private void isSlowOnce() {

@@ -40,6 +40,56 @@ class PermitThreadTest extends PermitCase {
         })).toCompletableFuture().join();
     }
 
+    private void arrivesWithoutAThread() {
+        RunControlListener listener = controlOf(fixture);
+        listener.permits = task -> {
+            throw new OutOfMemoryError("TEST no thread");
+        };
+        AtomicInteger nacks = new AtomicInteger();
+        listener.onMessage(Message.<RunCommand>of(permit, () -> {
+            throw new AssertionError("acked");
+        }, failure -> {
+            nacks.incrementAndGet();
+            return CompletableFuture.completedFuture(null);
+        })).toCompletableFuture().join();
+        assertEquals(1, nacks.get());
+    }
+
+    private void assertNoStopWaits() {
+        stops();
+
+        fixture.builds.awaitHandBacks(null);
+
+        assertTrue(fixture.builds.deadline.timeLeft().compareTo(Duration.ofSeconds(15)) > 0, "the stop waited");
+    }
+
+    /** Nothing would ever end it. */
+    @Test
+    void aPermitWithNoThreadIsNotInHand() {
+        arrivesWithoutAThread();
+
+        assertEquals(List.of(), fixture.builds.hand.names());
+        assertNoStopWaits();
+    }
+
+    @Test
+    void aPermitOfADrainedWorkerWithNoThreadHoldsNoStop() {
+        isDrained();
+
+        arrivesWithoutAThread();
+
+        assertNoStopWaits();
+    }
+
+    @Test
+    void anUnsentAnswerOfARunWhosePermitHasNoThreadIsKept() {
+        change("UPDATE runworker.work_run SET ready_sent_at=NULL WHERE run_id=?", held.runId());
+
+        arrivesWithoutAThread();
+
+        assertEquals(List.of(held.runId() + " (its answer is not sent)"), fixture.builds.hand.names());
+    }
+
     private void assertAStopWaits() {
         fixture.builds.deadline.budget = Duration.ofMillis(300);
         stops();

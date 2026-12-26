@@ -37,7 +37,13 @@ final class PermitTries {
     /** From here on less than half of the life that the permit had on arrival is left. */
     private final Instant lateFrom;
 
+    /** What has the turn of this permit ({@link PermitTurns}), and what a stop waits for. */
+    private Object holder = this;
+
     private boolean hasFailed;
+
+    /** It had to wait for its turn, so it lost time without a fault of its own. */
+    private boolean isHeldUp;
 
     private boolean isAnswerKept;
 
@@ -58,26 +64,58 @@ final class PermitTries {
         return request;
     }
 
-    /**
-     * Until when the permit may be claimed. After a fault that took half of its life it goes back instead: a publisher needs
-     * time to start, and one that is too slow for the rest would end the item. The first try has the whole life.
-     */
-    Instant claimableUntil() {
-        return hasFailed ? lateFrom : request.permit().expiresAt();
+    Object holder() {
+        return holder;
     }
 
-    /** Asked before a try, which may be slow: the claim itself looks at {@link #claimableUntil} once more. */
+    void heldBy(HeldPublication publication) {
+        holder = publication;
+    }
+
+    /**
+     * Until when the permit may be claimed. After a fault, or a wait for its turn, that took half of its life it goes back
+     * instead: a publisher needs time to start, and one that is too slow for the rest would end the item. Else the first try
+     * has the whole life.
+     */
+    Instant claimableUntil() {
+        return hasFailed || isHeldUp ? lateFrom : request.permit().expiresAt();
+    }
+
+    /**
+     * Whether it is not {@link #claimableUntil too late}. Asked before a try, by the claim itself, and after it: the answer of
+     * a claim can take long too.
+     */
     boolean mayClaim() {
         return !isTooLate();
     }
 
     private boolean isTooLate() {
-        return hasFailed && !Instant.now().isBefore(lateFrom);
+        return (hasFailed || isHeldUp) && !Instant.now().isBefore(lateFrom);
     }
 
     /** For a permit that this worker did not claim. {@link PermitHandBack#handBack} looks at the time of a stop itself. */
     boolean mustGoBack() {
-        return isTooLate() || worker.registry.isStopping();
+        return Instant.now().isBefore(endsAt) && (isTooLate() || worker.registry.isStopping());
+    }
+
+    /**
+     * Waits until this permit may ask the arm and the database. A stop needs no turn: it has no time for the wait.
+     *
+     * @return false when the permit ended before
+     */
+    boolean hasTurn() {
+        PermitTurns turns = worker.handBacks.turns;
+        if (turns.isTakenAtOnce(holder)) {
+            return true;
+        }
+        isHeldUp = true;
+        try {
+            return turns.take(holder, () -> !worker.registry.isStopping() && Instant.now().isBefore(endsAt))
+                    || worker.registry.isStopping();
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return true; // The process ends.
+        }
     }
 
     /** For a failure before the claim that is not tried again, because a stop began. */
@@ -103,17 +141,17 @@ final class PermitTries {
     }
 
     /**
-     * Makes the step again after a failure, until the time is over.
+     * Makes the step in this permit's turn, and again after a failure, until the time is over. Between two tries it has no turn.
      *
      * @param step looks at the stop itself, because one can begin while this waits. It must leave nothing in hand when it fails
      * @param mayRepeat false once a publisher may push. Then the failure is thrown
      * @return the answer of the step, or false when the time is over
      */
     boolean untilAnswered(BooleanSupplier step, BooleanSupplier mayRepeat) {
-        while (true) {
+        while (hasTurn()) {
             isAnswerKept = false; // The step may bring a new one.
             try {
-                return step.getAsBoolean();
+                return inTurn(step);
             } catch (RuntimeException failure) {
                 if (!mayRepeat.getAsBoolean()) {
                     throw failure;
@@ -124,6 +162,16 @@ final class PermitTries {
                     return false;
                 }
             }
+        }
+        LOG.warnf("run %s: its permit ended while it waited for the permits before it", runId);
+        return false;
+    }
+
+    private boolean inTurn(BooleanSupplier step) {
+        try {
+            return step.getAsBoolean();
+        } finally {
+            worker.handBacks.turns.end(holder);
         }
     }
 
@@ -168,6 +216,7 @@ final class PermitTries {
             return false;
         }
         isSiblingWaitedFor = true;
+        worker.handBacks.turns.end(holder); // Others may use it meanwhile.
         Duration left = siblingTime(notReadyBefore);
         try {
             while (left.isPositive()) {

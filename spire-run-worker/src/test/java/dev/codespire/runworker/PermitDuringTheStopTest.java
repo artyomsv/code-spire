@@ -202,7 +202,7 @@ class PermitDuringTheStopTest extends PermitCase {
     void aGiveBackThatFailsLeavesTheClaimToALivingWorker() {
         fixture.builds.declined = new DeclinedPermits() {
             @Override
-            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
+            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
                 throw new IllegalStateException("TEST database away");
             }
         };
