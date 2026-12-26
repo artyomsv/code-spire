@@ -39,8 +39,6 @@ final class PermitTries {
 
     private boolean hasFailed;
 
-    private boolean isOver;
-
     private boolean isAnswerKept;
 
     private boolean isSiblingWaitedFor;
@@ -77,9 +75,9 @@ final class PermitTries {
         return hasFailed && !Instant.now().isBefore(lateFrom);
     }
 
-    /** For a permit that this worker did not claim. Not when its tries are over: a hand-back would only be one more. */
+    /** For a permit that this worker did not claim. {@link PermitHandBack#handBack} looks at the time of a stop itself. */
     boolean mustGoBack() {
-        return !isOver && (isTooLate() || worker.registry.isStopping());
+        return isTooLate() || worker.registry.isStopping();
     }
 
     /** For a failure before the claim that is not tried again, because a stop began. */
@@ -121,7 +119,6 @@ final class PermitTries {
                     throw failure;
                 }
                 if (!isOneMoreDue(failure)) {
-                    isOver = true;
                     LOG.errorf(WithoutText.of(failure), "run %s: its permit could not be handled in its time, and this worker"
                             + " does not try it again", runId);
                     return false;
