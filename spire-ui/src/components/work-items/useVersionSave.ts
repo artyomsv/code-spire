@@ -2,6 +2,7 @@ import { useState } from 'react';
 import * as api from './workPolicyApi';
 import { hasHidden, targetsOf } from './RepositoryMoveList';
 import { behind, usersOf } from './profileVersions';
+import { useExpandedList } from './useExpandedList';
 import { unreadReason, type ProfileUsage } from './useProfileUsers';
 
 /** What the operator fills in. The number of the version and the identity of a new profile are not theirs to choose. */
@@ -26,7 +27,7 @@ function takenNotice(existing: api.Profile | undefined, versions: number[], vers
 
 /** Saving one version: its number, which repositories move to it, and what a refusal leaves for the next try. */
 export function useVersionSave({ profiles, existing, usage, saved, refused }: VersionSave) {
-  const [wantsMove, setWantsMove] = useState(true), [isExpanded, setExpanded] = useState(false);
+  const [wantsMove, setWantsMove] = useState(true);
   const [attempted, setAttempted] = useState<number>();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const versions = existing ? profiles.filter(profile => profile.id === existing.id).map(profile => profile.version) : [];
@@ -34,6 +35,7 @@ export function useVersionSave({ profiles, existing, usage, saved, refused }: Ve
   // the server refuses it; counting on from the re-read profiles would create one more version instead.
   const version = attempted ?? Math.max(0, ...versions) + 1;
   const users = existing ? behind(usersOf(existing.id, usage.repositories ?? [], usage.policies), version) : [];
+  const expansion = useExpandedList(users, version);
   const unread = unreadReason(usage), isReading = !!existing && usage.pending;
   // Cleared, not only masked: when the policies can be read again, moving is the operator's choice to make once more.
   if (unread && wantsMove) setWantsMove(false);
@@ -48,9 +50,9 @@ export function useVersionSave({ profiles, existing, usage, saved, refused }: Ve
   return {
     busy, error, submit, taken: takenNotice(existing, versions, version),
     // Nothing moves that the operator was not shown, so a folded list must be opened first.
-    isBlocked: isReading || (wantsMove && hasHidden(users, isExpanded)),
-    move: { users, version, isReading, unread, checked: wantsMove, onChange: setWantsMove, isExpanded, onExpand: setExpanded },
-    /** Another base profile: its own number, and its own list to look through. */
-    restart: () => { setAttempted(undefined); setExpanded(false); },
+    isBlocked: isReading || (wantsMove && hasHidden(users, expansion.isExpanded)),
+    move: { users, version, isReading, unread, checked: wantsMove, onChange: setWantsMove, ...expansion },
+    /** Another base profile has a number of its own. */
+    restart: () => setAttempted(undefined),
   };
 }

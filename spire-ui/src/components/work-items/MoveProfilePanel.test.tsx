@@ -45,6 +45,32 @@ describe('Move to the newest version', () => {
     fireEvent.click(showAll);
     expect(screen.getByRole('button', { name: 'Move repositories' })).toBeEnabled();
   });
+  it('folds the list again when a re-read adds a repository to it', async () => {
+    vi.mocked(repositories.fetchRepositories).mockResolvedValue([...six, 'TEST-7'].map(repository));
+    for (const id of six) server[id] = { revision: 1, ceiling: version(2), mappings: {} };
+    server['TEST-7'] = { revision: 1, ceiling: version(3), mappings: {} };
+    vi.mocked(api.moveToVersion).mockRejectedValueOnce(new Error('400: Policy changed; reload it'));
+    render(<WorkPolicies />, { wrapper: queryWrapper() });
+    fireEvent.click(await moveButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all 6' }));
+    server['TEST-7'] = { revision: 2, ceiling: version(2), mappings: {} };
+    fireEvent.click(screen.getByRole('button', { name: 'Move repositories' }));
+    const showAll = await screen.findByRole('button', { name: 'Show all 7' });
+    expect(screen.getByRole('button', { name: 'Move repositories' })).toBeDisabled();
+    fireEvent.click(showAll);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Move repositories' })).toBeEnabled());
+  });
+  it('keeps the list open when a re-read changes nothing in it', async () => {
+    vi.mocked(repositories.fetchRepositories).mockResolvedValue(six.map(repository));
+    for (const id of six) server[id] = { revision: 1, ceiling: version(2), mappings: {} };
+    render(<WorkPolicies />, { wrapper: queryWrapper() });
+    fireEvent.click(await moveButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all 6' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh profiles' }));
+    await waitFor(() => expect(api.policy).toHaveBeenCalledTimes(12));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Move repositories' })).toBeEnabled());
+    expect(within(list()!).getAllByRole('listitem')).toHaveLength(6);
+  });
   it('does not put a late answer over a policy that was read after it', async () => {
     let answer!: (result: api.VersionResult) => void;
     vi.mocked(api.moveToVersion).mockReturnValue(new Promise(resolve => { answer = resolve; }));

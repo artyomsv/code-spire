@@ -5429,7 +5429,7 @@ Factory tab show each profile once, at its newest version. A repository still ne
 
 The review found these faults worth remembering:
 
-- **A folded list is not a shown list.** Repositories behind "Show all" were moved too. The confirm button now waits until all are on screen.
+- **A folded list is not a shown list.** Repositories behind "Show all" were moved too. The confirm button now waits until all are on screen, and again when a re-read changes the list.
 - **A late answer is not a newer one.** The answer to a move replaced a policy that was read after it. The revisions are compared, and every policy is read again.
 - **A path does not name a repository.** Two forges can hold the same `team/service`; the list then shows the forge address, and the kind of forge when the address is the same too.
 - **React Query pauses a read when the browser is offline.** A paused read is neither fetching nor failed. Test `fetchStatus !== 'idle'` before a list counts as complete.

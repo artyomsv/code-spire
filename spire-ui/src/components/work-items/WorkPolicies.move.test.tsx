@@ -120,6 +120,19 @@ describe('a new version', () => {
     expect(within(list()!).getAllByRole('listitem')).toHaveLength(6);
     expect(save()).toBeEnabled();
   });
+  it('must be looked through again when the list changed after a refusal', async () => {
+    vi.mocked(repositories.fetchRepositories).mockResolvedValue([...six, 'TEST-7'].map(repository));
+    for (const id of six) server[id] = { revision: 1, ceiling: version(3), mappings: {} };
+    server['TEST-7'] = { revision: 1, ceiling: null, mappings: {} };
+    vi.mocked(api.createVersion).mockRejectedValueOnce(new Error('400: Policy changed; reload it'));
+    await openEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all 6' }));
+    server['TEST-7'] = { revision: 2, ceiling: version(3), mappings: {} };
+    fireEvent.click(save());
+    expect(await screen.findByRole('button', { name: 'Show all 7' })).toBeInTheDocument();
+    expect(await box()).toBeChecked();
+    expect(save()).toBeDisabled();
+  });
   it('does not take a read that waits for the network as an answer', async () => {
     // The list of repositories answers, and the browser is offline before their policies are asked for.
     vi.mocked(repositories.fetchRepositories).mockImplementation(async () => { onlineManager.setOnline(false); return [repository('TEST-one')]; });
