@@ -49,6 +49,21 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
         assertEquals(3, item.policy().limits().maxRunsPerItem());
     }
 
+    /** A lowered ceiling allows one build and two are used: one more build is one that is free, so the maximum becomes three. */
+    @Test
+    void moreBuildsAreFreeOnesBelowALoweredCeiling() throws Exception {
+        String id = stoppedBeforeStepTwo(312);
+        extraProfiles.add(LimitRaiseCalls.newCeiling(policies, repository, limits(1, WALL)).id());
+
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(1, runs(3))).statusCode(200);
+        dispatcher.drain();
+
+        assertEquals(3, heldCommands.size());
+        WorkItemEvent item = store.load(id);
+        assertEquals(2, item.extraRuns());
+        assertEquals(3, item.policy().limits().maxRunsPerItem());
+    }
+
     @Test
     void adoptedLimitsContinueTheItem() throws Exception {
         String id = stoppedBeforeStepTwo(302);

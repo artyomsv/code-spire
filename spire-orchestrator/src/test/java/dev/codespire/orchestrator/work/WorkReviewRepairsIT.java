@@ -42,6 +42,11 @@ class WorkReviewRepairsIT extends WorkReviewFixFixture {
         assertEquals(200,resumed.status(),resumed.reason());
         WorkItemEvent item=store.load(id);
         assertEquals(2,item.generation());assertNull(item.progress().execution());assertEquals(3,item.progress().repairs());
+        // The next build drops the old one too, so the resume itself says whether it started clean.
+        WorkItemEvent resume=store.history(id).stream().map(event->(WorkItemEvent)event.payload())
+                .filter(event->"OPERATOR_RESUMED".equals(event.milestone())).findFirst().orElseThrow();
+        assertNull(resume.progress().execution());assertNull(resume.progress().attemptId());
+        assertEquals(3,resume.progress().repairs());assertEquals(1,resume.progress().runs());
     }
 
     /** The plan has no build left, so a retry that counted as one would be refused. */
