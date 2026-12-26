@@ -1,0 +1,101 @@
+name: ci
+on:
+  push:
+    branches: ['tmp/mutate-762-a']
+permissions:
+  contents: read
+jobs:
+  touched:
+    name: touched and named test classes
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Touched classes
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/mutate/run.sh :spire-run-worker:test --tests '*.PermitTurnsTest' --tests '*.PermitThreadTest' --tests '*.PermitTooLateTest' --tests '*.PermitDuringTheStopTest'
+      - name: Neighbours
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/mutate/run.sh :spire-run-worker:test --tests '*.PermitTriesTest' --tests '*.PermitSiblingTimeTest' --tests '*.PermitHandBackTest' --tests '*.PermitsOnTheControlChannelTest' --tests '*.RunControlListenerTest' --tests '*.RunControlListenerDiscoveryTest' --tests '*.DrainAtTheDispatchersTest' --tests '*.TwoWorkersPublicationTest' --tests '*.StopDuringRecoveryTest' --tests '*.LeaseHandBackTest'
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: touched
+          path: '**/build/test-results/**/*.xml'
+          if-no-files-found: warn
+
+  breaks-1:
+    name: breaks of round 2
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: node .github/mutate/run.mjs r2
+
+  breaks-2:
+    name: older breaks with changed lines
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: node .github/mutate/run.mjs old
+
+  module:
+    name: run worker module, arch, changelog, sheets
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - name: Changelog
+        if: ${{ !cancelled() }}
+        run: |
+          node --test tools/changelog/ && node tools/changelog/changelog.mjs validate && node tools/changelog/changelog.mjs gate --base "$(git merge-base origin/master 5c87931a7)" --head 5c87931a7
+      - name: Architecture sheets
+        if: ${{ !cancelled() }}
+        run: |
+          node docs/architecture/build.mjs
+          git status --porcelain -- docs/architecture
+          git --no-pager diff --no-color --stat -- docs/architecture
+          test -z "$(git status --porcelain -- docs/architecture)" && echo "SHEETS ok"
+      - name: Architecture tests
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/mutate/run.sh :spire-arch:test
+      - name: Run worker module
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/mutate/run.sh :spire-run-worker:test
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: module
+          path: '**/build/test-results/**/*.xml'
+          if-no-files-found: warn
+
