@@ -53,8 +53,7 @@ public class HeldDisks {
                 SELECT run_id FROM stamped ORDER BY tried NULLS FIRST,random()
                 """.formatted(OWED, HeldHosts.IS_HERE))) {
             ps.setString(1, host.id());
-            ps.setString(2, host.armOfUnnamed());
-            ps.setInt(3, HeldObjects.BATCH);
+            ps.setInt(2, HeldObjects.BATCH);
             List<String> runs = new ArrayList<>();
             try (ResultSet rows = ps.executeQuery()) {
                 while (rows.next()) {
@@ -108,7 +107,6 @@ public class HeldDisks {
                 "SELECT 1 FROM runworker.work_run WHERE run_id=? AND " + OWED + " AND " + HeldHosts.IS_HERE)) {
             ps.setString(1, runId);
             ps.setString(2, host.id());
-            ps.setString(3, host.armOfUnnamed());
             try (ResultSet row = ps.executeQuery()) {
                 return row.next();
             }

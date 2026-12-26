@@ -4,6 +4,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.secrets.WithoutText;
 import org.jboss.logging.Logger;
 
 /**
@@ -35,7 +36,7 @@ final class HeldRemovals {
                     published(held);
                 }
             } catch (RuntimeException failure) {
-                LOG.warnf("run %s: published workspace cleanup deferred (%s)", id, failure.getClass().getSimpleName());
+                LOG.warnf(WithoutText.of(failure), "run %s: published workspace cleanup deferred", id);
             }
         }
     }

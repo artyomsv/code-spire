@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,13 +15,14 @@ import org.junit.jupiter.api.Test;
 class RunHostTest {
     private final HeldBuildArm arm = new HeldBuildArm(new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>());
 
-    private RunHost host(Optional<String> measured, String setting) {
+    /** Null for what is absent. */
+    private RunHost host(String measured, String setting) {
         RunHost host = new RunHost();
         host.runtime = arm;
         host.runtimes = new WorkerRuntimes() {
             @Override
             Optional<String> hostId(RunRuntime asked) {
-                return measured;
+                return Optional.ofNullable(measured);
             }
         };
         host.buildLane = BuildLaneTest.lane("on");
@@ -34,7 +36,7 @@ class RunHostTest {
 
     @Test
     void theHostIsNamedByItsArmAndWhatWasMeasured() {
-        RunHost host = host(Optional.of("TEST-measured"), null);
+        RunHost host = host("TEST-measured", null);
 
         host.check(null);
 
@@ -44,7 +46,7 @@ class RunHostTest {
     @Test
     void refusesToStartWithoutAnId() {
         for (String setting : new String[] {null, "", " "}) {
-            String refusal = refusal(host(Optional.empty(), setting));
+            String refusal = refusal(host(null, setting));
             assertTrue(refusal.contains("SPIRE_RUN_HOST_ID") && refusal.contains("DOCKER"), refusal);
             // A new name for a host whose daemon was only away would part it from its builds.
             assertTrue(refusal.contains("start the worker again when it answers"), refusal);
@@ -53,30 +55,28 @@ class RunHostTest {
 
     @Test
     void theSettingReplacesTheMeasuredName() {
-        RunHost host = host(Optional.of("TEST-measured"), " TEST-set ");
+        RunHost host = host("TEST-measured", " TEST-set ");
 
         host.check(null);
 
         assertEquals("docker:TEST-set", host.id());
     }
 
-    /** The name goes into a statement that the log offers to an operator. */
+    /** The name goes into a statement that the log offers to an operator. A wrong value can be a secret, so nobody repeats it. */
     @Test
-    void refusesANameWithOtherSigns() {
-        for (String name : List.of("TEST host", "TEST'host", "-TEST", "a".repeat(129))) {
-            assertTrue(refusal(host(Optional.empty(), name)).contains("SPIRE_RUN_HOST_ID"), name);
+    void refusesANameWithOtherSignsAndDoesNotRepeatIt() {
+        for (String name : List.of("TEST host", "TEST'host", "-TEST", "a".repeat(129), "https://TEST-user:TEST-password@host.invalid")) {
+            for (RunHost host : List.of(host(null, name), host(name, null))) {
+                String refusal = refusal(host);
+                assertTrue(refusal.contains("SPIRE_RUN_HOST_ID"), refusal);
+                assertFalse(refusal.contains(name), refusal);
+            }
         }
     }
 
     @Test
     void theNameIsNotGuessedBeforeTheStart() {
-        assertThrows(IllegalStateException.class, () -> host(Optional.of("TEST-measured"), null).id());
-    }
-
-    @Test
-    void aWorkerWithItsLaneOffAnswersForNoRowWithoutAHost() {
-        assertEquals("DOCKER", TestHosts.of(arm, "TEST-host").armOfUnnamed());
-        assertNull(TestHosts.of(arm, "TEST-host", "off").armOfUnnamed());
+        assertThrows(IllegalStateException.class, () -> host("TEST-measured", null).id());
     }
 
     @Test

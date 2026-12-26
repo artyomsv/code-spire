@@ -79,8 +79,7 @@ public class HeldReleases {
     /** The parameters of {@link HeldHosts#MAY_BE_RECORDED_GONE}. */
     private void nameTheHost(PreparedStatement ps, int first) throws SQLException {
         ps.setString(first, host.id());
-        ps.setString(first + 1, host.armOfUnnamed());
-        ps.setString(first + 2, host.armOfDropped());
+        ps.setString(first + 1, host.armOfDropped());
     }
 
     private static IllegalStateException unreadable(SQLException e) {
