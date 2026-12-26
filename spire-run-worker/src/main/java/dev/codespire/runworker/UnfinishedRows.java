@@ -6,7 +6,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.stream.Stream;
 
 /**
  * What a recovery may settle, and which host may say what became of a publication (artyomsv/code-spire#680). A row can get its
@@ -95,7 +94,10 @@ final class UnfinishedRows {
     static PreparedStatement unfinished(Connection c, WorkRunStore asking, Instant staleBefore) throws SQLException {
         Timestamp stale = Timestamp.from(staleBefore);
         Object[] abandoning = {stale, stale, asking.host.id(), stale, stale};
-        return bound(c.prepareStatement(UNFINISHED), Stream.concat(Stream.of(abandoning), Stream.of(settling(asking, stale))));
+        PreparedStatement ps = c.prepareStatement(UNFINISHED);
+        bind(ps, 1, abandoning);
+        bind(ps, 1 + abandoning.length, settling(asking, stale));
+        return ps;
     }
 
     /**
@@ -103,10 +105,12 @@ final class UnfinishedRows {
      * this look or after the claim, and never between.
      */
     static boolean maySettle(Connection claim, WorkRunStore asking, String runId, Instant staleBefore) throws SQLException {
-        try (PreparedStatement ps = bound(claim.prepareStatement(SETTLED_ONE),
-                Stream.concat(Stream.of(runId), Stream.of(settling(asking, Timestamp.from(staleBefore)))));
-                ResultSet row = ps.executeQuery()) {
-            return row.next();
+        try (PreparedStatement ps = claim.prepareStatement(SETTLED_ONE)) {
+            bind(ps, 1, runId);
+            bind(ps, 2, settling(asking, Timestamp.from(staleBefore)));
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
         }
     }
 
@@ -117,7 +121,8 @@ final class UnfinishedRows {
      * @return true, also when the row says already where the publisher is, or cannot say it
      */
     static boolean namesThePublisher(Connection claim, RunHost host, String runId) throws SQLException {
-        try (PreparedStatement ps = bound(claim.prepareStatement(NAMED_BY_A_RECOVERY), Stream.of(host.id(), runId))) {
+        try (PreparedStatement ps = claim.prepareStatement(NAMED_BY_A_RECOVERY)) {
+            bind(ps, 1, host.id(), runId);
             if (ps.executeUpdate() == 1) {
                 GuestRows.expect(claim, host, runId);
             }
@@ -131,12 +136,11 @@ final class UnfinishedRows {
                 host.id(), host.armOfDropped(), stale, stale};
     }
 
-    private static PreparedStatement bound(PreparedStatement query, Stream<Object> parameters) throws SQLException {
-        int next = 1;
-        for (Object parameter : parameters.toList()) {
-            query.setObject(next++, parameter);
+    /** @param first the number of the parameter that gets the first value */
+    private static void bind(PreparedStatement ps, int first, Object... values) throws SQLException {
+        for (int i = 0; i < values.length; i++) {
+            ps.setObject(first + i, values[i]);
         }
-        return query;
     }
 
     /**
