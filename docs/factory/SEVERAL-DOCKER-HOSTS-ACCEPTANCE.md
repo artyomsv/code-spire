@@ -76,6 +76,8 @@ On 2026-12-26 at 20:13 UTC, on one of the two hosts, with the Compose files and 
 - With the good address the broker and the database started, and the two ports were on that address only.
 - With `0.0.0.0`, with a public address of a documentation range, and with a value of the shell that differs from `deploy/.env`, neither of the two started and no port opened. This was so with new containers and with the two already at work: then Compose removes the old containers first, and both are down until the address is right. An empty value stops Compose before that.
 - The check alone changed nothing that was running. Without `compose.shared.yml` there was no check and no new port.
+- The check changed after that and ran again at commit `b7847fadf`. On a Docker service with `userns-remap` it read a `deploy/.env` of mode 0600 with its new line `userns_mode: host`, and refused without it. On the normal one a good address passed, and `0.0.0.0` opened no port.
+- A word in place of the address: the check never printed it. Compose did, on the terminal and before the check: `invalid IP address: ...`. It was in no container log.
 - `up -d --no-deps redpanda postgres` skipped the check and opened both ports on every address. The guide now warns of it.
 
 ## What the proof did not cover
