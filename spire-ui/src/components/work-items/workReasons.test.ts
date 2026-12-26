@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LAND_HANDOFF_REASONS, LAND_REASONS, landReason, workReason, workRefusal } from './workReasons';
+import { LAND_HANDOFF_REASONS, LAND_REASONS } from './landReasons';
+import { landReason, workReason, workRefusal } from './workReasons';
 import { REVIEW_FIX_HANDOFF_REASONS } from './reviewFixReasons';
 
 /**

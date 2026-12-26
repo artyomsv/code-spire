@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
-import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkLimitRaise;
@@ -66,9 +65,6 @@ public class WorkLimitRaises {
     /** What was read before the locks. @param head the pull request's head, for a stop at land only */
     private record Observed(WorkItemTransitions.Observation authority, String head) {}
 
-    /** One of the two is null. */
-    private record Head(Outcome refused, String sha) {}
-
     /** The item as it stands under its lock. */
     private record Locked(Connection c, List<EventEnvelope> history, WorkLimitStop stop) {
         WorkItemEvent item() { return last(history); }
@@ -121,7 +117,7 @@ public class WorkLimitRaises {
             return new Outcome(503, observed.evidence().failure(), null, item, observed.evidence().retryAt());
         if (observed.artifacts().failure() != null)
             return new Outcome(503, observed.artifacts().failure(), observed.artifacts().detail(), item, observed.artifacts().retryAt());
-        Head head = stop.kind() == WorkLimitStop.Kind.LAND ? pullRequestHead(item) : new Head(null, null);
+        WorkLandReads.Head head = stop.kind() == WorkLimitStop.Kind.LAND ? landReads.pullRequestHead(item) : new WorkLandReads.Head(null, null);
         if (head.refused() != null) return head.refused();
         Observed read = new Observed(observed, head.sha());
         try {
@@ -129,17 +125,6 @@ public class WorkLimitRaises {
         } catch (Refused refused) {
             return refused.outcome;
         }
-    }
-
-    /** The head of the item's open pull request. One that a person merged or closed has nothing left to land. */
-    private Head pullRequestHead(WorkItemEvent item) {
-        WorkExecution execution = item.progress().execution();
-        if (execution == null || execution.pullRequest() == null) return new Head(new Outcome(409, "retry_land_unavailable", item), null);
-        PullRequestLander.LandState pullRequest = landReads.readPullRequest(item, execution.pullRequest().number());
-        if (pullRequest != null && (pullRequest.merged() || "closed".equals(pullRequest.state())))
-            return new Head(new Outcome(409, "retry_land_unavailable", item), null);
-        if (pullRequest == null || pullRequest.headSha() == null) return new Head(new Outcome(503, "retry_land_head_unavailable", item), null);
-        return new Head(null, pullRequest.headSha());
     }
 
     private Outcome underLock(Command command, Observed read) {

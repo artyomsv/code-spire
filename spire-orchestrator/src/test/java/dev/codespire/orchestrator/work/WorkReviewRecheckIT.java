@@ -23,6 +23,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkReviewRecheckIT extends WorkReviewRecheckFixture {
     @Inject WorkItemRunBridge bridge;
 
+    /** What a Recheck must keep of a round: all of it but whether it still holds its head. */
+    private static String withoutSuperseded(WorkReviewFixResource.Round round) {
+        return round.toString().replaceFirst("superseded=(true|false)", "");
+    }
+
     @Test void oneExplicitCommandReadsTheLargerTailAndKeepsBothCharges() throws Exception {
         String id = delivered(61);
         RunResult.RunWorkReady first = mixed(id);
@@ -45,7 +50,10 @@ class WorkReviewRecheckIT extends WorkReviewRecheckFixture {
         assertEquals(HEAD, batchColumn(id, 2, "reviewed_head"));
         assertNamesTheTest(retry);
         assertNull(fixResource.get(id).logNotice());
-        assertEquals(original, fixResource.get(id).rounds().getFirst());
+        WorkReviewFixResource.Round replaced = fixResource.get(id).rounds().getFirst();
+        assertFalse(original.superseded());
+        assertTrue(replaced.superseded());
+        assertEquals(withoutSuperseded(original), withoutSuperseded(replaced));
         assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
         assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
         replay(id, first, retry, charged);
