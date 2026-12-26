@@ -177,6 +177,9 @@ public class WorkRunStore {
                 """, encode(runId, "final", result), runId) == 1;
     }
 
+    /** Call it before the removal, or {@link #released} records nothing for a row of an older worker. */
+    void nameBeforeRemoval(UnnamedBuild build) { build.name(dataSource, host); }
+
     /**
      * Records that nothing of a finished build is left: called only after its removal returned, or when no unit was found.
      * Only for a build of this worker's host, or one whose disk was dropped. A worker of another host finds nothing in

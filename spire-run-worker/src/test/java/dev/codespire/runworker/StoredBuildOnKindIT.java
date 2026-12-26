@@ -101,6 +101,7 @@ class StoredBuildOnKindIT extends BuildStoreKindCase {
                 return Optional.of(held(held.permit()));
             }
 
+            @Override void nameBeforeRemoval(UnnamedBuild build) { }
             @Override public boolean released(String id) {
                 return true;
             }

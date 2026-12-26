@@ -646,11 +646,12 @@ The second one changes nothing yet: no version writes that column. Do not run th
 
 **Builds without a host.** A run worker of v0.6.1 or older wrote no host. A run worker names such a build when its own runtime lists it. It names all of them when its build lane is on and no other host of
 its runtime has ever started on this database. So with one host you do nothing. With more than one host, a build can stay without a name, for example when only its volume is left. No run worker removes it then,
-and the log has a warning at each start of a run worker that builds. This lists them:
+and the log has a warning at each start of a run worker that builds. A build on Docker whose disk was already dropped needs no name: any Docker host closes it. This lists the others:
 
 ```sql
 SELECT run_id, held_by, state FROM runworker.work_run
-WHERE held_on IS NULL AND released_at IS NULL AND unit_spec IS NOT NULL AND state <> 'building';
+WHERE held_on IS NULL AND released_at IS NULL AND unit_spec IS NOT NULL AND state <> 'building'
+  AND (handoff_dropped_at IS NULL OR held_by <> 'DOCKER');
 ```
 
 Look on each host for what is left of one, with `docker ps -a --filter label=dev.codespire.runId=<run_id>` and `docker volume ls --filter label=dev.codespire.runId=<run_id>`. Then give it the host that has it, as that

@@ -35,7 +35,7 @@ evidence would settle it**.
 
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
-**The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Once the disk was dropped, any Docker host can close the build. Nobody closes a build without a host.
+**The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
 
 **What tests show.** `TwoHostsRowsTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
 

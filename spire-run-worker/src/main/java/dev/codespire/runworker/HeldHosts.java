@@ -121,16 +121,16 @@ public class HeldHosts {
     private List<Unnamed> listedHere(List<Unnamed> unnamed) {
         Map<String, RunHandle> units = runtime.discoverUnits().stream()
                 .collect(Collectors.toMap(RunHandle::runId, Function.identity(), (first, second) -> first));
-        return unnamed.stream().filter(row -> units.containsKey(row.runId()) && isMadeHere(row, units.get(row.runId())))
-                .toList();
+        return unnamed.stream().filter(row -> units.containsKey(row.runId())
+                && isMadeHere(runtime, units.get(row.runId()), row.isStored())).toList();
     }
 
     /**
      * A listed unit is the build, but for a build in a store on an arm that can publish it from any host: there it may be a
      * publisher only. Then the disk of the build says where it was made.
      */
-    private boolean isMadeHere(Unnamed row, RunHandle unit) {
-        return !row.isStored() || !(runtime instanceof PublicationRuntime publication) || publication.unitOutlivesItsWork()
+    static boolean isMadeHere(RunRuntime runtime, RunHandle unit, boolean isStored) {
+        return !isStored || !(runtime instanceof PublicationRuntime publication) || publication.unitOutlivesItsWork()
                 || publication.checkpointReadable(unit);
     }
 

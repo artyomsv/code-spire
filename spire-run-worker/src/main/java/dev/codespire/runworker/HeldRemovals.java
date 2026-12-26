@@ -52,12 +52,18 @@ final class HeldRemovals {
         }
         RunHandle handle = worker.unitOf(id);
         if (publication.publicationHeld(handle)) {
-            publication.destroyHeld(handle, new PublicationKey(publicationKey));
+            remove(handle, publicationKey);
         }
         if (worker.store.released(id)) {
             worker.leases.release(id);
             LiveSecrets.forget(id);
         }
+    }
+
+    /** The host first: once something is removed, nothing here shows any more that an unnamed build was this host's. */
+    private void remove(RunHandle unit, String publicationKey) {
+        worker.store.nameBeforeRemoval(new UnnamedBuild(unit, publication));
+        publication.destroyHeld(unit, new PublicationKey(publicationKey));
     }
 
     void published(WorkRunStore.Held held) {
@@ -68,7 +74,7 @@ final class HeldRemovals {
         String id = held.execution().runId();
         RunHandle handle = worker.unitOf(id);
         if (publication.publicationHeld(handle)) {
-            publication.destroyHeld(handle, new PublicationKey(held.execution().work().publicationKey()));
+            remove(handle, held.execution().work().publicationKey());
         } else if (worker.units().local(id).isPresent()) {
             throw new IllegalStateException("Published resources no longer carry their expected hold");
         }
