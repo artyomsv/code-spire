@@ -78,6 +78,16 @@ final class UnfinishedRows {
     private static final String SETTLED_ONE =
             "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing' AND " + MAY_BE_SETTLED + " FOR UPDATE";
 
+    /**
+     * A worker from before the names claimed the permit, and started no publisher. Not one that chose the disk: only the host
+     * of the build has that. Not one without the time of its permit either: nobody knows whether it started one.
+     * Parameters: the host, and the run.
+     */
+    private static final String NAMED_BY_A_RECOVERY = """
+            UPDATE runworker.work_run SET published_on=? WHERE run_id=? AND state='publishing' AND published_on IS NULL
+                AND publisher_started_at IS NULL AND permit_issued_at IS NOT NULL AND publish_from IS DISTINCT FROM 'DISK'
+            """;
+
     private UnfinishedRows() {
     }
 
@@ -97,6 +107,21 @@ final class UnfinishedRows {
                 Stream.concat(Stream.of(runId), Stream.of(settling(asking, Timestamp.from(staleBefore)))));
                 ResultSet row = ps.executeQuery()) {
             return row.next();
+        }
+    }
+
+    /**
+     * Part of the claim of a recovery that makes the publisher here, as the claim of a permit does it. Else the row would get
+     * the name of the host of the build later, and that one would find no publisher.
+     *
+     * @return true, also when the row says already where the publisher is, or cannot say it
+     */
+    static boolean namesThePublisher(Connection claim, RunHost host, String runId) throws SQLException {
+        try (PreparedStatement ps = bound(claim.prepareStatement(NAMED_BY_A_RECOVERY), Stream.of(host.id(), runId))) {
+            if (ps.executeUpdate() == 1) {
+                GuestRows.expect(claim, host, runId);
+            }
+            return true;
         }
     }
 
