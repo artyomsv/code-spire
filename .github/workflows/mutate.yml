@@ -1,0 +1,53 @@
+name: ci
+on:
+  push:
+    branches: ['tmp/mutate-680-bg']
+permissions:
+  contents: read
+jobs:
+  break:
+    name: break ${{ matrix.row }}
+    strategy:
+      fail-fast: false
+      matrix:
+        row: [plain-guide, plain-arch, plain-script, script-new, script-old, helm, lost-1, lost-2, lost-3, names-hidden]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - id: helm-version
+        if: matrix.row == 'helm'
+        run: echo "v=v$(sed -n 's/^REQUIRED_HELM=//p' deploy/render-manifests.sh)" >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        if: matrix.row == 'helm'
+        with:
+          version: ${{ steps.helm-version.outputs.v }}
+      - name: Break
+        if: ${{ !cancelled() }}
+        run: |
+          node .github/mutate/run.mjs ${{ matrix.row }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dumps-${{ matrix.row }}
+          path: dumps/
+          if-no-files-found: ignore
+  changelog:
+    name: plain changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - run: node --test tools/changelog/
+      - run: node tools/changelog/changelog.mjs validate
+      - run: node tools/changelog/changelog.mjs gate --base 4ea6c411d568e6cf1494a5d43f9511190032a561 --head e7e9d70a14caa5ad66aec0f4085bf3255d32f477
