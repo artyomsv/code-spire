@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -28,15 +29,15 @@ class HeldHostsSilentRuntimeTest extends HeldBuildCase {
     private final AtomicInteger questions = new AtomicInteger();
     private final CountDownLatch answers = new CountDownLatch(1);
 
-    /** Its client does not end when it is interrupted. */
+    /** Its client does not end when it is interrupted. After 40 s it does end, so that a test without a limit can fail. */
     private void isSilent() {
         arm.duringTheList = () -> {
             questions.incrementAndGet();
+            long end = System.nanoTime() + Duration.ofSeconds(40).toNanos();
             boolean isAnswered = false;
-            while (!isAnswered) {
+            while (!isAnswered && System.nanoTime() < end) {
                 try {
-                    answers.await();
-                    isAnswered = true;
+                    isAnswered = answers.await(1, TimeUnit.SECONDS);
                 } catch (InterruptedException ignored) {
                     // As a read from a socket does.
                 }
