@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { formatCost } from '../../money';
@@ -9,8 +10,10 @@ import type { Approval } from './approvalsApi';
 import type { Artifact } from './workPreparationApi';
 import { workRefusal } from './workReasons';
 import { isVerifyResultGate, noChecksOutcome, retryCannotChangeResult } from './VerifyResult';
-import { STEPS_BINDING } from './workPreparationApi';
+import { STEPS_BINDING, workReviewFixes } from './workPreparationApi';
 import type { PreparationEvidence } from './workPreparationApi';
+import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
+import { workKeys } from './workQueries';
 
 interface Props {
   item: WorkItemDetail;
@@ -60,7 +63,26 @@ function retryCopy(item: WorkItemDetail): string {
   return "A new build starts from this build's last commit, with the failure in its prompt.";
 }
 
+/**
+ * Whether the build that a retry starts is a repair of the pull request (artyomsv/code-spire#767). The server says whether
+ * a fix holds it; undefined until it has answered. Asked only at the gate that offers a retry.
+ */
+function useIsRepair(item: WorkItemDetail): boolean | undefined {
+  const fixedReview = isVerifyResultGate(item)
+    && item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
+  const reviewFix = useQuery({ queryKey: workKeys.reviewFixes(item.id), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
+  if (item.land?.fixInProgress) return true;
+  return fixedReview ? reviewFix.data?.inProgress : false;
+}
+
+/** The limit that a retry counts on; nothing while that is not known. */
+function retryCount(isRepair: boolean | undefined): string {
+  if (isRepair === undefined) return '';
+  return isRepair ? ' It counts as a repair of this item, not as a build of the plan.' : ' It counts as a build of the plan.';
+}
+
 export default function DecisionEvidence({ item, approval, evidence, evidenceError }: Props) {
+  const isRepair = useIsRepair(item);
   const { gate } = approval;
   const preparation = item.preparation;
   const limits = item.effectiveLimits;
@@ -95,9 +117,9 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
     <section className="decision-sec" aria-label="If you approve">
       <h4>If you approve</h4>
       {isVerifyResultGate(item)
-        ? <p>{retryCopy(item)}{retryCannotChangeResult(item.progress?.execution?.verification) ? '' : " It counts against this item's run limit."}</p>
+        ? <p>{retryCopy(item)}{retryCannotChangeResult(item.progress?.execution?.verification) ? '' : retryCount(isRepair)}</p>
         : gate.phase === 'plan' && limits
-        ? <p>One build starts. It stops at <b>{formatCost(limits.maxCostMillicents)}</b> or after <b>{hours(limits.maxWallClockSeconds)}</b>, and this item may use up to <b>{limits.maxRunsPerItem}</b> runs.</p>
+        ? <p>One build starts. It stops at <b>{formatCost(limits.maxCostMillicents)}</b> or after <b>{hours(limits.maxWallClockSeconds)}</b>, and the plan may use up to <b>{limits.maxRunsPerItem}</b> builds. Repairs of the pull request have a limit of their own.</p>
         : <p>The {gate.phase} phase continues within this item's limits.</p>}
       {!isVerifyResultGate(item) && (gate.phase === 'plan' || gate.phase === 'build') && preparation && !preparation.verifyCommands?.length
         && <p className="prov-note">No check commands are set for this item. {noChecksOutcome(item.effectiveModes)}</p>}

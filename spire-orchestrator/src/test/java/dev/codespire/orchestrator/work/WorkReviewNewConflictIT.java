@@ -8,6 +8,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkLimitRaise;
+import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -243,6 +244,7 @@ class WorkReviewNewConflictIT extends WorkReviewRecheckFixture {
 
     @Test void aLimitKeepsTheRoundItCouldNotReplace() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         alreadyMade(id);
         dirty(HEAD);
         recheck(id);
@@ -250,8 +252,8 @@ class WorkReviewNewConflictIT extends WorkReviewRecheckFixture {
         handedAtReview(id, "review_fix_conflict_limit_reached", HEAD);
         nothingReplaced(id);
 
-        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(1,
-                new WorkLimitRaise.Numbers(3600, 3, 20, 7200, 2_000_000, 40))).statusCode(200);
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreRepairs(1,
+                new WorkLimitRaise.Numbers(3600, 2, 20, 7200, 2_000_000, 40, 16))).statusCode(200);
         red(HEAD);
         observer.advance(id);
         handedAtReview(id, "review_fix_already_made", HEAD);

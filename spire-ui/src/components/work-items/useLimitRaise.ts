@@ -74,8 +74,8 @@ export function useLimitRaise(props: RaisePanelProps) {
 
   async function submit() {
     if (!isReady || !preview || !decision) return;
-    await send(preview.phase, { expectedRevision: preview.revision, adoptLimits: decision.isAdopted, extraRuns: decision.builds,
-      note: note.trim(), newLimits: decision.after });
+    await send(preview.phase, { expectedRevision: preview.revision, adoptLimits: decision.isAdopted,
+      extraRuns: preview.repairs ? 0 : decision.builds, extraRepairs: preview.repairs ? decision.builds : 0, note: note.trim(), newLimits: decision.after });
   }
 
   const form: RaiseForm | undefined = preview && decision ? { preview, decision, note, setAdoptChoice, setTypedBuilds, setNote } : undefined;

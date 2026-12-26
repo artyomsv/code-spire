@@ -83,7 +83,8 @@ class WorkReviewRecheckIT extends WorkReviewRecheckFixture {
         saga.on(second);
         saga.on(first);
         handedAtReview(id, "review_fix_checks_left", HEAD);
-        assertEquals(3, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(2, store.load(id).progress().repairs());
         assertEquals(3, store.load(id).progress().calls());
         assertEquals(charged.wallSeconds() + 8, store.load(id).progress().wallSeconds());
         assertEquals(2, fixResource.get(id).rounds().size());
@@ -206,10 +207,11 @@ class WorkReviewRecheckIT extends WorkReviewRecheckFixture {
     }
 
     @Test void exhaustedAllowancePreservesTheHandedRound() throws Exception {
-        String id = delivered(61, "autonomous-two-runs");
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         mixed(id);
         int revision = store.history(id).size();
-        assertEquals("maxRunsPerItem", transitions.resume(id, revision, false).detail());
+        assertEquals("maxRepairsPerItem", transitions.resume(id, revision, false).detail());
         assertEquals(revision, store.history(id).size());
         assertHeld(id);
     }

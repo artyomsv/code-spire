@@ -201,16 +201,29 @@ class WorkLandFixIT extends WorkLandFixture {
         assertEquals("land_fix_attempts_exhausted",latestEffect(id,"reason"));
         assertEquals("land_checks_failed",latestEffect(id,"note"),"the hand-off names what the last fix would have fixed");
     }
-    @Test void anItemOutOfRunsIsHandedNotStoppedDeeper() throws Exception {
+    @Test void anItemOutOfRepairsIsHandedNotStoppedDeeper() throws Exception {
         String id=approved();
-        WorkItemEvent item=store.load(id);WorkProgress p=item.progress();
-        append(id,WorkItemLifecycle.state(item,item.workflowStatus(),item.reason(),"TEST_RUNS_USED",item.gate(),new WorkProgress(p.attemptId(),p.attemptPhase(),
-                p.attemptState(),p.reserved(),p.startedAt(),item.policy().limits().maxRunsPerItem(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),p.execution())));
+        repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM);
         openAt(HEAD,"unstable","failure");
         land.drain();
         assertEquals(0,fixes(id));handedAtLand(id,"land_item_limit_reached");
-        assertEquals("maxRunsPerItem",latestEffect(id,"note"));
+        assertEquals("maxRepairsPerItem",latestEffect(id,"note"));
         assertEquals(1,heldCommands.size(),"no fix run");
+    }
+    /** A repair has a count of its own (artyomsv/code-spire#767), and the land view counts the repairs left, not the builds. */
+    @Test void aPlanThatUsedAllItsBuildsStillGetsALandFix() throws Exception {
+        String id=approved();
+        buildsUsed(id);repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-2);
+        assertEquals(2,resource.get(id).land().attemptsAllowed(),"two repairs left are fewer than the three attempts of the setting");
+        openAt(HEAD,"unstable","failure");
+        land.drain();
+        assertEquals(1,fixes(id));
+        WorkItemEvent fixing=store.load(id);
+        assertEquals("build",fixing.phase());assertEquals("active",fixing.workflowStatus(),fixing.reason());
+        assertEquals(fixing.policy().limits().maxRunsPerItem(),fixing.progress().runs(),"a land fix is no build of the plan");
+        assertEquals(14,fixing.progress().repairs());
+        assertEquals(1,resource.get(id).land().attemptsAllowed());
+        dispatchedFix();
     }
     /** A land fix builds no plan step (A11): an item whose steps reached the step limit still gets its fix, never a hand-off. */
     @Test void anItemAtItsStepLimitStillGetsALandFix() throws Exception {

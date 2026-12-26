@@ -605,13 +605,17 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (docs/CONTRACT.md, "Automatic try"; docs/UNVERIFIED.md, "A stuck work item tries again by itself").
 
 - **Raise limits** (artyomsv/code-spire#755, ADR-045 and ADR-052 amended 2026-12-25; live-tried 2026-12-26 on a copy of the dev database for items stopped at build by the run limit; a review stopped
-  at a limit, a real build after a raise and Kubernetes not). An admin raises the six numbers of
-  an item that stopped at a limit (`WorkLimitRaises`, `/api/work-items/{id}/limit-raise`): it adopts the current profile and ceiling, or gets more builds for
+  at a limit, a real build after a raise and Kubernetes not). An admin raises the six numbers, or the repairs, of
+  an item that stopped at a limit (`WorkLimitRaises`, `/api/work-items/{id}/limit-raise`): it adopts the current profile and ceiling, or gets more builds (repairs when a repair comes next) for
   itself, or both, and goes on in the same generation. Modes and pinned protected paths never change. The grant is `WorkItemEvent.raise` and is
   added after the meet in `WorkPolicy.select`: every rebuild of an event must carry `raise`, and `baseLimits()` is what a pin may take, or the grant counts
   twice. `WorkLimitStop.of` is the one answer to "stopped at a limit": never test the reasons another way. Such an item keeps its builds for its approval lifetime
   (`WorkLimitStopExpiry` then writes the hold), and `BuildStoreUse` counts them. Update every orchestrator before the first raise
   (docs/CONTRACT.md, "Raise limits"; docs/UNVERIFIED.md, "Raise the limits of a stopped work item").
+
+- **Repairs have a count of their own** (artyomsv/code-spire#767, ADR-045 amended 2026-12-26; built, not live-proven). `maxRunsPerItem` counts the builds of the plan (`WorkProgress.runs`). A review fix, a land fix and a
+  Retry build inside one count in `WorkProgress.repairs`: 15 for an item and what an admin gave (`WorkLimitRaise.extraRepairs`). Ask `WorkItemEvent.repairLimitReached` whether a repair may start, never
+  `limitReached`; 0 builds stops repairs too. Every copy of `WorkProgress` must carry `repairs` (docs/CONTRACT.md, "Raise limits"; docs/UNVERIFIED.md, "Repairs have a count of their own").
 
 - **The review on the work item page** (artyomsv/code-spire#624; built, not live-proven). "Open pull request" and the findings
   of the newest review, from `GET /api/work-items/{id}/review` (`PullRequestFindings`). What is open and what blocks comes from

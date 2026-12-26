@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkProgress;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.List;
@@ -89,7 +90,8 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
     }
 
     @Test void aLimitHandsTheItemOverAndNamesTheConflict() throws Exception {
-        String id = delivered(61, "autonomous-two-runs");
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         RunCommand.ExecuteWorkRun first = firstBatch(id);
         pushed(id, first, built(id, first, FIXED));
         waitingOnConflict(id);
@@ -98,7 +100,7 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         observer.advance(id);
         handedAtReview(id, "review_fix_conflict_limit_reached", FIXED);
         stillWaits(manual);
-        assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
+        assertEquals("maxRepairsPerItem", batchColumn(id, 2, "note"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
     }

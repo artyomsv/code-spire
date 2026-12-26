@@ -3,10 +3,12 @@ import { apiFetch } from '../../auth';
 import { LIMITS } from './workJourney';
 import { workReason } from './workReasons';
 
-/** The six numbers a raise can change, named as the policy names them. */
+/** The numbers a raise can change: the six limits, named as the policy names them, and the repairs, which no policy holds. */
 export interface LimitNumbers {
   gateTtlSeconds: number;
+  /** The builds of the plan. A maximum of 0 stops the repairs too. */
   maxRunsPerItem: number;
+  maxRepairsPerItem: number;
   maxStepsPerPlan: number;
   maxWallClockSeconds: number;
   maxCostMillicents: number;
@@ -15,7 +17,7 @@ export interface LimitNumbers {
 
 export interface LimitRef { name: string; version: number }
 
-export interface LimitUse { runs: number; steps: number; wallSeconds: number; costMillicents: number; calls: number }
+export interface LimitUse { runs: number; repairs: number; steps: number; wallSeconds: number; costMillicents: number; calls: number }
 
 /** What a raise would do now (artyomsv/code-spire#755). The server reads the ticket's labels for it and decides nothing. */
 export interface LimitRaisePreview {
@@ -23,8 +25,12 @@ export interface LimitRaisePreview {
   phase: string;
   /** The limit reached, or null when the limits already allow the item to go on. */
   limit: string | null;
-  /** The builds that earlier raises granted; they are inside `now` and `adopted`. */
+  /** Whether a repair of the pull request comes next, so that more builds are more repairs; else they are builds of the plan. */
+  repairs: boolean;
+  /** The builds of the plan that earlier raises granted; they are inside `now` and `adopted`. */
   extraRuns: number;
+  /** The repairs that earlier raises granted; they are inside `now` and `adopted`. */
+  extraRepairs: number;
   stepsLeft: number;
   /** Every profile the ticket's labels select now. */
   profiles: LimitRef[];
@@ -39,6 +45,7 @@ export interface LimitRaiseInput {
   expectedRevision: number;
   adoptLimits: boolean;
   extraRuns: number;
+  extraRepairs: number;
   note: string;
   /** What the admin saw and confirmed; the server refuses when it computes other numbers. */
   newLimits: LimitNumbers;

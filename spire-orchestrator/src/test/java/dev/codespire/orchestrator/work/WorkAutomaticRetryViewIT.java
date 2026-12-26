@@ -159,10 +159,10 @@ class WorkAutomaticRetryViewIT extends WorkAutomaticRetryFixture {
         assertEquals(mark.occurredAt(), shown.at());
     }
 
-    /** With no build left the review can still pass, because that starts none. */
-    @ParameterizedTest @CsvSource({"maxCostMillicents,limit", "maxRunsPerItem,waiting"})
+    /** With no repair left the review can still pass, because that starts none. */
+    @ParameterizedTest @CsvSource({"maxCostMillicents,limit", "maxRepairsPerItem,waiting"})
     void aUsedUpLimitIsNotCalledWaiting(String limit, String before) throws Exception {
-        String id = checksLeft("maxRunsPerItem".equals(limit) ? "autonomous-two-runs" : "autonomous-land");
+        String id = "maxRepairsPerItem".equals(limit) ? checksLeftWithNoRepair() : checksLeft();
         if ("maxCostMillicents".equals(limit)) costUsedUp(id);
         AutomaticRetry shown = resource.get(id).automaticRetry();
         assertEquals(before, shown.state());

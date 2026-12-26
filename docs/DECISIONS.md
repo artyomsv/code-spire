@@ -1101,7 +1101,7 @@ operator's decisions and section 10 the review amendments.
   (`WorkPublicationPermit.expectedRemoteHead`). Verify runs; the build and deliver gates are skipped (the
   operator's decision: the next land approval is the human check); the reviewer reviews the push; a new land
   gate opens on the new head. A failed check or a conflict spends one of the repository's fix attempts
-  (default 3); a branch behind does not. Spent attempts, the item's run limits, a review with open blockers,
+  (default 3); a branch behind does not. Spent attempts, a limit of the item (its repairs, time, cost or calls), a review with open blockers,
   and a failed or stopped fix run hand the item over.
 - **Handed over means the operator.** `LAND_HANDED` leaves the item at `land / awaiting_input / <reason>` with
   no gate. The operator retries land, which opens a fresh gate on the verified and reviewed head and is
@@ -1137,7 +1137,8 @@ operator's decisions and section 10 the review amendments.
   reaches land waits there, and Stop land is its only way on. A readmit after that Stop builds the work
   again beside the delivered pull request, which is still open (`docs/UNVERIFIED.md`, M4 land).
 - The recorded method is an observation only for the factory's own merge; a person's merge records `unknown`.
-- Each fix is a build run: the seat or key pricing, the spend checks and `maxRunsPerItem` apply to it.
+- Each fix is a build run: the seat or key pricing and the spend checks apply to it. Since 2026-12-26 it counts as a repair of the item
+  and not on `maxRunsPerItem`, but a maximum of 0 still stops it (ADR-045).
 
 **Rejected.**
 - **GitHub's update-branch API for a branch behind its base.** Its merge commit would reach a land gate
@@ -1494,7 +1495,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
 **Consequences.**
 - A verify holds one of the run worker's build slots. Its time limit (prepare and checks together)
   is bounded by the run worker's maximum wall clock, which sizes the Kafka ack window.
-- `maxRunsPerItem` ends a retry loop. Automatic retries belong to the plan coordinator (a later M4
+- `maxRunsPerItem` ends a retry loop of the plan, and the repair limit of the item ends one inside a repair (ADR-045). Automatic retries belong to the plan coordinator (a later M4
   slice).
 - The Docker arm enforces no egress for checks, as for builds (UNVERIFIED).
 
@@ -1555,6 +1556,20 @@ Raising a profile alone still widens nothing.
   replaces the modes, starts the plan at step 1, and is refused while the pull request is open); a table of grants (a
   second source beside the event history).
 - Design: [the raise-limits design](superpowers/specs/2026-12-25-raise-item-limits-design.md).
+
+**Amended 2026-12-26 (artyomsv/code-spire#767; built, not live-proven).** Repairs have a count of their own. A repair is a build that keeps
+the pull request it changes: a review fix, a land fix, and each Retry build inside one. Each item may have 15, and
+`maxRunsPerItem` counts the builds of the plan only. The number is fixed: no profile and no ceiling has it, and only a raise by an admin
+gives one item more. `maxRunsPerItem` 0 still stops every build. Time, cost and calls stay one limit for both. The count
+survives a readmission, so the total for an item is bounded.
+
+- **Why:** 9 steps and 6 repairs used 15 of 15 builds, and the next repair could not start. A long plan left less room for
+  repairs, although it needs more of them.
+- **Rejected:** a seventh number in the profile (each stored profile, ceiling and admission lacks it, and an absent number reads as 0,
+  which stops all repairs); a count from the history (three readers have only the item); no number (a bad loop can use
+  much of a subscription).
+- **The price:** an item can start more builds than its ceiling's `maxRunsPerItem` says.
+- Design: [the own-repairs design](superpowers/specs/2026-12-26-own-repairs-design.md).
 
 The phase order is `intake → spec → plan → build → verify → deliver → review → land`. Delivery must
 precede the existing PR reviewer because that reviewer needs a pushed PR. Slice 8a corrects the

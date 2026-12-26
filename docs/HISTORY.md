@@ -4866,6 +4866,15 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: see "Upgrading from v0.6.1".
 
+- **Repairs have a count of their own (2026-12-26, artyomsv/code-spire#767).** Part 3 of 3. Built, not live-proven (docs/UNVERIFIED.md).
+  The steps of a plan and the repairs of its pull request used one limit, so a long plan left less room for repairs. Now each item has 15 repairs beside the builds of its plan, and
+  an admin can give one item more (ADR-045 amended; docs/CONTRACT.md, "Raise limits").
+  - **The number is in the code, not in the profile.** A stored profile, ceiling or admission without it would read as 0, and 0 stops everything.
+  - **0 builds in a profile still stops repairs too.** An operator uses it as the brake.
+  - **Only the build of a repair asks for the count.** A repair that is under way uses one already, so the last one can still be verified, delivered and reviewed.
+
+  Upgrading: see "Upgrading from v0.6.1".
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -5277,8 +5286,18 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 - **Items that wait now can start a repair within minutes,** without a click: each one that was handed over after a failed repair, whose pull request has a conflict that was never merged.
   Several builds can start together. The slots of the run workers and the limits of each item hold them back. To keep an item from it, stop it before the update.
 - **A land approval can appear by itself,** when a review passed or a land is clear again. It expires as every approval does, and the item then stops.
-- **An item with no builds left** is handed over once more, and its page offers **Raise limits**.
+- **An item with no repairs left,** or with its time, cost or calls used up, is handed over once more, and its page offers **Raise limits**.
 - **To go back to v0.6.1,** nothing is needed. The rounds and the history stay, and stuck items wait for a person again. This was not tried.
+
+**Repairs have a count of their own** (artyomsv/code-spire#767). No migration, and nothing changes for the run worker.
+- **Stop every old orchestrator before the new one starts.** An older one drops the count of the repairs and the repairs that an admin gave, and counts a repair as a build again.
+- **"Maximum runs per item" in a profile now counts the builds of the plan only,** and its name on the page is "Maximum builds of the plan". Each item can start 15 repairs of its pull request beside them, so an item can start more builds than before. Its time, cost and calls
+  still limit both together. If you raised the number only to leave room for repairs, you can lower it in a new version of the profile. 0 still stops every build.
+- **Items that are under way** keep the builds that they used, their earlier repairs included, and get 15 repairs in addition.
+- **An item that stopped at a limit does not go on by itself.** When a review or a land waits because the builds were used up, choose **Raise limits**: the panel says that the limits already allow the item to go on, and
+  you confirm it. **Recheck** (at review) or **Retry land** (at land) works too. When a repair had started and then stopped at the limit, the item is at no limit any more, so only Recheck or Retry land is there.
+- **Reload the dashboard after the update.** A page that was open before it does not know the repairs, and its raise is refused with `limits_changed`.
+- **To go back to v0.6.1** loses the count and the granted repairs in the same way, so an item can stop earlier than you expect. Nothing runs without a limit. This was not tried.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 

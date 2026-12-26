@@ -54,7 +54,7 @@ public record WorkLimitStop(Kind kind, String limit) {
 
     /**
      * Whether a repair of the pull request comes next, and so whether granted builds are repairs: after every stop but a
-     * phase's own, and after that one while a fix holds the pull request.
+     * phase's own, and after that one while a review fix holds the pull request.
      */
     public boolean beforeRepair(List<WorkItemEvent> history) {
         return kind != Kind.PHASE || WorkReviewFixLifecycle.holdsPullRequest(history);

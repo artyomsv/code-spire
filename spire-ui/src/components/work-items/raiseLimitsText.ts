@@ -1,4 +1,4 @@
-import type { LimitRaisePreview, LimitRef } from './raiseLimitsApi';
+import type { LimitNumbers, LimitRaisePreview, LimitRef } from './raiseLimitsApi';
 import { LIMIT_ROWS, limitChanges, limitValue, usedOf, type Limit } from './raiseLimitsNumbers';
 import type { WorkItemRaise } from './workItemDetailTypes';
 import { LIMITS } from './workJourney';
@@ -13,10 +13,18 @@ export const capital = (text: string) => text.charAt(0).toUpperCase() + text.sli
 export const stepCount = (count: number) => count === 1 ? '1 step' : `${count} steps`;
 const named = (ref: LimitRef) => `${ref.name} v${ref.version}`;
 
-export function blockedText(limit: Limit, preview: LimitRaisePreview): string {
-  const start = `${capital(LIMITS[limit])} is ${limit === preview.limit ? '' : 'also '}used up.`;
-  if ((usedOf(preview, limit) ?? 0) < preview.adopted[limit]) return `${start} Use the limits of the profile and the ceiling above.`;
-  if (limit === 'maxRunsPerItem' && preview.now.maxRunsPerItem > 0) return `${start} Add more builds.`;
+const ZERO_BUILDS = 'limit for builds of the plan is 0, which stops every build, repairs too.';
+const SINGULAR = new Set<Limit>(['maxWallClockSeconds', 'maxCostMillicents']);
+
+/** Why `limit` still holds the item with the numbers `after` the raise, and what frees it. */
+export function blockedText(limit: Limit, preview: LimitRaisePreview, after: LimitNumbers): string {
+  const isZero = limit === 'maxRunsPerItem' && after.maxRunsPerItem === 0;
+  const start = isZero ? `The ${ZERO_BUILDS}`
+    : `${capital(LIMITS[limit])} ${SINGULAR.has(limit) ? 'is' : 'are'} ${limit === preview.limit ? '' : 'also '}used up.`;
+  if (limit === 'maxRepairsPerItem') return `${start} Add more repairs.`;
+  const spent = isZero ? 0 : usedOf(preview, limit) ?? 0;
+  if (spent < preview.adopted[limit]) return `${start} Use the limits of the profile and the ceiling above.`;
+  if (limit === 'maxRunsPerItem' && !isZero) return `${start} Add more builds.`;
   return `${start} ${HOLDERS} it. Raise it in each profile and ceiling that is too low first.`;
 }
 
@@ -47,6 +55,7 @@ export function raiseSubtitle(preview: LimitRaisePreview | undefined): string {
   const limit = LIMIT_ROWS.find(row => row === preview?.limit);
   const used = preview && limit ? usedOf(preview, limit) : null;
   if (!preview || !limit || used === null) return 'This item stopped at a limit.';
+  if (limit === 'maxRunsPerItem' && preview.now.maxRunsPerItem === 0) return `This item stopped: the ${ZERO_BUILDS}`;
   return `This item stopped: ${LIMITS[limit]}, ${limitValue(limit, used)} of ${limitValue(limit, preview.now[limit])} used.`;
 }
 

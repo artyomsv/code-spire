@@ -153,6 +153,21 @@ the rounds, the mark and the number of requests. Then the same once after a fail
 
 ---
 
+## Repairs have a count of their own (2026-12-26, artyomsv/code-spire#767)
+
+**The claim.** The builds of a plan and the repairs of its pull request are two counts. A plan that used all its builds still gets its repairs, and each item has 15 of them.
+
+**What is open.**
+- **Nothing ran live.** The tests run in CI, and they play the forge, the tracker and the run worker.
+- **An item that was under way at the update** keeps the builds that it used and gets 15 repairs in addition. This comes from reading the code: an older event has no count, and it reads as 0.
+- **An item that waited at a limit at the update** goes on only when a person asks: Raise limits, Recheck or Retry land. Not tried on a real item.
+- **An older orchestrator beside the new one, or a rollback,** loses the count and the granted repairs with its next event of the item. Not tried.
+
+**What would settle it.** On a test repository, let a plan use all its builds, then let a review find a blocking problem. One repair must start, and the page must show 1 of 15 repairs used. Then use up the repairs and give more
+with Raise limits.
+
+---
+
 ## Raise the limits of a stopped work item (2026-12-25, artyomsv/code-spire#755)
 
 **The claim.** An admin raises the limits of an item that stopped at one, and the item goes on in the same generation: a plan at its next step, a review with
@@ -175,7 +190,7 @@ the repair that could not start, or land with a new decision.
   gate as a lost checkpoint. After the hold an admin can delete a store that a stopped plan could still start from; that item then needs a readmission.
 - **Two versions of the orchestrator at once.** An older one loses the grant with its next event. This comes from reading the code, and the upgrade note says to update all of them first.
 
-**What would settle it.** On a test repository, let an item use up its runs with failed checks on its pull request, raise it by a few builds, and see one repair on the same branch and pull request. Then do it for a
+**What would settle it.** On a test repository, let an item use up its repairs with failed checks on its pull request, give it a few more repairs, and see one repair on the same branch and pull request. Then do it for a
 plan that stopped between two steps, and once after the approval lifetime.
 
 ---
@@ -3773,7 +3788,7 @@ Record only the pull request, head, run and outcome.
 ### Blocked check repairs (unverified live)
 
 On an authorized repository, confirm that missing diagnostics
-and an exhausted run limit dispatch nothing. Check that the round names the limit. For a failed,
+and a used-up repair limit dispatch nothing. Check that the round names the limit. For a failed,
 cancelled or explicitly unresolved repair, confirm one charge for work performed, no push, no
 round still fixing and a visible reason at review awaiting input. Confirm Stop leaves the pull
 request open. Record the heads and outcomes without including diagnostics or fixer text.

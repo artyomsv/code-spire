@@ -55,6 +55,9 @@ An item that used up a limit stops with `policy_cap_reached`. An admin can raise
 goes on in the same generation with the same preparation, and a plan goes on at its next step. Completed steps are not built
 again. Unknown usage is no limit, so raising the limits does not release it.
 
+The builds that `maxRunsPerItem` counts are builds of the plan. Repairs of the pull request, after a review or at land, do not use
+them: each item has 15 of its own (ADR-045, amended 2026-12-26).
+
 **Slice 8a execution boundary:** tests replace only the final broker emitter and explicitly declare
 the test publication capability. They exercise real artifact reads, transitions, database claims,
 M2 assembly and acknowledgement classification. Production item builds remain

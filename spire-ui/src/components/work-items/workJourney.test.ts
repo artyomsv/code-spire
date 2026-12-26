@@ -161,7 +161,8 @@ describe('land step', () => {
   // The note carries what the operator must still do or know: a ticket to close, a limit, what the fixes were fixing.
   it('words the land note', () => {
     expect(landNote('ticket_close_unsupported')).toMatch(/Close it in Jira.$/);
-    expect(landNote('maxRunsPerItem')).toBe('Limit reached: runs per item.');
+    expect(landNote('maxRunsPerItem')).toBe('Limit reached: builds of the plan.');
+    expect(landNote('maxRepairsPerItem')).toBe('Limit reached: repairs per item.');
     expect(landNote('land_checks_failed')).toBe('It was fixing a failed check.');
     expect(landNote('publication_failed')).toBe('The push did not succeed.');
     expect(landNote('TEST-note')).toBe('TEST-note');
@@ -180,6 +181,6 @@ it('only suggests preparing changed artifacts when this generation can register 
 });
 
 it.each(['review_fix_item_limit_reached', 'review_fix_conflict_limit_reached'])('names the limit of %s, which may have no round', reason => {
-  expect(itemReason({ reason, limitStop: { limit: 'maxRunsPerItem', buildKeptUntil: null } })).toMatch(/ Limit reached: runs per item\.$/);
+  expect(itemReason({ reason, limitStop: { limit: 'maxRepairsPerItem', buildKeptUntil: null } })).toMatch(/ Limit reached: repairs per item\.$/);
   expect(itemReason({ reason, limitStop: null })).not.toContain('Limit reached');
 });

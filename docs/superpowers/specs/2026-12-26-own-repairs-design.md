@@ -38,12 +38,13 @@ The operator chose a fixed number: **15 repairs for each item, separate from the
 - `WorkProgress.REPAIRS_PER_ITEM = 15`.
 - `WorkLimitRaise` gets a last component `long extraRepairs`, the total of all grants of repairs, which is state as `extraRuns` is. `WorkLimitRaise.Numbers` gets a last component `long maxRepairsPerItem`.
 - `WorkItemEvent.maxRepairs()` is `REPAIRS_PER_ITEM + extraRepairs`, stopped at the largest number.
-- `WorkItemEvent.repairLimitReached()` and `repairLimitReached(WorkPolicyLimits)` are the one answer to "may a repair start", in this order: `usage_unknown`, `maxRunsPerItem` when that limit is 0, `maxRepairsPerItem`, then time, cost and calls. It replaces every call of `limitReachedKeepingExecution` and `withinKeepingExecution`.
-- Phases of a fix after its build (verify, deliver, review) ask time, cost and calls only, as today.
+- `WorkItemEvent.repairsLeft()` is the number that the Land step shows: `maxRepairs()` less the used ones, and 0 when `maxRunsPerItem` is 0.
+- `WorkItemEvent.repairLimitReached()` is the one answer to "may a repair start", under the item's own policy and grants, in this order: `usage_unknown`, `maxRunsPerItem` when that limit is 0, `maxRepairsPerItem`, then time, cost and calls. It replaces `limitReachedKeepingExecution` and `withinKeepingExecution`, which are gone. To ask under other numbers, put them on the item first: a Recheck asks the item under the policy of now, and a raise asks its own `LIMITS_RAISED` event.
+- `WorkItemLifecycle.enter` asks the repair limit for the build phase of a fix only. The phases of a fix after its build (verify, deliver, review) ask unknown usage, time, cost and calls, as today. So the 15th repair can still be verified and delivered.
 
 ## Raise limits
 
-- A stop that a repair follows is a **repair stop**: every kind of `WorkLimitStop` but a phase's own, and a phase's own while a fix holds the pull request. There the granted builds are repairs; at any other stop they are builds of the plan.
+- A stop that a repair follows is a **repair stop**: every kind of `WorkLimitStop` but a phase's own, and a phase's own while a review fix holds the pull request. There the granted builds are repairs; at any other stop they are builds of the plan. `stop.beforeRepair(history)` answers this, and the static `WorkLimitStop.reached(item, isRepair)` names the limit that still refuses the item. It replaces `reachedWith`.
 - `GET` gets `repairs: true` for a repair stop, `extraRepairs`, `used.repairs`, and `maxRepairsPerItem` in `now` and `adopted`.
 - `POST` gets `extraRepairs`, 0 to 50, absent is 0. "N more" are N free repairs, as for builds. Repairs granted at a stop of the plan, or builds at a repair stop, would free nothing: 400 when the wrong one is sent is not needed, the answer is `limit_still_reached` or a grant that waits.
 - The panel shows one number field. Its label is "More repairs for this item only" at a repair stop, else "More builds for this item only". The table gets the row "Repairs per item".
@@ -52,7 +53,7 @@ The operator chose a fixed number: **15 repairs for each item, separate from the
 ## What a person sees
 
 - The policy card: "Runs per item" becomes "Builds of the plan", and a row "Repairs per item" shows used and allowed.
-- The text of `maxRunsPerItem` in the profile editor says that repairs do not count, and that 0 stops all.
+- The field of `maxRunsPerItem` in the profile editor becomes "Maximum builds of the plan". Its text says that repairs do not count, and that 0 stops all.
 - A verify result gate says which count a retry uses.
 
 ## Compatibility

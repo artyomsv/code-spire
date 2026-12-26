@@ -86,10 +86,10 @@ class WorkLandFixDecisionTest {
             assertEquals("waiting_approval",next.workflowStatus(),phase);assertEquals(phase,next.gate().phase());
         }
     }
-    @Test void aLandFixBuildStartKeepsTheExecutionAndCountsARun(){
+    @Test void aLandFixBuildStartKeepsTheExecutionAndCountsARepair(){
         WorkItemEvent item=atLand("auto");WorkItemEvent build=before(item,"build");
         WorkItemEvent fixing=enter(build,WorkItemLifecycle.EntryMode.LAND_FIX);
-        assertEquals(item.progress().runs()+1,fixing.progress().runs());assertEquals("build",fixing.progress().attemptPhase());
+        assertEquals(item.progress().repairs()+1,fixing.progress().repairs());assertEquals(item.progress().runs(),fixing.progress().runs());assertEquals("build",fixing.progress().attemptPhase());
         assertEquals(item.progress().execution(),fixing.progress().execution(),"the kept pull request rides the fix build");
         assertNull(enter(build,WorkItemLifecycle.EntryMode.ORDINARY).progress().execution(),"an ordinary build starts from nothing");
     }
@@ -152,7 +152,7 @@ class WorkLandFixDecisionTest {
         assertEquals("LAND_HANDED",handed.milestone());assertNull(handed.gate());
         assertEquals(item.progress().execution(),handed.progress().execution(),"the approved and reviewed head, never the fix's unpushed or unreviewed one");
         assertEquals("completed",handed.progress().attemptState(),"the attempt the stop ended is finished");
-        assertEquals(verifying.progress().runs(),handed.progress().runs(),"the fix's run still counts");
+        assertEquals(1,handed.progress().repairs(),"the fix's repair still counts");assertEquals(verifying.progress().runs(),handed.progress().runs());
         assertFalse(WorkItemLifecycle.landFixInProgress(List.of(item,history.get(1),history.get(2),verifying,stopped,handed)));
     }
     @Test void aStopAfterTheFixWasReviewedKeepsItsReviewedHead(){

@@ -82,13 +82,13 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
     }
 
-    /** The item's run limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
+    /** The item's repair limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
     @Test void anItemLimitEndsTheLoop() throws Exception {
-        String id=delivered(61,"autonomous-two-runs");
+        String id=delivered(61);repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-1);
         RunCommand.ExecuteWorkRun fix=firstBatch(id);pushed(id,fix,built(id,fix,FIXED));
         reviewedAt(id,FIXED,blocker("TEST still unresolved"));observer.advance(id);
         handedAtReview(id,"review_fix_item_limit_reached",FIXED);
-        assertEquals("handed",batchColumn(id,2,"state"));assertEquals("maxRunsPerItem",batchColumn(id,2,"note"));
+        assertEquals("handed",batchColumn(id,2,"state"));assertEquals("maxRepairsPerItem",batchColumn(id,2,"note"));
         int dispatched=heldCommands.size();dispatcher.drain();assertEquals(dispatched,heldCommands.size(),"nothing is dispatched beyond the limit");
         assertFalse(reviewFixes.fixing(review),"a person's /fix is answered again");
         assertEquals(200,transitions.resume(id,store.history(id).size(),false).status());observer.advance(id);
@@ -96,16 +96,37 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(2,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id),"the limit's row is asked again, not added");
     }
 
-    /** A policy save refuses the last allowed fix while it waits, and its run is counted; the head is fixed again after a raise. */
+    /** A long plan leaves its pull request as many repairs as a short one (artyomsv/code-spire#767). */
+    @Test void aPlanThatUsedAllItsBuildsStillGetsItsRepair() throws Exception {
+        String id=delivered(61,"autonomous-two-runs");buildsUsed(id);
+        RunCommand.ExecuteWorkRun fix=firstBatch(id);pushed(id,fix,built(id,fix,FIXED));
+        WorkItemEvent item=store.load(id);
+        assertEquals("review",item.phase());assertEquals("active",item.workflowStatus(),item.reason());
+        assertEquals(FIXED,item.progress().execution().head());
+        assertEquals(2,item.progress().runs(),"a repair is no build of the plan");assertEquals(1,item.progress().repairs());
+    }
+
+    /** A new generation spends the same repairs, so the total of an item stays bounded, whoever starts it again. */
+    @Test void aResumedItemKeepsTheRepairsItUsed() throws Exception {
+        String id=delivered(61);repairsUsed(id,3);
+        control.suspend(id,"scm","TEST-person-push-"+UUID.randomUUID(),"900123",FIXED);
+        assertEquals("suspended",store.load(id).workflowStatus());
+        var resumed=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",HEAD);
+        assertEquals(200,resumed.status(),resumed.reason());
+        WorkItemEvent item=store.load(id);
+        assertEquals(2,item.generation());assertNull(item.progress().execution());assertEquals(3,item.progress().repairs());
+    }
+
+    /** A policy save refuses the last allowed fix while it waits, and its repair is counted; the head is fixed again after a raise. */
     @Test void aFixRefusedByAPolicySaveIsMadeAgain() throws Exception {
-        String id=delivered(61,"autonomous-two-runs");
+        String id=delivered(61,"autonomous-two-runs");repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-1);
         reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));observer.advance(id);
         assertEquals("build",store.load(id).phase(),store.load(id).reason());
         saveCeiling("autonomous");dispatcher.drain();
         handedAtReview(id,"review_fix_stopped",HEAD);
         assertEquals("policy_changed_before_dispatch",batchColumn(id,1,"note"));
-        assertEquals(2,store.load(id).progress().runs());
-        LimitRaiseCalls.post(id,store.history(id).size(),LimitRaiseCalls.Raise.moreBuilds(1,new WorkLimitRaise.Numbers(3600,3,20,7200,2_000_000,40))).statusCode(200);
+        assertEquals(1,store.load(id).progress().runs());assertEquals(15,store.load(id).progress().repairs());
+        LimitRaiseCalls.post(id,store.history(id).size(),LimitRaiseCalls.Raise.moreRepairs(1,new WorkLimitRaise.Numbers(3600,2,20,7200,2_000_000,40,16))).statusCode(200);
         observer.advance(id);
         assertEquals(HEAD,dispatchedFix().execution().baseCommit());
         assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded AND reason='review_fix_stopped'",id));
@@ -123,7 +144,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(publicationsBefore,publications.size(),"nothing is pushed");
         assertEquals("handed",batchColumn(id,1,"state"));
         assertEquals(List.of(new WorkReviewFixPrompt.Left(1,"TEST the reviewer misread the caller")),fixResource.get(id).rounds().getFirst().left());
-        assertEquals(2,store.load(id).progress().runs(),"the batch's run is charged");
+        assertEquals(1,store.load(id).progress().runs());assertEquals(1,store.load(id).progress().repairs(),"the batch's repair is counted");
     }
 
     /** A lesser finding the fixer leaves asks nobody: the rest is verified and pushed, and the next review sees it again. */
