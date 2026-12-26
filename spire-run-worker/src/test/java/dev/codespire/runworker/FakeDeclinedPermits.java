@@ -49,8 +49,8 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return uncleared.values().stream().map(left -> new Left(left.runId(), left.permit().deliveryAttemptId())).toList();
     }
 
-    @Override boolean isDeclined(RunCommand.PublishWorkRun request) {
-        return known.contains(reportOf(request));
+    @Override DeclinedRows.Standing standing(RunCommand.PublishWorkRun request) {
+        return new DeclinedRows.Standing(known.contains(reportOf(request)), 0);
     }
 
     @Override List<RunWorkStoreUnavailable> unreported(UnsentRows chosen) {

@@ -20,7 +20,8 @@ final class PermitHandBack {
 
     /**
      * Every worker gets the permit at the same time, and a declined one is refused to all of them. So a living sibling has
-     * this long to claim it first. Also in a stop: on Kubernetes it follows "drained" at once.
+     * this long to claim it first. Also in a stop: on Kubernetes it follows "drained" at once. A drained worker waits longer
+     * when the delivery came back before ({@link PermitTries}).
      */
     static final Duration SIBLING_FIRST = Duration.ofSeconds(4);
 
@@ -65,15 +66,15 @@ final class PermitHandBack {
     }
 
     /**
-     * Declines the permit unless another worker claims it first. The control channel is not ordered, so no cancel waits
-     * behind this.
+     * Declines the permit unless another worker claims it first. A failure is tried again as long as the permit lives. The
+     * control channel is not ordered, so no cancel waits behind this.
      */
     void handBack(RunCommand.PublishWorkRun request) {
         Object permit = new Object();
         begins(permit);
         try {
-            boolean isLate = Thread.currentThread().isInterrupted(); // Then there is no time to wait for a sibling.
-            if (!uninterrupted(() -> isDeclined(request, isLate))) {
+            PermitTries tries = new PermitTries(worker, request);
+            if (!tries.untilAnswered(() -> isDeclined(request, tries), () -> true)) {
                 return;
             }
             LOG.infof("run %s: this worker is drained or stops; the orchestrator is asked for another permit", request.runId());
@@ -85,30 +86,26 @@ final class PermitHandBack {
         }
     }
 
-    private boolean isDeclined(RunCommand.PublishWorkRun request, boolean isLate) {
-        if (worker.declined.isDeclined(request)) {
+    private boolean isDeclined(RunCommand.PublishWorkRun request, PermitTries tries) {
+        boolean isLate = Thread.currentThread().isInterrupted(); // Then there is no time to wait for a sibling.
+        return uninterrupted(() -> isDeclined(request, tries, isLate));
+    }
+
+    private boolean isDeclined(RunCommand.PublishWorkRun request, PermitTries tries, boolean isLate) {
+        DeclinedRows.Standing standing = worker.declined.standing(request);
+        if (standing.isDeclined()) {
             return true; // By the give-back below, or by an earlier copy.
         }
         if (worker.units().publishable(request.runId()).isEmpty()) {
             return false;
         }
-        boolean isInterrupted = !isLate && isWaitInterrupted();
+        boolean isInterrupted = !isLate && tries.isInterruptedForTheSibling(standing.notReadyBefore());
         try {
             return worker.declined.decline(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
         } finally {
             if (isInterrupted) {
                 Thread.currentThread().interrupt();
             }
-        }
-    }
-
-    /** An interrupt ends the wait, and its flag is cleared: the connection pool refuses an interrupted thread. */
-    private boolean isWaitInterrupted() {
-        try {
-            pause.last(SIBLING_FIRST);
-            return false;
-        } catch (InterruptedException stopped) {
-            return true;
         }
     }
 

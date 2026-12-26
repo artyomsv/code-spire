@@ -397,7 +397,7 @@ hold and a publish permit ride `cs.run-control` and never wait for a slot. The w
 refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker
 gives those commands to the next worker. Runs, checks and sign-ins end in their own time. `cs.run-control` stays open: a cancel, a hold and a permit work as before.
 Only the cancel of a sign-in waits for the next worker, because it comes on the topic that starts one.
-After the worker has said that it is drained, it takes no permit and takes over no publication. The same holds in a stop. It gives a living worker four seconds to claim the permit, then it declines it, and the orchestrator sends another (`PermitHandBack`).
+After the worker has said that it is drained, it takes no permit and takes over no publication. The same holds in a stop. It gives a living worker four seconds to claim the permit (longer in a drain when the delivery came back before), then it declines it, and the orchestrator sends another (`PermitHandBack`).
 The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. The worker makes `/tmp/spire-drain` at its start for its own user alone, and uses no link and no directory of
 another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again. A channel that the worker left does not count in its
 liveness. The operator runs the drain on Docker. On

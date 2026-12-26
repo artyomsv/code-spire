@@ -679,7 +679,7 @@ runWorker:
 - **The kept work of a build is on a disk in the run namespace,** so any run worker can go on with it. With storage that is tied to a node, the pods of that build still go to that node.
 - **When several run workers start at once** beside running work, the quota may have no room for all their startup checks. A check that gets no room fails, and Kubernetes starts that worker again.
 - **A review waits in the line of its own run worker,** also when another one is free. Builds, checks, specifications and plans go to a worker with room.
-- **A run worker that has finished its drain takes no delivery any more.** Another run worker has four seconds to take it first. Else it gives the permit back, and the orchestrator sends another about a minute later. When no run worker is up at that moment, the item stops with `publication_permit_expired`.
+- **A run worker that has finished its drain takes no delivery any more.** Another run worker has at least four seconds to take it first. Else it gives the permit back, and the orchestrator sends another about a minute later. When no run worker is up at that moment, the item stops with `publication_permit_expired`.
 
 On Docker, Compose runs one run worker. Raise its slots there.
 
