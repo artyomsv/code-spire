@@ -1,0 +1,92 @@
+name: ci
+on:
+  push:
+    branches: ['tmp/mutate-680-t']
+permissions:
+  contents: read
+jobs:
+  a:
+    name: breaks PR2 first half
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: worker2a
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs worker2a
+
+  b:
+    name: breaks PR2 second half, PR5 worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: worker2b
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs worker2b
+      - name: worker5
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs worker5
+
+  c:
+    name: breaks PR3 and PR4 worker, contract, scripts, PR6
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - id: helm-version
+        run: echo "v=v$(sed -n 's/^REQUIRED_HELM=//p' deploy/render-manifests.sh)" >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ steps.helm-version.outputs.v }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - run: npm ci
+        working-directory: spire-ui
+      - name: scripts
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs scripts
+      - name: contract
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs contract
+      - name: worker34
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs worker34
+
+  d:
+    name: breaks PR3 to PR5 orchestrator, PR6 guide
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: guide
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs guide
+      - name: orch34
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs orch34
+      - name: orch5
+        if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs orch5
+
