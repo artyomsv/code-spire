@@ -532,10 +532,16 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
 A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
 
+**Run worker V13** (artyomsv/code-spire#680) names the hosts that used a build. Null in the row of an older worker, and then the arm of the build decides, with one exception that `published_on` has:
+
+- `work_verify.ran_on`: the host whose worker claimed the check. Only a worker of that host ends the check when it is silent, waits for it, or records that nothing of it is left.
+- `work_run.published_on`: the host whose worker claimed the last permit. Only a worker of that host looks for the publisher, also after the permit was given back. The start names it in an open publication of an older worker, under the same condition as `held_on`. A recovery that takes one over writes its own host, when no publisher was started and the disk was not chosen. On an arm that keeps no unit of a stored build, another host ends the row after 12 stale times without a sign of life. When it is null and the publisher reads the disk, the host of the build (`held_on`) settles the row, and another host of the arm only after the same 12 stale times.
+- `work_guest` (`host`, `run_id`): this host may have containers of a stored build beside the build itself. Written in the transaction that claims a check or a permit, or that names the host of a recovery, also on the host that made the build, and only on an arm that keeps no unit.
+  A worker of that host removes the containers and the row when nothing there uses the build. On the host that made the build it waits until the disk was dropped or the build was released. The disk decides too: while the handoff volume of a build is on this host and was not dropped, nothing is removed, because the host may have had another name.
+
 **Run worker V12** (artyomsv/code-spire#680) adds `held_on` to `work_run`: the host that made the unit, as `<arm>:<name>` (the id of the Docker daemon or the run namespace, or `SPIRE_RUN_HOST_ID`). Null in the row of an older worker, until a
 worker names it at its start or in a cleanup: each row whose unit its runtime lists, and every row of its arm while no other host of that arm is known. V12 also adds `run_host` (`host`, `arm`): each host whose worker has started, with a build or without one. A name in it is never removed.
 A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. For a row without a host nobody may. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
-A publication that reads the disk is settled by the host of the build. Another host of the arm settles it when its publisher reads a store, when the row names no host, or after 12 stale times of silence.
 
 **Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
 (`publisher_not_ready` or `fault_before_the_claim`; only the first makes a drained worker wait longer for a sibling). A report that is sent again says the same.

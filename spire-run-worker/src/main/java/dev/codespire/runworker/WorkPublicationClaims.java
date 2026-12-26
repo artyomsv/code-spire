@@ -54,6 +54,9 @@ public class WorkPublicationClaims {
     @Inject
     HeldBuildUsers users;
 
+    @Inject
+    RunHost host;
+
     /** The database did not answer the commit of a claim, so the claim may be in the row. It found the build ready under its lock. */
     static final class Unanswered extends IllegalStateException {
         Unanswered(SQLException lost) {
@@ -185,13 +188,14 @@ public class WorkPublicationClaims {
                 || HeldBuildRows.hasSuccessor(c, request.runId())) {
             return HeldClaim.REFUSED;
         }
-        List<UUID> checks = HeldBuildRows.owedChecks(c, request.runId());
+        List<UUID> checks = HeldBuildRows.owedChecks(c, host, request.runId());
         if (!checks.isEmpty()) {
             return HeldClaim.busy(checks);
         }
         if (wait.isOver() || !publishing(c, request)) {
             return HeldClaim.REFUSED;
         }
+        GuestRows.expect(c, host, request.runId());
         // The lease's row may be locked too, and this claim keeps two locks while it waits.
         HeldBuildRows.limitLockWaits(c, wait.left());
         lease(c, held.orElseThrow());
@@ -237,14 +241,15 @@ public class WorkPublicationClaims {
     /** @return false when the permit ended, or was cancelled or revoked, since {@link #isAllowedNow} was asked */
     private boolean publishing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,permit_issued_at=?,
+                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,permit_issued_at=?,published_on=?,
                     publish_from=NULL,publisher_started_at=NULL,updated_at=now() WHERE run_id=? AND
                 """ + ALLOWED_NOW)) {
             ps.setBytes(1, store.encode(request.runId(), "permit", request.withStore(null)));
             ps.setObject(2, request.permit().deliveryAttemptId());
             ps.setTimestamp(3, Timestamp.from(request.permit().issuedAt()));
-            ps.setString(4, request.runId());
-            bindAllowedNow(ps, 5, request);
+            ps.setString(4, host.id());
+            ps.setString(5, request.runId());
+            bindAllowedNow(ps, 6, request);
             return ps.executeUpdate() == 1;
         }
     }

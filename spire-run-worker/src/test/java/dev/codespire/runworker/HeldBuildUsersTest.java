@@ -228,13 +228,17 @@ class HeldBuildUsersTest extends HeldBuildCase {
         makesNothing(held, () -> claims.claim(held.runId(), RunDispatcher.CANCEL_SLOT));
     }
 
-    /** A worker of another arm cannot see the build's objects, so a removal that finds none proves nothing. */
+    /**
+     * A worker of another arm cannot see the build's objects, so a removal that finds none proves nothing. The check names no
+     * host, as one of an older worker: then the arm of its build decides.
+     */
     @Test
     void aWorkerOfAnotherArmLeavesTheRemovalOwed() throws Exception {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         RunCommand.VerifyWork check = leavesSomethingBehind(held);
         fixture.runtime.removalFails = false;
         execute("UPDATE runworker.work_run SET held_by='TEST-another-arm' WHERE run_id=?", held.runId());
+        execute("UPDATE runworker.work_verify SET ran_on=NULL WHERE run_id=?", held.runId());
 
         assertTrue(users.end(held.runId(), List.of(check.attemptId()), Duration.ofSeconds(30)));
 

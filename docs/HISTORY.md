@@ -5239,8 +5239,21 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 - **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has, and the last one then knows that it is not alone. Update the host that builds last.
   If it starts first, it takes all builds, and those of the other hosts are recorded as removed while their volumes stay. Nothing in the database can tell it that another host exists. After the last start some builds can still have no host. Nobody removes them, and the log says so:
   deploy/README.md, "The name of the host", has what to do.
+- **V13 of the run worker only adds** two columns (`work_verify.ran_on`, `work_run.published_on`) and the table `work_guest`: which host ran a check, which one had the last permit, and which ones may have containers of a build that a build store has.
+  A check of an older run worker that names no host is ended by any host of its runtime, as before. A delivery that names none is too, but one that reads the disk is left to the host of the build for two hours.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. At each cleanup (each 10 minutes) a host names the builds that its runtime lists. One of which only a volume is left is not listed, so with two hosts it can need a name by hand.
-- **To go back** needs nothing here: an older run worker ignores the column. It then cleans up as before, so do not have a second host at that time.
+- **When you change the name of a host,** run all the statements that the log gives (deploy/README.md, "The name of the host").
+- **To go back** needs nothing in the database: an older run worker ignores the columns and the tables. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names.
+  When a host had another name before, run the statements for its name first. Then this query lists the runs whose containers can go:
+
+  ```sql
+  SELECT g.host, g.run_id FROM runworker.work_guest g JOIN runworker.work_run r USING (run_id)
+  WHERE (r.released_at IS NOT NULL OR r.handoff_dropped_at IS NOT NULL OR r.held_on <> g.host)
+    AND r.state <> 'publishing'
+    AND NOT EXISTS (SELECT 1 FROM runworker.work_verify v WHERE v.run_id = g.run_id AND v.state = 'running');
+  ```
+
+  Remove only containers of these runs, and only on the host that the row names: `docker ps -a --filter label=dev.codespire.runId=<run_id>`. The containers of every other run may be a build or a delivery that somebody still needs.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 

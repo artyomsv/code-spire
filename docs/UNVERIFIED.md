@@ -36,21 +36,25 @@ evidence would settle it**.
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
 **The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
-A delivery that reads the disk is settled by the host of that disk, and by another one only after two hours of silence. A delivery from a build store, or of a build without a host, is settled by any host of its runtime, as before. A row can get its host while another host settles it: the claim and the end of that delivery ask for the host again. When the name comes only after the end, the end stays.
+On Docker another host may check and publish a build that a build store has. Each host removes its own containers, and a publication of a host that is gone ends after two hours of silence. A worker that takes over a delivery of an older worker writes its own host in the row, when no publisher was started. A row can get its host while another host settles its delivery: the claim and the end of that delivery ask for the host again. When the name comes only after the end, the end stays.
 
-**What tests show.** `TwoHostsRowsTest`, `OtherHostsPublicationTest`, `NamedMeanwhileTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
+**What tests show.** `TwoHostsRowsTest`, `OtherHostsPublicationTest`, `NamedMeanwhileTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest`, `TwoHostsGuestGuardsTest`, `RenamedHostTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
 
 **What is open.**
-- **Nothing ran live.** No two hosts shared a database, and no database of v0.6.0 was updated to V12.
+- **Nothing ran live.** No two hosts shared a database, no real daemon had a container for a build of another host, and no database of v0.6.0 was updated to V13.
 - **You still need one host for all builds.** A check, a plan step or a retry still goes to any run worker with room. This change only stops the wrong records.
 - **A second host that has not started on this version.** The first host that builds takes all builds without a name, those of the other one too. Nothing in the database shows that the other one exists, so only the order in docs/HISTORY.md prevents it.
 - **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
-- **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statement. A delivery from the disk that was open when the name changed ends after two hours, and not after 10 minutes.
-- **A delivery container on another host can stay behind.** When the worker of one host dies while it publishes a build that a build store has, a worker of another Docker host may make the publisher. When that publication fails, or its one cleanup
-  fails, nothing removes the ended container there: only the host of the build may record its removal. The container has the forge credential in its environment. Find it on that host with
-  `docker ps -a --filter label=dev.codespire.runId=<run_id>`, and remove it by hand when the run has ended. The next part of artyomsv/code-spire#680 is to remove it.
-- **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them.
+- **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statements. On Docker a delivery that was open under the old name ends as `PUBLICATION_UNKNOWN` after two hours, although its publisher may be on this host. On Kubernetes it stays open, and its build and what is left of its publisher are kept, until a person runs the statements. Then the run worker looks for the publisher and records what it finds.
+- **A Docker daemon that stops to answer in the middle of a removal** keeps the lock of that build, and the other hosts wait for it. The question before the lock finds only a daemon that is silent already. The Docker client has no response timeout.
+- **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them. Its rows in `work_guest` stay too, and so do its containers until it is back.
+  A check that it ran stays `running` in the run worker's table. The item does not wait for it: the orchestrator ends the check at its deadline.
+- **A delivery of a lost host that had pushed.** It ends as `PUBLICATION_UNKNOWN`, and a person must look at the branch. When that host comes back, the result that its own thread has is dropped.
+
+- **A delivery of an older worker whose publisher was started from a build store.** Its row does not say on which host. Until the start gives it a host, any Docker host can take it over, find no publisher and end it as `PUBLICATION_UNKNOWN`. No row says that its container must be removed. This was read in the code, not seen.
+- **A publisher that was made and never started** stays on its host when the permit goes back. When another host claims a later permit of the same delivery and gives it back too, the row names that host. A third permit on the first host
+  then finds the old container, whose time is over, and the delivery ends as failed. Nothing is pushed twice. The same can happen after a host got a new name, until the statements for its name ran. Both were read in the code, not seen.
 
 ## Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679)
 
@@ -276,7 +280,7 @@ publisher then read it from the bucket. No build is published twice, also when t
   then, and the drop is tried again. This comes from reading about Docker and is not tested.
 - **The leftovers of a check whose worker died,** when nothing else of the build is on the host. The code asks for them by the run id; no test does this for a stored build.
 - **The publisher that a give-back left when its worker died.** The next pass removes it. This is tested on a real database with a stand-in for the arm, not with a real container.
-- **The ended publisher of a delivery that failed for another reason.** It keeps the forge credential until the build is released, as with Disk selected: what it did is still read from it.
+- **The ended publisher of a delivery that failed for another reason.** Once the disk of the build is gone, the next pass removes it (`GuestUnits`, V13). While the build is on this host's disk, or with Disk selected, it keeps the forge credential until the build is released.
 - **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
 - **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.

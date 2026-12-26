@@ -103,15 +103,33 @@ class HeldHostsTest extends HeldBuildCase {
         assertEquals(changed, text("updated_at", old));
     }
 
+    /** Else a second host could end the publication, and the publisher is here. A build that only waits has no publisher. */
+    @Test
+    void namesTheHostOfAnOpenPublicationToo() throws SQLException {
+        String waiting = buildOn(null);
+        String publishing = buildOn(null);
+        String afterARollback = buildOn(HERE);
+        for (String run : List.of(publishing, afterARollback)) {
+            execute("""
+                    UPDATE runworker.work_run SET state='publishing',published_on=NULL,permit='TEST'::bytea,
+                        permit_id=gen_random_uuid() WHERE run_id=?
+                    """, run);
+        }
+
+        assertEquals(3, here.hosts.nameOldRows());
+
+        assertEquals(HERE, text("published_on", publishing));
+        assertEquals(HERE, text("published_on", afterARollback));
+        assertNull(text("published_on", waiting));
+    }
+
     /** The store got the build after its row was read. Another host may publish it by now, so the unit may be a publisher only. */
     @Test
     void doesNotNameABuildThatAStoreGotMeanwhile() throws SQLException {
         buildOn(ELSEWHERE);
         String old = buildOn(null);
         units.add(old);
-        arm.isCheckpointHere = false;
         arm.duringTheList = () -> isStoredNow(old);
-
         assertEquals(0, here.hosts.nameOldRows());
 
         assertNull(text("held_on", old));
@@ -119,10 +137,8 @@ class HeldHostsTest extends HeldBuildCase {
 
     private void isStoredNow(String build) {
         try {
-            execute("""
-                    UPDATE runworker.work_run SET store_id=gen_random_uuid(),object_key='TEST-object',
-                        data_key='TEST-key'::bytea,stored_at=now(),stored_bytes=1 WHERE run_id=?
-                    """, build);
+            execute("UPDATE runworker.work_run SET store_id=gen_random_uuid(),object_key='TEST-object',"
+                    + "data_key='TEST-key'::bytea,stored_at=now(),stored_bytes=1 WHERE run_id=?", build);
         } catch (SQLException failure) {
             throw new IllegalStateException(failure);
         }
@@ -245,7 +261,10 @@ class HeldHostsTest extends HeldBuildCase {
         String open = buildOn(ELSEWHERE);
 
         String said = warning(here);
-        assertTrue(said.contains("UPDATE runworker.work_run SET held_on='" + HERE + "' WHERE held_on='" + ELSEWHERE + "';"), said);
+        for (String[] named : new String[][] {{"work_run", "held_on"}, {"work_run", "published_on"}, {"work_verify", "ran_on"}}) {
+            assertTrue(said.contains("UPDATE runworker." + named[0] + " SET " + named[1] + "='" + HERE + "' WHERE " + named[1]
+                    + "='" + ELSEWHERE + "';"), said);
+        }
         assertEquals("", warning(worker("off")), "it takes no builds, so it has none of its own");
 
         execute("UPDATE runworker.work_run SET released_at=now() WHERE run_id=?", open);

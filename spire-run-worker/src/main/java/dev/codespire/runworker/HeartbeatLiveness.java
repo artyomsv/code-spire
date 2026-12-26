@@ -57,6 +57,9 @@ public class HeartbeatLiveness {
     /** The last successful heartbeat write, or the process start before the first one; null before startup. */
     private final AtomicReference<Instant> lastWritten = new AtomicReference<>();
 
+    /** The first heartbeat of the present row of them: no two of it were further apart than the limit. Null before one. */
+    private final AtomicReference<Instant> steadySince = new AtomicReference<>();
+
     /** Before the messaging channels start, so a worker that is refused takes no run from the one that goes on. */
     void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
         verify(new Timings(limit, heartbeatEvery, shutdownBudget), Duration.ofSeconds(staleAfterSeconds));
@@ -107,7 +110,21 @@ public class HeartbeatLiveness {
 
     /** A heartbeat statement ran: the database answered a write. */
     public void written() {
-        lastWritten.set(clock.instant());
+        Instant now = clock.instant();
+        Instant before = lastWritten.getAndSet(now);
+        if (before == null || steadySince.get() == null || overLimit(Duration.between(before, now))) {
+            steadySince.set(now);
+        }
+    }
+
+    /**
+     * Whether this worker wrote its heartbeat for that long, and still does: after a gap the next write is what ends the row
+     * of them, and a pass can come before it. When the database was away, every other worker looks silent too.
+     * So nobody is called lost before the others had this time to come back.
+     */
+    public boolean isSteadyFor(Duration time) {
+        Instant since = steadySince.get();
+        return since != null && !overLimit(age()) && !since.plus(time).isAfter(clock.instant());
     }
 
     /** How long since the last heartbeat write, or since startup before the first; zero before startup. */

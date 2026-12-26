@@ -172,6 +172,41 @@ public class PublicationPlaces {
         }
     }
 
+    /** Whether a permit was claimed on another host than this one. */
+    boolean isElsewhere(String publishedOn) {
+        return !host.id().equals(publishedOn);
+    }
+
+    /**
+     * Ends the publication of a permit whose host is {@link HeldBuildRows#LONG_SILENT}. That is asked in the same statement,
+     * and so is the mark when the result says that nothing was pushed. The build's lock is held, because a recovery on that
+     * host takes the lease under it.
+     *
+     * @param result the terminal result, encrypted for the row
+     */
+    boolean endsLost(LostPublication.Claimed claimed, byte[] result, Instant staleBefore) {
+        RunCommand.PublishWorkRun permit = claimed.held().permit();
+        String sql = """
+                UPDATE runworker.work_run SET state='finished',updated_at=now(),final_result=?
+                WHERE run_id=? AND permit_id=? AND (permit_issued_at IS NULL OR permit_issued_at=?) AND published_on=?
+                    AND state='publishing' AND final_result IS NULL AND
+                """ + HeldBuildRows.LONG_SILENT + (claimed.mayHavePushed() ? "" : " AND publisher_started_at IS NULL");
+        try {
+            return BuildTransaction.underTheLock(dataSource, permit.runId(), c -> {
+                try (PreparedStatement ps = c.prepareStatement(sql)) {
+                    ps.setBytes(1, result);
+                    bindPermit(ps, 2, permit);
+                    ps.setString(5, claimed.held().publishedOn());
+                    ps.setTimestamp(6, Timestamp.from(staleBefore));
+                    ps.setTimestamp(7, Timestamp.from(staleBefore));
+                    return ps.executeUpdate() == 1;
+                }
+            });
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
     /** One delivery attempt gets several permits, so its id alone would let a late thread mark the next one. */
     private static void bindPermit(PreparedStatement ps, int first, RunCommand.PublishWorkRun permit) throws SQLException {
         ps.setString(first, permit.runId());

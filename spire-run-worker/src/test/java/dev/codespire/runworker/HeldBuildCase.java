@@ -28,7 +28,8 @@ import org.junit.jupiter.api.BeforeEach;
 abstract class HeldBuildCase {
     static final String COULD_NOT_RUN = "verify_could_not_run";
     static final List<String> TABLES =
-            List.of("work_verify", "work_publication_revocation", "work_publication_declined", "work_run", "run_claim", "run_lease");
+            List.of("work_verify", "work_publication_revocation", "work_publication_declined", "work_guest", "work_run", "run_claim",
+                    "run_lease");
 
     @Inject
     WorkRunStore runs;
@@ -49,6 +50,9 @@ abstract class HeldBuildCase {
     PublicationPlaces places;
 
     @Inject
+    GuestRows guests;
+
+    @Inject
     DataSource dataSource;
 
     final ExecutorService threads = Executors.newCachedThreadPool();
@@ -64,14 +68,17 @@ abstract class HeldBuildCase {
         fixture = new HeldBuildFixture(runs, verifies, users);
         users.runtime = fixture.runtime;
         users.registry = fixture.builds.registry;
+        users.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
         publications = new WorkPublicationClaims();
         publications.dataSource = dataSource;
         publications.store = runs;
         publications.leases = leases;
         publications.users = users;
+        publications.host = users.host;
         fixture.builds.publications = publications;
         fixture.builds.declined = declined;
         fixture.builds.places = places;
+        fixture.builds.guests = guests;
         fixture.builds.claims = claims;
         fixture.checks.claims = claims;
         fixture.builds.leases = leases;
@@ -179,7 +186,7 @@ abstract class HeldBuildCase {
     /** The checks of the build that the next user must end or remove. */
     List<UUID> owedChecks(RunCommand.ExecuteWorkRun held) {
         try (Connection c = dataSource.getConnection()) {
-            return HeldBuildRows.owedChecks(c, held.runId());
+            return HeldBuildRows.owedChecks(c, users.host, held.runId());
         } catch (SQLException unreadable) {
             throw new IllegalStateException(unreadable);
         }

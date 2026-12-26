@@ -19,6 +19,7 @@ final class StoresByHand {
     final WorkPublicationClaims publications = new WorkPublicationClaims();
     private final PublicationPlaces places = new PublicationPlaces();
     private final DeclinedPermits declined = new DeclinedPermits();
+    private final GuestRows guests = new GuestRows();
     private final HeldBuildUsers users;
 
     StoresByHand(Tables tables, RunRuntime arm, HeldBuildUsers users) {
@@ -26,7 +27,7 @@ final class StoresByHand {
         users.dataSource = tables.source();
         users.runtime = arm;
         leases.dataSource = tables.source();
-        leases.liveness = new HeartbeatLiveness();
+        leases.liveness = HeartbeatLivenessTest.unstarted();
         leases.checks = new CheckHeartbeat();
         leases.checks.dataSource = tables.source();
         claims.dataSource = tables.source();
@@ -37,14 +38,20 @@ final class StoresByHand {
         publications.store = runs;
         publications.leases = leases;
         publications.users = users;
+        guests.dataSource = tables.source();
+        guests.staleAfterSeconds = TwoWorkersCase.STALE_AFTER_SECONDS;
         isOn(TestHosts.of(arm, TestHosts.APPLICATION));
     }
 
     /** Every store that writes or asks for the name of the host. */
     void isOn(RunHost host) {
         runs.host = host;
+        verifies.host = host;
+        users.host = host;
+        publications.host = host;
         places.host = host;
         declined.host = host;
+        guests.host = host;
     }
 
     private void wireTheRows(Tables tables) {
@@ -72,6 +79,7 @@ final class StoresByHand {
         builds.publications = publications;
         builds.declined = declined;
         builds.places = places;
+        builds.guests = guests;
         checks.store = verifies;
         checks.runs = runs;
         checks.users = users;

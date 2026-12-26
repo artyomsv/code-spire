@@ -17,8 +17,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -41,6 +44,25 @@ public class HeldHosts {
      * {@link RunHost#armOfDropped}.
      */
     static final String MAY_BE_RECORDED_GONE = "(" + IS_HERE + " OR (handoff_dropped_at IS NOT NULL AND held_by=?))";
+
+    /**
+     * A build that ended before it had a unit is never released, and left nothing on any host. Two parameters: the name for a
+     * row without one, and the arm.
+     */
+    private static final String HOSTS_OF_OPEN_BUILDS = """
+            SELECT DISTINCT COALESCE(held_on,?) FROM runworker.work_run
+            WHERE held_by=? AND released_at IS NULL AND NOT (state='finished' AND unit_spec IS NULL)
+            """;
+
+    /** The hosts that have or had something of a build beside the build itself. Three parameters, each time the arm. */
+    private static final String HOSTS_OF_OPEN_USES = """
+            SELECT published_on FROM runworker.work_run
+                WHERE held_by=? AND state='publishing' AND published_on IS NOT NULL
+            UNION SELECT v.ran_on FROM runworker.work_verify v JOIN runworker.work_run r ON r.run_id=v.run_id
+                WHERE r.held_by=? AND v.cleaned_at IS NULL AND v.ran_on IS NOT NULL
+            UNION SELECT g.host FROM runworker.work_guest g JOIN runworker.work_run r ON r.run_id=g.run_id
+                WHERE r.held_by=?
+            """;
 
     /** {@link RunHost} has its name by then, and no channel has started. */
     private static final int AFTER_THE_HOST = WorkerDrain.BEFORE_THE_CHANNELS + 1;
@@ -91,18 +113,24 @@ public class HeldHosts {
         }
     }
 
-    /** Every row without a host, while no other host of this arm is known: then this one made them all. */
+    /**
+     * Every row without a host, while no other host of this arm is known: then this one made them all, and claimed each permit
+     * that is open. Without that name another host could end such a publication and call its publisher gone.
+     */
     private int nameAll() throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET held_on=? WHERE held_on IS NULL AND held_by=?
+                UPDATE runworker.work_run SET held_on=COALESCE(held_on,?),
+                    published_on=CASE WHEN state='publishing' THEN COALESCE(published_on,?) ELSE published_on END
+                WHERE (held_on IS NULL OR (state='publishing' AND published_on IS NULL)) AND held_by=?
                     AND
                 """ + KnownHosts.NO_OTHER_ONE)) {
             ps.setString(1, host.id());
-            ps.setString(2, host.arm());
+            ps.setString(2, host.id());
             ps.setString(3, host.arm());
-            ps.setString(4, host.id());
-            ps.setString(5, host.arm());
-            ps.setString(6, host.id());
+            ps.setString(4, host.arm());
+            ps.setString(5, host.id());
+            ps.setString(6, host.arm());
+            ps.setString(7, host.id());
             return ps.executeUpdate();
         }
     }
@@ -154,11 +182,15 @@ public class HeldHosts {
 
     /** Not when a store got the build since the row was read: what the runtime listed may be a publisher only. */
     private int name(Unnamed row) throws SQLException {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "UPDATE runworker.work_run SET held_on=? WHERE run_id=? AND held_on IS NULL AND (stored_at IS NOT NULL)=?")) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run SET held_on=?,
+                    published_on=CASE WHEN state='publishing' THEN COALESCE(published_on,?) ELSE published_on END
+                WHERE run_id=? AND held_on IS NULL AND (stored_at IS NOT NULL)=?
+                """)) {
             ps.setString(1, host.id());
-            ps.setString(2, row.runId());
-            ps.setBoolean(3, row.isStored());
+            ps.setString(2, host.id());
+            ps.setString(3, row.runId());
+            ps.setBoolean(4, row.isStored());
             return ps.executeUpdate();
         }
     }
@@ -172,12 +204,19 @@ public class HeldHosts {
             return;
         }
         try {
-            List<String> others = hostsOfOpenBuilds();
-            if (!others.isEmpty() && !others.contains(host.id())) {
-                LOG.warnf("This host is %s, and every open build of its arm is on another host. When it is a new host, do"
+            List<String> builders = hosts(HOSTS_OF_OPEN_BUILDS, host.id(), host.arm());
+            if (builders.contains(host.id())) {
+                return; // Only a build says so: a renamed host uses its older builds, and those rows have the new name.
+            }
+            Set<String> others = new TreeSet<>(builders);
+            others.addAll(hosts(HOSTS_OF_OPEN_USES, host.arm(), host.arm(), host.arm()));
+            others.remove(host.id());
+            if (!others.isEmpty()) {
+                LOG.warnf("This host is %s, and no open build of its arm is on it. When it is a new host, do"
                         + " nothing. When it had another name before, nothing cleans up its builds until you change that name"
-                        + " in the database. Run only a statement with a name that THIS host had before. Never run one with the"
-                        + " name of another host: its builds would be recorded as removed while they are still there. %s", host.id(),
+                        + " in the database. Run only the statements with a name that THIS host had before. Never run one with"
+                        + " the name of another host: its builds would be recorded as removed while they are still there. %s",
+                        host.id(),
                         others.stream().map(this::renaming).collect(Collectors.joining(" ")));
             }
         } catch (SQLException | RuntimeException failure) {
@@ -185,18 +224,26 @@ public class HeldHosts {
         }
     }
 
+    /**
+     * Every column with the name of a host, or nobody would end and remove what was begun under the old one. A guest row can be
+     * there under both names, and a plain update would then fail and take the others with it.
+     */
     private String renaming(String old) {
-        return "UPDATE runworker.work_run SET held_on='" + host.id() + "' WHERE held_on='" + old + "';";
+        return Stream.of("UPDATE runworker.work_run SET held_on='%1$s' WHERE held_on='%2$s';",
+                        "UPDATE runworker.work_run SET published_on='%1$s' WHERE published_on='%2$s';",
+                        "UPDATE runworker.work_verify SET ran_on='%1$s' WHERE ran_on='%2$s';",
+                        "INSERT INTO runworker.work_guest(host,run_id) SELECT '%1$s',run_id FROM runworker.work_guest"
+                                + " WHERE host='%2$s' ON CONFLICT DO NOTHING;",
+                        "DELETE FROM runworker.work_guest WHERE host='%2$s';")
+                .map(statement -> statement.formatted(host.id(), old))
+                .collect(Collectors.joining(" "));
     }
 
-    /** A build that ended before it had a unit is never released, and left nothing on any host. */
-    private List<String> hostsOfOpenBuilds() throws SQLException {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT DISTINCT COALESCE(held_on,?) FROM runworker.work_run
-                WHERE held_by=? AND released_at IS NULL AND NOT (state='finished' AND unit_spec IS NULL) ORDER BY 1
-                """)) {
-            ps.setString(1, host.id());
-            ps.setString(2, host.arm());
+    private List<String> hosts(String query, String... parameters) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(query)) {
+            for (int i = 0; i < parameters.length; i++) {
+                ps.setString(i + 1, parameters[i]);
+            }
             List<String> hosts = new ArrayList<>();
             try (ResultSet found = ps.executeQuery()) {
                 while (found.next()) {

@@ -88,11 +88,18 @@ final class HeldBuildRows {
         }
     }
 
-    /** The checks of this held build that run, or that may have left something in the runtime. */
-    static List<UUID> owedChecks(Connection c, String heldRunId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL ORDER BY created_at")) {
+    /**
+     * The checks of this held build that run, or that may have left something in the runtime. One on another host is not among
+     * them: it reads the build from its store, so it is in nobody's way, and this host could not end it. A check of an older
+     * worker names no host.
+     */
+    static List<UUID> owedChecks(Connection c, RunHost host, String heldRunId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL
+                    AND (ran_on IS NULL OR ran_on=?) ORDER BY created_at
+                """)) {
             ps.setString(1, heldRunId);
+            ps.setString(2, host.id());
             return attempts(ps);
         }
     }

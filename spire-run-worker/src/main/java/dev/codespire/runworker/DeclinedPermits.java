@@ -7,12 +7,10 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,10 +27,6 @@ import javax.sql.DataSource;
 public class DeclinedPermits {
 
     private static final int BATCH = 20;
-
-    /** A permit that was given back: its build waits, and the arm may still have its publisher. */
-    private record GivenBack(PublicationKey binding, UUID permit) {
-    }
 
     /** A build that waits after a give-back, and the permit whose publisher the arm may still have. */
     record Left(String runId, UUID permit) {
@@ -169,14 +163,13 @@ public class DeclinedPermits {
      * end again. {@link #waitsAgain} alone leaves a build that waits and has a permit, so the row proves that this permit
      * pushed nothing. The build's lock is held meanwhile: a claim takes it too and moves the row on, so the publisher of a
      * permit that may have pushed is never taken away here. Once the arm has nothing more, the row forgets the permit. A
-     * build of another arm, or on the disk of another host, is left alone: this worker would find nothing, and the row would
-     * forget what is still there.
+     * permit of another host is left alone: this one would find nothing, and the row would forget what that one still has.
      *
      * @param takeBack may throw; then the next permit must not be claimed, and a later call tries again
      */
     void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
         try (Connection c = dataSource.getConnection()) {
-            if (givenBackOf(c, runId).isEmpty()) {
+            if (LeftPermits.of(c, host, runId).isEmpty()) {
                 return; // The ordinary build: it waits for no lock.
             }
             c.setAutoCommit(false);
@@ -191,10 +184,10 @@ public class DeclinedPermits {
         try {
             HeldBuildRows.limitLockWaits(c, clearWait);
             HeldBuildRows.lock(c, runId);
-            Optional<GivenBack> left = givenBackOf(c, runId);
+            Optional<LeftPermits.GivenBack> left = LeftPermits.of(c, host, runId);
             if (left.isPresent()) {
                 takeBack.accept(left.orElseThrow().binding(), left.orElseThrow().permit());
-                UnfinishedRows.forgetPermit(c, host, runId);
+                LeftPermits.forget(c, host, runId);
                 c.commit();
             }
         } finally {
@@ -203,42 +196,14 @@ public class DeclinedPermits {
     }
 
     /**
-     * The builds that wait after a give-back, whose publisher may be here, and that were not cleared. In a new order each
-     * time, so that a publisher whose removal fails holds up no other one.
+     * The builds that wait after a give-back by this host and were not cleared. In a new order each time, so that a publisher
+     * whose removal fails holds up no other one.
      */
     List<Left> leftHere() {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,permit_id FROM runworker.work_run
-                WHERE state='ready' AND permit_id IS NOT NULL AND held_by=? AND
-                """ + UnfinishedRows.PUBLISHER_MAY_BE_HERE + " ORDER BY random() LIMIT ?")) {
-            ps.setString(1, host.arm());
-            ps.setString(2, host.id());
-            ps.setInt(3, BATCH);
-            List<Left> left = new ArrayList<>();
-            try (ResultSet rows = ps.executeQuery()) {
-                while (rows.next()) {
-                    left.add(new Left(rows.getString(1), rows.getObject(2, UUID.class)));
-                }
-            }
-            return List.copyOf(left);
+        try (Connection c = dataSource.getConnection()) {
+            return LeftPermits.here(c, host, BATCH);
         } catch (SQLException failure) {
             throw failed(failure);
-        }
-    }
-
-    private Optional<GivenBack> givenBackOf(Connection c, String runId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT binding,permit_id FROM runworker.work_run
-                WHERE run_id=? AND state='ready' AND permit_id IS NOT NULL AND held_by=? AND
-                """ + UnfinishedRows.PUBLISHER_MAY_BE_HERE)) {
-            ps.setString(1, runId);
-            ps.setString(2, host.arm());
-            ps.setString(3, host.id());
-            try (ResultSet row = ps.executeQuery()) {
-                return row.next()
-                        ? Optional.of(new GivenBack(new PublicationKey(row.getString(1)), row.getObject(2, UUID.class)))
-                        : Optional.empty();
-            }
         }
     }
 

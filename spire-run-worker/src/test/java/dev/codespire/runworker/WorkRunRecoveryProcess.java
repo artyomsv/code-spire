@@ -102,10 +102,10 @@ public final class WorkRunRecoveryProcess {
     }
     /** A worker on these tables, as a deployment wires it; its caller adds what launches and what reports. */
     private static WorkRunWorker worker(Stores stores,PublicationRuntime runtime) {
-        HeldBuildUsers users=new HeldBuildUsers();users.dataSource=stores.source();users.runtime=runtime;users.registry=new RunRegistry();
+        HeldBuildUsers users=new HeldBuildUsers();users.dataSource=stores.source();users.runtime=runtime;users.registry=new RunRegistry();users.host=stores.runs().host;
         WorkPublicationClaims publications=new WorkPublicationClaims();
-        publications.dataSource=stores.source();publications.store=stores.runs();publications.leases=stores.leases();publications.users=users;
-        WorkRunWorker worker=new WorkRunWorker();worker.hand=new WorkInHand();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.places=new PublicationPlaces();worker.places.dataSource=stores.source();worker.places.host=stores.runs().host;worker.users=users;worker.publications=publications;
+        publications.dataSource=stores.source();publications.store=stores.runs();publications.leases=stores.leases();publications.users=users;publications.host=users.host;
+        WorkRunWorker worker=new WorkRunWorker();worker.hand=new WorkInHand();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.places=new PublicationPlaces();worker.places.dataSource=stores.source();worker.places.host=users.host;worker.guests=new GuestRows();worker.guests.dataSource=stores.source();worker.guests.staleAfterSeconds=60;worker.guests.host=users.host;worker.users=users;worker.publications=publications;
         worker.store=stores.runs();worker.claims=stores.claims();worker.leases=stores.leases();
         worker.registry=users.registry;worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.transcript=new RunTranscript(){@Override public void emit(RunEventRecord event,java.util.function.BiConsumer<Void,Throwable> done){done.accept(null,null);}};

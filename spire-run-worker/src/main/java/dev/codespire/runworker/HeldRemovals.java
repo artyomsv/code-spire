@@ -41,6 +41,15 @@ final class HeldRemovals {
         }
     }
 
+    /** What this host made for builds of a store beside the builds themselves. Call it after the reports. */
+    void guests() {
+        try {
+            new GuestUnits(worker, publication).remove();
+        } catch (RuntimeException failure) {
+            LOG.warn("what this host made for stored builds could not be read", WithoutText.of(failure));
+        }
+    }
+
     /**
      * Removes a retired build's workspace, then records it removed: a failure leaves the removal owed. The daemon
      * lists units by their containers, so a teardown that stopped after removing them leaves volumes no unit names;

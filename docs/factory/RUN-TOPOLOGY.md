@@ -923,6 +923,9 @@ run id, so its end is still reported (`HeldUnits.recoverable`). In a row without
 when the permit ends. When the permit ended longer ago than the stale time and no living worker has the lease, the run worker ends the row as
 `PUBLISHER_FAILED` (`UnstartedPublication`), and the retention can release what is left. A mark that comes at the same moment wins or finds the row ended.
 
+All this is for the host that claimed the permit (`published_on`): another one cannot see the publisher. On Kubernetes it leaves the row alone. On Docker it only ends the row, after 12 stale times without a sign of life (`LostPublication`): `PUBLICATION_UNKNOWN` with the mark set, "nothing was pushed"
+without it. It never looks for a publisher and never makes one. A worker does this only after it wrote its own heartbeat for one stale time: after an outage of the database every other host looks silent. What a check or a publisher left on a host is removed by a worker of that host (`GuestUnits`, table `work_guest`).
+
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The Kubernetes arm says `PUBLISHER_NOT_READY` for a publisher that it did not start, when the policy was not in place in 20 seconds, or in 5 for one that reads the disk (`LatePolicy`). Both give the permit back, and only the first blames the store. The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
 permit does it, the next permit before it is claimed.

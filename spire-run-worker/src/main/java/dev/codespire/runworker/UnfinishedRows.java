@@ -14,15 +14,21 @@ import java.time.Instant;
 final class UnfinishedRows {
 
     /**
-     * The asking worker's daemon may have the publisher of this build. One that reads the disk is on the host of the build, and
-     * another host would find nothing there and call it gone. Where one that reads a store is, or one of a build without a
-     * host, the row does not say. Its parameters are those of {@link #nameTheHost}.
+     * For a publication whose row does not say which host claimed the permit, as an older worker wrote it. One that reads the
+     * disk is on the host of the build, and another host would find nothing there and call it gone. Where one that reads a
+     * store is, or one of a build without a host, the row does not say. One parameter: {@link RunHost#id}.
      */
-    static final String PUBLISHER_MAY_BE_HERE = "(" + HeldHosts.IS_HERE
+    private static final String IS_NOT_KNOWN_ELSEWHERE = "(" + HeldHosts.IS_HERE
             + " OR held_on IS NULL OR (stored_at IS NOT NULL AND publish_from IS DISTINCT FROM 'DISK'))";
 
     /**
-     * No worker has this publication in hand, and the asking one may look for its publisher. One on the disk of another host
+     * The asking worker's daemon may have the publisher: only the host that claimed the permit has it. Its parameters are those
+     * of {@link #nameTheHost}.
+     */
+    static final String PUBLISHER_MAY_BE_HERE = "COALESCE(published_on=?," + IS_NOT_KNOWN_ELSEWHERE + ")";
+
+    /**
+     * No worker has this publication in hand, and the asking one may look for its publisher. One of another host
      * waits until it is {@link HeldBuildRows#LONG_SILENT}. Parameters: the time before which a worker is silent, those of
      * {@link #nameTheHost}, and that time twice.
      */
@@ -37,13 +43,20 @@ final class UnfinishedRows {
     static final String MAY_BE_CALLED_GONE = "(" + PUBLISHER_MAY_BE_HERE + " OR updated_at < " + HeldBuildRows.LONG_AGO + ")";
 
     /**
-     * A publication that a worker may settle: its own, or one that {@link #IS_LEFT_TO_THIS_HOST}. {@link #settling} has its
-     * parameters.
+     * A publication that a worker may take over: its own, or one that {@link #IS_LEFT_TO_THIS_HOST}. When its row names no host
+     * of the permit, only a worker of the arm of the build. Never one whose row names another host: a takeover can make a
+     * publisher. {@link #settling} has its parameters.
      */
-    private static final String MAY_BE_SETTLED = """
-            held_by=? AND (EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?)
-                OR (
-            """ + IS_LEFT_TO_THIS_HOST + "))\n";
+    private static final String MAY_BE_TAKEN_OVER = """
+            (COALESCE(published_on=?,held_by=?)
+                AND (EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?) OR (
+            """ + IS_LEFT_TO_THIS_HOST + ")))\n";
+
+    /**
+     * For {@link LostPublication}, which only writes an end: the row names another host and is {@link HeldBuildRows#LONG_SILENT}.
+     * Only on an arm that can publish the builds of every host. {@link #losing} has its parameters.
+     */
+    private static final String MAY_BE_LOST = "(published_on<>? AND held_by=? AND " + HeldBuildRows.LONG_SILENT + ")\n";
 
     /**
      * 20 builds and 20 others, so that neither hides the other. Work that a living worker has in hand is not in it, or more
@@ -54,18 +67,29 @@ final class UnfinishedRows {
             (SELECT * FROM runworker.work_run WHERE state='building' AND updated_at < ? AND
             """ + HeldBuildRows.MAY_BE_ABANDONED + """
              ORDER BY updated_at LIMIT 20) UNION ALL
-            (SELECT * FROM runworker.work_run WHERE (state='publishing' AND
-            """ + MAY_BE_SETTLED + """
-                ) OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
+            (SELECT * FROM runworker.work_run WHERE (state='publishing' AND (
+            """ + MAY_BE_TAKEN_OVER + " OR " + MAY_BE_LOST + """
+                )) OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
                     WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
                 OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                     WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
              ORDER BY updated_at LIMIT 20)
             """;
 
-    /** One publication, locked. Parameters: the run, and those of {@link #MAY_BE_SETTLED}. */
+    /** One publication, locked. Parameters: the run, and those of {@link #MAY_BE_TAKEN_OVER}. */
     private static final String SETTLED_ONE =
-            "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing' AND " + MAY_BE_SETTLED + " FOR UPDATE";
+            "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing' AND " + MAY_BE_TAKEN_OVER + " FOR UPDATE";
+
+    /**
+     * A worker from before the names claimed the permit, and started no publisher. Not one that chose the disk: only the host
+     * of the build has that. Not one without the time of its permit either: nobody knows whether it started one.
+     * A row that names this host already is in it too, so that its publisher counts as a guest. Parameters: the host, the run,
+     * and the host.
+     */
+    private static final String NAMED_BY_A_RECOVERY = """
+            UPDATE runworker.work_run SET published_on=? WHERE run_id=? AND state='publishing' AND (published_on=? OR (published_on IS NULL
+                AND publisher_started_at IS NULL AND permit_issued_at IS NOT NULL AND publish_from IS DISTINCT FROM 'DISK'))
+            """;
 
     private UnfinishedRows() {
     }
@@ -77,11 +101,12 @@ final class UnfinishedRows {
         PreparedStatement ps = c.prepareStatement(UNFINISHED);
         bind(ps, 1, abandoning);
         bind(ps, 1 + abandoning.length, settling(asking, stale));
+        bind(ps, 1 + abandoning.length + settling(asking, stale).length, losing(asking.host, stale));
         return ps;
     }
 
     /**
-     * The rule of the list once more, for a claim. It locks the row until the claim is over, so the row gets its host before
+     * The rule of the list once more, for a claim, without what is lost: that is only ended. It locks the row until the claim is over, so the row gets its host before
      * this look or after the claim, and never between.
      */
     static boolean maySettle(Connection claim, WorkRunStore asking, String runId, Instant staleBefore) throws SQLException {
@@ -94,9 +119,29 @@ final class UnfinishedRows {
         }
     }
 
+    /**
+     * Part of the claim of a recovery that makes the publisher here, as the claim of a permit does it. Else the row would get
+     * the name of the host of the build later, and that one would find no publisher.
+     *
+     * @return true, also when the row says already where the publisher is, or cannot say it
+     */
+    static boolean namesThePublisher(Connection claim, RunHost host, String runId) throws SQLException {
+        try (PreparedStatement ps = claim.prepareStatement(NAMED_BY_A_RECOVERY)) {
+            bind(ps, 1, host.id(), runId, host.id());
+            if (ps.executeUpdate() == 1) {
+                GuestRows.expect(claim, host, runId);
+            }
+            return true;
+        }
+    }
+
     private static Object[] settling(WorkRunStore asking, Timestamp stale) {
         RunHost host = asking.host;
-        return new Object[] {host.arm(), asking.leases.ownerId(), stale, host.id(), stale, stale};
+        return new Object[] {host.id(), host.arm(), asking.leases.ownerId(), stale, host.id(), host.id(), stale, stale};
+    }
+
+    private static Object[] losing(RunHost host, Timestamp stale) {
+        return new Object[] {host.id(), host.armOfDropped(), stale, stale};
     }
 
     /** @param first the number of the parameter that gets the first value */
@@ -113,19 +158,7 @@ final class UnfinishedRows {
      */
     static int nameTheHost(PreparedStatement ps, int first, RunHost host) throws SQLException {
         ps.setString(first, host.id());
-        return first + 1;
-    }
-
-    /**
-     * After a give-back, once this host has nothing more of that permit. The caller holds {@link HeldBuildRows#lock}. A row that
-     * got another host since the look keeps the permit: that host may have its publisher.
-     */
-    static void forgetPermit(Connection c, RunHost host, String heldRunId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE runworker.work_run SET permit_id=NULL WHERE run_id=? AND state='ready' AND " + PUBLISHER_MAY_BE_HERE)) {
-            ps.setString(1, heldRunId);
-            nameTheHost(ps, 2, host);
-            ps.executeUpdate();
-        }
+        ps.setString(first + 1, host.id());
+        return first + 2;
     }
 }

@@ -57,10 +57,16 @@ class LaneOffCheckTest extends TwoWorkersCase {
         assertLeftAlone();
     }
 
+    /** As one of an older worker. Then the arm of its build decides. */
+    private void theCheckNamesNoHost() {
+        change("UPDATE runworker.work_verify SET ran_on=NULL WHERE run_id=?", check.runId());
+    }
+
     /** This worker sees nothing of that arm, so it could report the check and not remove it. */
     @Test
     void aCheckOfAnotherArmsBuildIsLeftAlone() {
         silentForDays(13);
+        theCheckNamesNoHost();
         change("UPDATE runworker.work_run SET held_by='KUBERNETES' WHERE run_id=?", check.runId());
 
         assertLeftAlone();
@@ -69,6 +75,7 @@ class LaneOffCheckTest extends TwoWorkersCase {
     @Test
     void aCheckWhoseBuildNoArmHoldsIsLeftAlone() {
         silentForDays(13);
+        theCheckNamesNoHost();
         change("UPDATE runworker.work_run SET held_by=NULL WHERE run_id=?", check.runId());
 
         assertLeftAlone();

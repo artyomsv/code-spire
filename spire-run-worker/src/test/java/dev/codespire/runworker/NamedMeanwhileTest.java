@@ -29,7 +29,11 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 class NamedMeanwhileTest extends HeldBuildCase {
 
-    private static final String NAME = "UPDATE runworker.work_run SET held_on='docker:TEST-host-a' WHERE run_id=?";
+    /** As {@link HeldHosts} writes it. */
+    private static final String NAME = """
+            UPDATE runworker.work_run SET held_on='docker:TEST-host-a',
+                published_on=CASE WHEN state='publishing' THEN 'docker:TEST-host-a' ELSE published_on END WHERE run_id=?
+            """;
 
     @Inject
     ObjectMapper mapper;
@@ -58,7 +62,7 @@ class NamedMeanwhileTest extends HeldBuildCase {
         build = fixture.waiting();
         permit = permitOf(build);
         assertTrue(publications.claim(permit));
-        execute("UPDATE runworker.work_run SET held_on=NULL WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.work_run SET held_on=NULL,published_on=NULL WHERE run_id=?", build.runId());
     }
 
     /** Its worker is gone. */
@@ -100,6 +104,21 @@ class NamedMeanwhileTest extends HeldBuildCase {
         getsItsHost();
 
         assertFalse(isClaimedBy(b));
+        assertTrue(isClaimedBy(newOnA));
+    }
+
+    /** Host B may end such a row after a long silence. It may not take it over: that could make a second publisher. */
+    @Test
+    void aLongSilenceDoesNotLetAnotherHostClaimIt() throws SQLException {
+        isStarted();
+        execute("UPDATE runworker.work_run SET updated_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        isListedByHostB();
+
+        getsItsHost();
+
+        assertFalse(isClaimedBy(b));
+        assertTrue(isListedBy(b), "only to end it");
         assertTrue(isClaimedBy(newOnA));
     }
 
