@@ -92,7 +92,7 @@ public class WorkRunAssembly {
         java.util.Optional<dev.codespire.orchestrator.work.WorkVerifyHistory.Previous> previous=verifyHistory.lastNotPassed(c,item.workItemId(),item.generation())
                 .filter(p->fix==null || fix.runs().contains(p.runId()));
         String prompt=step!=null?in.prompt():fix==null
-                ?in.prompt()+previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.promptSection(p.verification(),verifyHistory.canStartFrom(c,p))).orElse("")
+                ?in.prompt()+previous.map(p->verifyHistory.promptSection(c,p)).orElse("")
                 :in.prompt()+dev.codespire.orchestrator.work.WorkLandFixes.promptSection(fix)
                         +previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.landFixPromptSection(p.verification())).orElse("");
         RunCommand.ExecuteRun command=new RunCommand.ExecuteRun(id,source.repository(),FactoryCloneUrls.cloneUrl(source.scm(),account.baseUrl(),source.repository()),

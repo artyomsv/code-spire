@@ -115,7 +115,8 @@ public class WorkStepAssembly {
         WorkSteps steps = item.steps();
         Optional<WorkVerifyHistory.Previous> mine = verifyHistory.lastNotPassedAtCurrentStep(c, item);
         boolean isMineReadable = mine.isPresent() && verifyHistory.canStartFrom(c, mine.orElseThrow());
-        String failure = mine.map(previous -> WorkVerifyHistory.promptSection(previous.verification(), isMineReadable)).orElse("");
+        String failure = mine.map(WorkVerifyHistory.Previous::verification).map(failed -> isMineReadable
+                ? WorkVerifyHistory.continuingPromptSection(failed) : WorkVerifyHistory.freshPromptSection(failed)).orElse("");
         Optional<WorkSteps.StepResult> chain = steps.chainRun();
         if (isMineReadable && !steps.lost().contains(mine.orElseThrow().runId()))
             return Optional.of(new Start(mine.orElseThrow().runId(), mine.orElseThrow().head(), chain.isPresent(), failure));

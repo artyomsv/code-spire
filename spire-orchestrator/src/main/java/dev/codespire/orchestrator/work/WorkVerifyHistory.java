@@ -182,15 +182,19 @@ public class WorkVerifyHistory {
         }
     }
 
-    /**
-     * The section a retried build's prompt gains: what failed, and its output, bounded.
-     *
-     * @param startsFromIt what {@link #canStartFrom} says of that build
-     */
-    public static String promptSection(WorkVerification verification, boolean startsFromIt) {
-        return promptSection(verification, startsFromIt
-                ? "This build starts from that build's last commit. Fix what the checks found.\n"
-                : "Its commits could not be read, so this build starts again from the base.\n");
+    /** The section a retried build's prompt gains: what failed, and where this one starts, as {@link #canStartFrom} says now. */
+    public String promptSection(Connection c, Previous previous) {
+        return canStartFrom(c, previous) ? continuingPromptSection(previous.verification()) : freshPromptSection(previous.verification());
+    }
+
+    /** For a retry that starts from the build that failed. */
+    static String continuingPromptSection(WorkVerification verification) {
+        return promptSection(verification, "This build starts from that build's last commit. Fix what the checks found.\n");
+    }
+
+    /** For a retry that cannot start from it. */
+    static String freshPromptSection(WorkVerification verification) {
+        return promptSection(verification, "Its commits could not be read, so this build starts again from the base.\n");
     }
 
     /** A retry inside a land fix, which never resumes a checkpoint: it starts from the approved head again (M4 land, A7). */

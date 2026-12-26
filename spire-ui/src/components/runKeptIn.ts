@@ -21,8 +21,8 @@ const CAUSES: Record<string, string> = {
 };
 
 /**
- * Where a build was kept when it finished, in words. Nothing updates it later: a build that is no longer needed is deleted
- * from there. Null while the build is not finished, for a plan step that committed nothing, and for a server that does not
+ * Where a build was kept when it finished, in words. Disk or store stays as it was then, also when the build is deleted from
+ * there later. Only the name of the host can change: a run worker that finds the disk under another name corrects it. Null while the build is not finished, for a plan step that committed nothing, and for a server that does not
  * say. The host is named only when it is one host: without a name after the colon it is every host of a kind.
  */
 export function keptIn({ heldIn, heldWhy, heldHost }: Pick<RunPublication, 'heldIn' | 'heldWhy' | 'heldHost'>): string | null {
