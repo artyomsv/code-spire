@@ -46,7 +46,7 @@ brings the values of an older chart. A run worker more than the partitions would
 {{- $replicas := toString $asked -}}
 {{- $most := include "spire.runWorker.partitions" . | atoi -}}
 {{- if or (not (regexMatch "^[1-9][0-9]?$" $replicas)) (gt (atoi $replicas) $most) -}}
-{{- fail (printf "runWorker.replicas is %q; it must be a whole number from 1 to %d, because each run worker reads a partition of its own. To run none, set runWorker.enabled to false." $replicas $most) -}}
+{{- fail (printf "runWorker.replicas is %q; it must be a whole number from 1 to %d, because each run worker needs a partition of its own. To run none for a while, scale the run worker's Deployment to 0 with kubectl. Do not set runWorker.enabled to false for that: it can delete the run namespace, with the disks of every kept build." $replicas $most) -}}
 {{- end -}}
 {{- $replicas -}}
 {{- end -}}
@@ -150,14 +150,19 @@ the new ones. A new one is ready first, so for a moment both can fill their slot
 After a whole deploy every old one may still drain. The four pods of one new worker's self-check are counted then too: they
 run while the others are full. A deploy starts one new worker at a time.
 
-One run worker without a drain: the self-check is not counted, although the new worker makes its pods beside an old one that may be busy.
-Such a quota was always accepted, and helm upgrade --reuse-values must go on with it. deploy/README.md, "Several builds at
-a time", says when to deploy with the smallest quota. With more than one it is counted, because the other ones work on.
+Several run workers without a drain: the same. An old one that stops leaves the pods of its runs, which go only when
+another worker finds them about ten minutes later. The deploy does not wait for that: it can have replaced every old one
+by then, and all the new ones take work.
+
+One run worker without a drain: neither is counted, although the same happens there for a moment. Such a quota was always
+accepted, and helm upgrade --reuse-values must go on with it. deploy/README.md, "Several builds at a time", says when to
+deploy with it. There is no such quota for more than one.
 
 What is not counted:
 - The gate and publisher pod of a run in its slot, and a check's pods. They come after the agent's pod and are no larger.
 - The self-check's one claim. When it is refused, the worker logs a warning and starts.
-- The run workers of a deploy that comes before all the old pods of the one before it are gone.
+- A deploy that comes before all the old pods of the one before it are gone: its run workers, and the pods of the runs that
+  they left.
 - The self-checks of several run workers that start together, at the first install or when runWorker.replicas is raised by
   more than one. A worker whose check is refused starts again.
 - The publisher pod of an approved delivery (requests 100m and 256Mi, limits 1 CPU and 2Gi). It takes no slot, so it can
@@ -179,9 +184,13 @@ lane off there are no build slots.
 {{- end -}}
 {{- $drains := gt (include "spire.runWorker.drainSeconds" . | atoi) 0 -}}
 {{- $replicas := include "spire.runWorker.replicas" . | atoi -}}
-{{- $workers := mul $replicas (ternary 2 1 $drains) -}}
+{{- $isTwice := or $drains (gt $replicas 1) -}}
+{{- $workers := $replicas -}}
+{{- if $isTwice -}}
+{{- $workers = mul 2 $replicas -}}
+{{- end -}}
 {{- $none := dict "pods" 0 "requests" (dict "cpuMillis" 0 "memoryMi" 0) "limits" (dict "cpuMillis" 0 "memoryMi" 0) -}}
-{{- $selfCheck := ternary $sizes.selfCheck $none (or $drains (gt $replicas 1)) -}}
+{{- $selfCheck := ternary $sizes.selfCheck $none $isTwice -}}
 {{- $units := mul $workers (add $reviews $builds) -}}
 {{- $buildUnits := mul $workers $builds -}}
 {{- $needs := list (dict "key" "pods" "kind" "count" "need" (add (mul 3 $units) 1 $selfCheck.pods)) -}}
@@ -215,7 +224,11 @@ lane off there are no build slots.
 {{- end -}}
 {{- if $small -}}
 {{- $each := ternary (printf ", for each of the %d run workers (runWorker.replicas)" $replicas) "" (gt $replicas 1) -}}
-{{- $twice := ternary ", with every slot counted twice, because the old run worker finishes its runs beside the new one (runWorker.drainSeconds; 0 switches that off)" "" $drains -}}
+{{- $twice := ternary ", with every slot counted twice, because a run worker that a deploy stops leaves its pods for some minutes" "" (gt $replicas 1) -}}
+{{- if $drains -}}
+{{- $off := ternary "" "; 0 switches that off" (gt $replicas 1) -}}
+{{- $twice = printf ", with every slot counted twice, because the old run worker finishes its runs beside the new one (runWorker.drainSeconds%s)" $off -}}
+{{- end -}}
 {{- fail (printf "The run namespace's quota is too small for %d review slots (runWorker.reviewConcurrency), %d build slots (runWorker.buildConcurrency)%s and a seat sign-in%s: %s. See deploy/README.md, \"Several builds at a time\"." $reviews $builds $each $twice (join "; " $small)) -}}
 {{- end -}}
 {{- end -}}

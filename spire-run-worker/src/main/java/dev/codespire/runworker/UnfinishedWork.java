@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.secrets.WithoutText;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -35,7 +36,7 @@ final class UnfinishedWork {
         others.stream().filter(this::isTaken).forEach(held -> settle(held, horizon));
         if (!others.isEmpty() && !publishing.isEmpty()) {
             Set<String> settled = others.stream().map(held -> held.execution().runId()).collect(Collectors.toSet());
-            worker.answers.send(settled::contains); // Not every answer: a silent broker holds up each send.
+            worker.answers.send(UnsentRows.of(settled)); // Not every answer: a silent broker holds up each send.
         }
         publishing.stream().filter(this::isTaken).forEach(held -> publish(held, horizon));
     }
@@ -79,7 +80,7 @@ final class UnfinishedWork {
                 abandon(held, unit, horizon);
             }
         } catch (RuntimeException failure) {
-            LOG.warnf("run %s: retained work recovery deferred (%s)", id, failure.getClass().getSimpleName());
+            LOG.warnf(WithoutText.of(failure), "run %s: retained work recovery deferred", id);
         } finally {
             worker.active.leave(id);
         }
@@ -98,8 +99,29 @@ final class UnfinishedWork {
         worker.leases.preserve(id);
         if (unit.isEmpty()) {
             new UnstartedPublication(worker, publication).endWhenOver(held, horizon);
-        } else if (worker.store.claimPublicationRecovery(id, horizon)) {
-            new HeldPublication(worker, publication).publish(worker.store.find(id).orElseThrow(), unit.orElseThrow());
+        } else {
+            takeOver(id, unit.orElseThrow(), horizon);
+        }
+    }
+
+    /**
+     * As long as no publisher may push the lease goes back at once, whatever ended this: it is fresh, and would
+     * keep every living worker away until it is stale. A stop can come at any moment, and waits for that: with nothing else in
+     * hand it would be over first, and the database closed.
+     */
+    private void takeOver(String id, RunHandle unit, Instant horizon) {
+        HeldPublication taken = new HeldPublication(worker, publication);
+        worker.handBacks.begins(taken); // Before the look at the stop, so one that comes later waits.
+        try {
+            if (!worker.registry.isStopping() && worker.store.claimPublicationRecovery(id, horizon)
+                    && !worker.registry.isStopping()) {
+                taken.publish(worker.store.find(id).orElseThrow(), unit);
+            }
+        } finally {
+            if (!taken.isAsked()) {
+                worker.handBacks.letGo(id); // Also when only the answer of the claim was lost.
+            }
+            worker.handBacks.ends(taken);
         }
     }
 

@@ -6,6 +6,42 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.6.1] - 2026-12-26
+
+### Added
+
+- **Raise the limits of a work item that stopped at one** (artyomsv/code-spire#755)
+  - When a work item stopped at a limit of its profile and no decision is open, an admin can choose **Raise limits** on its page and enter a note. The item takes the current limits of its profile and the ceiling, or gets more builds for itself only, or both. It then goes on from the same phase. At review the pull request is read again, and at land you approve again.
+  - The branch, the pull request and the finished plan steps stay. Modes, gates and protected paths do not change. Earlier, a higher limit in the profile did not help an item that was already admitted.
+  - More builds for one item may go over the profile and the ceiling. The history of the item shows who raised the limits, the note, and the old and the new numbers.
+  - A finished build of an item that stopped because a limit was used up now waits for the approval lifetime of the profile. Only then does the time begin after which its disk is freed (7 days by default). Before, that time began at the stop.
+  - Update every orchestrator before you raise limits for the first time: an older one loses the extra builds. See docs/HISTORY.md, "Upgrading from v0.6.0".
+
+### Changed
+
+- **A deploy on Kubernetes lets running builds and reviews finish** (artyomsv/code-spire#678)
+  - When a deploy replaces the run worker, the old one finishes the builds, checks, fixes and reviews that it has, for up to 100 minutes (`runWorker.drainSeconds`, 6000 seconds). The new one takes new work meanwhile.
+    `helm upgrade --reuse-values` gives no drain: set `runWorker.drainSeconds` and the quota yourself.
+  - If you changed the strategy of the run worker's Deployment to `Recreate`, remove that change or set `runWorker.drainSeconds: 0`. Else no run worker takes work while the old one finishes.
+  - The quota of the run namespace counts every slot twice, because both run workers are at work together. The default is now 27 pods, 32 CPUs and 35Gi at the limits. If you set `runWorker.runs.quota` yourself, raise it, or set
+    `runWorker.drainSeconds: 0` to keep the old behaviour. The chart refuses a quota that is too small and names the key, when it is written in a form such as `27`, `500m` or `35Gi`.
+  - If you raised a time limit of the run worker, or `SPIRE_RUN_RESULT_ACK_SECONDS` above 57, raise `runWorker.drainSeconds` too. The run worker refuses to start when it is shorter than its longest run.
+  - The run worker now also refuses to start when the record age of a lane is shorter than the longest run of that lane, on Docker too. The defaults pass. If you raised a time limit or
+    `SPIRE_RUN_RESULT_ACK_SECONDS`, raise the variable that its log names to the number that it names.
+  - The run worker now gets 90 seconds to stop, not 60, on Docker and on Kubernetes. If you use a Compose file of your own, set `stop_grace_period: 90s` for it. If you raised
+    `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`, it must now be below 405 seconds at the other defaults, or the run worker refuses to start.
+  - If you lowered `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` to 495 or less, raise it to 496 or more, or lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT`. The run worker refuses to start
+    with it at the other defaults. The least was 466.
+  - The update to this version does not do it yet, because the pod that it replaces was made by the older chart. Update when nothing runs, and read docs/HISTORY.md, "Upgrading from v0.6.0", first.
+- **Builds go to a run worker that has a free slot** (artyomsv/code-spire#679)
+  - Each run worker now reports the runs that it has. New builds, checks, specifications and plans go to a worker with room. For this the topic of the runs needs at least one partition for each run worker.
+  - When a deploy on Kubernetes lets the old run worker finish, the new one takes work meanwhile. The runs that the old one still works on use no slot of the new one. This starts with the deploy after this update.
+  - A `/fix` and a run that you start by hand still do not wait. They go to the least loaded worker.
+  - On Kubernetes the run worker gives the topics `cs.run-commands` and `cs.review-runs` at least 12 partitions. With a broker of your own it needs the right to do that, or it logs the commands for you to run.
+  - On Docker the topics stay as they are, unless you set `SPIRE_RUN_TOPIC_PARTITIONS`. With several run workers set it to at least their number, or only one gets builds. Several run workers that build must share one Docker daemon or one run namespace.
+  - `SPIRE_FACTORY_SLOT_HOLD_LIMIT` no longer ends the slot of a run that a working run worker reports. A run that its worker does not report any more gives its slot back after 2 minutes at most. For a run of a worker that stopped or went silent, the limit still counts.
+  - Update the orchestrator before the run worker. Going back to 0.5.0 or older needs a step first when the topic has more than one partition, as it has on Kubernetes. See docs/HISTORY.md, "Upgrading from v0.6.0".
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

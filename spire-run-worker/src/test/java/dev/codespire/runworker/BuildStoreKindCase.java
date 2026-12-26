@@ -175,7 +175,7 @@ abstract class BuildStoreKindCase {
         };
         worker.leases = new WorkspaceLeases() {
             @Override public void recordUnit(String id, String unitId) { }
-            @Override public void preserve(String id) { }
+            @Override public boolean preserve(String id) { return true; }
             @Override public void release(String id) { }
         };
         worker.results = new RunResultReporter() {

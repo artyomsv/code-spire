@@ -377,7 +377,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   pod for a permit whose pod is gone: it may have pushed. `HeldRetention` releases
   work that can no longer be published after `SPIRE_RUN_HELD_RETENTION` (7 days), on Docker too; `work_run.held_by` names the
   arm, and a worker of another arm leaves the row alone. An item that becomes `stopped`, `failed` or
-  `not_eligible`, and a land fix that is handed over, hold their runs (`WorkRunHoldOutbox`, step 6; a Stop at the verify gate live-proven 2026-12-19): the build that waited is ended and the retention releases it. Never hold on `waiting_approval`: Retry
+  `not_eligible`, and a land fix that is handed over, hold their runs (`WorkRunHoldOutbox`, step 6; a Stop at the verify gate live-proven 2026-12-19): the build that waited is ended and the retention releases it. A stop at a limit holds only after the approval lifetime ("Raise limits" below). Never hold on `waiting_approval`: Retry
   build starts from that build. `WorkRunHolds` sends a hold to a run at `awaiting_delivery` for one hour only.
 
   **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
@@ -537,6 +537,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `check-release` on the tag. The dashboard shows `/changelog` from a top-bar icon and `WhatsNewDialog` once per new
   release, against `operator_seen.changelog_seen_version` (V143) (docs/CICD-AND-PACKAGING.md §12; docs/UNVERIFIED.md).
 
+- **Profile versions** (branch `fix/profiles`; built, not live-proven). `WorkProfileVersions` creates a version of an autonomy profile and moves the named repositories to it in one
+  transaction, or moves them to the newest version later. Never move a repository that the request does not name, and lock in this order: repositories by id, their policies, the
+  profile. A repository never follows a new version by itself (docs/factory/AUTONOMY.md, Rule 1; docs/UNVERIFIED.md, "Profile versions that move repositories").
+
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,
   90d) for the deployment or one repository: reviews, rounds (agents of one run counted once), tokens by type, models, kinds,
@@ -591,6 +595,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit. Init makes that merge (`BaseMerge`,
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
+
+- **Raise limits** (artyomsv/code-spire#755, ADR-045 and ADR-052 amended 2026-12-25; built, not live-proven). An admin raises the six numbers of
+  an item that stopped at a limit (`WorkLimitRaises`, `/api/work-items/{id}/limit-raise`): it adopts the current profile and ceiling, or gets more builds for
+  itself, or both, and goes on in the same generation. Modes and pinned protected paths never change. The grant is `WorkItemEvent.raise` and is
+  added after the meet in `WorkPolicy.select`: every rebuild of an event must carry `raise`, and `baseLimits()` is what a pin may take, or the grant counts
+  twice. `WorkLimitStop.of` is the one answer to "stopped at a limit": never test the reasons another way. Such an item keeps its builds for its approval lifetime
+  (`WorkLimitStopExpiry` then writes the hold), and `BuildStoreUse` counts them. Update every orchestrator before the first raise
+  (docs/CONTRACT.md, "Raise limits"; docs/UNVERIFIED.md, "Raise the limits of a stopped work item").
 
 - **The review on the work item page** (artyomsv/code-spire#624; built, not live-proven). "Open pull request" and the findings
   of the newest review, from `GET /api/work-items/{id}/review` (`PullRequestFindings`). What is open and what blocks comes from

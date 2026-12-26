@@ -9,7 +9,15 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
                             long generation, long policyRevision, WorkPolicy.Profile admittedProfile, Map<WorkPolicy.Phase,String> admittedModes,
                             Authority authority, WorkPolicy.Selection policy, String phase, String workflowStatus, String reason,
                             WorkPolicyLimits admittedLimits, String milestone, WorkGate gate, WorkProgress progress,
-                            WorkPreparation preparation, WorkControl control, WorkDraft draft, WorkSteps steps) {
+                            WorkPreparation preparation, WorkControl control, WorkDraft draft, WorkSteps steps, WorkLimitRaise raise) {
+    /** Every event written before a raise of the limits existed (artyomsv/code-spire#755) carried none. */
+    public WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId, WorkIssueLocation issue,
+                         long generation, long policyRevision, WorkPolicy.Profile admittedProfile, Map<WorkPolicy.Phase,String> admittedModes,
+                         Authority authority, WorkPolicy.Selection policy, String phase, String workflowStatus, String reason,
+                         WorkPolicyLimits admittedLimits, String milestone, WorkGate gate, WorkProgress progress,
+                         WorkPreparation preparation, WorkControl control, WorkDraft draft, WorkSteps steps) {
+        this(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,draft,steps,null);
+    }
     /** Every event written before the plan cursor existed (M4 slice 3, A17) carried none. */
     public WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId, WorkIssueLocation issue,
                          long generation, long policyRevision, WorkPolicy.Profile admittedProfile, Map<WorkPolicy.Phase,String> admittedModes,
@@ -74,13 +82,13 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
 
     public WorkItemEvent withMilestone(String value) {
         return new WorkItemEvent(workItemId, sourceId, repositoryId, issue, generation, policyRevision, admittedProfile,
-                admittedModes, authority, policy, phase, workflowStatus, reason, admittedLimits, value, gate, progress,preparation,control,draft,steps);
+                admittedModes, authority, policy, phase, workflowStatus, reason, admittedLimits, value, gate, progress,preparation,control,draft,steps,raise);
     }
 
     public WorkItemEvent decision(long revision, Authority observed, WorkPolicy.Selection selection, String nextPhase,
                                   String status, String why, String event, WorkGate nextGate, WorkProgress nextProgress) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,revision,admittedProfile,admittedModes,
-                observed,selection,nextPhase,status,why,admittedLimits,event,nextGate,nextProgress,preparation,control,draft,steps);
+                observed,selection,nextPhase,status,why,admittedLimits,event,nextGate,nextProgress,preparation,control,draft,steps,raise);
     }
     /**
      * Keeps a composed item's preparation. A generated item keeps its draft, preparation and plan only when that
@@ -88,12 +96,14 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
      * and the runs left (A8, A11), so readmission spends nothing on them and no step is refused partway. Otherwise all three go: the draft becomes
      * {@link WorkDraft#admitted()} and the next generation writes its specification again. The plan cursor and the step
      * count start again (decision 12), so no build of the next generation reads this one's cursor; runs and spend accumulate.
+     * Because runs accumulate, a grant stays on top of the new pin.
      */
     public WorkItemEvent readmit() {
-        boolean reused = draft == null || registeredFromDraft() && stepsFit();
+        WorkPolicy.Selection granted = policy.withExtraRuns(extraRuns());
+        boolean reused = draft == null || registeredFromDraft() && stepsFit(granted);
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation+1,policyRevision,policy.selected(),policy.effective(),
-                authority,policy,"intake","awaiting_input","readmitted",policy.limits(),"READMITTED",null,progress.reserve(false).withSteps(0),
-                reused?preparation:null,control,reused?draft:WorkDraft.admitted(),reused && steps!=null?steps.restarted():null);
+                authority,granted,"intake","awaiting_input","readmitted",policy.baseLimits(),"READMITTED",null,progress.reserve(false).withSteps(0),
+                reused?preparation:null,control,reused?draft:WorkDraft.admitted(),reused && steps!=null?steps.restarted():null,raise);
     }
     private boolean registeredFromDraft() {
         return preparation != null && draft.specificationApproved() && draft.planApproved()
@@ -103,25 +113,39 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
      * An item no label selects ends not eligible whatever its plan, so only a selected policy's limit refuses one. Runs
      * survive readmission, so the plan must fit the runs left as well as the step limit ({@link WorkProgress#planStepBound}).
      */
-    private boolean stepsFit() {
-        return steps == null || policy.selected() == null || steps.total() <= progress.planStepBound(policy.limits());
+    private boolean stepsFit(WorkPolicy.Selection selection) {
+        return steps == null || selection.selected() == null || steps.total() <= progress.planStepBound(selection.limits());
     }
     public WorkItemEvent controlled(WorkControl value) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,value,draft,steps);
+                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,value,draft,steps,raise);
     }
     public WorkItemEvent prepared(WorkPreparation value) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,admittedLimits,"ARTIFACTS_REGISTERED",gate,progress,value,control,draft,steps);
+                authority,policy,phase,workflowStatus,reason,admittedLimits,"ARTIFACTS_REGISTERED",gate,progress,value,control,draft,steps,raise);
     }
     /** The generated item's draft (M4 slice 3, A4); the milestone is the decision's that records it. */
     public WorkItemEvent drafted(WorkDraft value) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,value,steps);
+                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,value,steps,raise);
     }
     /** The plan cursor of a binding-6 build (M4 slice 3, A17); the milestone is the decision's that moves it. */
     public WorkItemEvent stepped(WorkSteps value) {
         return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
-                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,draft,value);
+                authority,policy,phase,workflowStatus,reason,admittedLimits,milestone,gate,progress,preparation,control,draft,value,raise);
+    }
+    /** An admin raised the limits; the caller selects the policy again under the new pin and grant. */
+    public WorkItemEvent raised(WorkLimitRaise value, WorkPolicyLimits pinned) {
+        return new WorkItemEvent(workItemId,sourceId,repositoryId,issue,generation,policyRevision,admittedProfile,admittedModes,
+                authority,policy,phase,workflowStatus,reason,pinned,"LIMITS_RAISED",gate,progress,preparation,control,draft,steps,value);
+    }
+    /** What the admission binds in every later selection. An item that no profile admitted has only its grant. */
+    public WorkPolicy.Admission admission() {
+        boolean pinned = admittedProfile != null;
+        return new WorkPolicy.Admission(pinned ? admittedModes : null, pinned ? admittedLimits : null, extraRuns());
+    }
+    /** All builds granted to this item beyond its policy. */
+    public long extraRuns() {
+        return raise == null ? 0 : raise.extraRuns();
     }
 }

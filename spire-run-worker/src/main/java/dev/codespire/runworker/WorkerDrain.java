@@ -59,7 +59,7 @@ public class WorkerDrain {
     /** What a liveness probe would be told; a test replaces it. */
     BooleanSupplier isNotLive = () -> health.getLiveness().isDown();
 
-    /** They hear when nothing is in hand. One leaves this list only when its answer is written. */
+    /** They hear when nothing is in hand. One leaves this list when its answer is written, or when it waits no longer. */
     private final List<Path> waiting = new ArrayList<>();
 
     /** Refused, with the reason, until that is written. */
@@ -76,7 +76,8 @@ public class WorkerDrain {
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public synchronized void look() {
         requests.take().forEach(this::accept);
-        refused.entrySet().removeIf(request -> requests.answer(request.getKey(), request.getValue()));
+        refused.entrySet().removeIf(request ->
+                requests.answer(request.getKey(), request.getValue()) != DrainRequests.Answer.NOT_WRITTEN);
         if (!hand.isDraining()) {
             return;
         }
@@ -147,9 +148,17 @@ public class WorkerDrain {
         answerAll("the lease heartbeat has not been written for " + age.toSeconds() + " s" + stillInHand());
     }
 
-    /** @return whether somebody has the answer */
+    /** @return whether somebody has the answer. A caller that ended by itself stops nobody, so it does not count */
     private boolean answerAll(String text) {
-        return waiting.removeIf(request -> requests.answer(request, text));
+        boolean isTold = false;
+        for (Path request : List.copyOf(waiting)) {
+            DrainRequests.Answer answer = requests.answer(request, text);
+            isTold |= answer == DrainRequests.Answer.WRITTEN;
+            if (answer != DrainRequests.Answer.NOT_WRITTEN) {
+                waiting.remove(request);
+            }
+        }
+        return isTold;
     }
 
     private String stillInHand() {

@@ -546,11 +546,11 @@ artyomsv/code-spire#672); (3) S3 as a second store for waiting builds, of which 
 (artyomsv/code-spire#673), the messages and tables (artyomsv/code-spire#674), the copy on Kubernetes (artyomsv/code-spire#682), the
 readers with the freed disk there (artyomsv/code-spire#683) and the same on Docker (artyomsv/code-spire#675) are live-proven 2026-12-24 with a local MinIO and a
 stand-in agent on local kind and on Docker, not with a cloud store (S3-STORAGE-ACCEPTANCE.md, artyomsv/code-spire#676); (4) several
-run workers, of which the first task is built and not live-proven: a check names its worker, so two of them do not harm each other's checks and
-publications (artyomsv/code-spire#677). The second task, a worker that finishes its work before it stops, is live-proven 2026-12-25 with a stand-in agent on local kind and
+run workers, all three tasks live-proven 2026-12-25 with a stand-in agent. In the first a check names its worker, so two of them do not harm each other's checks and
+publications (artyomsv/code-spire#677; two workers ran on local kind, not on Docker). The second task is a worker that finishes its work before it stops, on local kind and
 on Docker (DRAIN-ACCEPTANCE.md, artyomsv/code-spire#678). In a deploy the new worker takes the new work while the old one
-finishes. The third task sends work to a worker with a free slot, so two of them side by side share it. It is built and not live-proven (artyomsv/code-spire#679). Its second pull request lets the chart run several
-(`runWorker.replicas`), built and not live-proven too.
+finishes. The third task sends work to a worker with a free slot, so two of them side by side share it, and the chart can run several
+(`runWorker.replicas`). Two of them ran on local kind, before the last repairs of the review (SEVERAL-WORKERS-ACCEPTANCE.md, artyomsv/code-spire#679).
 
 **Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull
 requests; Codex on a key and on a seat; Claude Code on a key. No harness name in the Kubernetes arm, the chart or a
