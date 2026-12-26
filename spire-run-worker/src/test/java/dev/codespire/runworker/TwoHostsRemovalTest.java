@@ -73,7 +73,8 @@ class TwoHostsRemovalTest extends TwoHostsCase {
     void aUserOnTheSameHostWaitsForTheRemoval() throws Exception {
         RunCommand.ExecuteWorkRun build = stored();
         leftOnB(build);
-        b.arm.removalFails = false; // Else the claim waits for what is left of that check until its permit ends.
+        // Nothing is left of that check. Else the claim would wait for it, and not for the removal.
+        execute("UPDATE runworker.work_verify SET cleaned_at=now() WHERE run_id=?", build.runId());
         CountDownLatch removing = new CountDownLatch(1);
         CountDownLatch answers = new CountDownLatch(1);
         b.arm.duringDestroy = () -> {
