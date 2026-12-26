@@ -166,8 +166,8 @@ final class PermitHandBack {
     }
 
     /**
-     * Right after a claim, whose answer may have taken long: a stop may have begun, or too little of the permit is left. In
-     * the second case this worker does nothing more for the run, also when another one has taken it over meanwhile.
+     * After a claim and the read of its row, which may have taken long: a stop may have begun, or too little of the permit is
+     * left. In the second case this worker does nothing more for the run, also when another one has taken it over meanwhile.
      *
      * @return whether no publisher may be asked for
      */

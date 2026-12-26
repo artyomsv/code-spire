@@ -10,6 +10,7 @@ import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,38 @@ class PermitTooLateTest extends PermitCase {
         theSecondTryClaimsAndThen(() -> { });
 
         assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        permit = endingIn(Duration.ofSeconds(60));
+        assertGivenBackAfterAFault();
+    }
+
+    /** The claim itself is quick, and the row that it needs next comes late. */
+    @Test
+    void aClaimWhoseRowIsReadTooLateGoesBack() {
+        AtomicInteger read = new AtomicInteger();
+        WorkRunStore real = fixture.builds.store;
+        theFirstListFails();
+        permit = endingIn(LIFE);
+        fixture.builds.publications = new WorkPublicationClaims() {
+            @Override
+            public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
+                boolean isClaimed = publications.claim(request, tries);
+                fixture.builds.store = new WorkRunStore() {
+                    @Override
+                    public Optional<Held> find(String runId) {
+                        fixture.builds.store = real;
+                        read.incrementAndGet();
+                        sleepsPastHalfOfIt();
+                        return real.find(runId);
+                    }
+                };
+                return isClaimed;
+            }
+        };
+
+        controlOf(fixture).onControl(permit);
+
+        assertEquals(1, read.get(), "the case this test is for");
+        assertEquals(List.of(), owners, "a publisher was asked for");
         permit = endingIn(Duration.ofSeconds(60));
         assertGivenBackAfterAFault();
     }
