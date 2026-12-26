@@ -52,7 +52,7 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
     /** A lowered ceiling allows one build and two are used: one more build is one that is free, so the maximum becomes three. */
     @Test
     void moreBuildsAreFreeOnesBelowALoweredCeiling() throws Exception {
-        String id = stoppedBeforeStepTwo(312);
+        String id = stoppedBeforeStepTwo(391);
         extraProfiles.add(LimitRaiseCalls.newCeiling(policies, repository, limits(1, WALL)).id());
 
         LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(1, runs(3))).statusCode(200);
