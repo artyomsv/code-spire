@@ -5423,3 +5423,17 @@ between two tries breaks it.
 **Upgrade:** roll the run worker for the second repair. `V182` and the run worker's `V11` run by themselves.
 
 **Merge order.** V181 is on master with artyomsv/code-spire#744. V182 comes after it, and Flyway runs without out-of-order: a change that merges after this one takes a number above V182.
+
+## Profile versions that move repositories (2026-12-25, artyomsv/code-spire#758)
+
+Every new version of a profile made three screens longer, and the operator then changed each repository by hand. Now the panel that creates a version can move the
+repositories that use the profile, after a list of them (`WorkProfileVersions`, one transaction, no migration), and "Move to vN" does it later. The Profiles page and the
+Factory tab show each profile once, at its newest version. A repository still never follows a version by itself. Not live-proven (docs/UNVERIFIED.md).
+
+The review found these faults worth remembering:
+
+- **A folded list is not a shown list.** Repositories behind "Show all" were moved too. The confirm button now waits until all are on screen, and again when a re-read changes the list.
+- **A late answer is not a newer one.** The answer to a move replaced a policy that was read after it. The revisions are compared, and every policy is read again.
+- **A path does not name a repository.** Two forges can hold the same `team/service`; the list then shows the forge address, and the kind of forge when the address is the same too.
+- **React Query pauses a read when the browser is offline.** A paused read is neither fetching nor failed. Test `fetchStatus !== 'idle'` before a list counts as complete.
+- **A choice that is only masked comes back.** The box looked off while a policy could not be read, and was on again after the next good read. A failed read now clears it.

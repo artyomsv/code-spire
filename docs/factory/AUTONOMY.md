@@ -186,6 +186,18 @@ operator-owned change to the reviewer's instructions, while `.codespire` is cont
 **data** that can only add text into a fenced slot. Autonomy is instructions with authority attached.
 It belongs on the operator side.
 
+**A version of a profile never changes, and a repository never follows a new one by itself.** The ceiling and each
+label name one version. The administrator who creates a version can move the repositories that use the profile to it
+in the same step, or move them later to the newest version. Both are one transaction (`WorkProfileVersions`):
+
+- Only the repositories in the request move, each at the policy revision that the administrator saw. When one of them
+  changed since then, nothing is saved, the new version included.
+- Every older version of this profile moves, in the ceiling and in the labels. Other profiles stay. The policy revision
+  goes up by one.
+- Only the newest version can be a target. To go back, create a new version from the old one.
+- A move acts on running work as any policy change does: an open approval must be answered again, and a build that
+  waits to start can be refused. An admitted item never gains rights.
+
 ### Rule 2 — a label may only lower
 
 If a label names a profile above the repository's ceiling, the selection is **clamped to the
