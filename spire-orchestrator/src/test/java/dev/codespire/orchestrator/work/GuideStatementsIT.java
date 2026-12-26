@@ -82,6 +82,8 @@ class GuideStatementsIT {
         String atWork = taken("at-work", "running", "TEST-guide-other");
         execute("INSERT INTO runworker.run_lease(run_id,owner_id) VALUES (?,'TEST-owner')", atWork);
         run("in-the-line", "queued");
+        // A worker lists a command before it claims it. When it dies between the two, the broker gives the command to another one.
+        hold(run("listed-and-not-claimed", "queued"), "TEST-guide-lost");
 
         List<String> listed = rows(lostHost.get(2)).stream().filter(run -> run.startsWith("TEST-guide-")).sorted().toList();
 
@@ -230,8 +232,12 @@ class GuideStatementsIT {
     private String taken(String name, String status, String worker) throws SQLException {
         String runId = run(name, status);
         execute("INSERT INTO runworker.run_claim(run_id,slot) VALUES (?,'execute')", runId);
-        execute("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES (?,?,true,now())", worker, runId);
+        hold(runId, worker);
         return runId;
+    }
+
+    private void hold(String runId, String worker) throws SQLException {
+        execute("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES (?,?,true,now())", worker, runId);
     }
 
     /** A finished build that waits, in the tables of both services. */
