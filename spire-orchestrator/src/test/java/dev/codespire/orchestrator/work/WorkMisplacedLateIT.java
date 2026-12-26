@@ -128,6 +128,19 @@ class WorkMisplacedLateIT extends WorkStepsFixture {
         assertEquals("failed", statusOf(last().runId()));
     }
 
+    /** An older orchestrator that sends it next writes no moment. With the old one left there, the answer to that send would count. */
+    @Test
+    void aBuildThatCameBackIsAtNoSend() throws Exception {
+        UUID attempt = aStepWaits(379);
+        dispatcher.dispatch(attempt);
+        assertEquals("t", text("SELECT e.dispatched_at=r.started_at FROM work_run_effect e JOIN factory_run r ON r.run_id=e.run_id"
+                + " WHERE e.attempt_id=?", attempt));
+
+        saga.on(answerTo(last()));
+
+        assertEquals("t", text("SELECT dispatched_at IS NULL FROM work_run_effect WHERE attempt_id=?", attempt));
+    }
+
     private void says(String runId, String place, Long order) {
         saga.on(new RunWorkHeldElsewhere(runId, UUID.randomUUID(), runId, place, null).inOrder(order));
     }

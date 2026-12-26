@@ -5263,8 +5263,8 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 - **V14 of the run worker only adds** a sequence (`held_place_order`), which says which of two answers about the place of a build is the later one.
 - **V184 of the orchestrator only adds** four columns (`run_worker.host`, `factory_run.held_host_order`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
   Roll the orchestrator first (above). A worker that does not name its host gets work as before.
-- **A development database that already ran V184 from the branch of this change must be made new.** The file changed before its first release, and Flyway refuses a file that changed. A released version never had it.
-- **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
+- **A development database that already ran V184 or V185 from the branch of this change must be made new.** Both files changed before their first release, and Flyway refuses a file that changed. A released version never had them.
+- **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect` and a third one, `dispatched_at`, to `work_run_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
 - **`SPIRE_FACTORY_HOST_WAIT` is new** (60m; chart value `factory.hostWait`). It is how long a check or a build waits for the host that has its build, while that host takes no work and another one does. After it a check ends as "could not run", a later
   plan step asks a person, and a retry starts from the base. A delivery waits without a limit, with its reason on the item. With one host that keeps its name nothing waits for this, so you have nothing to set.
 - **An older orchestrator** ignores the columns and sends this work to any host. Do not have a second host when you go back.

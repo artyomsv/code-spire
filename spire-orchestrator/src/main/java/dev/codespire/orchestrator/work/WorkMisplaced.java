@@ -100,10 +100,13 @@ public class WorkMisplaced {
         }
     }
 
-    /** Only after {@link #isRunBack}, which knows the send. */
+    /**
+     * Only after {@link #isRunBack}, which knows the send, and under the lock of the item, which a claim takes too. No send is
+     * left in the row: an older orchestrator that sends it next writes none.
+     */
     private static boolean isBuildBack(Connection c, RunWorkHeldElsewhere given) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_run_effect" + GOES_BACK
-                + " WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain') AND result_payload IS NULL")) {
+                + ", dispatched_at = NULL WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain') AND result_payload IS NULL")) {
             ps.setObject(1, given.attemptId());
             ps.setString(2, given.runId());
             return ps.executeUpdate() == 1;

@@ -57,9 +57,9 @@ public class WorkRunDispatcher {
         try { outcome=transport.dispatch(claimed.command(),claimed.target()); }
         catch(RuntimeException unknown) { outcome=new RunLaunch.Uncertain(new IllegalStateException("Item dispatch outcome is unknown",unknown)); }
         String state=switch(outcome){case RunLaunch.Dispatched ignored->"sent";case RunLaunch.DefiniteMiss ignored->"pending";case RunLaunch.Uncertain ignored->"uncertain";};
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect e SET state=?,reason=? FROM factory_run r"
-                + " WHERE e.attempt_id=? AND e.state='uncertain' AND r.run_id=e.run_id AND r.started_at=?")) {
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain' AND dispatched_at=?")) {
             // Only its own send. A run worker may have given it back meanwhile, and another orchestrator sent it again.
+            // The moment is in this row and not in the run's: after a wait for the lock only this row is looked at again.
             ps.setString(1,state);ps.setString(2,"uncertain".equals(state)?"dispatch_uncertain":null);ps.setObject(3,attempt);
             ps.setTimestamp(4,Timestamp.from(claimed.command().dispatchedAt()));ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -107,10 +107,10 @@ public class WorkRunDispatcher {
         if(!runs.queued(prepared.row(),"Prepared work item "+item.issue().issueKey(),item.repositoryId())) {
             refuse(c,attempt,"run_already_recorded");return null;
         }
-        java.time.Instant sent=reserve(c,new Reservation(claim.itemId(),attempt,prepared,target));
-        markClaimed(c,attempt,prepared.command());
-        store.appendDecision(c,history,item.controlled(controlOf(c,item,prepared.command())).withMilestone("BUILD_DISPATCH_CLAIMED"),"build-claim:"+attempt);
-        return new Claimed(prepared.command().sentAt(sent),target);
+        RunCommand.ExecuteWorkRun command=prepared.command().sentAt(reserve(c,new Reservation(claim.itemId(),attempt,prepared,target)));
+        markClaimed(c,attempt,command);
+        store.appendDecision(c,history,item.controlled(controlOf(c,item,command)).withMilestone("BUILD_DISPATCH_CLAIMED"),"build-claim:"+attempt);
+        return new Claimed(command,target);
     }
     /** The row still waits and the item still runs this attempt; a stale row is refused, never dispatched. */
     private boolean claimable(Connection c,UUID attempt,WorkItemEvent item) throws SQLException {
@@ -162,9 +162,10 @@ public class WorkRunDispatcher {
     private static void markClaimed(Connection c,UUID attempt,RunCommand.ExecuteWorkRun command) throws SQLException {
         // A plan step's required start (M4 slice 3, A2): its ready must name it, and its loss is recorded against it.
         String requiredRun=command.checkpointRequired()?command.execution().startFromRunId():null;
-        try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='uncertain',reason='dispatch_claimed',run_id=?,preparation_binding=?,required_start_run_id=?,required_start_head=? WHERE attempt_id=?")) {
+        try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='uncertain',reason='dispatch_claimed',run_id=?,preparation_binding=?,required_start_run_id=?,required_start_head=?,dispatched_at=? WHERE attempt_id=?")) {
             ps.setString(1,command.runId());ps.setString(2,command.work().preparationBinding());
-            ps.setString(3,requiredRun);ps.setString(4,requiredRun==null?null:command.execution().startFromHead());ps.setObject(5,attempt);ps.executeUpdate();
+            ps.setString(3,requiredRun);ps.setString(4,requiredRun==null?null:command.execution().startFromHead());
+            ps.setTimestamp(5,Timestamp.from(command.dispatchedAt()));ps.setObject(6,attempt);ps.executeUpdate();
         }
     }
     private static WorkControl controlOf(Connection c,WorkItemEvent item,RunCommand.ExecuteWorkRun command) throws SQLException {

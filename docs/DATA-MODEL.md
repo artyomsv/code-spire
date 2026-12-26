@@ -454,10 +454,12 @@ starts from the base or from the branch of its pull request. The claim makes the
 `factory_run.held_host_order` is the number of the look that found `held_host` (`RunWorkHeldElsewhere.placeOrder`). A place with a lower number, or with none, does not replace one that has a number.
 Null: the end of the build said it, an older run worker, or a worker of another arm after the disk was dropped.
 
-V185 adds two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
+V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
 another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the
 row is sent again only a minute later. A build that waited too long is `refused` with the reason `host_away`, or it starts from the base; then the build that it
 leaves has a row in `work_run_hold_outbox`, which also says that nobody starts from it again.
+It also adds `work_run_effect.dispatched_at`: the send that the row is at, the same moment as `factory_run.started_at` and `ExecuteWorkRun.dispatchedAt`. The claim writes both rows in one commit.
+The answer of the broker changes the row only while it has that send. Null: no send, the build came back, or an older orchestrator sent it. That orchestrator settles its own send and does not look at this column.
 
 V183 adds to it `partitions` (of `cs.run-commands`; null from an older worker, empty when it reads none) and `is_stopped` (it said its last
 word; a worker in a drain did not). `run_worker_hold` has one row for each id that a worker listed: `worker_id`, `hold_id` (a run, or the attempt of a

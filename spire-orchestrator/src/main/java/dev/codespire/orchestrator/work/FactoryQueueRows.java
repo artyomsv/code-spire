@@ -41,6 +41,15 @@ public class FactoryQueueRows {
              WHERE e.state = 'pending' AND (e.retry_after IS NULL OR e.retry_after <= now())
             """;
 
+    private static final String NEVER_RAN = " FROM factory_run r WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL"
+            + " AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'";
+
+    private static final String REARM_BUILDS = "UPDATE work_run_effect e SET state='pending',reason='dispatch_resolved_never_ran',"
+            + "waits_for_host_since=NULL,given_back_at=NULL" + NEVER_RAN + " AND (e.dispatched_at IS NULL OR e.dispatched_at=r.started_at)";
+
+    private static final String REARM_DRAFTS = "UPDATE work_prepare_effect e SET state='pending',reason='dispatch_resolved_never_ran',"
+            + "updated_at=now()" + NEVER_RAN;
+
     @Inject
     DataSource dataSource;
 
@@ -84,14 +93,13 @@ public class FactoryQueueRows {
      * Puts a claimed row back in the queue when its run is proven never to have started: an administrator's dispatch
      * resolution records that as DISPATCH_FAILED. Nothing else may re-arm an uncertain claim. It waits for a host from now on: a
      * wait before that dispatch ended with it, and would now be over at once.
+     *
+     * <p>Of a build only the send that the run failed with: another claim can hold the row while this waits for it. No send in
+     * the row means that an older orchestrator made it, and then the run alone decides, as before.
      */
     void rearmNeverRan() {
-        for (String effect : List.of("work_run_effect", "work_prepare_effect")) {
-            try (Connection c = dataSource.getConnection();
-                 PreparedStatement ps = c.prepareStatement("UPDATE " + effect + " e SET state='pending',reason='dispatch_resolved_never_ran'"
-                         + ("work_prepare_effect".equals(effect) ? ",updated_at=now()" : ",waits_for_host_since=NULL,given_back_at=NULL")
-                         + " FROM factory_run r WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL"
-                         + " AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'")) {
+        for (String rearm : List.of(REARM_BUILDS, REARM_DRAFTS)) {
+            try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(rearm)) {
                 ps.executeUpdate();
             } catch (SQLException failure) {
                 throw WorkSourceRegistry.database(failure);
