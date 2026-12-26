@@ -115,7 +115,7 @@ public class HeldHosts {
         }
         int named = 0;
         for (Unnamed row : question.ask(() -> listedHere(unnamed), listLimit)) {
-            named += name(row.runId());
+            named += name(row);
         }
         return named;
     }
@@ -152,11 +152,13 @@ public class HeldHosts {
         }
     }
 
-    private int name(String runId) throws SQLException {
+    /** Not when a store got the build since the row was read: what the runtime listed may be a publisher only. */
+    private int name(Unnamed row) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "UPDATE runworker.work_run SET held_on=? WHERE run_id=? AND held_on IS NULL")) {
+                "UPDATE runworker.work_run SET held_on=? WHERE run_id=? AND held_on IS NULL AND (stored_at IS NOT NULL)=?")) {
             ps.setString(1, host.id());
-            ps.setString(2, runId);
+            ps.setString(2, row.runId());
+            ps.setBoolean(3, row.isStored());
             return ps.executeUpdate();
         }
     }

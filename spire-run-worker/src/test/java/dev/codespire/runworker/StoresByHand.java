@@ -43,6 +43,7 @@ final class StoresByHand {
     /** Every store that writes or asks for the name of the host. */
     void isOn(RunHost host) {
         runs.host = host;
+        places.host = host;
         declined.host = host;
     }
 

@@ -194,7 +194,7 @@ public class DeclinedPermits {
             Optional<GivenBack> left = givenBackOf(c, runId);
             if (left.isPresent()) {
                 takeBack.accept(left.orElseThrow().binding(), left.orElseThrow().permit());
-                HeldBuildRows.forgetPermit(c, runId);
+                UnfinishedRows.forgetPermit(c, host, runId);
                 c.commit();
             }
         } finally {
@@ -210,7 +210,7 @@ public class DeclinedPermits {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 SELECT run_id,permit_id FROM runworker.work_run
                 WHERE state='ready' AND permit_id IS NOT NULL AND held_by=? AND
-                """ + HeldBuildRows.PUBLISHER_MAY_BE_HERE + " ORDER BY random() LIMIT ?")) {
+                """ + UnfinishedRows.PUBLISHER_MAY_BE_HERE + " ORDER BY random() LIMIT ?")) {
             ps.setString(1, host.arm());
             ps.setString(2, host.id());
             ps.setInt(3, BATCH);
@@ -230,7 +230,7 @@ public class DeclinedPermits {
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT binding,permit_id FROM runworker.work_run
                 WHERE run_id=? AND state='ready' AND permit_id IS NOT NULL AND held_by=? AND
-                """ + HeldBuildRows.PUBLISHER_MAY_BE_HERE)) {
+                """ + UnfinishedRows.PUBLISHER_MAY_BE_HERE)) {
             ps.setString(1, runId);
             ps.setString(2, host.arm());
             ps.setString(3, host.id());
