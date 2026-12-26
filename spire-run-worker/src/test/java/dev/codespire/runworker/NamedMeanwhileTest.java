@@ -162,6 +162,39 @@ class NamedMeanwhileTest extends HeldBuildCase {
         assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
     }
 
+    /** Older than the time after which nobody waits any more. Such a row names nobody only until its host is back. */
+    private void isOld() throws SQLException {
+        execute("UPDATE runworker.work_run SET updated_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+    }
+
+    /** Host A can still read that its publisher pushed. */
+    @Test
+    void aNameAfterTheClaimStopsTheEndOfAnOldRowToo() throws SQLException {
+        isStarted();
+        isOld();
+        b.arm.beforeThePublisherIsLookedFor = this::getsItsHost;
+
+        b.worker.builds.recover();
+
+        assertEquals("publishing", rowOf(build).state());
+        newOnA.worker.builds.recover();
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void anOldUnstartedPublicationIsNotEndedByAHostThatIsNotItsOwn() throws SQLException {
+        leases.preserve(build.runId());
+        isOld();
+        isListedByHostB();
+        getsItsHost();
+        byte[] end = runs.encode(build.runId(), "final", superseded(build));
+
+        assertFalse(b.worker.builds.places.endsUnstarted(permit, end, horizon()));
+
+        assertTrue(newOnA.worker.builds.places.endsUnstarted(permit, end, horizon()));
+    }
+
     /** Else it takes the lease again in each pass, and its drain waits until host A comes. */
     @Test
     void aHostThatMayNotEndItLetsGoOfIt() {

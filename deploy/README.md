@@ -638,6 +638,8 @@ Each finished build is kept on the host that made it, and its row in the databas
 - **for cloned machines.** A copy of a machine has the same Docker id as the first one. The run worker cannot see that, and one of the two would record the builds of the other one as removed.
 - **for two clusters on one database whose run namespaces have the same name.** The run worker cannot see that either.
 
+**Never run two run workers with two names on one Podman, or behind such a proxy,** also not for a moment while you change the name. Nothing shows them that they share it, and one can remove what the other one has just started. Stop the old one first.
+
 **When the name of a host changes,** nothing cleans up the builds that it made before. The name changes when you set or change `SPIRE_RUN_HOST_ID`, and when Docker loses its id
 (the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with these statements. You can also run them yourself, with the two names from the log
 ("this worker makes its run units on the host ..."). The log has one group for each other host with open work. Run only the group with the old name of this host, and run all of that group:
