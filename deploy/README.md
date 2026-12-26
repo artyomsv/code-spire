@@ -411,7 +411,7 @@ run worker finishes its work beside a new one, the new one takes work at once. F
 - On Kubernetes the chart sets 12 (`SPIRE_RUN_TOPIC_PARTITIONS`), and the run worker makes or raises them when it starts. On Docker the default is 1 and
   the worker asks the broker nothing. One run worker needs no more. How to have more on Kubernetes: "Several run workers", below.
 - **Run workers on different hosts can all build** (artyomsv/code-spire#680; "A second Docker host", below). A check, a plan step or a retry goes to a host that can
-  read the build, and waits while that host is full or away. It can still reach a wrong host: after a rebalance, by its key, or when the build names no host. The run worker there starts nothing and gives it back, and the orchestrator sends it again. That was never tried with two real hosts.
+  read the build, and waits while that host is full or away. It can still reach a wrong host: after a rebalance, by its key, or when the build names no host. The run worker there starts nothing and gives it back, and the orchestrator sends it again. That was tried with two Docker hosts on one PC only.
   The cleanup of finished builds runs on every run worker, also with
   the build lane off, and each one cleans up only the builds of its own host ("The name of the host", below).
 - **Up to v0.6.0, a run worker of another host could record a build as removed that was still there.** Those volumes stay on the host that built it, and nothing removes them later. An ended run is no proof
@@ -706,7 +706,7 @@ On Docker, Compose runs one run worker for each host. Raise its slots first. Whe
 
 A second machine with Docker can run a run worker of its own. The two share the work. All other parts stay on the first host. **You need this only when one machine is too small.** A normal installation opens no new port.
 
-**This was not tried with two real hosts yet.** The tests have two hosts on one database, with stand-ins for Docker. What is open: docs/UNVERIFIED.md, "The host of a finished build".
+**This was tried with two Docker hosts on one PC, and not with two machines.** The network between them was a plain one, so WireGuard was not tried. No model was called (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md). What is open: docs/UNVERIFIED.md, "The host of a finished build".
 
 **Only for the normal Docker service of each machine, which runs as root.** Do not use this guide with rootless Docker, with Podman, or with a Docker daemon on another machine (`SPIRE_RUN_DOCKER_HOST`). Its firewall rules do not see the containers there, so the code of a run would reach the broker.
 
@@ -1023,7 +1023,7 @@ The query leaves out each run worker that gave no sign for 90 seconds. Such an o
 
      Run both lines together, for each run: without the first one the second fails with `relation "work_phase_attempt" does not exist`, and the run stays open. It must say `SET` and then `UPDATE 1`. `UPDATE 0` means that the run has ended, or that no run worker took it yet.
 
-These statements were read from the code and never run on a real loss.
+These statements were tried once, with a second host that was killed and one run by hand on it. The two hours of point 2 were not waited, and no review, reply, `/fix`, specification or plan was on that host.
 
 #### Back to one host
 

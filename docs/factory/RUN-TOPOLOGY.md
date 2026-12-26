@@ -462,7 +462,7 @@ tries again each minute, but not in a drain.
 with a drain. What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
 pushed is only read, never made a second time.
 
-**On which host a build can be read** (artyomsv/code-spire#680; built, not live-proven with two hosts; the set-up is deploy/README.md, "A second Docker host"). The result of a build names the place (`HeldIn.host`, `HostPlace`): one host, or each host of an arm when a build store has it. A check goes to a worker
+**On which host a build can be read** (artyomsv/code-spire#680; live-proven with two Docker hosts on one PC, SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md; the set-up is deploy/README.md, "A second Docker host"). The result of a build names the place (`HeldIn.host`, `HostPlace`): one host, or each host of an arm when a build store has it. A check goes to a worker
 that can read its build. So does a next step or a retry (`WorkStarts` finds the build that it starts from; the claim asks again). A land fix, a review fix, a first build and a draft go to any host. A row with no free slot on its hosts
 waits, and the rows behind it go on (`NoRoomOnItsHost`). `WorkHostWait` ends the wait for a host that takes no work for `SPIRE_FACTORY_HOST_WAIT` (60 minutes) while another one does. A permit goes out only while a worker that can read the build is at work
 (`WorkDeliveryHosts`). `HeldPlaces` corrects what the orchestrator knows: the host of the disk names itself, or the whole arm when a store has the build too, and after the disk was dropped each worker of the arm names the arm. While another host takes builds too, such a command never goes by its key.
