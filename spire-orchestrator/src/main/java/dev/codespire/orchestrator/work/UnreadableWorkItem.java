@@ -49,6 +49,6 @@ record UnreadableWorkItem(String id, UUID sourceId, UUID repositoryId, String is
         return new WorkItemResource.View(id, sourceId, repositoryId, repository, issueKey, trackerUrl, generation, phase, workflowStatus,
                 REASON, null, revision, updatedAt, List.of(), List.of(), Map.of(), Map.of(), null, null, List.of(), null, null,
                 null, null, null, facts.builds(), null, List.of(), null, null, List.of(), false, null, null, facts.costs(),
-                facts.preparing(), null, facts.title());
+                facts.preparing(), null, facts.title(), null);
     }
 }

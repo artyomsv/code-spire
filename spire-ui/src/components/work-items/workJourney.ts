@@ -170,10 +170,11 @@ const FIXING: Record<string, string> = {
   land_checks_failed: 'a failed check', land_conflict: 'a conflict with the base branch', land_branch_behind: 'the branch is behind its base',
 };
 
-/** The item limit a land fix would have crossed, as the backend names it (WorkProgress.limitReached). */
-const LIMITS: Record<string, string> = {
+/** The limits of an item in words, as the backend names them (WorkProgress.limitReached, WorkLimitRaise.Numbers). */
+export const LIMITS: Record<string, string> = {
   usage_unknown: 'the usage of an earlier run is unknown', maxRunsPerItem: 'runs per item', maxStepsPerPlan: 'steps per plan',
   maxWallClockSeconds: 'wall-clock time', maxCostMillicents: 'cost', maxCallsPerItem: 'calls per item',
+  gateTtlSeconds: 'approval lifetime',
 };
 
 /**

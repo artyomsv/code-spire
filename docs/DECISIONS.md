@@ -386,6 +386,11 @@ this arm.
   its checkpoint is sent for one hour (`spire.work-hold-resend-seconds`), at least once, and again for an hour after a
   takeover or a closed ticket: a run that the worker retired by itself
   answers nothing, and its hold was sent every 5 seconds for ever after every merge of an item with a retry or a step.
+  *Amended 2026-12-25 (artyomsv/code-spire#755; built, not live-proven):* an item that stopped at a limit can go on now (ADR-045), so
+  `stopped / policy_cap_reached` keeps its builds for the item's own approval lifetime, counted from the stop. Then
+  `WorkLimitStopExpiry` writes the hold. From then on the build store may be deleted, because the run worker does not report
+  when it removes a held build; a raise that needs a checkpoint in a deleted store is refused (`limit_build_ended`). A readmit writes it at once for the builds of the older generation. All other
+  stops hold as before.
 - **A permit's lifetime is a setting** (2026-12-18, `spire.work-publication-permit-seconds`, 30 to 3600). It was 30
   seconds in code, enough for a publisher container that already runs and too short for a pod that must start, mount a
   disk and clone. The default stays 30; the chart sets 300 with its run worker. Rejected: a lifetime sent by the run
@@ -1488,6 +1493,19 @@ registry locks, and the commit compares source/account/repository and policy rev
 edit or unavailable observation cannot grant permission. This is a fresh check at a phase boundary,
 not instantaneous cancellation of an effect already accepted by a remote service.
 
+**Amended 2026-12-25 (artyomsv/code-spire#755; built, not live-proven).** An admin may raise the numeric limits of an item
+that stopped at one, without a readmission. The act adopts the current numbers of the profiles and the ceiling, or grants
+builds to this item only, or both. A grant is added after the meet, so it may exceed every label and the ceiling for
+`maxRunsPerItem`; a ceiling lowered later still lowers the sum, and 0 still stops. The pin never falls. Modes, gates and
+pinned protected paths stay as admitted. The act is a durable event with the operator, the note and both sets of numbers.
+Raising a profile alone still widens nothing.
+
+- **Rejected:** writing the higher numbers into the pinned limits only (the meet still takes the lower profile or ceiling);
+  leaving the profile and the ceiling out for such an item (a ceiling lowered later would not stop it); a readmission (it
+  replaces the modes, starts the plan at step 1, and is refused while the pull request is open); a table of grants (a
+  second source beside the event history).
+- Design: [the raise-limits design](superpowers/specs/2026-12-25-raise-item-limits-design.md).
+
 The phase order is `intake → spec → plan → build → verify → deliver → review → land`. Delivery must
 precede the existing PR reviewer because that reviewer needs a pushed PR. Slice 8a corrects the
 published diagrams and binds fetched tracker artifact digests and build coordinates. A policy permitting a phase does not supply
@@ -1627,6 +1645,7 @@ Profiles have immutable numbered versions and operator-owned unique precedence. 
 behavior. Missing phases are off; the effective vector meets every eligible label, the combined
 mode vector at admission and the current ceiling. Admission retains the selected version and
 every effective mode, so removing another restrictive label cannot widen the original grant.
+An admin may raise the numeric limits of a stopped item, never its modes (ADR-045, amended 2026-12-25).
 Events retain applied-label provenance and all local authority revisions. The detail screen
 shows these restrictions separately from the display profile. Automatic specification waits
 for real input; disabled and approval modes remain stopped or explicitly unavailable.
@@ -2328,7 +2347,8 @@ ADR-024 had to enforce retirement at **six** paths precisely because no single c
 all; the same is true here, and a registry read per phase is cheap. Where two profile labels are
 present, the **lowest wins**, consistent with "a label may only lower". Editing a profile definition
 does not retroactively change an in-flight item: the item carries the version it was admitted under,
-and moving it is an explicit re-admission.
+and moving it is an explicit re-admission. (Amended 2026-12-25: an admin may raise the numeric limits of an item that
+stopped at one without a re-admission; its modes stay. See ADR-045.)
 
 **Gates are durable state, not blocking calls.** An `approve` phase persists a row that appears in the
 existing attention panel and is answerable from the dashboard, a tracker comment, or a pull-request

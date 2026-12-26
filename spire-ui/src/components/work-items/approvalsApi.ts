@@ -24,8 +24,8 @@ export class DecisionConflict extends Error {
   }
 }
 
-/** The item can already show a replacement gate. Only the answer response explains why. */
-export async function checkAnswer(response: Response): Promise<void> {
+/** The item can already show a replacement gate. Only the answer response explains why, in the words of `explain`. */
+export async function checkAnswer(response: Response, explain = workRefusal): Promise<void> {
   if (response.ok) return;
   const body = await response.text();
   let reason = '', detail: string | null = null;
@@ -34,7 +34,7 @@ export async function checkAnswer(response: Response): Promise<void> {
     if (typeof refusal?.reason === 'string') reason = refusal.reason;
     if (typeof refusal?.detail === 'string') detail = refusal.detail;
   } catch { /* A proxy may return plain text or HTML. */ }
-  const message = workRefusal(reason, detail);
+  const message = explain(reason, detail);
   const known = message !== reason;
   if (response.status === 409) {
     if (!known) throw new DecisionConflict('The decision changed or expired. Refresh approvals before deciding again.', reason);

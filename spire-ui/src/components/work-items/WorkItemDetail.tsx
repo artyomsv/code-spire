@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail } from '../../api';
+import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail, type WorkItemMilestone } from '../../api';
 import { formatEventTime } from '../../format';
 import SidePanel from '../SidePanel';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
 import WorkItemCost from './WorkItemCost';
+import RaiseLimits from './RaiseLimits';
+import { raisedText } from './raiseLimitsText';
 import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemRuns from './WorkItemRuns';
-import WorkItemSteps from './WorkItemSteps';
+import WorkItemSteps, { personName } from './WorkItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 import { nextAction, shownStatus } from './workJourney';
@@ -117,9 +119,27 @@ function TakeoverNotice({ item }: { item: Detail }) {
   </p>;
 }
 
-function Workflow({ item, tracker, notice, open, start, action, reread, invalidate }: DetailView) {
+/** What a person can do at the current step. */
+function CurrentActions({ item, open, start, action, reread, invalidate }: DetailView) {
   // The list asks nobody while the factory prepares the task; here a person may still prepare it by hand first.
   const next = nextAction({ ...item, preparing: false });
+  function changed(message: string | undefined, started: number) {
+    if (started === action.current) reread(message);
+    else invalidate();
+  }
+  return <>
+    {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
+    {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
+    {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
+    {takenOver(item) && <TakeoverNotice item={item} />}
+    <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} />
+    {/* Not keyed by the revision: a live update must not close the panel under a note that is being written. */}
+    <RaiseLimits key={item.id} item={item} started={start} changed={changed} />
+  </>;
+}
+
+function Workflow(view: DetailView) {
+  const { item, tracker, notice } = view;
   return <>
     {/* Generated specifications have no ticket digest to compare. */}
     {!item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
@@ -136,15 +156,14 @@ function Workflow({ item, tracker, notice, open, start, action, reread, invalida
     </div>
     {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
     <RefusalEvidence item={item} />
-    <WorkItemSteps item={item} current={<>
-      {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
-      {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
-      {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
-      {takenOver(item) && <TakeoverNotice item={item} />}
-      <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
-        changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
-    </>} />
+    <WorkItemSteps item={item} current={<CurrentActions {...view} />} />
   </>;
+}
+
+/** What happened, in words. A raise of the limits names who, both numbers and, when they were adopted, where they came from. */
+function historyText(item: Detail, event: WorkItemMilestone): string {
+  if (event.type !== 'LIMITS_RAISED' || !event.raise) return `${event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: ${workReason(event.reason)}`;
+  return `Limits raised by ${personName(item, event.operator)}: ${raisedText(event.raise)}.${event.note ? ` ${event.note}` : ''}`;
 }
 
 function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
@@ -164,7 +183,7 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
       {item.control?.observedHead && <p className="factory-note mono">Observed head: {item.control.observedHead}</p>}
       <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
         <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
-        <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {workReason(event.reason)}</span>
+        <span>{historyText(item, event)}</span>
       </li>)}</ol>
     </details>
   </>;
