@@ -9,6 +9,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -56,9 +57,19 @@ class PermitTooLateTest extends PermitCase {
             throw new IllegalStateException("TEST daemon away");
         };
         permit = endingIn(LIFE);
+        List<Boolean> claims = new ArrayList<>();
+        fixture.builds.publications = new WorkPublicationClaims() {
+            @Override
+            public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
+                claims.add(publications.claim(request, tries));
+                return claims.getLast();
+            }
+        };
+        fixture.builds.publications.dataSource = dataSource; // For the reason of the refusal.
 
         controlOf(fixture).onControl(permit);
 
+        assertEquals(List.of(false), claims, "the look after the claim would give it back too");
         assertEquals(List.of(), owners);
         assertTrue(declined.isDeclined(permit));
         permit = endingIn(Duration.ofSeconds(60));
