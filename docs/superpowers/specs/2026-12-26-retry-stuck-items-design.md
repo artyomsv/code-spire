@@ -398,7 +398,7 @@ All tests below answer the hold of the hand-off with `CANCELLED` before `watch.c
 | `docs/DECISIONS.md` | ADR-047 (one automatic try, one round per base commit) and ADR-048 (an automatic try after a land fix always ends at a new gate) |
 | `docs/DATA-MODEL.md` | `work_review_fix`: when a round is superseded, and when a superseded one still counts |
 | `docs/factory/REQUEST-BASELINE.md` | The watch, which has no row today, and the cost of a try. Computed from the code, marked "not measured" |
-| `docs/HISTORY.md` | The milestone, and in "Upgrading from v0.6.0": stop every old orchestrator first; waiting items may start by themselves |
+| `docs/HISTORY.md` | The milestone, and in "Upgrading from v0.6.1": stop every old orchestrator first; waiting items may start by themselves |
 | `docs/UNVERIFIED.md` | Built, not live-proven; land and the limits above by fakes only. Also: two raised limits above 2^53 - 1 compare as equal in the browser |
 | `CLAUDE.md` | One status bullet |
 
@@ -414,7 +414,7 @@ refs: artyomsv/code-spire#754
 - Recheck now repairs a conflict that appeared after a repair of failed checks. Before, it said that the conflict was already tried.
 - The page of the item says what Spire waits for, what it tried, and when a person must decide.
 - Retry land no longer asks for an approval when the pull request is closed or merged.
-- After the update, items that already wait may start a repair within minutes. Stop every old orchestrator first. See docs/HISTORY.md, "Upgrading from v0.6.0".
+- After the update, items that already wait may start a repair within minutes. Stop every old orchestrator first. See docs/HISTORY.md, "Upgrading from v0.6.1".
 ```
 
 Live proof on the local dev stack with `artyomsv/spire-test`: a check repair that leaves a check, a commit on `main` that conflicts, no click. Then a commit on `main` that touches another file, after a conflict that was left: nothing. Record the rounds, the mark and the request count.

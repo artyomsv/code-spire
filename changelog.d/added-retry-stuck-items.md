@@ -7,4 +7,4 @@ refs: artyomsv/code-spire#754
 - Recheck now repairs a conflict that appeared after a repair of failed checks. Before, it said that the conflict was already tried.
 - The page of the item says what it waits for, what was tried, and when a person must decide.
 - Retry land no longer asks for an approval when the pull request is closed or merged.
-- After the update, items that already wait may start a repair within minutes. Stop every old orchestrator first. See docs/HISTORY.md, "Upgrading from v0.6.0".
+- After the update, items that already wait may start a repair within minutes. Stop every old orchestrator first. See docs/HISTORY.md, "Upgrading from v0.6.1".

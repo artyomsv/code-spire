@@ -4822,7 +4822,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **The first design was replaced after two critical readings.** It put the item back in review and let the review sweep decide. A conflict beside a posted review could then never start, and
     an item could wait with no button. Now the mark and what it starts are one transaction.
 
-  Upgrading: see "Upgrading from v0.6.0".
+  Upgrading: see "Upgrading from v0.6.1".
 
 ## Upgrading from v0.4.0
 
@@ -5182,13 +5182,15 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
 - **Items that stopped at a limit before the update** can be raised too. Their builds were ended at the stop. So a plan goes on at its next step while the kept build and its build store are there, and an item that stopped at
   verify or deliver needs **Re-admit under current policy**.
 
+## Upgrading from v0.6.1
+
 **A stuck work item tries again by itself** (artyomsv/code-spire#754). No migration, and nothing changes for the run worker.
 - **Stop every old orchestrator before the new one starts.** An older one still refuses a new conflict with the false reason "already tried", and can write it on an item that the new one would repair.
 - **Items that wait now can start a repair within minutes,** without a click: each one that was handed over after a failed repair, whose pull request has a conflict that was never merged.
   Several builds can start together. The slots of the run workers and the limits of each item hold them back. To keep an item from it, stop it before the update.
 - **A land approval can appear by itself,** when a review passed or a land is clear again. It expires as every approval does, and the item then stops.
 - **An item with no builds left** is handed over once more, and its page offers **Raise limits**.
-- **To go back to v0.6.0,** nothing is needed. The rounds and the history stay, and stuck items wait for a person again. This was not tried.
+- **To go back to v0.6.1,** nothing is needed. The rounds and the history stay, and stuck items wait for a person again. This was not tried.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
