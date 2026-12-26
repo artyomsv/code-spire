@@ -2,7 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.store.HostPlace;
-import dev.codespire.orchestrator.factory.FactoryRunProjection;
+import dev.codespire.orchestrator.factory.RunSends;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -37,9 +37,12 @@ public class WorkMisplaced {
     DataSource dataSource;
 
     @Inject
-    FactoryRunProjection runs;
+    RunSends sends;
 
-    /** A message that comes twice, or late, finds work that does not wait for this answer, and leaves it as it is. */
+    /**
+     * A message that comes twice, or late, finds work that does not wait for this answer, and leaves it as it is. A check names
+     * the end that its command had, and a build the moment of its send: each send has another one.
+     */
     public void onHeldElsewhere(RunWorkHeldElsewhere given) {
         boolean isBack = QuarkusTransaction.requiringNew().call(() -> takenBack(given));
         LOG.infof("Run %s: a run worker said which hosts can read the build %s; the work %s", given.runId(), given.heldRunId(),
@@ -49,19 +52,24 @@ public class WorkMisplaced {
     private boolean takenBack(RunWorkHeldElsewhere given) {
         try (Connection c = dataSource.getConnection()) {
             lockItem(c, given);
-            // The row of the run worker is the truth. Also when nothing goes back: an old row then learns its place.
+            // The row of the run worker is the truth. Also when nothing goes back: an old row then learns its place. A late answer
+            // names an old place, and its own number says so.
             if (HostPlace.isValid(given.place())) {
-                runs.heldAt(given.heldRunId(), given.place());
+                sends.heldAt(given);
             } else {
                 LOG.warnf("Run %s: the run worker named no valid host for the build %s; its place stays as it was",
                         given.runId(), given.heldRunId());
             }
             // A build that names itself only says where it is (a sweep of its run worker): no build starts from itself.
             boolean isAboutItself = given.runId().equals(given.heldRunId());
-            return isCheckBack(c, given) || !isAboutItself && runs.givenBack(given.runId(), DETAIL) && isBuildBack(c, given);
+            return isCheckBack(c, given) || !isAboutItself && isRunBack(given) && isBuildBack(c, given);
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }
+    }
+
+    private boolean isRunBack(RunWorkHeldElsewhere given) {
+        return sends.record(RunSends.Answer.GIVEN_BACK, new RunSends.Send(given.runId(), given.dispatchedAt()), DETAIL);
     }
 
     /** As every other writer of these rows does. */
@@ -92,6 +100,7 @@ public class WorkMisplaced {
         }
     }
 
+    /** Only after {@link #isRunBack}, which knows the send. */
     private static boolean isBuildBack(Connection c, RunWorkHeldElsewhere given) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_run_effect" + GOES_BACK
                 + " WHERE attempt_id = ? AND run_id = ? AND state IN ('sent', 'uncertain') AND result_payload IS NULL")) {

@@ -47,6 +47,11 @@ record WorkerLoad(String workerId, int slots, List<Integer> partitions, int list
         return Math.max(0, slots - taken());
     }
 
+    /** One more command is on its way to it. */
+    WorkerLoad withOneMore() {
+        return new WorkerLoad(workerId, slots, partitions, listed, finished, sent + 1, host, reserved);
+    }
+
     RunTarget target(String commandId) {
         return partitions.isEmpty() ? RunTarget.BY_KEY
                 : new RunTarget(workerId, partitions.get(Math.floorMod(commandId.hashCode(), partitions.size())));

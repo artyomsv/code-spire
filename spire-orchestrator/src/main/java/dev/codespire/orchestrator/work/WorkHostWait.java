@@ -35,6 +35,9 @@ import org.jboss.logging.Logger;
  *     The row of its hold says that, so no later build waits for it.
  * </ul>
  *
+ * <p>The pass counts before it sends, and that can take minutes. So each wait is looked at again under the lock of its item just
+ * before it ends: a host that is back meanwhile keeps its work.
+ *
  * <p>With no run worker that takes builds nothing ends: the host is not the reason then, and the bell says what is. When no
  * run worker ever reported its status nobody knows the hosts. Then only work that was given back is counted.
  */
@@ -54,12 +57,18 @@ public class WorkHostWait {
     private static final String MARKED = " SET waits_for_host_since = CASE WHEN attempt_id = ANY(?) THEN now() END"
             + " WHERE state = 'pending' AND (waits_for_host_since IS NULL) = (attempt_id = ANY(?))";
 
-    private static final List<Waiting> WAITING = List.of(
-            new Waiting("SELECT attempt_id FROM work_run_effect" + GIVEN_BACK, "UPDATE work_run_effect" + MARKED),
-            new Waiting("SELECT attempt_id FROM work_verify_effect" + GIVEN_BACK, "UPDATE work_verify_effect" + MARKED));
-
     /** One bind: the limit in seconds. The database's clock wrote the start of the wait, so it also says when it is over. */
     private static final String IS_OVER = "state = 'pending' AND waits_for_host_since <= now() - make_interval(secs => ?)";
+
+    private static final Waiting BUILDS = new Waiting("SELECT attempt_id FROM work_run_effect" + GIVEN_BACK,
+            "UPDATE work_run_effect" + MARKED,
+            "SELECT attempt_id, work_item_id, run_id FROM work_run_effect WHERE " + IS_OVER,
+            "SELECT start_run_id FROM work_run_effect WHERE attempt_id = ?");
+
+    private static final Waiting CHECKS = new Waiting("SELECT attempt_id FROM work_verify_effect" + GIVEN_BACK,
+            "UPDATE work_verify_effect" + MARKED,
+            "SELECT attempt_id, work_item_id, run_id FROM work_verify_effect WHERE " + IS_OVER,
+            "SELECT run_id FROM work_verify_effect WHERE attempt_id = ?");
 
     private static final Logger LOG = Logger.getLogger(WorkHostWait.class);
 
@@ -68,6 +77,9 @@ public class WorkHostWait {
 
     @Inject
     WorkItemStore store;
+
+    @Inject
+    FactorySlots slots;
 
     @Inject
     WorkVerifyDeadline deadline;
@@ -82,11 +94,14 @@ public class WorkHostWait {
     @ConfigProperty(name = "spire.factory-host-wait")
     Duration limit;
 
-    /** The statements for one kind of work. {@code marked} has the attempts whose host is away two times. */
-    private record Waiting(String givenBack, String marked) {
+    /**
+     * The statements for one kind of work. {@code marked} has the attempts whose host is away two times, and {@code needs}
+     * finds the finished build that an attempt needs.
+     */
+    private record Waiting(String givenBack, String marked, String over, String needs) {
     }
 
-    private record Build(UUID attempt, String itemId, String runId) {
+    private record Row(UUID attempt, String itemId, String runId) {
     }
 
     void check(@Observes StartupEvent event) {
@@ -100,14 +115,14 @@ public class WorkHostWait {
     void pass(FactoryQueueView.Found found) {
         mark(found);
         endChecks();
-        each(over(), this::endBuild);
+        each(rows(BUILDS.over(), limit.toSeconds()), this::endBuild);
         each(owed(), this::askAPerson);
     }
 
     /** Writes only a change: each write tells the open pages of the item. */
     private void mark(FactoryQueueView.Found found) {
         try (Connection c = dataSource.getConnection()) {
-            for (Waiting kind : WAITING) {
+            for (Waiting kind : List.of(BUILDS, CHECKS)) {
                 Object[] away = (found.usage().isGated() ? awayIn(found) : givenBackIn(c, kind.givenBack())).toArray();
                 try (PreparedStatement ps = c.prepareStatement(kind.marked())) {
                     ps.setArray(1, c.createArrayOf("uuid", away));
@@ -139,69 +154,40 @@ public class WorkHostWait {
      * every silent one. Its own sweep does it when this worker stops in between.
      */
     private void endChecks() {
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS); // As the database keeps it, or the end could be later than now.
-        int ended;
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect"
-                + " SET state = 'uncertain', reason = '" + AWAY + "', sent_at = now(), expires_at = ? WHERE " + IS_OVER)) {
-            ps.setTimestamp(1, Timestamp.from(now));
-            ps.setDouble(2, limit.toSeconds());
-            ended = ps.executeUpdate();
-        } catch (SQLException failure) {
-            throw WorkSourceRegistry.database(failure);
-        }
-        if (ended > 0) {
-            LOG.warnf("%d check(s) waited longer than %s for the host that has the build; each ends as could not run", ended, VARIABLE);
-            deadline.expire(now);
+        List<Row> checks = rows(CHECKS.over(), limit.toSeconds());
+        each(checks, this::endCheck);
+        if (!checks.isEmpty()) {
+            deadline.expire(Instant.now());
         }
     }
 
-    private void each(List<Build> builds, Consumer<Build> end) {
-        for (Build build : builds) {
-            try {
-                end.accept(build);
-            } catch (RuntimeException failure) {
-                LOG.errorf(failure, "the wait of the build of attempt %s could not be ended; the next pass tries again", build.attempt());
-            }
-        }
-    }
-
-    private List<Build> over() {
-        return builds("SELECT attempt_id, work_item_id, run_id FROM work_run_effect WHERE " + IS_OVER, limit.toSeconds());
-    }
-
-    /** The ones whose item was not told yet: also after a stop between the two. */
-    private List<Build> owed() {
-        return builds("SELECT e.attempt_id, e.work_item_id, e.run_id FROM work_run_effect e"
-                + " JOIN work_phase_attempt a ON a.id = e.attempt_id JOIN work_item w ON w.id = e.work_item_id"
-                + " WHERE e.state = 'refused' AND e.reason = ? AND a.state = 'started' AND w.generation = e.generation"
-                + " AND w.workflow_status = 'active' AND w.phase = 'build'", AWAY);
-    }
-
-    private List<Build> builds(String query, Object bind) {
-        List<Build> builds = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(query)) {
-            ps.setObject(1, bind);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    builds.add(new Build(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)));
+    private void endCheck(Row check) {
+        whileStillAway(CHECKS, check, c -> {
+            Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS); // As the database keeps it, or the end could be later than now.
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state = 'uncertain', reason = '" + AWAY
+                    + "', sent_at = now(), expires_at = ? WHERE attempt_id = ? AND " + IS_OVER)) {
+                ps.setTimestamp(1, Timestamp.from(now));
+                ps.setObject(2, check.attempt());
+                ps.setDouble(3, limit.toSeconds());
+                if (ps.executeUpdate() == 1) {
+                    LOG.warnf("check %s waited longer than %s for the host that has the build; it ends as could not run",
+                            check.attempt(), VARIABLE);
                 }
             }
-        } catch (SQLException failure) {
-            throw WorkSourceRegistry.database(failure);
-        }
-        return builds;
+        });
     }
 
-    private void endBuild(Build build) {
-        WorkItemEvent item = store.load(build.itemId());
-        boolean needsItsStart = WorkStepAssembly.buildsStep(item) && item.steps().chainRun().isPresent();
+    /** What ends one wait, on the connection that has the lock of its item. */
+    private interface End {
+        void on(Connection c) throws SQLException;
+    }
+
+    private void whileStillAway(Waiting kind, Row row, End end) {
         QuarkusTransaction.requiringNew().run(() -> {
             try (Connection c = dataSource.getConnection()) {
-                WorkItemTransitions.lockItem(c, build.itemId());
-                if (needsItsStart) {
-                    refuse(c, build);
-                } else {
-                    startWithoutIt(c, build);
+                WorkItemTransitions.lockItem(c, row.itemId());
+                if (isStillAway(c, kind, row)) {
+                    end.on(c);
                 }
             } catch (SQLException failure) {
                 throw WorkSourceRegistry.database(failure);
@@ -209,7 +195,65 @@ public class WorkHostWait {
         });
     }
 
-    private void refuse(Connection c, Build build) throws SQLException {
+    /** With the counts and the place of now. While no run worker is known nobody can say that the host is back. */
+    private boolean isStillAway(Connection c, Waiting kind, Row row) throws SQLException {
+        FactorySlots.Usage now = slots.usage(c);
+        if (!now.isGated()) {
+            return true;
+        }
+        try (PreparedStatement ps = c.prepareStatement(kind.needs())) {
+            ps.setObject(1, row.attempt());
+            try (ResultSet needed = ps.executeQuery()) {
+                return needed.next() && now.isAway(WorkStarts.hostsOf(c, needed.getString(1)));
+            }
+        }
+    }
+
+    private void each(List<Row> rows, Consumer<Row> end) {
+        for (Row row : rows) {
+            try {
+                end.accept(row);
+            } catch (RuntimeException failure) {
+                LOG.errorf(failure, "the wait of attempt %s could not be ended; the next pass tries again", row.attempt());
+            }
+        }
+    }
+
+    /** The ones whose item was not told yet: also after a stop between the two. */
+    private List<Row> owed() {
+        return rows("SELECT e.attempt_id, e.work_item_id, e.run_id FROM work_run_effect e"
+                + " JOIN work_phase_attempt a ON a.id = e.attempt_id JOIN work_item w ON w.id = e.work_item_id"
+                + " WHERE e.state = 'refused' AND e.reason = ? AND a.state = 'started' AND w.generation = e.generation"
+                + " AND w.workflow_status = 'active' AND w.phase = 'build'", AWAY);
+    }
+
+    private List<Row> rows(String query, Object bind) {
+        List<Row> rows = new ArrayList<>();
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(query)) {
+            ps.setObject(1, bind);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(new Row(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)));
+                }
+            }
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
+        }
+        return rows;
+    }
+
+    private void endBuild(Row build) {
+        whileStillAway(BUILDS, build, c -> {
+            WorkItemEvent item = store.load(build.itemId());
+            if (WorkStepAssembly.buildsStep(item) && item.steps().chainRun().isPresent()) {
+                refuse(c, build);
+            } else {
+                startWithoutIt(c, build);
+            }
+        });
+    }
+
+    private void refuse(Connection c, Row build) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_run_effect SET state = 'refused', reason = '" + AWAY
                 + "' WHERE attempt_id = ? AND " + IS_OVER)) {
             ps.setObject(1, build.attempt());
@@ -227,7 +271,7 @@ public class WorkHostWait {
     }
 
     /** The next pass finds its start again, and does not find the build that is held here. */
-    private void startWithoutIt(Connection c, Build build) throws SQLException {
+    private void startWithoutIt(Connection c, Row build) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_run_effect SET start_known = false,"
                 + " waits_for_host_since = NULL, given_back_at = NULL WHERE attempt_id = ? AND start_run_id IS NOT NULL AND "
                 + IS_OVER + " RETURNING start_run_id")) {
@@ -244,7 +288,7 @@ public class WorkHostWait {
     }
 
     /** With verify off there is no gate to ask at, and the build ends as every failed one does. */
-    private void askAPerson(Build build) {
+    private void askAPerson(Row build) {
         WorkItemTransitions.PhaseResult nothingBought = new WorkItemTransitions.PhaseResult(build.attempt(), false, 0, 0, 0, true);
         WorkItemTransitions.Outcome asked = steps.runFailed(build.itemId(),
                 new WorkStepTransitions.Failure(build.runId(), RunFailureCause.RUNTIME_UNAVAILABLE.name(), nothingBought));

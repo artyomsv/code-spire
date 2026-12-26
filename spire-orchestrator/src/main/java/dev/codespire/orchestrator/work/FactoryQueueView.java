@@ -5,6 +5,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -56,16 +57,16 @@ public class FactoryQueueView {
             List<FactoryOrder.Pending> order = FactoryOrder.of(pending, usage.byRepository(), usage.now());
             Map<String, Place> places = new HashMap<>();
             Set<String> seen = new HashSet<>();
-            Map<String, Long> goneTo = new HashMap<>();
-            long gone = 0;
+            List<FactoryOrder.Pending> waiting = new ArrayList<>(order);
+            FactorySlots.Usage left = usage;
             for (int index = 0; index < order.size(); index++) {
                 FactoryOrder.Pending row = order.get(index);
                 // The rule of the pass: a row that finds a free slot goes, and one whose host has none does not hold back the
-                // rows behind it. Only a row that goes takes a slot from them.
-                boolean goes = gone < usage.free() && goneTo.getOrDefault(row.place(), 0L) < usage.free(row.place());
+                // rows behind it. Only a row that goes takes a slot from them, on the worker that its claim would choose.
+                boolean goes = left.free(row.place()) > 0;
                 if (goes) {
-                    gone++;
-                    goneTo.merge(row.place(), 1L, Long::sum); // A HashMap: null is the place of the rows that any host can do.
+                    left = left.besides(waiting).afterOneFor(row.place());
+                    waiting.remove(row);
                 }
                 // An item stands where its first row stands.
                 if (seen.add(row.workItemId()) && !goes) {
