@@ -65,14 +65,24 @@ final class HeldBuildRows {
             NO_LIVE_OWNER + " AND (held_by IS NULL OR " + HeldHosts.IS_HERE + " OR " + LONG_SILENT + ")\n";
 
     /**
-     * A publication that a worker may settle. Only the host that claimed its permit can see the publisher; for a row that names
-     * none the arm of the build decides. One of another host is in it only when it is {@link #LONG_SILENT}, for
-     * {@link LostPublication}, and only on an arm that can publish the builds of every host. Eight parameters: this host, its
-     * arm, the time before which a worker is silent, this worker, this host, {@link RunHost#armOfDropped}, and that time twice.
+     * For a publication whose row does not say which host claimed the permit: the asking worker's daemon may have the publisher.
+     * One that reads the disk is on the host of the build, and another host would find nothing there and call it gone. Where one
+     * that reads a store is, or one of a build without a host, the row does not say. One parameter: {@link RunHost#id}.
+     */
+    private static final String PUBLISHER_MAY_BE_HERE = "(" + HeldHosts.IS_HERE
+            + " OR held_on IS NULL OR (stored_at IS NOT NULL AND publish_from IS DISTINCT FROM 'DISK'))";
+
+    /**
+     * A publication that a worker may settle. Only the host that claimed its permit can see the publisher. A row that names none
+     * is of an older worker: then the arm of the build decides, and one that is not {@link #PUBLISHER_MAY_BE_HERE} waits until it
+     * is {@link #LONG_SILENT}. One of another host is in it only when it is {@link #LONG_SILENT}, for {@link LostPublication}, and
+     * only on an arm that can publish the builds of every host. Eleven parameters: this host, its arm, the time before which a
+     * worker is silent, this host, that time twice, this worker, this host, {@link RunHost#armOfDropped}, and that time twice.
      */
     private static final String MAY_BE_SETTLED =
-            "((COALESCE(published_on=?,held_by=?) AND (" + NO_LIVE_OWNER + """
-                    OR EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?)))
+            "((COALESCE(published_on=?,held_by=?) AND ((" + NO_LIVE_OWNER + " AND (published_on IS NOT NULL OR "
+                    + PUBLISHER_MAY_BE_HERE + " OR " + LONG_SILENT + """
+                    )) OR EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?)))
                 OR (published_on<>? AND held_by=? AND
             """ + LONG_SILENT + "))\n";
 
@@ -122,7 +132,8 @@ final class HeldBuildRows {
         Timestamp stale = Timestamp.from(staleBefore);
         RunHost host = asking.host;
         Object[] parameters = {stale, stale, host.id(), stale, stale,
-                host.id(), host.arm(), stale, asking.leases.ownerId(), host.id(), host.armOfDropped(), stale, stale};
+                host.id(), host.arm(), stale, host.id(), stale, stale, asking.leases.ownerId(),
+                host.id(), host.armOfDropped(), stale, stale};
         PreparedStatement query = c.prepareStatement(UNFINISHED);
         for (int i = 0; i < parameters.length; i++) {
             query.setObject(i + 1, parameters[i]);
