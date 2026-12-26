@@ -1649,9 +1649,9 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
   works**: against the mock API server only.
 - **The retention sweep** released one build live, after its end time was set back by hand. Its choice by age is proven
   against a test database. V6 ran on a copy of the dev database; no Docker host has had its old workspaces removed by it.
-- **Two arms on one database.** A row names the arm that holds its unit. Two Docker hosts on one database, or two Kubernetes
-  workers with different run namespaces, still cannot tell each other's units apart: a worker that finds no unit of its
-  own arm records it as gone, and the unit is then never removed.
+- **Two arms on one database.** A row names the arm that holds its unit, and since artyomsv/code-spire#680 also the host: the Docker
+  host or the run namespace. A worker leaves the rows of another host alone. Only for a row of an older worker, which names no
+  host, the arm decides alone. A second Docker host is still not supported ("The host of a finished build", above).
 - **A cancel in the same instant as a permit.** A cancel reads the permit and the publisher pod once, then deletes. A
   permit that makes its Secret and its pod just after that read can lose the Secret. The pod then never starts, is
   withdrawn after the start timeout, and the permit is tried again. Not tested.
