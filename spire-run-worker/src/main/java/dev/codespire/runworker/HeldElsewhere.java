@@ -136,6 +136,8 @@ public class HeldElsewhere {
      * to decline each one would take it away from the host that can use it.
      *
      * @return whether this worker must not claim the permit
+     * @throws IllegalStateException when the broker did not take the place. The caller tries again while the permit lives, and
+     *                               gives it back when it gets late: else nobody would answer it when that host is away
      */
     boolean isLeftToItsHost(RunCommand.PublishWorkRun request) {
         Need need = new Need(request.runId(), request.permit().deliveryAttemptId(), request.runId(), request.store(), null);
@@ -146,8 +148,16 @@ public class HeldElsewhere {
         if (registry.isStopping()) {
             return true; // As in isGivenBack. The stop hands the permit back without a place.
         }
-        if (!isSaidBefore(request.runId()) && results.report(answer.orElseThrow())
-                && declined.decline(request, RunWorkStoreUnavailable.HELD_ELSEWHERE)) {
+        if (isSaidBefore(request.runId())) {
+            return true;
+        }
+        if (!results.report(answer.orElseThrow())) {
+            if (registry.isStopping()) {
+                return true;
+            }
+            throw new IllegalStateException("The broker did not take the place of a finished build");
+        }
+        if (declined.decline(request, RunWorkStoreUnavailable.HELD_ELSEWHERE)) {
             LOG.infof("run %s: only %s can publish it now; its permit is given back once", request.runId(),
                     answer.orElseThrow().place());
         }

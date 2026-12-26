@@ -91,6 +91,26 @@ class HeldHostsTest extends HeldBuildCase {
         assertEquals(changed, text("updated_at", old));
     }
 
+    /** Else a second host could end the publication, and the publisher is here. A build that only waits has no publisher. */
+    @Test
+    void namesTheHostOfAnOpenPublicationToo() throws SQLException {
+        String waiting = buildOn(null);
+        String publishing = buildOn(null);
+        String afterARollback = buildOn(HERE);
+        for (String run : List.of(publishing, afterARollback)) {
+            execute("""
+                    UPDATE runworker.work_run SET state='publishing',published_on=NULL,permit='TEST'::bytea,
+                        permit_id=gen_random_uuid() WHERE run_id=?
+                    """, run);
+        }
+
+        assertEquals(3, here.hosts.nameOldRows());
+
+        assertEquals(HERE, text("published_on", publishing));
+        assertEquals(HERE, text("published_on", afterARollback));
+        assertNull(text("published_on", waiting));
+    }
+
     /** Which of the two made the old rows is not known, and a wrong name would let it record them as gone. */
     @Test
     void aSecondHostNamesNothing() throws SQLException {

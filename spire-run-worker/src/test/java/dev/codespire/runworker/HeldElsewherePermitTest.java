@@ -9,7 +9,10 @@ import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /** A permit for a stored build of host A whose object cannot be read. It goes to host B too (artyomsv/code-spire#680). */
@@ -92,16 +95,48 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
     void aPermitIsNotDeclinedBeforeTheBrokerHasThePlace() throws SQLException {
         RunCommand.ExecuteWorkRun build = stored();
         storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        List<List<String>> declinedAtEachTry = new ArrayList<>();
+        RunResultReporter broker = b.stores.elsewhere.results;
+        b.stores.elsewhere.results = new RunResultReporter() {
+            @Override public boolean report(RunResult result) {
+                declinedAtEachTry.add(declines(build));
+                return declinedAtEachTry.size() > 1 && broker.report(result);
+            }
+        };
+        RunCommand.PublishWorkRun permit = permitOf(build);
+
+        b.worker.builds.publish(permit);
+
+        assertEquals(List.of(List.of(), List.of()), declinedAtEachTry, "one refusal is not the end of the permit");
+        assertEquals(List.of(placeOf(permit), declineOf(permit)), b.worker.reported);
+        assertEquals("ready", rowOf(build).state());
+    }
+
+    private List<String> declines(RunCommand.ExecuteWorkRun build) {
+        try {
+            return declinesOf(build.runId());
+        } catch (SQLException unreadable) {
+            throw new IllegalStateException(unreadable);
+        }
+    }
+
+    /** Host A may be off, so somebody must answer the permit before it ends. */
+    @Test
+    void aPermitWhosePlaceTheBrokerNeverTakesGoesBackWhenItGetsLate() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
         b.stores.elsewhere.results = new RunResultReporter() {
             @Override public boolean report(RunResult result) {
                 return false;
             }
         };
+        b.worker.builds.handBacks.pause = wait -> TimeUnit.MILLISECONDS.sleep(20);
+        RunCommand.PublishWorkRun brief =
+                HeldBuildFixture.permitOf(build, permitOf(build).permit().head(), Instant.now().plusSeconds(4));
 
-        b.worker.builds.publish(permitOf(build));
+        b.worker.builds.publish(brief);
 
-        assertEquals(List.of(), declinesOf(build.runId()));
-        assertEquals("ready", rowOf(build).state());
+        assertEquals(List.of(RunWorkStoreUnavailable.FAULT_BEFORE_THE_CLAIM), declinesOf(build.runId()));
     }
 
     /** The stop cut the question to the store. The other hosts may read the build, so its place must not get smaller. */
