@@ -14,6 +14,11 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 
 /** What each of two hosts may record about a build of host A ({@link TwoHostsCase}). */
@@ -153,6 +158,27 @@ class TwoHostsRowsTest extends TwoHostsCase {
         assertTrue(isUnfinishedFor(b, silent));
         assertTrue(isAbandonedBy(b, silent, () -> stops.add("TEST stopped")));
         assertEquals(List.of("TEST stopped"), stops);
+    }
+
+    private static boolean answerOf(Future<Boolean> asked) {
+        try {
+            return asked.get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException | ExecutionException | TimeoutException failure) {
+            throw new IllegalStateException("TEST the other host waits for this daemon", failure);
+        }
+    }
+
+    /** The stop has the row for as long as the daemon says nothing. The recovery of the other host would do nothing else until then. */
+    @Test
+    void anotherHostGoesOnWhileThisOneStopsABuild() throws SQLException {
+        String build = silentFor(13);
+        assertTrue(isUnfinishedFor(b, build), "the case this test is for");
+        List<Boolean> others = new CopyOnWriteArrayList<>();
+
+        assertTrue(isAbandonedBy(a, build, () -> others.add(answerOf(
+                threads.submit(() -> isAbandonedBy(b, build, () -> fail("the first one stops it")))))));
+
+        assertEquals(List.of(false), others);
     }
 
     @Test

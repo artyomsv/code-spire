@@ -217,11 +217,11 @@ public class WorkRunStore {
         } catch (SQLException e) { throw database(e); }
     }
 
-    /** @param stop runs only when the build is unfinished and {@link HeldBuildRows#MAY_BE_ABANDONED}; when it throws, the build stays as it was. */
+    /** @param stop runs only when the build is unfinished and {@link HeldBuildRows#MAY_BE_ABANDONED}; when it throws, the build stays as it was. A row that another worker is stopping is left to a later pass. */
     public boolean abandonBuild(RunResult.RunFailed failure, java.time.Instant staleBefore, Runnable stop) {
         byte[] result = encode(failure.runId(), "final", failure);
         try {
-            return BuildTransaction.committed(dataSource, c -> {
+            return BuildTransaction.under(dataSource, c -> { }, c -> {
                 if (changed(c, "UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now() WHERE run_id=?"
                         + " AND state='building' AND " + HeldBuildRows.MAY_BE_ABANDONED, result, failure.runId(),
                         Timestamp.from(staleBefore), host.id(), Timestamp.from(staleBefore), Timestamp.from(staleBefore)) != 1) return false;
