@@ -85,4 +85,4 @@ Two things were seen on the way:
 
 ## What stays
 
-The tickets and pull requests of the test are closed and its branches are deleted. The two hosts, the registry and the store of the second run are stopped and not deleted. Those of the first run are gone.
+The tickets and pull requests of the test are closed and its branches are deleted. The two hosts, the registry and the store of the second run are stopped and not deleted. Those of the first run are gone. **The database of the second run is for commit `34e62e63f` only.** The migrations V184 and V185 changed in place after it, so a repeat on newer code needs a new database.
