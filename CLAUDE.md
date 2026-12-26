@@ -596,7 +596,16 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
-- **Raise limits** (artyomsv/code-spire#755, ADR-045 and ADR-052 amended 2026-12-25; built, not live-proven). An admin raises the six numbers of
+- **A stuck item tries again by itself** (artyomsv/code-spire#754, ADR-047 and ADR-048 amended 2026-12-26; live-tried up to the start of a repair, land not). `WorkPullRequestWatch` gives the pull
+  request it read to `WorkAutomaticRetries`: a new conflict that matters starts one repair, and a review that passed or a land that is clear opens a land gate, without a build. The table of
+  hand-offs is `WorkAutomaticRetry` (`spire-contract`): a new hand-off reason needs a row there. At most one repair for a generation and head: the mark `AUTOMATIC_RETRY` and what it starts are one
+  transaction, so never write one without the other, and read "once" from the history under the item lock. A round answers a conflict only when it merged this base commit
+  (`WorkReviewFixHeads`): never ask only whether the head had a round. `cancelled` and a hold row do not say that a person stopped a run; `run_cancel` and a missing `work_ready_at` do. The item page's
+  `automaticRetry` comes from the functions of the watch: never compute it another way. Stop every old orchestrator before the update
+  (docs/CONTRACT.md, "Automatic try"; docs/UNVERIFIED.md, "A stuck work item tries again by itself").
+
+- **Raise limits** (artyomsv/code-spire#755, ADR-045 and ADR-052 amended 2026-12-25; live-tried 2026-12-26 on a copy of the dev database for items stopped at build by the run limit; a review stopped
+  at a limit, a real build after a raise and Kubernetes not). An admin raises the six numbers of
   an item that stopped at a limit (`WorkLimitRaises`, `/api/work-items/{id}/limit-raise`): it adopts the current profile and ceiling, or gets more builds for
   itself, or both, and goes on in the same generation. Modes and pinned protected paths never change. The grant is `WorkItemEvent.raise` and is
   added after the meet in `WorkPolicy.select`: every rebuild of an event must carry `raise`, and `baseLimits()` is what a pin may take, or the grant counts

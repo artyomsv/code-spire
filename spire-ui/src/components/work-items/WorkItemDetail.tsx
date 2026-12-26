@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail, type WorkItemMilestone } from '../../api';
 import { formatEventTime } from '../../format';
 import SidePanel from '../SidePanel';
+import AutomaticRetry from './AutomaticRetry';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
@@ -128,6 +129,7 @@ function CurrentActions({ item, open, start, action, reread, invalidate }: Detai
     else invalidate();
   }
   return <>
+    <AutomaticRetry retry={item.automaticRetry} />
     {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
     {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
     {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
@@ -162,6 +164,7 @@ function Workflow(view: DetailView) {
 
 /** What happened, in words. A raise of the limits names who, both numbers and, when they were adopted, where they came from. */
 function historyText(item: Detail, event: WorkItemMilestone): string {
+  if (event.type === 'AUTOMATIC_RETRY') return workReason(event.reason);
   if (event.type !== 'LIMITS_RAISED' || !event.raise) return `${event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: ${workReason(event.reason)}`;
   return `Limits raised by ${personName(item, event.operator)}: ${raisedText(event.raise)}.${event.note ? ` ${event.note}` : ''}`;
 }

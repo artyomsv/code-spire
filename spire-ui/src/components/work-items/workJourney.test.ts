@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LandView } from '../../api';
-import { filterById, journeyCells, landNote, landProgress, nextAction, rowReason, shownStatus, standing, type LandItem, type WorkItemRow } from './workJourney';
+import { filterById, itemReason, journeyCells, landNote, landProgress, nextAction, rowReason, shownStatus, standing, type LandItem, type WorkItemRow } from './workJourney';
 
 const ASSISTED = { INTAKE: 'auto', SPEC: 'auto', PLAN: 'approve', BUILD: 'auto', VERIFY: 'auto', DELIVER: 'draft_pr', REVIEW: 'auto', LAND: 'approve' };
 function row(overrides: Partial<WorkItemRow> = {}): WorkItemRow {
@@ -163,6 +163,8 @@ describe('land step', () => {
     expect(landNote('ticket_close_unsupported')).toMatch(/Close it in Jira.$/);
     expect(landNote('maxRunsPerItem')).toBe('Limit reached: runs per item.');
     expect(landNote('land_checks_failed')).toBe('It was fixing a failed check.');
+    expect(landNote('publication_failed')).toBe('The push did not succeed.');
+    expect(landNote('TEST-note')).toBe('TEST-note');
     expect(landNote(null)).toBeNull();
   });
   it('says nothing before land has anything to say', () => {
@@ -175,4 +177,9 @@ it('only suggests preparing changed artifacts when this generation can register 
   expect(nextAction(changed)?.label).toBe('View item');
   expect(nextAction({ ...changed, generated: true, builds: [] })?.label).toBe('View item');
   expect(nextAction({ ...changed, generated: false, builds: [] })?.label).toBe('Prepare the task');
+});
+
+it.each(['review_fix_item_limit_reached', 'review_fix_conflict_limit_reached'])('names the limit of %s, which may have no round', reason => {
+  expect(itemReason({ reason, limitStop: { limit: 'maxRunsPerItem', buildKeptUntil: null } })).toMatch(/ Limit reached: runs per item\.$/);
+  expect(itemReason({ reason, limitStop: null })).not.toContain('Limit reached');
 });
