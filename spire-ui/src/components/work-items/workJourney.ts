@@ -1,6 +1,7 @@
 import type { WorkItemDetail, WorkItemSummary } from '../../api';
 import { actorLabel } from '../actorsApi';
 import { queueHint, queuePlace } from './workQueue';
+import { FIX_STOP_CAUSES } from './reviewFixReasons';
 import { landReason, workReason } from './workReasons';
 
 /**
@@ -75,9 +76,14 @@ export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' 
   return queuePlace(item) ? 'queued' : standing(item.workflowStatus);
 }
 
+/** The hand-offs of a review fix at a limit. One on a commit that had its repair writes no round, so nothing else names the limit. */
+const REVIEW_LIMIT_REASONS = new Set(['review_fix_item_limit_reached', 'review_fix_conflict_limit_reached']);
+
 /** The workflow reason as a sentence. While the factory prepares the task from its ticket, that sentence asks a person for nothing. */
-export function itemReason(item: Pick<WorkItemRow, 'reason' | 'preparing'>): string {
+export function itemReason(item: Pick<WorkItemRow, 'reason' | 'preparing'> & Pick<WorkItemDetail, 'limitStop'>): string {
   if (item.preparing && item.reason === 'specification_required') return 'The factory is preparing this task from its ticket.';
+  const limit = REVIEW_LIMIT_REASONS.has(item.reason) ? item.limitStop?.limit : null;
+  if (limit) return `${workReason(item.reason)} ${landNote(limit)}`;
   return workReason(item.reason);
 }
 
@@ -179,13 +185,13 @@ export const LIMITS: Record<string, string> = {
 
 /**
  * The land row's note in words: a Jira ticket left open, a branch that would not delete, the limit a fix would have
- * crossed, or what the spent fix attempts were fixing. Null when the row has none.
+ * crossed, what the spent fix attempts were fixing, or why the fix stopped. Null when the row has none.
  */
 export function landNote(note: string | null | undefined): string | null {
   if (!note) return null;
   if (LIMITS[note]) return `Limit reached: ${LIMITS[note]}.`;
   if (FIXING[note]) return `It was fixing ${FIXING[note]}.`;
-  return workReason(note);
+  return FIX_STOP_CAUSES.get(note) ?? workReason(note);
 }
 
 /** What became of the branch after the merge; null while the delete has not finished. */
