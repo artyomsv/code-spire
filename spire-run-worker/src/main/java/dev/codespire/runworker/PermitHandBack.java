@@ -10,8 +10,9 @@ import java.util.function.BooleanSupplier;
 import org.jboss.logging.Logger;
 
 /**
- * A permit that goes back unused (artyomsv/code-spire#679): a fault left it too short, or it came to a worker that is drained
- * or stops. That stop would cut the publication, and another worker may take over what was cut only long after the permit has ended.
+ * A permit that goes back unused (artyomsv/code-spire#679): a fault or the wait for its turn left it too short, or it came to
+ * a worker that is drained or stops. That stop would cut the publication, and another worker may take over what was cut only
+ * long after the permit has ended.
  *
  * <p>Not left for the next worker: that one reads no control command from before its start, and the orchestrator sends a
  * permit once. A declined one it takes back, and it sends another.
@@ -24,6 +25,9 @@ final class PermitHandBack {
      * when the delivery came back before ({@link PermitTries}).
      */
     static final Duration SIBLING_FIRST = Duration.ofSeconds(4);
+
+    /** How often a give-back that failed is made again. */
+    private static final int MORE_GIVE_BACKS = 2;
 
     private static final Duration POLL = Duration.ofMillis(100);
 
@@ -45,6 +49,9 @@ final class PermitHandBack {
     private final Set<String> owed = ConcurrentHashMap.newKeySet();
 
     final PermitTurns turns = new PermitTurns();
+
+    /** How long a permit is tried. Its record waits meanwhile, and the channel has this much to spare ({@link RunAckBudget}). */
+    Duration limit = RunAckBudget.ACK_ALLOWANCE;
 
     Pause pause = wait -> TimeUnit.NANOSECONDS.sleep(wait.toNanos());
 
@@ -119,6 +126,7 @@ final class PermitHandBack {
      */
     void handBack(PermitTries tries) {
         begins(tries);
+        tries.goesBack();
         try {
             if (!tries.isStopTimeLeft() || !tries.untilAnswered(() -> isDeclined(tries), () -> true)) {
                 return;
@@ -191,14 +199,31 @@ final class PermitHandBack {
         });
     }
 
-    /** {@link #gaveBack}, or else the lease at least: then a living worker goes on with the claim at once. */
+    /**
+     * {@link #gaveBack}, or else the lease at least: then a living worker goes on with the claim at once. Never again after
+     * that, because a recovery of this worker has the same owner. A failure is only logged.
+     */
     void givesUp(PermitTries tries) {
         boolean isBack = false;
         try {
-            isBack = gaveBack(tries);
+            isBack = isBackInTheEnd(tries);
         } finally {
             if (!isBack) {
                 letGo(tries.request().runId());
+            }
+        }
+    }
+
+    private boolean isBackInTheEnd(PermitTries tries) {
+        for (int more = MORE_GIVE_BACKS; ; more--) {
+            try {
+                return gaveBack(tries);
+            } catch (RuntimeException failure) {
+                if (more == 0 || !tries.isTimeLeft() || tries.isInterruptedInThePause()) {
+                    LOG.warnf(WithoutText.of(failure), "run %s: its claim could not be given back; a recovery goes on with it",
+                            tries.request().runId());
+                    return false;
+                }
             }
         }
     }

@@ -4,13 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -71,18 +74,20 @@ class PermitTurnsTest extends PermitCase {
 
         stops();
 
-        permitted.get(30, TimeUnit.SECONDS);
-        assertGivenBack();
+        permitted.get(10, TimeUnit.SECONDS); // Without the stop it would wait for half a minute.
+        assertGivenBackAfterAFault();
     }
 
+    /** At half of the life for the publication, and at the end for the way back. */
     @Test
-    void theWaitForATurnEndsWithThePermit() throws Exception {
+    void theWaitForATurnEndsWithThePermit() {
         permit = endingIn(Duration.ofSeconds(2));
 
         String logged = LoggedText.of(WorkRunWorker.class, () -> isDone(theWaitingPermit()));
 
         assertEquals(0, asked.get());
-        assertEquals(2, logged.split("ended while it waited", -1).length, "once: " + logged);
+        assertEquals(2, logged.split("it goes back unused", -1).length, "once: " + logged);
+        assertEquals(2, logged.split("it could not go back", -1).length, "once: " + logged);
         assertEquals("ready", rowOf(held).state());
         assertTrue(fixture.builds.hand.isEmpty());
     }
@@ -95,18 +100,67 @@ class PermitTurnsTest extends PermitCase {
         }
     }
 
-    /** A publisher that starts now would not be done before the permit ends. */
+    /** A permit of a minute, and this worker has 8 seconds for it. */
     @Test
-    void aPermitWhoseTurnCameTooLateGoesBack() throws Exception {
-        permit = endingIn(Duration.ofSeconds(8));
-        Future<?> permitted = theWaitingPermit();
-        TimeUnit.MILLISECONDS.sleep(4_000);
+    void aPermitWhoseTurnCameTooLateGoesBack() {
+        fixture.builds.handBacks.limit = Duration.ofSeconds(8);
 
-        othersEnd();
+        String logged = LoggedText.of(WorkRunWorker.class, () -> {
+            Future<?> permitted = theWaitingPermit();
+            sleeps(4_000);
+            othersEnd();
+            isDone(permitted);
+        });
 
-        permitted.get(30, TimeUnit.SECONDS);
-        assertEquals(List.of(), owners);
-        assertTrue(declined.isDeclined(permit));
+        assertTrue(logged.contains("waited too long for the permits before it"), logged);
+        assertGivenBackAfterAFault();
+    }
+
+    private static void sleeps(long millis) {
+        try {
+            TimeUnit.MILLISECONDS.sleep(millis);
+        } catch (InterruptedException stopped) {
+            throw new AssertionError(stopped);
+        }
+    }
+
+    /** That can take minutes, and it uses no connection. */
+    @Test
+    void aPermitHasNoTurnWhileItsClaimWaitsForACheck() {
+        List<Boolean> free = new CopyOnWriteArrayList<>();
+        Runnable look = () -> {
+            free.add(othersTakeAllTurns());
+            othersEnd();
+        };
+        theFirstClaimFindsACheck(look);
+
+        controlOf(fixture).onControl(permit);
+
+        assertEquals(List.of(true, false), free, "during the wait, and in the claim after it");
+        assertEquals(List.of(leases.ownerId()), owners);
+    }
+
+    private void theFirstClaimFindsACheck(Runnable look) {
+        fixture.builds.publications = new WorkPublicationClaims() {
+            private boolean isBusy = true;
+
+            @Override
+            HeldClaim attempt(RunCommand.PublishWorkRun request, WaitLimit wait) {
+                if (isBusy) {
+                    isBusy = false;
+                    return HeldClaim.busy(List.of());
+                }
+                look.run();
+                return publications.attempt(request, wait);
+            }
+        };
+        fixture.builds.publications.users = new HeldBuildUsers() {
+            @Override
+            boolean end(String heldRunId, List<UUID> attempts, Duration limit) {
+                look.run();
+                return true;
+            }
+        };
     }
 
     /** Or a few permits that find no arm would keep all others out. */
@@ -142,6 +196,14 @@ class PermitTurnsTest extends PermitCase {
         assertFalse(fixture.builds.active.contains(held.runId()));
     }
 
+    private void waitsForMoreThan(int before) {
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
+            while (fixture.builds.handBacks.turns.waitingNow() <= before) {
+                sleeps(10);
+            }
+        });
+    }
+
     @Test
     void turnsAreGivenInTheOrderOfArrival() throws Exception {
         PermitTurns turns = fixture.builds.handBacks.turns;
@@ -149,6 +211,7 @@ class PermitTurnsTest extends PermitCase {
         List<String> order = new CopyOnWriteArrayList<>();
         List<Future<?>> waiting = new ArrayList<>();
         for (String name : List.of("TEST-first", "TEST-second", "TEST-third")) {
+            int before = turns.waitingNow();
             waiting.add(threads.submit(() -> {
                 if (turns.take(name, () -> true)) {
                     order.add(name);
@@ -156,7 +219,7 @@ class PermitTurnsTest extends PermitCase {
                 }
                 return null;
             }));
-            TimeUnit.MILLISECONDS.sleep(100);
+            waitsForMoreThan(before);
         }
 
         turns.end(others.getFirst());

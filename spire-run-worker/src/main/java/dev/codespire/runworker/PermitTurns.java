@@ -45,6 +45,10 @@ final class PermitTurns {
         }
     }
 
+    synchronized int waitingNow() {
+        return waiting.size();
+    }
+
     private boolean isTakenIfFree(Object permit) {
         return taken.size() < AT_ONCE && taken.add(permit);
     }

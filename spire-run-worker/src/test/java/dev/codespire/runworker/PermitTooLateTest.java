@@ -9,7 +9,6 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -68,11 +67,15 @@ class PermitTooLateTest extends PermitCase {
     /** The claim is committed in time, and its answer comes late. */
     private void theSecondTryClaimsAndThen(Runnable meanwhile) {
         theFirstListFails();
+        theClaimIsSlowAnd(meanwhile);
+    }
+
+    private void theClaimIsSlowAnd(Runnable meanwhile) {
         permit = endingIn(LIFE);
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
-                assertTrue(publications.claim(request, before), "the case this test is for");
+            public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
+                assertTrue(publications.claim(request, tries), "the case this test is for");
                 sleepsPastHalfOfIt();
                 meanwhile.run();
                 return true;
@@ -93,6 +96,52 @@ class PermitTooLateTest extends PermitCase {
         assertGivenBackAfterAFault();
     }
 
+    /** Also when nothing failed before: the lost answer is the fault. */
+    @Test
+    void aLateClaimWhoseAnswerWasLostGoesBack() {
+        String logged = LoggedText.of(WorkRunWorker.class, () -> theClaimIsSlowAnd(() -> {
+            throw new IllegalStateException("TEST database away");
+        }));
+
+        assertEquals(1, times("it is tried again each second", logged), logged);
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        permit = endingIn(Duration.ofSeconds(60));
+        assertGivenBackAfterAFault();
+    }
+
+    @Test
+    void aGiveBackThatFailsOnceIsMadeAgain() {
+        DeclinedPermits real = fixture.builds.declined;
+        fixture.builds.declined = new DeclinedPermits() {
+            @Override
+            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
+                fixture.builds.declined = real;
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+        fixture.builds.declined.dataSource = dataSource;
+        fixture.builds.declined.runtime = fixture.runtime;
+
+        theSecondTryClaimsAndThen(() -> { });
+
+        permit = endingIn(Duration.ofSeconds(60));
+        assertGivenBackAfterAFault();
+    }
+
+    /** This worker's own time for it is over, and the permit lives on. */
+    @Test
+    void aPermitThatOutlivesItsTriesGoesBack() {
+        fixture.builds.handBacks.limit = LIFE.dividedBy(2);
+        fixture.runtime.duringTheList = () -> {
+            fixture.runtime.duringTheList = this::isSlowOnce;
+            throw new IllegalStateException("TEST daemon away");
+        };
+
+        controlOf(fixture).onControl(permit);
+
+        assertGivenBackAfterAFault();
+    }
+
     @Test
     void aLateClaimThatAnotherWorkerTookOverIsLeftAlone() {
         theSecondTryClaimsAndThen(
@@ -105,9 +154,11 @@ class PermitTooLateTest extends PermitCase {
 
     @Test
     void aLateClaimThatCannotGoBackGivesItsLeaseBack() {
+        AtomicInteger tried = new AtomicInteger();
         fixture.builds.declined = new DeclinedPermits() {
             @Override
             boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
+                tried.incrementAndGet();
                 throw new IllegalStateException("TEST database away");
             }
         };
@@ -116,6 +167,7 @@ class PermitTooLateTest extends PermitCase {
 
         theSecondTryClaimsAndThen(() -> { });
 
+        assertEquals(3, tried.get(), "and never after the lease is back");
         assertEquals("publishing", rowOf(held).state());
         assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
     }

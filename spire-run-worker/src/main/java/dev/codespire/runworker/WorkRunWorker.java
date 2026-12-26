@@ -164,11 +164,11 @@ public class WorkRunWorker {
         RunCommand.PublishWorkRun request=tries.request();
         if(!held.clearsTheLastPermit(request,unit) || registry.isStopping())return false; // That may have taken half a minute.
         try {
-            if(!publications.claim(request,tries.claimableUntil())) {publications.logRefusal(request);return false;}
+            if(!publications.claim(request,tries)) {publications.logRefusal(request);return false;}
             if(handBacks.endsAfterTheClaim(tries))return false; // The claim may have waited minutes, and a link to the build can take the time of the stop.
             held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
         } catch(RuntimeException failure) {
-            if(!handBacks.mayGoBack(held)) {if(!held.isAsked())handBacks.letGo(request.runId());throw failure;} // Here, where no other thread of this worker has the run.
+            if(!handBacks.mayGoBack(held)) {if(!held.isAsked()){tries.failed();handBacks.givesUp(tries);}throw failure;} // Here, where no other thread of this worker has the run.
             LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its permit",request.runId());
             handBacks.givesUp(tries); // Also when only the answer of the claim was lost.
             tries.failed();

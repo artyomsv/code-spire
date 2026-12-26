@@ -15,9 +15,6 @@ import org.jboss.logging.Logger;
  */
 final class PermitTries {
 
-    /** The record of the permit waits meanwhile, and its channel has this much to spare ({@link RunAckBudget}). */
-    private static final Duration LIMIT = RunAckBudget.ACK_ALLOWANCE;
-
     static final Duration BETWEEN = Duration.ofSeconds(1);
 
     /** Enough for the longest permit. It only keeps the number small. */
@@ -34,16 +31,18 @@ final class PermitTries {
 
     private final Instant endsAt;
 
-    /** From here on less than half of the life that the permit had on arrival is left. */
+    /** Half of the time to {@link #endsAt}. */
     private final Instant lateFrom;
 
     /** What has the turn of this permit ({@link PermitTurns}), and what a stop waits for. */
     private Object holder = this;
 
-    private boolean hasFailed;
+    /** By a fault, or by the wait for its turn. */
+    private boolean hasLostTime;
 
-    /** It had to wait for its turn, so it lost time without a fault of its own. */
-    private boolean isHeldUp;
+    private boolean isFaultLogged;
+
+    private boolean isGoingBack;
 
     private boolean isAnswerKept;
 
@@ -55,9 +54,9 @@ final class PermitTries {
         runId = request.runId();
         Instant expires = request.permit().expiresAt();
         Instant arrived = Instant.now();
-        Instant limit = arrived.plus(LIMIT);
+        Instant limit = arrived.plus(worker.handBacks.limit);
         endsAt = expires.isBefore(limit) ? expires : limit;
-        lateFrom = arrived.plus(Duration.between(arrived, expires).dividedBy(2));
+        lateFrom = arrived.plus(Duration.between(arrived, endsAt).dividedBy(2));
     }
 
     RunCommand.PublishWorkRun request() {
@@ -78,7 +77,7 @@ final class PermitTries {
      * has the whole life.
      */
     Instant claimableUntil() {
-        return hasFailed || isHeldUp ? lateFrom : request.permit().expiresAt();
+        return hasLostTime ? lateFrom : request.permit().expiresAt();
     }
 
     /**
@@ -90,37 +89,54 @@ final class PermitTries {
     }
 
     private boolean isTooLate() {
-        return (hasFailed || isHeldUp) && !Instant.now().isBefore(lateFrom);
+        return hasLostTime && !Instant.now().isBefore(lateFrom);
     }
 
     /** For a permit that this worker did not claim. {@link PermitHandBack#handBack} looks at the time of a stop itself. */
     boolean mustGoBack() {
-        return Instant.now().isBefore(endsAt) && (isTooLate() || worker.registry.isStopping());
+        return Instant.now().isBefore(request.permit().expiresAt()) && (isTooLate() || worker.registry.isStopping());
+    }
+
+    /** From here on a wait for the turn may take all the time that is left. */
+    void goesBack() {
+        isGoingBack = true;
     }
 
     /**
      * Waits until this permit may ask the arm and the database. A stop needs no turn: it has no time for the wait.
      *
-     * @return false when the permit ended before
+     * @return false when that took too long. Before it goes back, the wait ends while there is time to give it back
      */
     boolean hasTurn() {
         PermitTurns turns = worker.handBacks.turns;
         if (turns.isTakenAtOnce(holder)) {
             return true;
         }
-        isHeldUp = true;
+        hasLostTime |= !isGoingBack;
+        Instant last = isGoingBack ? endsAt : lateFrom;
         try {
-            return turns.take(holder, () -> !worker.registry.isStopping() && Instant.now().isBefore(endsAt))
-                    || worker.registry.isStopping();
+            if (turns.take(holder, () -> !worker.registry.isStopping() && Instant.now().isBefore(last))
+                    || worker.registry.isStopping()) {
+                return true;
+            }
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
             return true; // The process ends.
         }
+        LOG.warnf("run %s: its permit waited too long for the permits before it; %s", runId,
+                isGoingBack ? "it could not go back" : "it goes back unused");
+        return false;
     }
 
-    /** For a failure before the claim that is not tried again, because a stop began. */
+    /** @return whether the wait came to its end and this permit has its turn again */
+    boolean withoutTurn(BooleanSupplier wait) {
+        worker.handBacks.turns.end(holder); // Others may use it meanwhile.
+        return wait.getAsBoolean() && hasTurn();
+    }
+
+    /** For a failure that is not counted by {@link #untilAnswered}, or not yet. */
     void failed() {
-        hasFailed = true;
+        hasLostTime = true;
     }
 
     void sendAnswer() {
@@ -135,9 +151,9 @@ final class PermitTries {
         }
     }
 
-    /** What the report of a permit that goes back says. After a fault no sibling was too slow, so it makes no later wait longer. */
+    /** What the report of a permit that goes back says. After lost time no sibling was too slow, so it makes no later wait longer. */
     String causeOfReturn() {
-        return hasFailed ? RunWorkStoreUnavailable.FAULT_BEFORE_THE_CLAIM : RunWorkStoreUnavailable.PUBLISHER_NOT_READY;
+        return hasLostTime ? RunWorkStoreUnavailable.FAULT_BEFORE_THE_CLAIM : RunWorkStoreUnavailable.PUBLISHER_NOT_READY;
     }
 
     /**
@@ -163,7 +179,6 @@ final class PermitTries {
                 }
             }
         }
-        LOG.warnf("run %s: its permit ended while it waited for the permits before it", runId);
         return false;
     }
 
@@ -177,24 +192,28 @@ final class PermitTries {
 
     /** Waits before it says yes. Only the first failure is logged: a fault can last for hundreds of tries. */
     private boolean isOneMoreDue(RuntimeException failure) {
-        boolean isFirst = !hasFailed;
-        hasFailed = true;
+        hasLostTime = true;
         if (!isTimeLeft()) {
             return false;
         }
-        if (isFirst) {
+        if (!isFaultLogged) {
+            isFaultLogged = true;
             LOG.warnf(WithoutText.of(failure), "run %s: its permit could not be handled; it is tried again each second", runId);
         }
-        try {
-            worker.handBacks.pause.last(BETWEEN);
-        } catch (InterruptedException stopped) {
-            Thread.currentThread().interrupt();
-            return true; // One more, at once: in a stop it can still give the permit back.
-        }
-        return isTimeLeft();
+        return isInterruptedInThePause() || isTimeLeft(); // After an interrupt one more, at once: it can still go back.
     }
 
-    private boolean isTimeLeft() {
+    boolean isInterruptedInThePause() {
+        try {
+            worker.handBacks.pause.last(BETWEEN);
+            return false;
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
+    }
+
+    boolean isTimeLeft() {
         return !Thread.currentThread().isInterrupted() && Instant.now().isBefore(endsAt) && isStopTimeLeft();
     }
 
@@ -216,10 +235,10 @@ final class PermitTries {
             return false;
         }
         isSiblingWaitedFor = true;
-        worker.handBacks.turns.end(holder); // Others may use it meanwhile.
         Duration left = siblingTime(notReadyBefore);
         try {
             while (left.isPositive()) {
+                worker.handBacks.turns.end(holder);
                 worker.handBacks.pause.last(shorter(left, PermitHandBack.SIBLING_FIRST));
                 left = worker.registry.isStopping() ? Duration.ZERO : left.minus(PermitHandBack.SIBLING_FIRST);
             }

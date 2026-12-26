@@ -13,7 +13,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.Test;
 
@@ -46,12 +49,14 @@ class PermitThreadTest extends PermitCase {
             throw new OutOfMemoryError("TEST no thread");
         };
         AtomicInteger nacks = new AtomicInteger();
-        listener.onMessage(Message.<RunCommand>of(permit, () -> {
+        Supplier<CompletionStage<Void>> ack = () -> {
             throw new AssertionError("acked");
-        }, failure -> {
+        };
+        Function<Throwable, CompletionStage<Void>> nack = failure -> {
             nacks.incrementAndGet();
             return CompletableFuture.completedFuture(null);
-        })).toCompletableFuture().join();
+        };
+        listener.onMessage(Message.<RunCommand>of(permit, ack, nack)).toCompletableFuture().join();
         assertEquals(1, nacks.get());
     }
 

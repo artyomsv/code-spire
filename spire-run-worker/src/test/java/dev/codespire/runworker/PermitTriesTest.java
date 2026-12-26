@@ -199,7 +199,7 @@ class PermitTriesTest extends PermitCase {
             private boolean isFirst = true;
 
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
+            public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
                 if (!isFirst) {
                     boolean isClaimed = publications.claim(request);
                     later.add(isClaimed);

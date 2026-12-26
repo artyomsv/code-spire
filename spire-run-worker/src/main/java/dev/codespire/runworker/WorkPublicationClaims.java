@@ -14,6 +14,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -60,15 +62,20 @@ public class WorkPublicationClaims {
      * @return false when this permit publishes nothing
      */
     public boolean claim(RunCommand.PublishWorkRun request) {
-        return claim(request, request.permit().expiresAt());
+        return claim(request, request.permit().expiresAt(), BooleanSupplier::getAsBoolean);
     }
 
     /**
-     * The same for a permit that is good for less than its life.
+     * The same for a permit that may be good for less than its life. It has no turn while a check ends.
      *
-     * @param before no claim is committed from here on, whatever it waited for ({@link PermitTries#claimableUntil})
+     * @param tries no claim is committed after {@link PermitTries#claimableUntil}, whatever it waited for
      */
-    public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
+    boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
+        return claim(request, tries.claimableUntil(), tries::withoutTurn);
+    }
+
+    /** @param ends makes the wait for the checks, and says whether the claim goes on */
+    private boolean claim(RunCommand.PublishWorkRun request, Instant before, Predicate<BooleanSupplier> ends) {
         Duration life = Duration.between(Instant.now(), before);
         WaitLimit wait = WaitLimit.of(life.compareTo(HeldBuildUsers.LIMIT) < 0 ? life : HeldBuildUsers.LIMIT);
         while (true) {
@@ -76,7 +83,7 @@ public class WorkPublicationClaims {
             if (claim.answer() != HeldClaim.Answer.BUSY) {
                 return claim.isClaimed();
             }
-            if (!users.end(request.runId(), claim.checks(), wait.left())) {
+            if (!ends.test(() -> users.end(request.runId(), claim.checks(), wait.left()))) {
                 return false;
             }
         }
