@@ -896,7 +896,7 @@ When a service on the first host makes the private address (Tailscale, OpenVPN o
    ```
 
    It must print `OK: the broker and the database open on 10.77.0.1 only.` The address must be the one after `-d` in the rule of step 2, point 5. The check cannot see the firewall, so compare the two yourself.
-   `REFUSED` says what is wrong: a public address, `0.0.0.0`, no IPv4 address, or a value of your shell in place of the one in `deploy/.env`. Each `up -d` with this file does the same check first. When it refuses, the broker and the database do not start, and the installation is down until the address is right.
+   `REFUSED` says what is wrong: a public address, `0.0.0.0`, no IPv4 address, or a value of your shell in place of the one in `deploy/.env`. Each `up -d` with this file does the same check first. When it refuses, the broker and the database do not start, and the installation is down until the address is right. Compose then says only `service "shared-address" didn't complete successfully`: the reason is in `... logs shared-address`. **Never use `--no-deps` with this file:** it skips the check and can open the ports on every address.
 3. **Drain the run worker first.** This step makes the broker, the database and the run worker new, so everything stops for about a minute. The `stop` is there because an orchestrator or a run worker that lives through a restart of the broker can read nothing more and still look healthy (artyomsv/code-spire#749). The review worker (`worker`) is stopped too, as a precaution: this fault was not seen in it:
 
    ```bash

@@ -69,6 +69,15 @@ Two things were seen on the way:
 
 **Seen on the way:** `spire-drain` ends with 2 ("the run worker did not answer") in the first minute after a start. Its table of exit codes says so, and the guide for the second host does not.
 
+## The check of the shared address
+
+On 2026-12-26 at 20:13 UTC, on one of the two hosts, with the Compose files and `deploy/shared-address.sh` of commit `e7e9d70a1` (Docker 29.10.2, Compose 5.8.1). A watch looked at the ports during each `up -d`; with the older file and `0.0.0.0` it saw both ports open.
+
+- With the good address the broker and the database started, and the two ports were on that address only.
+- With `0.0.0.0`, with a public address of a documentation range, and with a value of the shell that differs from `deploy/.env`, neither of the two started and no port opened. This was so with new containers and with the two already at work: then Compose removes the old containers first, and both are down until the address is right. An empty value stops Compose before that.
+- The check alone changed nothing that was running. Without `compose.shared.yml` there was no check and no new port.
+- `up -d --no-deps redpanda postgres` skipped the check and opened both ports on every address. The guide now warns of it.
+
 ## What the proof did not cover
 
 - **WireGuard, `ufw` and a real virtual machine.** Both hosts were on one PC.
