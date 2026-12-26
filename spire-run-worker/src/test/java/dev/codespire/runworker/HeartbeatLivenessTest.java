@@ -51,11 +51,12 @@ class HeartbeatLivenessTest {
         return bean;
     }
 
-    /** A worker whose heartbeats go on for a day. */
+    /** A worker that wrote its heartbeats up to now, for as long as the limit. */
     static HeartbeatLiveness steady() {
         HeartbeatLiveness bean = started();
         bean.written();
-        bean.clock = at(Duration.ofDays(1));
+        bean.clock = at(LIMIT);
+        bean.written();
         return bean;
     }
 
@@ -78,6 +79,17 @@ class HeartbeatLivenessTest {
 
         writtenAt(JUST_PAST.plus(HEARTBEAT));
         assertTrue(liveness.isSteadyFor(HEARTBEAT));
+    }
+
+    /** A recovery pass can come before the first heartbeat after the gap. */
+    @Test
+    void aWorkerIsNotSteadyInAGapPastTheLimit() {
+        writtenAt(Duration.ZERO);
+        writtenAt(LIMIT);
+
+        liveness.clock = at(LIMIT.plus(JUST_PAST));
+
+        assertFalse(liveness.isSteadyFor(HEARTBEAT));
     }
 
     private void writtenAt(Duration sinceStart) {
