@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.runtime.PublicationKey;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -24,7 +25,31 @@ final class LeftPermits {
     private static final String IS_LEFT_HERE =
             "state='ready' AND permit_id IS NOT NULL AND held_by=? AND COALESCE(published_on,held_on,?)=?";
 
+    /**
+     * The last permit was given back, and {@link #IS_LEFT_HERE} says that it was another host's, or this one's under an older
+     * name. Four parameters: the run, the arm, and this host two times.
+     */
+    private static final String WAS_LAST_ELSEWHERE = """
+            SELECT binding FROM runworker.work_run WHERE run_id=? AND state='ready' AND permit_issued_at IS NOT NULL
+                AND held_by=? AND COALESCE(published_on,held_on,?)<>?
+            """;
+
     private LeftPermits() {
+    }
+
+    /** The publisher that this delivery may have here from an earlier permit, which another host's permit has hidden. */
+    static Optional<GivenBack> earlier(Connection c, RunHost host, RunCommand.PublishWorkRun request) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(WAS_LAST_ELSEWHERE)) {
+            ps.setString(1, request.runId());
+            ps.setString(2, host.arm());
+            ps.setString(3, host.id());
+            ps.setString(4, host.id());
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next()
+                        ? Optional.of(new GivenBack(new PublicationKey(row.getString(1)), request.permit().deliveryAttemptId()))
+                        : Optional.empty();
+            }
+        }
     }
 
     /** In a new order each time. */
@@ -57,8 +82,8 @@ final class LeftPermits {
     }
 
     /**
-     * Once this host has nothing more of that permit. The caller holds {@link HeldBuildRows#lock}. A row that got another host
-     * since the look keeps the permit: that host may have its publisher.
+     * Once this host has nothing more of that permit. The caller holds {@link HeldBuildRows#lockForRemoval}. A row that got
+     * another host since the look keeps the permit: that host may have its publisher.
      */
     static void forget(Connection c, RunHost host, String runId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(

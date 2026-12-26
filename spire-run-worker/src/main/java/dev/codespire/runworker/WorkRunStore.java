@@ -60,7 +60,7 @@ public class WorkRunStore {
             c.setAutoCommit(false);
             // The start the command asked for, even when the build later starts from the base: that run is retired too.
             String start = execution.execution().startFromRunId();
-            if (start != null) HeldBuildRows.lock(c, start);
+            if (start != null) HeldBuildRows.lockForUse(c, host, start);
             if (!claimed(c, execution.runId())) { c.rollback(); return HeldClaim.REDELIVERED; }
             // Asked before this build's own row exists: it would be a successor itself.
             boolean taken = start != null && HeldBuildRows.isTaken(c, start);
@@ -206,7 +206,8 @@ public class WorkRunStore {
      */
     public boolean claimPublicationRecovery(String runId, java.time.Instant staleBefore) {
         try {
-            return BuildTransaction.underTheLock(dataSource, runId, c -> UnfinishedRows.maySettle(c, this, runId, staleBefore) && changed(c, """
+            return BuildTransaction.under(dataSource, c -> HeldBuildRows.lockForUse(c, host, runId), c ->
+                    UnfinishedRows.maySettle(c, this, runId, staleBefore) && changed(c, """
                     INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,unit_id)
                     SELECT run_id,?,now(),unit_id FROM runworker.work_run WHERE run_id=? AND state='publishing'
                     ON CONFLICT(run_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),

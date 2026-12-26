@@ -52,7 +52,7 @@ public class WorkVerifyStore {
     HeldClaim claim(RunCommand.VerifyWork command) {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            HeldBuildRows.lock(c, command.runId());
+            HeldBuildRows.lockForUse(c, host, command.runId());
             if (!claimed(c, command)) { c.rollback(); return HeldClaim.REDELIVERED; }
             List<UUID> older = HeldBuildRows.owedChecks(c, host, command.runId());
             boolean mayRun = HeldBuildRows.mayBeChecked(c, command.runId());

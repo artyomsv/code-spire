@@ -172,8 +172,10 @@ public class WorkPublicationClaims {
             throws SQLException {
         try {
             HeldBuildRows.limitLockWaits(c, wait.left());
+            HeldBuildRows.lockHere(c, host, request.runId());
+            // Again for each lock: the database counts the time of each one from zero.
+            HeldBuildRows.limitLockWaits(c, wait.left());
             HeldBuildRows.lock(c, request.runId());
-            // Again for the row's lock: the database counts the time of each lock from zero.
             HeldBuildRows.limitLockWaits(c, wait.left());
             return decided(c, request, wait);
         } catch (SQLException failure) {
