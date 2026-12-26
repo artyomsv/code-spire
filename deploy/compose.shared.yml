@@ -18,6 +18,9 @@ services:
   shared-address:
     image: alpine:3.20
     network_mode: none
+    # Only root and its owner can read deploy/.env (mode 0600). With userns-remap the root of a container is another user of
+    # the host, so the check could not read the file. Without userns-remap this changes nothing.
+    userns_mode: host
     restart: "no"
     entrypoint: ["sh", "/shared-address.sh"]
     command: ["${SPIRE_SHARED_ADDRESS:?set in .env}", "/deploy.env"]

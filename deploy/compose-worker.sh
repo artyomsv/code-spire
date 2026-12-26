@@ -157,6 +157,10 @@ for file in compose.yml compose.ghcr.yml; do
     refuses SPIRE_RUN_TOPIC_PARTITIONS "$file" compose.shared.yml
 done
 
+# A Docker service with userns-remap gives the container another user, which cannot read a deploy/.env of mode 0600.
+same "the check can read a private deploy/.env, has no network and changes no file" "host none true true" \
+    "$(jq -r '.services["shared-address"] | [.userns_mode, .network_mode, .volumes[].read_only] | join(" ")' "$WORK/shared.json")"
+
 # --- What shared-address.sh accepts ---
 address() {   # address <expected text> <the address that Compose uses> <a line of the env file>...
     local expected="$1" used="$2" said
@@ -181,6 +185,21 @@ address "A value of your shell wins" 192.168.7.7 SPIRE_SHARED_ADDRESS=10.77.0.1
 address "A value of your shell wins" 10.77.0.1 "#SPIRE_SHARED_ADDRESS=10.77.0.1"
 address "A value of your shell wins" 10.77.0.1 SPIRE_SHARED_ADDRESS=10.77.0.1 SPIRE_SHARED_ADDRESS=10.77.0.9
 address "accepted: OK" 10.77.0.1 SPIRE_SHARED_ADDRESS=10.77.0.9 'SPIRE_SHARED_ADDRESS="10.77.0.1"  # the first host'
+
+# --- What shared-address.sh never prints ---
+hides() {   # hides <what> <the address that Compose uses> <the value in the env file>: TEST-SECRET must not be in the output
+    local said
+    printf 'SPIRE_SHARED_ADDRESS=%s\n' "$3" > "$WORK/address.env"
+    if said="$(sh "$DEPLOY/shared-address.sh" "$2" "$WORK/address.env" 2>&1)"; then fail "$1: it was accepted"; return; fi
+    case "$said" in
+        *TEST-SECRET*) fail "$1: the value is in the output" ;;
+        *"REFUSED: "*) pass "$1: refused, and the value is not in the output" ;;
+        *) fail "$1: refused without a reason" ;;
+    esac
+}
+hides "a word as the address" TEST-SECRET 10.77.0.1
+hides "a word in deploy/.env" 10.77.0.1 TEST-SECRET
+hides "a word in both" TEST-SECRET TEST-SECRET
 
 for name in SPIRE_SHARED_ADDRESS SPIRE_RUN_TOPIC_PARTITIONS SPIRE_VERSION POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD \
     SPIRE_ENCRYPTION_KEYSET SPIRE_OIDC_AUTH_SERVER_URL SPIRE_OIDC_RUN_WORKER_SECRET SPIRE_TRUSTED_PROXIES; do

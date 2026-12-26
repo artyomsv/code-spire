@@ -6,6 +6,8 @@
 #
 # A value of the shell wins over the one in the file, and the firewall rules were made for the one in the file. So both must
 # be the same. It cannot see the firewall: the guide has a check from a container for that.
+#
+# A value that is not an IPv4 address is never printed: a password pasted in the wrong place would be in the container's log.
 set -eu
 
 refuse() {
@@ -45,9 +47,10 @@ written_in() {   # the last line with the name counts, as for Compose
 
 address="${1-}"
 file="${2-}"
-is_ipv4 "$address" || refuse "\"$address\" is not an IPv4 address."
+is_ipv4 "$address" || refuse "the value of SPIRE_SHARED_ADDRESS is not an IPv4 address."
 is_private "$address" || refuse "$address is not an address of a private network."
 [ -f "$file" ] && [ -r "$file" ] || refuse "deploy/.env cannot be read, so nothing shows that $address is the address in it."
 written="$(written_in "$file")"
-[ "$written" = "$address" ] || refuse "Compose uses $address, and deploy/.env has \"$written\". A value of your shell wins over the file: run \"unset SPIRE_SHARED_ADDRESS\"."
+is_ipv4 "$written" || written="no IPv4 address for it"
+[ "$written" = "$address" ] || refuse "Compose uses $address, and deploy/.env has $written. A value of your shell wins over the file: run \"unset SPIRE_SHARED_ADDRESS\"."
 printf 'OK: the broker and the database open on %s only. The firewall rule of step 2 must name this address.\n' "$address"
