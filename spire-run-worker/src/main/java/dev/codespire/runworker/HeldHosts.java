@@ -101,6 +101,8 @@ public class HeldHosts {
             ps.setString(2, host.arm());
             ps.setString(3, host.arm());
             ps.setString(4, host.id());
+            ps.setString(5, host.arm());
+            ps.setString(6, host.id());
             return ps.executeUpdate();
         }
     }
