@@ -74,6 +74,10 @@ final class UnfinishedRows {
              ORDER BY updated_at LIMIT 20)
             """;
 
+    /** One publication, locked. Parameters: the run, and those of {@link #MAY_BE_SETTLED}. */
+    private static final String SETTLED_ONE =
+            "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing' AND " + MAY_BE_SETTLED + " FOR UPDATE";
+
     private UnfinishedRows() {
     }
 
@@ -89,8 +93,7 @@ final class UnfinishedRows {
      * this look or after the claim, and never between.
      */
     static boolean maySettle(Connection claim, WorkRunStore asking, String runId, Instant staleBefore) throws SQLException {
-        try (PreparedStatement ps = bound(claim.prepareStatement(
-                "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing' AND " + MAY_BE_SETTLED + " FOR UPDATE"),
+        try (PreparedStatement ps = bound(claim.prepareStatement(SETTLED_ONE),
                 Stream.concat(Stream.of(runId), Stream.of(settling(asking, Timestamp.from(staleBefore)))));
                 ResultSet row = ps.executeQuery()) {
             return row.next();
