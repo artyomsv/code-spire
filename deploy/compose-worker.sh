@@ -100,11 +100,17 @@ rules() {   # rules <PreUp or PostDown> <-I or -D> <interface>: how many lines o
     tr -d '\r' < "$DEPLOY/README.md" | sed 's/^ *//' | grep -cxF -- \
         "$1 = iptables -t raw $2 PREROUTING ! -i $3 -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP" || true
 }
+unit_rules() {   # unit_rules <ExecStart or ExecStop> <-I or -D>: how many lines of the unit are this rule
+    tr -d '\r' < "$DEPLOY/README.md" | grep -cxF -- \
+        "$1=/usr/sbin/iptables -t raw $2 PREROUTING ! -i <allowed> -d 10.77.0.1 -p tcp -m multiport --dports 34792,34732 -j DROP" || true
+}
 BRIDGE="$(jq -r '.networks.default.driver_opts["com.docker.network.bridge.name"]' "$WORK/second.json")"
 same "the run worker of the second host has the bridge spire-worker" spire-worker "$BRIDGE"
 for interface in %i "$BRIDGE"; do
     same "the guide sets and removes the rule for $interface" "1 1" "$(rules PreUp -I "$interface") $(rules PostDown -D "$interface")"
 done
+# The same rule once more, in the systemd unit for a private network that exists already.
+same "the unit of the guide sets and removes the rule" "1 1" "$(unit_rules ExecStart -I) $(unit_rules ExecStop -D)"
 
 # The container itself must say OPEN or closed: a word of the shell around it would come also when no container ran.
 same "the check of the guide gets its answer from the container, and has a port that must be open" 1 \

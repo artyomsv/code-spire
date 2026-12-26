@@ -6,7 +6,8 @@ the live proof of artyomsv/code-spire#680, part of artyomsv/code-spire#666.
 The checks ran from 2026-12-25, 22:52 UTC, to 2026-12-26, about 02:30 UTC, on the operator's machine. All times are UTC. **All 12 cases passed.** Case 1 found one fault in the guide. **One statement for a host that
 never comes back failed as the guide had it,** and worked after a repair.
 
-- **Code:** commit `632d3bc82`.
+- **Code:** commit `632d3bc82` of the branch. **These changes came after it and did not run live with two hosts:** the repeated tries and the give-back of a permit (artyomsv/code-spire#762); the name of a build without a host, the table `run_host`, and the second look at the host before a takeover and before the end of a delivery
+  (artyomsv/code-spire#764); which deliveries of another host a worker may take over or end, and which containers it removes (artyomsv/code-spire#765). They change the code of cases 4, 8, 9, 11 and 12.
 - **Hosts:** two Docker-in-Docker containers on one PC. A is the first host, with all parts. B is the second one, with the run worker only. They are not two machines.
 - **The network** between them was a plain one, and not WireGuard.
 - **The agent:** a stand-in. No model was called.
@@ -15,8 +16,8 @@ never comes back failed as the guide had it,** and worked after a repair.
 
 | Case | Result | What was seen |
 |---|---|---|
-| 1. The guide, steps 1 to 5, word by word | Passed, with fault 1 | Two hosts with two names, 1 slot and one partition each. B had no image of the product before and pulled them by the guide. The two shared ports were on `10.77.0.1` only. |
-| 1. The firewall rules | Passed | From a container, on Docker's default bridge and on another network, on both hosts: 34767 open, 34792 and 34732 closed. Without the rule all three were open, and with it again the two were closed. They were closed also after a restart of B and then of A. From host B itself they were open. |
+| 1. The guide, steps 1 to 5; in step 2 a start script in place of WireGuard and systemd | Passed, with fault 1 | Two hosts with two names, 1 slot and one partition each. B had no image of the product before and pulled them by the guide. The two shared ports were on `10.77.0.1` only. |
+| 1. The firewall rules | Passed | From a container, on Docker's default bridge and on another network, on both hosts: 34767 open, 34792 and 34732 closed. Without the rule all three were open, and with it again the two were closed. They were closed also after a restart of B and then of A: the start script of the test hosts made the rule before Docker, in place of systemd. From host B itself they were open. |
 | 2. S3 store, four tickets | Passed | Two were built on A and two on B. A delivered all four, so two builds of B crossed over. Each check ran on the host that built. Each ticket got one pull request (341 to 344). |
 | 3. What is left after case 2 | Passed | Less than one minute after the last delivery: no container, volume, network, guest row or object of the four. |
 | 4. S3 store, the run worker of B is stopped, approve | Passed | A checked and delivered the build of B (ticket 345, pull request 347). It never waited for its host. Nothing was left on A or B. |
@@ -29,7 +30,7 @@ never comes back failed as the guide had it,** and worked after a repair.
 | 11. B dies with a permit of a build of A | Passed | S3 store, ticket 369. B was killed one second after its publisher had started, with its way to the forge blocked. The item stopped 5 min 4 s after the permit with `publication_permit_expired`. After 12 stale times, 44 min 5 s here, A ended the publication, and its retention then removed the build and the object. A never started a publisher. When B was back, it removed its dead publisher container and the guest row within about 2.5 minutes. No branch of the ticket was on the forge. |
 | 12. One host gets a new name, first way | Passed | A started with another name, and its log had one warning with six statements. With a host wait of 2 minutes the check of ticket 373 ended as "could not run", and the deliveries of 372 and 373 waited. The six statements of the guide ran without an error and were equal to those in the log. About 80 seconds later both builds were delivered under the new name (pull requests 374 and 375). |
 | 12. The same host gets its old name back, second way | Passed | With a cleanup each minute, the run worker told the orchestrator that the build of ticket 376 was on its disk. The check then ran and passed with no SQL, and the build was delivered (pull request 377). |
-| A host that never comes back: look, repair, list | Passed | B was killed with one build on its disk (379), one in the store (381) and a run by hand at work. The look showed the two builds. The repair changed the row of 379 only, and no row of A. A delivered 381 (pull request 383). 379 stopped with `publication_permit_expired` about 40 s after its approval, as the guide says. The list had one row, the run by hand. |
+| A host that never comes back: look, repair, list | Passed | B was killed with one build on its disk (379), one in the store (381) and a run by hand at work. The look showed the two builds. In `work_run` the repair changed the row of 379 only, and no row of A. It also cleared `held_host` in five rows of `factory_run`. The statement for a build in the store and the one for guest rows found no row, because the disk of 381 was already dropped. A delivered 381 (pull request 383). 379 stopped with `publication_permit_expired` about 40 s after its approval, as the guide says. The list had one row, the run by hand. |
 | A host that never comes back: end the run | **Failed,** fault 3 | The statement gave an error and the run stayed `running`. After the repair it said `UPDATE 1`, and a second time `UPDATE 0`. |
 
 ## Faults found
@@ -48,6 +49,9 @@ never comes back failed as the guide had it,** and worked after a repair.
 ## What the proof did not cover
 
 - **WireGuard, `ufw` and a real virtual machine.** Both hosts were on one PC.
+- **systemd.** The unit `spire-ports.service`, its order before Docker, `wg-quick@wg0` and the Docker lines of step 2, point 6, did not run.
+- **The guide without a restart of the first host.** After step 3 the whole of A was restarted for the firewall check, and with it the orchestrator. The guide did not ask for a restart of the orchestrator then. It does now (artyomsv/code-spire#749), and that did not run live.
+- **The way back to one host.**
 - **A model.** The agent was a stand-in.
 - **The words on the screen.** They were read from the API and not in a browser.
 - **A check on the other host while both hosts work.** The one of case 4 came when the run worker of B was stopped.
