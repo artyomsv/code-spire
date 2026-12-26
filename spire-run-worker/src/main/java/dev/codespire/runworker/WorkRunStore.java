@@ -212,7 +212,7 @@ public class WorkRunStore {
                     ON CONFLICT(run_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),
                         unit_id=EXCLUDED.unit_id,preserved_at=NULL
                     WHERE runworker.run_lease.preserved_at IS NOT NULL OR runworker.run_lease.heartbeat_at < ?
-                    """, leases.ownerId(),runId,Timestamp.from(staleBefore))==1);
+                    """, leases.ownerId(),runId,Timestamp.from(staleBefore))==1 && UnfinishedRows.namesThePublisher(c,host,runId));
         } catch (SQLException e) { throw database(e); }
     }
 
