@@ -148,10 +148,24 @@ public class FactorySlots {
          * not wait. By its key when that worker does not say which partitions it reads.
          */
         RunTarget target(String place, String commandId) {
+            return choice(place).map(worker -> worker.target(commandId)).orElse(RunTarget.BY_KEY);
+        }
+
+        private Optional<WorkerLoad> choice(String place) {
             return readers(place).max(Comparator.<WorkerLoad, Boolean>comparing(worker -> worker.free() > 0)
-                            .thenComparing(worker -> worker.free() == 0 || !isWanted(worker, place))
-                            .thenComparing(WorkerLoad.MOST_ROOM))
-                    .map(worker -> worker.target(commandId)).orElse(RunTarget.BY_KEY);
+                    .thenComparing(worker -> worker.free() == 0 || !isWanted(worker, place))
+                    .thenComparing(WorkerLoad.MOST_ROOM));
+        }
+
+        /**
+         * The counts after a command for a build of this place was sent, as the next claim will count it: on the worker that
+         * {@link #target} chooses. One that goes by its key has no worker yet, and counts against the total.
+         */
+        Usage afterOneFor(String place) {
+            Optional<WorkerLoad> chosen = choice(place).filter(worker -> !worker.partitions().isEmpty());
+            List<WorkerLoad> after = workers.stream().map(worker -> chosen.filter(worker::equals).isPresent() ? worker.withOneMore() : worker)
+                    .toList();
+            return new Usage(isGated, capacity, inUse + 1, chosen.isPresent() ? unplaced : unplaced + 1, byRepository, now, after, hosts, wanted);
         }
 
         private boolean isWanted(WorkerLoad worker, String byPlace) {

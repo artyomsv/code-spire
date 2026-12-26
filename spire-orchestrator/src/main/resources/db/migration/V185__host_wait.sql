@@ -12,6 +12,12 @@ ALTER TABLE work_verify_effect ADD COLUMN waits_for_host_since TIMESTAMPTZ;
 ALTER TABLE work_run_effect ADD COLUMN given_back_at TIMESTAMPTZ;
 ALTER TABLE work_verify_effect ADD COLUMN given_back_at TIMESTAMPTZ;
 
+-- Which send of the build this row is at: the same moment as factory_run.started_at. The same run is sent again after it came
+-- back, and what the broker says about the send before must not change the row. The moment is here because an UPDATE that waits
+-- for this row looks at it again, but not at the factory_run row that it joined before the wait. Null: no send, the build came
+-- back, or an older orchestrator sent it.
+ALTER TABLE work_run_effect ADD COLUMN dispatched_at TIMESTAMPTZ;
+
 -- V182 again, with a third reason that the item page shows: the host of the build is away.
 DROP TRIGGER work_item_changed_work_delivery_effect_update ON work_delivery_effect;
 CREATE TRIGGER work_item_changed_work_delivery_effect_update AFTER UPDATE ON work_delivery_effect FOR EACH ROW

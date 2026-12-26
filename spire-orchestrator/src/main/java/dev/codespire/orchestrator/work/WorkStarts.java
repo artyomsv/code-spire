@@ -96,11 +96,16 @@ public class WorkStarts {
         } catch (IllegalStateException unreadable) {
             return null; // The assembly meets the same fault after this and stops the item with its reason.
         }
-        if (start.isEmpty()) {
-            return null;
-        }
+        return start.isEmpty() ? null : hostsOf(c, start.orElseThrow());
+    }
+
+    /**
+     * The hosts that can read this finished build, as it is known now; null when nobody said it. A claim asks for it under the
+     * lock of the item: a run worker can correct the place after the pass read it.
+     */
+    static String hostsOf(Connection c, String runId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT held_host FROM factory_run WHERE run_id = ?")) {
-            ps.setString(1, start.orElseThrow());
+            ps.setString(1, runId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getString(1) : null;
             }

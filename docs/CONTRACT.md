@@ -119,16 +119,17 @@ a message without a cause the orchestrator asks the store before it sends anothe
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was
 claimed, the report goes out as soon as the row says so. The publisher's pod and the mark of the permit are removed after it. A next permit that comes
 before that is done waits up to 30 s, and is then declined in the same way.
-`RunWorkHeldElsewhere(runId, attemptId, heldRunId, place, expiresAt)` on `cs.run-results` is no outcome either (artyomsv/code-spire#680). A run worker got work that needs the finished
+`RunWorkHeldElsewhere(runId, attemptId, heldRunId, place, expiresAt, dispatchedAt, placeOrder)` on `cs.run-results` is no outcome either (artyomsv/code-spire#680). A run worker got work that needs the finished
 build `heldRunId`, and only another host can read that build. `place` says which (`HostPlace`). The work is a check (`runId` is the build, `attemptId` the check) or a build that starts from
 `heldRunId`. The worker claimed nothing, started nothing and never listed the work in its status. It acknowledges the command only after the broker has this answer; when it drains or stops first, the
 command stays for the next worker. A command that was claimed before is never given back. Another arm, another run namespace and another Docker host without the build in a build store give it back. So does a
 Docker host when the disk of the build is still on the other host and the store does not say that it has the whole object. After that disk was dropped, a missing object is a lost build. The orchestrator writes `place` on the run of
 `heldRunId`, unless no host can have that name, and puts the work back in the line with its old age: the check is `pending` again, and so is the build, with the same run id. A message that finds the run at work or
-ended changes only the place. A run worker also sends the message unasked, from its cleanup, for a finished build whose end the broker has: `runId` and `heldRunId` are the build, and `attemptId` is the build's own. It changes only the place. `place` is the worker's own host when the disk of the build is there and no store has it, or when the host has a new name. It is the arm alone when a store has the build, but the host again while a permit that went back with `held_elsewhere` is on record and the disk is there; of any other build it says nothing. It says each place once after a start, and at each cleanup for a build whose row names another host. A permit goes to every run worker, so there the message says only where the build is. The worker sends it once for each build, and then the permit back with the cause `held_elsewhere`; later permits of
+ended changes only the place. A run worker also sends the message unasked, from its cleanup, for a finished build whose end the broker has: `runId` and `heldRunId` are the build, and `attemptId` is the build's own. It changes only the place. `place` is the worker's own host when the disk of the build is there and no store has it, or when the host has a new name. It is the arm alone when a store has the build, but the host again while a permit that went back with `held_elsewhere` is on record and the disk is there; of any other build it says nothing. It says each place once after a start, once more after the disk was dropped, and at each cleanup for a build whose row names another host. A permit goes to every run worker, so there the message says only where the build is. The worker sends it once for each build, and then the permit back with the cause `held_elsewhere`; later permits of
 that build it leaves to the host that has it, also when it is drained, stops, or had a fault. A host that got a new name gives nothing back that its own runtime still has. A worker that stops while it asks the store sends no place. A step that a person cancelled is not given
 back: the worker that has it answers `CANCELLED`. `expiresAt` is the end that the command of a check had, null for all else. The orchestrator puts a check back only when it still has that end, so a second copy of the message
-does not touch a check that was sent again. While a build waits to be sent again, `POST /api/runs/{runId}/cancel` takes its cancel (202), and `steer` answers 409. An orchestrator that does not know this message drops it.
+does not touch a check that was sent again. A build has the same guard: `ExecuteWorkRun.dispatchedAt` is the moment of its send (`factory_run.started_at`), the answer repeats it, and the orchestrator puts the build back only when the run still has it. What the broker says about a send changes the build's row (`work_run_effect.dispatched_at`) under the same condition. It is null when an older version made
+the command or the answer, which then counts for any send. `placeOrder` says how late the worker looked: a place with a lower number than the known one, or with none while one is known, changes nothing. A worker of another arm gives no number once the disk was dropped: then each host of the build's arm may read it, and the workers of that arm say so with a number. A database fault is no answer: the worker keeps the command and looks again. While a build waits to be sent again, `POST /api/runs/{runId}/cancel` takes its cancel (202), and `steer` answers 409. An orchestrator that does not know this message drops it.
 
 **Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
 to prove a bundle with and only the other one has the link:
@@ -230,8 +231,8 @@ A found item whose history cannot be read, or whose events lack something that t
 is then a 503 with `Retry-After` and a sentence. The list and the item have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, `held_on_another_host` when workers give slots and none of them can read the build of
 the row (artyomsv/code-spire#680), else `waiting_for_slot`; it is derived at each read. A row that waits for its host takes no slot from the rows behind it. The wait has a limit, `SPIRE_FACTORY_HOST_WAIT`
-(60 minutes from the pass that first found the host away; a time in which no worker gives a slot sets it back to zero). After it a check ends `UNVERIFIED` with `verify_could_not_run`. A plan step that needs the step before it becomes `refused` with `host_away`, and the verify gate opens
-with `step_run_failed`. Any other build starts from the base, and a hold for the build that it leaves goes to the run workers. When no worker gives a slot, nothing ends. A delivery gets no permit while no
+(60 minutes from the pass that first found the host away; a time in which no worker gives a slot sets it back to zero). After it a check ends `UNVERIFIED` with `verify_could_not_run`. A plan step that needs the step before it becomes `refused` with `host_away`. With verify on, the verify gate opens
+with `step_run_failed`; with verify off there is no gate, and the build phase fails with `phase_failed`. Just before a wait ends it is looked at again under the lock of its item: a host that is back keeps its work. Any other build starts from the base, and a hold for the build that it leaves goes to the run workers. When no worker gives a slot, nothing ends. A delivery gets no permit while no
 worker at work can read its build (`build_host_away`); it waits without a limit, and slots do not count for it. `queue` is
 null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the
 front of the line that find a free slot. A position counts the rows ahead as sent and still at work, so it is a forecast: a run that ends, new work or a longer wait can
@@ -544,7 +545,9 @@ approved in the dashboard (`LandView.threads`, artyomsv/code-spire#655). While a
 under the lock, never by the decider), the build and deliver `approve` gates are skipped; verify and land
 keep theirs. Command refusals: `readmission_landed`, `readmission_land_pending`, `retry_land_required`
 (Recheck on a handed item), `retry_land_unavailable`, and `land_head_moved` (Retry land when the pull
-request's head is not the verified head). `POST /api/work-items/{id}/retry-land` and `…/stop-land` take
+request's head is not the verified head). A closed or merged pull request refuses Retry land with
+`retry_land_unavailable`. Some land fixes that failed go on by themselves, always to a new gate or a repair and never to a
+merge ("Automatic try", below). `POST /api/work-items/{id}/retry-land` and `…/stop-land` take
 `{expectedRevision, note}` from a verified operator.
 
 Wire changes, each through a wither or an enumerating constructor next to its record:
@@ -574,7 +577,7 @@ and the methods GitHub allows at `GET …/land/options`.
 
 ## Raise limits (artyomsv/code-spire#755, ADR-045 amended 2026-12-25)
 
-An admin raises the numeric limits of an item that stopped at one, and the item goes on in the same generation. Built, not live-proven.
+An admin raises the numeric limits of an item that stopped at one, and the item goes on in the same generation. Live-tried only for a stop at build (docs/UNVERIFIED.md).
 
 **The event.** `WorkItemEvent.raise` is a nullable `WorkLimitRaise(extraRuns, adopted, from, to, operator, note, profiles)`. `extraRuns` is
 the total of all grants of the item: it is state, and every later event carries it. The other components describe the latest
@@ -659,7 +662,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 
 | Milestone | Item after it | When |
 |---|---|---|
-| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
+| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch that uses up this head (below), and no item limit reached; or an automatic try (below). The execution and its pull request are kept; a land fix in progress ends |
 | `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
@@ -668,7 +671,8 @@ A batch is in progress from its request until the review phase completes, a land
 `READMITTED` is written. It runs as a land fix does (`EntryMode.REVIEW_FIX`, `fixesPullRequest()`): the build and
 deliver `approve` gates are skipped, verify keeps its gate, and the run clones the item branch at the reviewed head
 and pushes to it with that head as the lease. What the rule blocks on starts a batch; every open finding of the review is a target, the blocking ones first, so none is left for a person. A batch is made
-once per generation and reviewed head unless an eligible Recheck releases it (`work_review_fix`, V162). A second blocking review of the same head
+once per generation and reviewed head unless an eligible Recheck releases it (`work_review_fix`, V162) or the pull request conflicts with a base commit that no
+round merged ("One round for each base commit", below). A second blocking review of the same head
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push. Both read under one transaction lock per review
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
@@ -711,7 +715,7 @@ of the batch left, or not reported: nothing was pushed, so the conflict stands),
 and `review_fix_merge_missing` (marks are left, or the base's commit is not in the build). `review_fix_protected_paths`
 is for every kind of batch: the gate refused it, and the batch's note names the files. A batch that merges the base and
 was handed over for a failed run, a missing merge or protected files does not use its head up: a Recheck makes a new
-one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does. A push
+one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does, for the base commit that it merged. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
 `review_waits_on_conflict`; `waitsOnConflict` on the review's list row and detail says the same for every pull request. A
 conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`, asked for in
@@ -721,7 +725,21 @@ starts on the head a repair builds on, past the 60-minute timeout too: the start
 lock (`ConflictRepairHold`). The head the repair pushes is not held. Of two overlapping reads the one that asked the
 forge last wins (`conflict_read_at`).
 
-Each round's `targetKind` is `findings` (including pre-V156 rounds), `checks` or `conflict`. A check target's
+**One round for each base commit (artyomsv/code-spire#754).** A round answers a conflict only when it merged this very base commit. This holds for a
+person's Recheck, for "Raise limits" and for the automatic try (below):
+
+- **With a conflict,** a head is used only by a round that is not superseded and merged this base commit (`base_tip`), or by one that is not settled: it is
+  `fixing`, has a `fixed_head` or a `pushed_ref`, or a run or a delivery of the item is not finished. A `/fix` that may still push is asked for first. So a conflict that appears after a repair of
+  checks or findings on the same head can be repaired.
+- **Without a conflict** every round of the head counts, as before.
+- **The older round becomes `superseded`** in the transaction that inserts the new one, never before it. When a limit stops the start, the older one stays as it is and no round is inserted beside it.
+- **The head keeps its memory.** A superseded round of findings or checks still counts when a conflict replaced it: a later round of the same head has a
+  `base_tip`. Otherwise a conflict that goes away would give the same checks or findings a second repair. A round that never ran, because of a limit, does not count.
+- **The reason tells the truth.** `review_fix_conflict_already_tried` is written only when a round of this head merged this base commit.
+  When another round uses the head, it is `review_fix_already_made`.
+
+Each round's `targetKind` is `findings` (including pre-V156 rounds), `checks` or `conflict`. `superseded` is true when the round was set aside, so
+another one may take its head. Most often a later round of the same `reviewedHead` did. A check target's
 `location` is `Check <number>`: CI wrote the job's name, so it stays out of the response. Their messages and leftover reasons are generic so diagnostics
 stay out of the response. `reviewedHead` is the starting SHA and `fixedHead` is the push seen by the
 next review or its checks. Terminal `state: ci_failed` means CI failed on that push and review was
@@ -755,7 +773,7 @@ statement as the wait row. A claimed revival takes precedence. Pending or green 
 review to the check resolver.
 
 The same transaction records `ci_failed` on the matching delivered batch and requests the
-next batch or hands over. Findings and checks share one attempt per generation and head.
+next batch or hands over. Findings and checks share one attempt per generation and head; a conflict is counted per base commit (above).
 A skip on a head already attempted hands over with `review_fix_already_made`. A check repair
 uses the bound build settings and verify policy, pushes to the original branch with the
 failed head as the lease and returns to review with a new attempt and reviewer request.
@@ -886,6 +904,64 @@ round in the transaction that starts the new one. The item keeps both rounds, th
 and LEFT numbers, and the cumulative usage. Duplicate commands and sweeps cannot buy another run.
 If diagnostics are insufficient or unlocated and no batch starts, a fresh explicit Recheck can
 try again subject to the same proof and limits. Other check repair hand-offs with a batch remain ineligible for this retry.
+This proof guards a second build for the same checks. When the pull request conflicts with a base commit that no round merged into
+this head, the rule per base commit (above) decides instead, and the Recheck repairs the conflict together with the failed checks that are located. A
+review that waits on a conflict takes the ordinary Recheck and is not refused.
+
+**Automatic try (artyomsv/code-spire#754; built, not live-proven).** An item that a review fix or a land fix handed over goes on by itself, once,
+when something that matters has changed. `WorkPullRequestWatch` reads the pull requests of a batch of at most 20 items every 2 minutes, so with more items one waits for a later pass, and
+`WorkAutomaticRetries` decides on that read. The rule is `WorkAutomaticRetry` (`spire-contract`). Three changes count:
+
+| Change | Reason of the mark | The test | What starts |
+|---|---|---|---|
+| New conflict | `retry_new_conflict`, `retry_land_conflict` | the pull request is `dirty` at a base commit that no round or land fix merged into this head. When one merged an older base commit, the base must since have changed a file that the pull request changes too; a list that is not whole counts as such a change | one `conflict` batch on the held head |
+| Review passed | `retry_review_passed` | at review only: the review of the held head is posted, complete, not degraded and nothing blocks, and the execution has no `reviewId` yet. The pull request does not conflict, and its merge state is known | the review phase completes and a land gate opens; no build |
+| Land is clear | `retry_land_cause_gone` | at land only: merge state `clean`, `unstable` or `has_hooks`, checks passed, and the review of the head does not block | a new land gate; no build |
+
+A new conflict is asked first. Which change may continue an item depends on its hand-off:
+
+| Hand-off | Goes on by itself for |
+|---|---|
+| `review_fix_checks_left`, `_checks_unreported`, `_checks_insufficient`, `_checks_unlocated`, `_conflict_left`, `_merge_missing`, `_already_made`, `_conflict_already_tried` | a new conflict; a passed review |
+| `review_fix_run_failed`, `review_fix_conflict_run_failed`; `review_fix_stopped` with the note `publication_failed` | the same, unless a person cancelled the run |
+| `review_fix_findings_left` | a passed review only: a merge does not answer the finding |
+| `review / active / review_blockers_open` with Review `auto` (not a hand-off) | a new conflict |
+| `land_fix_run_failed`; `land_fix_stopped` with the note `publication_failed` | a new conflict; a clear land. Not when a person cancelled the run |
+| `review_fix_stopped` and `land_fix_stopped` otherwise, `review_fix_protected_paths`, `review_fix_head_moved`, `review_fix_manual_fix_pushed`, every limit reason, `land_fix_review_blocked`, `land_fix_attempts_exhausted`, and each land hand-off that follows no fix | nothing: a person decides |
+| `suspended`, `stopped`, an open gate, unknown usage | nothing |
+
+*A person ended the round* when a run of it has a `run_cancel` row, when a run is `cancelled` and has no `work_ready_at` (it was stopped
+while it worked), or when the round is `review_fix_stopped` with no note. A `cancelled` run alone proves nothing: every hand-off holds the runs of
+the item, and the run worker then ends them. Nor does a hold row. A person's own Recheck after that is a decision to go on. After
+`publication_failed`, a run that says it pushed (`failure_facts`, `pushed: true`) while the head did not move is left to a person: somebody moved the branch back.
+
+*All of these must hold too.* Review is `auto`, and land is `approve` for the two that open a gate and for a conflict at land. The pull request is open,
+not a draft, and its live head is the head that the item holds. Everything is settled: no run of the item and no `/fix` of the pull request is
+queued, running or uncertain, no run since the round began waits for delivery without a hold or has a `pushed_ref`, and every delivery is `delivered` or
+`refused`. No review of the head runs. At land a repair needs a fix attempt that is left.
+
+*Once.* `AUTOMATIC_RETRY` is a milestone of the item: phase `review`, or `land` for a clear land; the reason names the change, the correlation is
+`auto-retry:<head>:<repair or continue>`, and no person is named. It is written under the item lock, in the transaction that starts the build or opens the
+gate, so a mark without its effect cannot exist. For one generation and one held head there is at most one repair mark and one continue mark. "Once" is read from
+the history, never from the correlation, and a Recheck does not renew it. The events after the mark are the ordinary ones: `PHASE_STARTED` review
+(not when it is active), `REVIEW_FIX_REQUESTED` and `PHASE_STARTED` build; `PHASE_STARTED` and `PHASE_COMPLETED` review and `GATE_OPENED` land;
+or `GATE_OPENED` land. A try never merges and never uses an earlier approval. A repair that started from land is a review fix: when it fails, the item
+waits at review.
+
+*The limits stay.* The limits of the stored policy are asked first, before anything is read from the tracker. The try itself is decided on the policy of now, its limits included. When a limit is used up and a change is there, the item is handed over once more with
+`review_fix_conflict_limit_reached`, `review_fix_item_limit_reached` or `land_item_limit_reached`, with no mark and no round, and "Raise limits" is offered. A try that
+could not start for another cause (the ticket or a file list cannot be read, a label is gone) is looked at again after 15 minutes, or at once when
+the item, the head, the base commit, the merge state or the policy differs. That is kept in memory only.
+
+**What the item says of it.** `GET /api/work-items/{id}` has `automaticRetry`, null in the list and in every state that the rule does not cover. It is
+computed from the same functions as the watch, with no remote call:
+
+| Component | Values |
+|---|---|
+| `state` | `waiting`; `used` (a repair mark exists for this head); `limit` (a limit stops every start that is left, or the item was handed over for one; it comes before `used`); `person` (nothing starts by itself) |
+| `waitsFor` | what can still start now, of `conflict`, `base_files`, `review`, `land`; empty unless `waiting` or `used`. `base_files` stands in place of `conflict` when an older base commit was merged already |
+| `change`, `at` | the reason and the time of the repair mark; null unless `used` |
+| `busy` | a run, a delivery, a fix or a review is at work, and nothing starts before it ends; false when nothing is waited for |
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,
@@ -1173,6 +1249,7 @@ interface DiffSource {                                  // scm adapter
   PullRequest fetchPullRequest(RepoRef repo, long prId);
   Diff fetchDiff(RepoRef repo, long prId, String commit);   // canonical FilePatch list
   Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head);  // default empty: cannot say (round-aware re-review)
+  Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head);  // path → content id at head, "" when gone; both names of a rename; default empty: not the whole list (GitHub: 300 files)
 }
 interface CommentSink {                                 // scm adapter
   ScmType type();
@@ -1203,7 +1280,7 @@ interface ReviewThreads {                               // scm adapter, bound to
 }
 interface PullRequestLander {                           // scm adapter — the factory lands PRs (M4, GitHub only)
   boolean available();                                  // false by default: land is capability_unavailable there
-  LandState read(RepoRef repo, long pr);                // state, merged_by, head/base, mergeable(_state), reduced checks
+  LandState read(RepoRef repo, long pr);                // state, merged_by, head/base, mergeable(_state), reduced checks, draft (null: the read does not say)
   AllowedMethods allowedMethods(RepoRef repo);          // allow_*_merge; checked=false when not reported
   MergeOutcome merge(RepoRef repo, MergeRequest request);  // (pr, expectedHead, method): Merged | HeadConflict | Refused (<500) | Uncertain (5xx, I/O)
   BranchDeletion deleteBranch(RepoRef repo, String branch, String expectedSha);   // reads first; check-then-act, not a CAS

@@ -81,6 +81,28 @@ class HeldPlacesTest extends HeldElsewhereCase {
         assertEquals(List.of(ARM), placesOf(build, b), "once after a start");
     }
 
+    /** Whoever says it, and under whatever key it travels: the number tells the orchestrator which look was the later one. */
+    @Test
+    void eachLaterLookHasAHigherNumber() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        b.gets(stepAfter(build));
+        a.places.sweep();
+        isDropped(build.runId());
+        b.places.sweep();
+
+        List<Long> orders = java.util.stream.Stream.of(b.worker.reported.getFirst(), last(a, build), last(b, build))
+                .map(said -> ((RunWorkHeldElsewhere) said).placeOrder()).toList();
+
+        assertEquals(orders.stream().sorted().distinct().toList(), orders);
+        assertEquals(3, orders.size());
+    }
+
+    private static RunResult last(HostWorker worker, RunCommand.ExecuteWorkRun build) {
+        return worker.worker.reported.stream().filter(said -> said.runId().equals(build.runId())).reduce((first, second) -> second)
+                .orElseThrow();
+    }
+
     /**
      * Host B could not read the object once, and leaves each later permit to host A. With the wide place one would go to host B
      * alone while host A is away, and nobody would answer it.
@@ -117,7 +139,7 @@ class HeldPlacesTest extends HeldElsewhereCase {
         for (HostWorker worker : List.of(a, b, a, b)) {
             worker.places.sweep();
         }
-        assertEquals(List.of(ARM), placesOf(build, a), "nothing new");
+        assertEquals(List.of(ARM, ARM), placesOf(build, a), "once more after the drop, in case a host named fewer hosts since");
         assertEquals(List.of(ARM), placesOf(build, b), "it repairs a place that got narrow meanwhile");
     }
 }

@@ -468,7 +468,7 @@ waits, and the rows behind it go on (`NoRoomOnItsHost`). `WorkHostWait` ends the
 (`WorkDeliveryHosts`). `HeldPlaces` corrects what the orchestrator knows: the host of the disk names itself, or the whole arm when a store has the build too and no other host gave a permit back for want of it, and after the disk was dropped each worker of the arm names the arm. While another host takes builds too, such a command never goes by its key.
 
 A command can still reach a wrong host, after a rebalance for example. `HeldElsewhere` then answers `RunWorkHeldElsewhere` before the worker lists, claims or starts anything, and `WorkMisplaced` corrects the
-place of the build and puts the work back in the line. A Docker host takes the work of another one when the build store has the whole build, or when the disk was dropped and the store is all that is left.
+place of the build and puts the work back in the line. It does so only for the send that the answer names (`dispatchedAt` of a build, `expiresAt` of a check), and it keeps a place only when no later look is known (`placeOrder`). A Docker host takes the work of another one when the build store has the whole build, or when the disk was dropped and the store is all that is left.
 
 A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
 stronger.

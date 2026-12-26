@@ -31,6 +31,11 @@ public class HeldElsewhere {
 
     private static final Logger LOG = Logger.getLogger(HeldElsewhere.class);
 
+    private static final String ROW = """
+            SELECT held_by,held_on,stored_at IS NOT NULL,handoff_dropped_at IS NOT NULL,state='ready'
+            FROM runworker.work_run WHERE run_id=? AND released_at IS NULL AND NOT release_pending
+            """;
+
     @Inject
     DataSource dataSource;
 
@@ -58,30 +63,56 @@ public class HeldElsewhere {
     @Inject
     WorkInHand hand;
 
-    /** Between two tries to tell the orchestrator. Not final: a test does not wait. */
+    /** Between two tries to ask the database or to tell the orchestrator. Not final: a test does not wait. */
     Duration pause = Duration.ofSeconds(5);
 
     /**
      * @param store     that has the needed build, as the command brought it; null when it named none
      * @param expiresAt as {@link RunWorkHeldElsewhere#expiresAt}
+     * @param dispatchedAt as {@link RunWorkHeldElsewhere#dispatchedAt}
      */
-    private record Need(String runId, UUID attemptId, String heldRunId, SealedBuildStore store, Instant expiresAt) {
+    private record Need(String runId, UUID attemptId, String heldRunId, SealedBuildStore store, Instant expiresAt,
+                        Instant dispatchedAt) {
     }
 
-    /** @param host null in the row of an older worker */
-    private record Row(String arm, String host, boolean isStored, boolean isDropped, boolean isReady) {
+    /**
+     * @param host  null in the row of an older worker
+     * @param order the number of this look ({@link PlaceOrder})
+     */
+    private record Row(String arm, String host, boolean isStored, boolean isDropped, boolean isReady, long order) {
+    }
+
+    /** The database did not say where a build is. Nothing is known then, so nothing may be claimed, answered or acknowledged. */
+    private static final class Unread extends IllegalStateException {
+
+        Unread(Exception cause) {
+            super("The host of a finished build could not be read", cause);
+        }
     }
 
     /**
      * Gives a command back when it needs a build of another host. The command is acknowledged only after the broker has the
-     * answer, and it is never refused to the broker: a dead-lettered command would leave its run waiting for ever.
+     * answer, and it is never refused to the broker: a dead-lettered command would leave its run waiting for ever. For the same
+     * reason a database that does not answer is asked again, until this worker drains or stops.
      *
      * @return whether the command is not this worker's. Not acknowledged, it is the next worker's
      */
     boolean isGivenBack(Message<RunCommand> message, RunCommand command) {
-        if (registry.isStopping()) {
-            return false; // Each kind of work leaves its command to the next worker. A question to the store takes time that a stop has not.
+        while (!registry.isStopping()) {
+            try {
+                return isAnswered(message, command);
+            } catch (Unread failure) {
+                LOG.warnf(WithoutText.of(failure), "run %s: the database did not say where the build is that it needs; it is asked"
+                        + " again, and nothing is started before it answers", command.runId());
+                if (isLeaving()) {
+                    return true;
+                }
+            }
         }
+        return false; // Each kind of work leaves its command to the next worker. A question to the store takes time that a stop has not.
+    }
+
+    private boolean isAnswered(Message<RunCommand> message, RunCommand command) {
         Optional<RunWorkHeldElsewhere> answer = of(command);
         if (answer.isEmpty()) {
             return false;
@@ -100,7 +131,7 @@ public class HeldElsewhere {
     /** Tries until the broker has it. @return false when the worker drains or stops first */
     private boolean isSent(RunWorkHeldElsewhere answer) {
         while (!results.report(answer)) {
-            if (registry.isStopping() || hand.isDraining() || !StoredBuilds.isRested(pause)) {
+            if (isLeaving()) {
                 LOG.warnf("run %s: the broker did not take the answer; the command is left for the next worker", answer.runId());
                 return false;
             }
@@ -108,15 +139,20 @@ public class HeldElsewhere {
         return true;
     }
 
+    /** Waits before the next try. @return true when there is none, because this worker drains or stops */
+    private boolean isLeaving() {
+        return registry.isStopping() || hand.isDraining() || !StoredBuilds.isRested(pause);
+    }
+
     /** What to answer to this command. Empty when this host can do it, or when some worker has begun it already. */
     Optional<RunWorkHeldElsewhere> of(RunCommand command) {
         if (command instanceof RunCommand.ExecuteWorkRun build && build.execution().startFromRunId() != null) {
             return unlessClaimed(RunDispatcher.EXECUTE_SLOT, new Need(build.runId(), build.work().buildAttemptId(),
-                    build.execution().startFromRunId(), build.startStore(), null));
+                    build.execution().startFromRunId(), build.startStore(), null, build.dispatchedAt()));
         }
         if (command instanceof RunCommand.VerifyWork check && !check.commands().isEmpty()) {
             return unlessClaimed(WorkVerifyStore.slot(check.attemptId()),
-                    new Need(check.runId(), check.attemptId(), check.runId(), check.store(), check.expiresAt()));
+                    new Need(check.runId(), check.attemptId(), check.runId(), check.store(), check.expiresAt(), null));
         }
         return Optional.empty();
     }
@@ -126,8 +162,16 @@ public class HeldElsewhere {
      * wait there for a slot only to be answered: every worker answers it, and none reads the build for that.
      */
     private Optional<RunWorkHeldElsewhere> unlessClaimed(String slot, Need need) {
-        return claims.taken(need.runId(), slot) || claims.taken(need.runId(), RunDispatcher.CANCEL_SLOT) ? Optional.empty()
+        return isTaken(need, slot) || isTaken(need, RunDispatcher.CANCEL_SLOT) ? Optional.empty()
                 : rowOf(need.heldRunId()).flatMap(row -> answer(need, row));
+    }
+
+    private boolean isTaken(Need need, String slot) {
+        try {
+            return claims.taken(need.runId(), slot);
+        } catch (IllegalStateException failure) {
+            throw new Unread(failure);
+        }
     }
 
     /**
@@ -140,7 +184,7 @@ public class HeldElsewhere {
      *                               gives it back when it gets late: else nobody would answer it when that host is away
      */
     boolean isLeftToItsHost(RunCommand.PublishWorkRun request) {
-        Need need = new Need(request.runId(), request.permit().deliveryAttemptId(), request.runId(), request.store(), null);
+        Need need = new Need(request.runId(), request.permit().deliveryAttemptId(), request.runId(), request.store(), null, null);
         Optional<RunWorkHeldElsewhere> answer = rowOf(request.runId()).filter(Row::isReady).flatMap(row -> answer(need, row));
         if (answer.isEmpty()) {
             return false;
@@ -175,12 +219,18 @@ public class HeldElsewhere {
                 && !isOnThisDisk(runId, row)).isPresent() && isSaidBefore(runId);
     }
 
+    /**
+     * After the drop, each host of the build's arm may read it. Only a worker of that arm knows that, and its {@link HeldPlaces}
+     * says it, with a number. So another arm gives none: its place is then used only until that one comes.
+     */
     private Optional<RunWorkHeldElsewhere> answer(Need need, Row row) {
         if (isReadHere(need, row)) {
             return Optional.empty();
         }
         String place = row.host() == null ? HostPlace.anyOf(row.arm()) : row.host();
-        return Optional.of(new RunWorkHeldElsewhere(need.runId(), need.attemptId(), need.heldRunId(), place, need.expiresAt()));
+        Long order = row.isDropped() && !host.arm().equals(row.arm()) ? null : (Long) row.order();
+        return Optional.of(new RunWorkHeldElsewhere(need.runId(), need.attemptId(), need.heldRunId(), place, need.expiresAt(),
+                need.dispatchedAt(), order));
     }
 
     /**
@@ -204,8 +254,11 @@ public class HeldElsewhere {
         if (!isReadFromAnyHost) {
             return false;
         }
-        stored.learn(need.runId(), need.store()); // This worker may never have heard of the store.
-        return stored.isWhole(need.heldRunId());
+        try {
+            return stored.isSaidWhole(need.runId(), need.store(), need.heldRunId());
+        } catch (IllegalStateException failure) {
+            throw new Unread(failure);
+        }
     }
 
     /** A runtime that does not answer has not said it, and must not dead-letter the command. The next command asks again. */
@@ -222,34 +275,25 @@ public class HeldElsewhere {
 
     /** Empty for a build that nobody can use any more: that one is lost on every host. */
     private Optional<Row> rowOf(String runId) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT held_by,held_on,stored_at IS NOT NULL,handoff_dropped_at IS NOT NULL,state='ready'
-                FROM runworker.work_run WHERE run_id=? AND released_at IS NULL AND NOT release_pending
-                """)) {
-            ps.setString(1, runId);
-            try (ResultSet row = ps.executeQuery()) {
-                return row.next() ? Optional.of(new Row(row.getString(1), row.getString(2), row.getBoolean(3),
-                        row.getBoolean(4), row.getBoolean(5))) : Optional.empty();
+        try (Connection c = dataSource.getConnection()) {
+            long order = PlaceOrder.next(c);
+            try (PreparedStatement ps = c.prepareStatement(ROW)) {
+                ps.setString(1, runId);
+                try (ResultSet row = ps.executeQuery()) {
+                    return row.next() ? Optional.of(new Row(row.getString(1), row.getString(2), row.getBoolean(3),
+                            row.getBoolean(4), row.getBoolean(5), order)) : Optional.empty();
+                }
             }
         } catch (SQLException failure) {
-            throw failed(failure);
+            throw new Unread(failure);
         }
     }
 
     private boolean isSaidBefore(String runId) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM runworker.work_publication_declined WHERE run_id=? AND cause=?")) {
-            ps.setString(1, runId);
-            ps.setString(2, RunWorkStoreUnavailable.HELD_ELSEWHERE);
-            try (ResultSet row = ps.executeQuery()) {
-                return row.next();
-            }
+        try (Connection c = dataSource.getConnection()) {
+            return DeclinedRows.isGivenBackFor(c, runId, RunWorkStoreUnavailable.HELD_ELSEWHERE);
         } catch (SQLException failure) {
-            throw failed(failure);
+            throw new Unread(failure);
         }
-    }
-
-    private static IllegalStateException failed(SQLException failure) {
-        return new IllegalStateException("The host of a finished build could not be read", failure);
     }
 }

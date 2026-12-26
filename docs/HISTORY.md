@@ -4849,8 +4849,22 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     It now looks past the events that keep the item's place.
   - **A profile save also refuses the last allowed repair while it waits for a slot,** and its run is already counted. That stop counts as a stop at a limit too.
   - **A stop at a limit ended the builds of the item,** because only a readmission could go on. Now they are kept for the approval lifetime (ADR-052 amended).
+  - **Tried live in part on 2026-12-26,** on a copy of the dev database: two ways to raise an item that stopped at build started its build phase again (docs/UNVERIFIED.md).
 
   Upgrading: see "Upgrading from v0.6.0".
+
+- **A stuck work item tries again by itself, once (2026-12-26, artyomsv/code-spire#754).** Part 2 of 3. Live-tried up to the start of a repair, without a run worker (docs/UNVERIFIED.md).
+  Seen in production: two items waited for a person after a failed repair while their pull requests got a new conflict, and Recheck answered that the conflict was already tried. That was
+  never true. Now the pull request watch continues such an item when a fact changed: a new conflict that matters, a review that passed, or a land that is clear (ADR-047 and ADR-048 amended;
+  docs/CONTRACT.md, "Automatic try").
+  - **The false "already tried" had two ways in.** One was the Recheck of checks that were left. The other was an ordinary Recheck, which found the round of the checks and did not look at what it had merged.
+    Now a round answers a conflict only when it merged this base commit.
+  - **A round that a conflict replaced must still count.** Otherwise a conflict that goes away would buy a second repair of the same checks.
+  - **`cancelled` does not say who cancelled.** Each hand-off holds the runs of the item, and the worker ends them seconds later. A stored cancel, or a run that was stopped while it worked, says that it was a person.
+  - **The first design was replaced after two critical readings.** It put the item back in review and let the review sweep decide. A conflict beside a posted review could then never start, and
+    an item could wait with no button. Now the mark and what it starts are one transaction.
+
+  Upgrading: see "Upgrading from v0.6.1".
 
 ## Upgrading from v0.4.0
 
@@ -5248,9 +5262,11 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
   deploy/README.md, "The name of the host", has what to do.
 - **V13 of the run worker only adds** four columns (`work_verify.ran_on`, `work_run.published_on`, `work_run.given_back_on`, `run_host.seen_at`) and the table `work_guest`: which host ran a check, which one had the last permit and which one gave it back, when a host last gave a sign of life, and which ones may have containers of a build that a build store has.
   A check of an older run worker that names no host is ended by any host of its runtime, as before. A delivery that names none, and whose publisher was started, is read by the host that has its publisher. When no host has it, it ends as `PUBLICATION_UNKNOWN`: look at the branch then. When the publisher read the disk, the host of the build ends it at its next cleanup. When it read a build store, it ends after two hours.
-- **V184 of the orchestrator only adds** three columns (`run_worker.host`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
+- **V14 of the run worker only adds** a sequence (`held_place_order`), which says which of two answers about the place of a build is the later one.
+- **V184 of the orchestrator only adds** four columns (`run_worker.host`, `factory_run.held_host_order`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
   Roll the orchestrator first (above). A worker that does not name its host gets work as before.
-- **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
+- **A development database that already ran V184 or V185 from the branch of this change must be made new.** Both files changed before their first release, and Flyway refuses a file that changed. A released version never had them.
+- **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect` and a third one, `dispatched_at`, to `work_run_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
 - **`SPIRE_FACTORY_HOST_WAIT` is new** (60m; chart value `factory.hostWait`). It is how long a check or a build waits for the host that has its build, while that host takes no work and another one does. After it a check ends as "could not run", a later
   plan step asks a person, and a retry starts from the base. A delivery waits without a limit, with its reason on the item. With one host that keeps its name nothing waits for this, so you have nothing to set.
 - **An older orchestrator** ignores the columns and sends this work to any host. Do not have a second host when you go back.
@@ -5268,6 +5284,14 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 
   When `look_for_the_build` is true, run `docker volume ls --filter label=dev.codespire.runId=<run_id>` on that host first. When it lists a volume whose name ends with `-handoff`, this host made the build under another name, and the build is still on its disk: remove nothing of that run.
   Remove only containers of these runs, and only on the host that the row names: `docker ps -a --filter label=dev.codespire.runId=<run_id>`. The containers of every other run may be a build or a delivery that somebody still needs.
+
+**A stuck work item tries again by itself** (artyomsv/code-spire#754). No migration, and nothing changes for the run worker.
+- **Stop every old orchestrator before the new one starts.** An older one still refuses a new conflict with the false reason "already tried", and can write it on an item that the new one would repair.
+- **Items that wait now can start a repair within minutes,** without a click: each one that was handed over after a failed repair, whose pull request has a conflict that was never merged.
+  Several builds can start together. The slots of the run workers and the limits of each item hold them back. To keep an item from it, stop it before the update.
+- **A land approval can appear by itself,** when a review passed or a land is clear again. It expires as every approval does, and the item then stops.
+- **An item with no builds left** is handed over once more, and its page offers **Raise limits**.
+- **To go back to v0.6.1,** nothing is needed. The rounds and the history stay, and stuck items wait for a person again. This was not tried.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 

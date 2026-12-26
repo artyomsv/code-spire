@@ -36,7 +36,7 @@ import org.jboss.logging.Logger;
  * names. Or work was given back while the store was silent, so only the host of the disk was named, and then the disk was
  * dropped: any worker of the arm repairs that, also when that host is gone.
  *
- * <p>Each place is said once after a start, until the broker has it. A build whose row has another name than this host is named at
+ * <p>Each place is said once after a start, and once more when the disk is gone, until the broker has it. A build whose row has another name than this host is named at
  * each sweep: another host that reads the row can say the old name again. It asks for nothing to be sent again: the build ended,
  * and its answer reached the broker before this can.
  */
@@ -44,6 +44,14 @@ import org.jboss.logging.Logger;
 public class HeldPlaces {
 
     private static final Logger LOG = Logger.getLogger(HeldPlaces.class);
+
+    private static final String FINISHED = """
+            SELECT run_id, stored_at IS NOT NULL, handoff_dropped_at IS NOT NULL, held_on=?,
+                EXISTS (SELECT 1 FROM runworker.work_publication_declined d WHERE d.run_id=work_run.run_id AND d.cause=?)
+            FROM runworker.work_run
+            WHERE held_by=? AND state='ready' AND ready_sent_at IS NOT NULL
+                AND released_at IS NULL AND NOT release_pending ORDER BY run_id
+            """;
 
     @Inject
     DataSource dataSource;
@@ -60,14 +68,20 @@ public class HeldPlaces {
     @Inject
     RunResultReporter results;
 
-    /** The place that the broker took for each run, since this worker started. */
-    private final Map<String, String> told = new ConcurrentHashMap<>();
+    /** What the broker took for each run, since this worker started. */
+    private final Map<String, Told> told = new ConcurrentHashMap<>();
+
+    /** @param isDropped whether the disk was gone then: before that, another host may have named fewer hosts after this one */
+    private record Told(String place, boolean isDropped) {
+    }
 
     /**
      * @param isOfThisHost whether its row names this host
      * @param isLeftToItsHost whether another host gave a permit back because only the host of the disk can publish it
+     * @param order the number of this look ({@link PlaceOrder})
      */
-    private record Held(String runId, boolean isStored, boolean isDropped, boolean isOfThisHost, boolean isLeftToItsHost) {
+    private record Held(String runId, boolean isStored, boolean isDropped, boolean isOfThisHost, boolean isLeftToItsHost,
+                        long order) {
     }
 
     @Scheduled(every = "${spire.run.held-retention-sweep}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -121,7 +135,7 @@ public class HeldPlaces {
     }
 
     private boolean isTold(Held build, String place) {
-        return place.equals(told.get(build.runId()));
+        return new Told(place, build.isDropped()).equals(told.get(build.runId()));
     }
 
     /** @return false when the broker did not take it */
@@ -134,10 +148,10 @@ public class HeldPlaces {
             LOG.warnf(WithoutText.of(unreadable), "where the build of run %s is could not be told", build.runId());
             return true;
         }
-        if (!results.report(new RunWorkHeldElsewhere(build.runId(), attempt, build.runId(), place, null))) {
+        if (!results.report(new RunWorkHeldElsewhere(build.runId(), attempt, build.runId(), place, null).inOrder(build.order()))) {
             return false;
         }
-        told.put(build.runId(), place);
+        told.put(build.runId(), new Told(place, build.isDropped()));
         return true;
     }
 
@@ -145,24 +159,21 @@ public class HeldPlaces {
      * Only builds whose end the broker has: before that the orchestrator may still wait for the build itself.
      */
     private List<Held> finished() throws SQLException {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id, stored_at IS NOT NULL, handoff_dropped_at IS NOT NULL, held_on=?,
-                    EXISTS (SELECT 1 FROM runworker.work_publication_declined d WHERE d.run_id=work_run.run_id AND d.cause=?)
-                FROM runworker.work_run
-                WHERE held_by=? AND state='ready' AND ready_sent_at IS NOT NULL
-                    AND released_at IS NULL AND NOT release_pending ORDER BY run_id
-                """)) {
-            ps.setString(1, host.id());
-            ps.setString(2, RunWorkStoreUnavailable.HELD_ELSEWHERE);
-            ps.setString(3, host.arm());
-            List<Held> rows = new ArrayList<>();
-            try (ResultSet found = ps.executeQuery()) {
-                while (found.next()) {
-                    rows.add(new Held(found.getString(1), found.getBoolean(2), found.getBoolean(3), found.getBoolean(4),
-                            found.getBoolean(5)));
+        try (Connection c = dataSource.getConnection()) {
+            long order = PlaceOrder.next(c);
+            try (PreparedStatement ps = c.prepareStatement(FINISHED)) {
+                ps.setString(1, host.id());
+                ps.setString(2, RunWorkStoreUnavailable.HELD_ELSEWHERE);
+                ps.setString(3, host.arm());
+                List<Held> rows = new ArrayList<>();
+                try (ResultSet found = ps.executeQuery()) {
+                    while (found.next()) {
+                        rows.add(new Held(found.getString(1), found.getBoolean(2), found.getBoolean(3), found.getBoolean(4),
+                                found.getBoolean(5), order));
+                    }
                 }
+                return rows;
             }
-            return rows;
         }
     }
 }

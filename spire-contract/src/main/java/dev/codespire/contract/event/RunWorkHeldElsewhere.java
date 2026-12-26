@@ -20,15 +20,34 @@ import java.util.UUID;
  * @param place     which hosts can read it, as {@link dev.codespire.contract.store.HostPlace} writes it
  * @param expiresAt of a check, the end that its command brought. It says which send this answers: a check that was sent again
  *                  has another end. Null for a build, for a permit and for a command without an end
+ * @param dispatchedAt the same for a build: {@link dev.codespire.contract.command.RunCommand.ExecuteWorkRun#dispatchedAt} of its
+ *                  command. Null for a check, for a permit and for a command that did not have it
+ * @param placeOrder a number that grows with each look of a run worker at the build. A place with a lower one is older, and
+ *                  must not replace a later one: two answers about one build can travel under two keys. Null from an older worker,
+ *                  and from another arm once the disk was dropped. It then never replaces a place that has a number
  */
-public record RunWorkHeldElsewhere(String runId, UUID attemptId, String heldRunId, String place, Instant expiresAt)
-        implements RunResult {
+public record RunWorkHeldElsewhere(String runId, UUID attemptId, String heldRunId, String place, Instant expiresAt,
+                                   Instant dispatchedAt, Long placeOrder) implements RunResult {
+
+    /** An answer that names no send of a build, and does not say how new its place is. */
+    public RunWorkHeldElsewhere(String runId, UUID attemptId, String heldRunId, String place, Instant expiresAt) {
+        this(runId, attemptId, heldRunId, place, expiresAt, null, null);
+    }
 
     public RunWorkHeldElsewhere {
         Objects.requireNonNull(runId, "runId");
         Objects.requireNonNull(attemptId, "attemptId");
         Objects.requireNonNull(heldRunId, "heldRunId");
         Objects.requireNonNull(place, "place");
+    }
+
+    /** The same answer to this send of a build. */
+    public RunWorkHeldElsewhere toSendOf(Instant dispatched) {
+        return new RunWorkHeldElsewhere(runId, attemptId, heldRunId, place, expiresAt, dispatched, placeOrder);
+    }
+
+    public RunWorkHeldElsewhere inOrder(Long order) {
+        return new RunWorkHeldElsewhere(runId, attemptId, heldRunId, place, expiresAt, dispatchedAt, order);
     }
 
     /** Never charged, so it names nobody. */

@@ -142,6 +142,13 @@ V162 adds `work_review_fix.superseded`: a Recheck set aside this handed-over rou
 the same head (artyomsv/code-spire#694). The unique index on `(work_item_id, generation, reviewed_head)` now covers only
 rows that are not superseded.
 
+Since artyomsv/code-spire#754 a round is superseded in one more case, with no migration: a new round that merges a base commit which this one did
+not merge replaces it. The older row is set in the transaction that inserts the new one, because the index needs that. When a limit
+stops the start, nothing is inserted beside it and the older row stays. Such a row still counts as the one repair of its head once the conflict is
+gone: a superseded row with no `base_tip` and no limit note counts while a later row of the same head has a `base_tip`. Rows that
+were superseded in the other cases do not count. The mark of an automatic try, `AUTOMATIC_RETRY`, is an event of the item only: no table, no
+column and no new component of `WorkItemEvent`.
+
 V157 adds `work_check_log_notice`, one row per `(work_item_id, generation)`: the latest read of failed checks met logs
 longer than the CI log limit. `head_commit`, `limit_kib`, `logs` (read), `oversized`, `largest_bytes` (null when unknown).
 Sizes only, so nothing is encrypted. A read whose logs all fit deletes the row; one that fetched no log leaves the row of the same head. Its trigger sends `work_item_changed`.
@@ -444,11 +451,15 @@ becomes empty by itself.
 V184 adds `host` to it: the host that the worker names, `<arm>:<name>`, null from an older worker. It also adds to `work_run_effect` the build that
 this one starts from, `start_run_id`, and `start_known`. The queue writes them before it looks at its rows (`WorkStarts`). Known and null: the build
 starts from the base or from the branch of its pull request. The claim makes the same choice again and decides.
+`factory_run.held_host_order` is the number of the look that found `held_host` (`RunWorkHeldElsewhere.placeOrder`). A place with a lower number, or with none, does not replace one that has a number.
+Null: the end of the build said it, an older run worker, or a worker of another arm after the disk was dropped.
 
-V185 adds two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
+V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
 another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the
 row is sent again only a minute later. A build that waited too long is `refused` with the reason `host_away`, or it starts from the base; then the build that it
 leaves has a row in `work_run_hold_outbox`, which also says that nobody starts from it again.
+It also adds `work_run_effect.dispatched_at`: the send that the row is at, the same moment as `factory_run.started_at` and `ExecuteWorkRun.dispatchedAt`. The claim writes both rows in one commit.
+The answer of the broker changes the row only while it has that send. Null: no send, the build came back, or an older orchestrator sent it. That orchestrator settles its own send and does not look at this column.
 
 V183 adds to it `partitions` (of `cs.run-commands`; null from an older worker, empty when it reads none) and `is_stopped` (it said its last
 word; a worker in a drain did not). `run_worker_hold` has one row for each id that a worker listed: `worker_id`, `hold_id` (a run, or the attempt of a
@@ -540,6 +551,8 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 
 The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
 A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
+
+**Run worker V14** (artyomsv/code-spire#680) adds the sequence `held_place_order`. A run worker takes a number before it reads where a build is, and sends it with the answer, so a later look always has a higher one.
 
 **Run worker V13** (artyomsv/code-spire#680) names the hosts that used a build. Null in the row of an older worker, and then the arm of the build decides, with one exception that `published_on` has:
 

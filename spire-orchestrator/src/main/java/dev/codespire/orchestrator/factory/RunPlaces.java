@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.store.HostPlace;
 import dev.codespire.orchestrator.factory.FactoryRunProjection.RunPublication;
@@ -9,6 +10,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.util.UUID;
 import javax.sql.DataSource;
 
@@ -17,6 +19,13 @@ final class RunPlaces {
 
     /** A store was asked for and the run worker said nothing: it is older than the build storage. */
     static final String NOT_SAID = "not_said";
+
+    private static final String CORRECT = """
+            WITH before AS (SELECT run_id, held_host FROM factory_run WHERE run_id = ? FOR NO KEY UPDATE)
+            UPDATE factory_run r SET held_host = ?, held_host_order = ? FROM before
+             WHERE r.run_id = before.run_id AND (r.held_host_order IS NULL OR r.held_host_order < ?)
+            RETURNING before.held_host IS DISTINCT FROM r.held_host
+            """;
 
     private RunPlaces() {
     }
@@ -48,16 +57,23 @@ final class RunPlaces {
         }
     }
 
-    /** @return whether the place was another one */
-    static boolean correct(DataSource dataSource, String runId, String place) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "UPDATE factory_run SET held_host = ? WHERE run_id = ? AND held_host IS DISTINCT FROM ?")) {
-            ps.setString(1, place);
-            ps.setString(2, runId);
-            ps.setString(3, place);
-            return ps.executeUpdate() == 1;
+    /**
+     * Keeps the place that a run worker names, unless a later look is known already. One that does not say how late it is never
+     * replaces one that did.
+     *
+     * @return whether the place was another one
+     */
+    static boolean correct(DataSource dataSource, RunWorkHeldElsewhere said) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(CORRECT)) {
+            ps.setString(1, said.heldRunId());
+            ps.setString(2, said.place());
+            ps.setObject(3, said.placeOrder(), Types.BIGINT);
+            ps.setObject(4, said.placeOrder(), Types.BIGINT);
+            try (ResultSet kept = ps.executeQuery()) {
+                return kept.next() && kept.getBoolean(1);
+            }
         } catch (SQLException e) {
-            throw new IllegalStateException("Failed to correct where run " + runId + " is kept", e);
+            throw new IllegalStateException("Failed to correct where run " + said.heldRunId() + " is kept", e);
         }
     }
 

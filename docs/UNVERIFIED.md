@@ -42,7 +42,7 @@ On Docker another host may check and publish a build that a build store has. Eac
 
 **What is open.**
 - **It ran live on one PC only** (2026-12-25 and 26, docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md): two Docker-in-Docker hosts with one database and one broker, a stand-in agent and no model. With an S3 store the first host checked and delivered a build of the second one.
-  Not tried: two machines, and an update of a database of v0.6.1 to V13. A second run on 2026-12-26 repeated five cases on commit `34e62e63f`, with the locks of a build by its host and by its daemon, and with the sign of life of a host. No case of it reached these, so they did not run live with two hosts: the removal of an older publisher before a third permit; the repeated tries and the give-back of a permit (artyomsv/code-spire#762); a build without a host that waits for a name, and a name that comes during a takeover (artyomsv/code-spire#764); a takeover of a delivery of an older run worker (artyomsv/code-spire#765).
+  Not tried: two machines, and an update of a database of v0.6.1 to V13 and V14. A second run on 2026-12-26 repeated five cases on commit `34e62e63f`, with the locks of a build by its host and by its daemon, and with the sign of life of a host. No case of it reached these, so they did not run live with two hosts: the removal of an older publisher before a third permit; the repeated tries and the give-back of a permit (artyomsv/code-spire#762); a build without a host that waits for a name, and a name that comes during a takeover (artyomsv/code-spire#764); a takeover of a delivery of an older run worker (artyomsv/code-spire#765); and all that the review of artyomsv/code-spire#766 changed after that commit: the send that an answer names, the numbers of the places, and the second look after a fault of the database.
   Two run workers with two names on one Docker daemon ran live once, and both took both locks. That a removal of one waits for a use by the other one was not seen by itself.
 - **The guide for a second Docker host was followed twice,** steps 1 to 5, with a plain network, and the way back to one host once (deploy/README.md, "A second Docker host"). `deploy/compose-worker.sh` renders the two Compose files and compares them with the first host's.
   The new query of step 5 and the `stop` of the orchestrator and the run worker around each new start of the broker passed in the second run. Not tried: the WireGuard steps, systemd, `ufw`, the way back with an S3 store, Docker Desktop, more than two hosts, a Docker host beside a Kubernetes one, and a broker or a database with TLS or with a login of its own.
@@ -64,6 +64,9 @@ On Docker another host may check and publish a build that a build store has. Eac
   One rare case stays: the host says the wide place in the same moment in which another host gives the permit back, and it goes away before its next cleanup, at most 10 minutes later. The other host may then not answer the next permit, and the item stops with `publication_permit_expired`.
 - **Work that is given back again and again** has no count. Each time the place of the build is corrected, so the next try goes to its host. Without a status of any run worker the orchestrator sends it by its key again after a minute, and the limit ends it (`WorkGivenBackAgainIT`). With a known worker each return starts
   the wait again: two workers that both say that the other one has the build would go on for ever. Nothing in the code does that, and no test shows it.
+- **Which send an answer is for, and which place is the later one,** is told by the moment of the send and by a number from the database (`WorkMisplacedLateIT`, `HeldPlacesTest`). `WorkSendRaceIT` lets the answer of the broker wait for the row of a build while the second send has it: the rows are written as the second claim leaves them, not by a second orchestrator. An older run worker sends neither: its answer counts for any send, as before, and its place never replaces one with a number.
+  The number is taken before the place is read. So two looks in the same moment, one before and one after a disk is dropped, can come in the wrong order. The host then says the place once more at its next cleanup, at most 10 minutes later. A worker of the other arm gives no number after the drop (`HeldElsewhereTest`). While no number is known, its place can name one host too few, until that cleanup.
+- **A run worker whose database fails** keeps the command and asks again until the database answers, a drain begins or it stops (`HeldElsewhereFaultTest`). The wait has no other end. No real database was stopped under it.
 - **An orchestrator of v0.6.1 or older drops the message.** The check then ends at its own time limit, and the build stays `queued`. This was read in the code, not tried.
 - **The wait for a host that is away has an end** (`SPIRE_FACTORY_HOST_WAIT`, `WorkHostWaitIT`, `WorkHostWaitSingleBuildIT`), and the item, the bell and the run page say why. Live with a limit of 2 minutes and the run worker of the second host stopped: a check waited and then ended, a retry started from the base, and a check ran when the host was back. The item and the bell were read from the API, not in a browser. A plan step was not tried.
   A delivery is the exception: it waits for ever, with its reason, until a run worker of that host is back or a person stops the item (`WorkDeliveryHostIT`). Live, one waited longer than that limit and went out when the host was back.
@@ -152,6 +155,37 @@ and both endpoints.
 
 ---
 
+## A stuck work item tries again by itself (2026-12-26, artyomsv/code-spire#754)
+
+**The claim.** An item that a review fix or a land fix handed over goes on by itself, once for a commit, when its pull request has a new conflict that matters, when the review of the commit passed, or when nothing blocks its
+land any more. It never undoes what a person decided. A Recheck repairs a conflict that no round merged.
+
+**What was tried live.** On 2026-12-26, on a copy of the dev database with no run worker and with real pull requests of `artyomsv/spire-test` on GitHub. The hand-offs were written by a test helper; the
+watch did the rest. A new conflict started one repair and no second one in later passes. After a conflict that was left, a commit on the base branch in another file started nothing, and a commit in a file of the pull request
+started one repair. A used-up limit was named and Raise limits was offered. A clean pull request with an open blocking finding was left alone. After a failed land fix, a land
+that was clear opened a new land gate, and nothing was merged. Each repair ended at `effort_unverifiable`, because the copy has no run worker,
+so no build ran.
+
+**Why nothing catches the rest today.** The other tests run in CI against a real database, and they play the forge, the tracker and the run worker.
+
+**What is open.**
+- **A repair after a failed land fix** is proven by such tests only, and so is the merge after the new land gate.
+- **Two base tips are compared by the content ids that GitHub gives.** A change of the file mode alone is not seen as a move.
+- **Two orchestrators** are two threads in one test. No two processes were run against each other.
+- **The number of requests** is computed from the code (docs/factory/REQUEST-BASELINE.md). A real account was not measured.
+- **A draft made while a repair waits for its slot** is not seen: the pull request is read just before the start, and not again before the build is sent. Stop ends such a repair.
+- **A review row with no round** (`review_status.run_round`, reviews of before 2026-11-25) starts nothing and logs nothing. A new review of the pull request gives the row its round.
+- **Whether a repair succeeds** when many files conflict is not known. A failed one leaves the item to a person.
+- **What the design does not notice:** checks that are red in another way than before; red checks that a new base commit would repair, while there is no conflict; a run that failed for a cause that passed by itself,
+  such as a rate limit or a lost worker. After its one repair, a new conflict on the same commit waits for a person.
+- **A new land gate can expire,** and the item then stops. An item that is handed over does not.
+- **A repair can cost a second build,** when the checks are still red after the merge.
+
+**What would settle it.** On a test repository with a run worker: a repair of checks that leaves one check, then a commit on the base branch that conflicts, and no click. One repair must start, build and push. Write down
+the rounds, the mark and the number of requests. Then the same once after a failed land fix.
+
+---
+
 ## Raise the limits of a stopped work item (2026-12-25, artyomsv/code-spire#755)
 
 **The claim.** An admin raises the limits of an item that stopped at one, and the item goes on in the same generation: a plan at its next step, a review with
@@ -161,7 +195,11 @@ the repair that could not start, or land with a new decision.
 `WorkLimitRaiseStepsIT`, `WorkLimitRaiseKeptBuildIT`, `WorkReviewRecheckRaiseIT` and `WorkLimitRaiseLandIT` make the call against a real database. The forge, the tracker and the run worker are played by the tests.
 
 **What is open.**
-- **Nothing ran live.** No item was raised on a real pull request, no repair started after it, and no kept build was used by a real run worker.
+- **Live only up to the start of the work.** On 2026-12-26 it was tried on a copy of the dev database, with items stopped at build by the run limit. Adopting a higher limit of the profile, and more builds for one item
+  from the button, both started the build phase again. The wrong requests and a viewer were refused. An item that stopped at review went on too: its review had
+  passed meanwhile, so it came to a land gate. Not tried live: a repair after a raise, a real build after a raise, and Kubernetes. So no
+  repair started on a real pull request after a raise, and no real run worker used a kept build.
+- **Two limits above 2^53 - 1 compare as equal in the browser** and in the confirmation of the admin, because both are shown as that number. No real policy has such a limit, so this is only written down.
 - **A protected-path refusal with no builds left** has no Retry build and no Raise limits: only **Deliver accepted steps** or Stop, and after Stop only a readmission. This gap is known and stays.
 - **A hold that arrives while the next step starts.** The hold of a kept build is written when the approval lifetime ends. An admin can raise the limits in the same moment. The item lock puts the two decisions in
   one order, but the run worker reads the hold and the new command on two topics. No test plays that moment against a real run worker.

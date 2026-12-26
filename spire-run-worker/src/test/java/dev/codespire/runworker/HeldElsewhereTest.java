@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -38,6 +39,17 @@ class HeldElsewhereTest extends HeldElsewhereCase {
 
         assertGivenBack(step, build, HOST_A);
         assertDoneOnA(step);
+    }
+
+    /** The same step is sent again after this, and a second copy of the answer must not take that one back. */
+    @Test
+    void theAnswerSaysToWhichSendOfAStepItBelongs() throws SQLException {
+        RunCommand.ExecuteWorkRun build = fixture.waiting();
+        RunCommand.ExecuteWorkRun step = stepAfter(build).sentAt(Instant.EPOCH.plusSeconds(680));
+
+        assertGivenBack(step, build, HOST_A);
+
+        assertEquals(step.dispatchedAt(), ((RunWorkHeldElsewhere) b.worker.reported.getFirst()).dispatchedAt());
     }
 
     /** Before: it started from the base and said nothing. */
@@ -131,6 +143,18 @@ class HeldElsewhereTest extends HeldElsewhereCase {
         RunCommand.ExecuteWorkRun other = stored();
         b.arm.isUnitKept = true; // As in a namespace: what is left of the unit there is needed too.
         assertGivenBack(HeldBuildFixture.checkOf(other), other, HOST_A);
+    }
+
+    /** Before: the number made it the newest place, and only the old host was left of a whole arm. */
+    @Test
+    void anotherArmGivesNoNumberOnceTheDiskIsDropped() throws SQLException {
+        for (boolean isDropped : List.of(false, true)) {
+            RunCommand.ExecuteWorkRun build = stored();
+            execute("UPDATE runworker.work_run SET held_by='KUBERNETES',held_on='kubernetes:TEST-runs',handoff_dropped_at="
+                    + (isDropped ? "now()" : "NULL") + " WHERE run_id=?", build.runId());
+            assertGivenBack(HeldBuildFixture.checkOf(build), build, "kubernetes:TEST-runs");
+            assertEquals(isDropped, ((RunWorkHeldElsewhere) b.worker.reported.getFirst()).placeOrder() == null);
+        }
     }
 
     /** The broker gives it a second time, and the first worker has it. */
