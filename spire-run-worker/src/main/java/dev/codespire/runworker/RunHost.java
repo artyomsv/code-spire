@@ -70,6 +70,11 @@ public class RunHost {
         return id;
     }
 
+    /** False until the start named it. */
+    boolean isNamed() {
+        return id != null;
+    }
+
     boolean takesBuilds() {
         return buildLane.isOn();
     }
