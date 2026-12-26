@@ -36,7 +36,7 @@ evidence would settle it**.
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
 **The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
-On Docker another host may check and publish a build that a build store has. Each host removes its own containers, and a publication of a host that is gone ends after two hours of silence. A row can get its host while another host settles its delivery: the claim and the end of that delivery ask for the host again. When the name comes only after the end, the end stays.
+On Docker another host may check and publish a build that a build store has. Each host removes its own containers, and a publication of a host that is gone ends after two hours of silence. A worker that takes over a delivery of an older worker writes its own host in the row, when no publisher was started. A row can get its host while another host settles its delivery: the claim and the end of that delivery ask for the host again. When the name comes only after the end, the end stays.
 
 **What tests show.** `TwoHostsRowsTest`, `OtherHostsPublicationTest`, `NamedMeanwhileTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest`, `TwoHostsGuestGuardsTest`, `RenamedHostTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
 
@@ -81,6 +81,7 @@ On Docker another host may check and publish a build that a build store has. Eac
   A check that it ran stays `running` in the run worker's table. The item does not wait for it: the orchestrator ends the check at its deadline.
 - **A delivery of a lost host that had pushed.** It ends as `PUBLICATION_UNKNOWN`, and a person must look at the branch. When that host comes back, the result that its own thread has is dropped.
 
+- **A delivery of an older worker whose publisher was started from a build store.** Its row does not say on which host. Until the start gives it a host, any Docker host can take it over, find no publisher and end it as `PUBLICATION_UNKNOWN`. No row says that its container must be removed. This was read in the code, not seen.
 - **A publisher that was made and never started** stays on its host when the permit goes back. When another host claims a later permit of the same delivery and gives it back too, the row names that host. A third permit on the first host
   then finds the old container, whose time is over, and the delivery ends as failed. Nothing is pushed twice. The same can happen after a host got a new name, until the statements for its name ran. Both were read in the code, not seen.
 
