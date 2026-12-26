@@ -2,11 +2,13 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.ActorDirectory;
 import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
+import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.NotFoundException;
@@ -43,6 +45,19 @@ public class WorkLandReads {
             return null;
         }
     }
+    /** One of the two is null. */
+    record Head(Outcome refused,String sha) {}
+
+    /** The head of the item's open pull request, for a new land decision. One that is merged or closed has nothing left to land. */
+    Head pullRequestHead(WorkItemEvent item) {
+        WorkExecution execution=item.progress().execution();
+        if(execution==null || execution.pullRequest()==null)return new Head(new Outcome(409,"retry_land_unavailable",item),null);
+        PullRequestLander.LandState pullRequest=readPullRequest(item,execution.pullRequest().number());
+        if(pullRequest!=null && (pullRequest.merged() || "closed".equals(pullRequest.state())))
+            return new Head(new Outcome(409,"retry_land_unavailable",item),null);
+        if(pullRequest==null || pullRequest.headSha()==null)return new Head(new Outcome(503,"retry_land_head_unavailable",item),null);
+        return new Head(null,pullRequest.headSha());
+    }
     /** The merger's observed handle; null when neither account can say. */
     String mergerHandle(WorkItemEvent item,String providerUserId) {
         Optional<ScmProvider> account=readingAccount(item.repositoryId());
@@ -57,7 +72,8 @@ public class WorkLandReads {
             return null;
         }
     }
-    private Optional<ScmProvider> readingAccount(UUID repository) {
+    /** The account that reads the pull request: FACTORY, else REVIEWER. Empty when the repository has neither. */
+    Optional<ScmProvider> readingAccount(UUID repository) {
         return accounts.resolve(repository,ProviderRole.FACTORY).or(()->accounts.resolve(repository,ProviderRole.REVIEWER));
     }
 }

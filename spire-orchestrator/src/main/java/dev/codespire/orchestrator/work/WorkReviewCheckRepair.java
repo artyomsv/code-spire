@@ -1,0 +1,33 @@
+package dev.codespire.orchestrator.work;
+
+/**
+ * A head no review looks at: its checks failed, it conflicts with its base, or both.
+ *
+ * @param evidence why the checks failed; without targets when that is not known
+ * @param sameModel whether the fix shares the review's model
+ * @param base what to merge when the pull request conflicts, or null
+ */
+record WorkReviewCheckRepair(String reviewId, WorkReviewChecks.Evidence evidence, boolean sameModel, WorkReviewFixRows.Base base,
+                             Cause cause) {
+    /** Why no review looks at the head: failed checks ended it, or it waits for checks a conflict keeps from starting. */
+    enum Cause { CHECKS_FAILED, CONFLICT_WAIT }
+
+    /** Whether the head has room: yes; no, a Recheck may not replace its round; no, it had its round; no, one merged this base commit. */
+    enum Place { FREE, HELD, MADE, TRIED }
+
+    boolean checksLocated() {
+        return evidence.outcome() == WorkReviewChecks.Outcome.READY && !evidence.targets().isEmpty();
+    }
+
+    /** Whether a batch can start: the head is free, and there is something to repair. */
+    boolean startsAt(Place place) {
+        return place == Place.FREE && (base != null || checksLocated());
+    }
+
+    /** Why the item is handed over when {@link #startsAt} says no. */
+    String reasonAt(Place place) {
+        if (place == Place.TRIED) return "review_fix_conflict_already_tried";
+        if (place == Place.MADE || place == Place.HELD && checksLocated()) return "review_fix_already_made";
+        return evidence.outcome() == WorkReviewChecks.Outcome.UNLOCATED ? "review_fix_checks_unlocated" : "review_fix_checks_insufficient";
+    }
+}

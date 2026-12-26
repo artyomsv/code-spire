@@ -28,10 +28,13 @@ public class WorkReviewFixResource {
      * One batch: the round, the head the review held, what the batch was asked to fix, the last run that fixed it and the
      * last verify outcome inside the batch, the head the next review saw and how many targets it still holds, what the
      * fixer left, and why the item was handed over.
+     *
+     * @param superseded a later round replaced this one, so it no longer keeps its head from another
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind) {}
+                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind,
+                        boolean superseded) {}
 
     /**
      * The item's review fix state and its rounds.
@@ -59,7 +62,7 @@ public class WorkReviewFixResource {
             Span span = spanOf(facts, item.generation(), batch);
             rounds.add(new Round(batch.id().toString(), batch.round(), batch.pullRequest(), batch.reviewedHead(), batch.fixedHead(),
                     batch.state(), batch.reason(), batch.note(), targets(batch), left(batch), batch.stillOpen(), batch.sameModel(),
-                    batch.createdAt(), span.runId(), span.verification(), batch.targetKind()));
+                    batch.createdAt(), span.runId(), span.verification(), batch.targetKind(), batch.superseded()));
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),

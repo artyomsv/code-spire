@@ -6,6 +6,7 @@ import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.readmodel.ReviewFixFindings;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -18,7 +19,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 
 /**
@@ -31,10 +34,10 @@ public class WorkReviewFixRows {
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
 
-    /** One batch as the item's journey shows it. */
+    /** One batch as the item's journey shows it. @param superseded a later batch may take, or took, its head */
     public record Batch(UUID id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt, String targetKind) {}
+                        boolean sameModel, Instant createdAt, String targetKind, boolean superseded) {}
 
     /** What a batch merges to repair a conflict: the pull request's base branch and its commit when the conflict was read. */
     record Base(String branch, String tip) {}
@@ -47,6 +50,12 @@ public class WorkReviewFixRows {
     record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets, String targetKind, Base base) {
         /** Every target must be repaired and reported on; a review's findings may be left. */
         boolean strict() { return !"findings".equals(targetKind); }
+
+        /** How many targets a later review still holds open, by the key it tracks each finding by. */
+        int stillOpen(ReviewFixFindings.Snapshot later) {
+            Set<String> open = later.open().stream().map(ReviewFixFindings.Open::key).collect(Collectors.toSet());
+            return (int) targets.stream().filter(target -> open.contains(target.key())).count();
+        }
     }
 
     /**
@@ -91,6 +100,11 @@ public class WorkReviewFixRows {
             ps.setString(1, reviewId);
             ps.execute();
         }
+        return manualFixHoldsNow(c, reviewId);
+    }
+
+    /** {@link #manualFixHolds} without the locks, for a reader that starts nothing: the answer can change at once. */
+    static boolean manualFixHoldsNow(Connection c, String reviewId) throws SQLException {
         return exists(c, MANUAL_FIX_LIVE + " AND NOT (" + StaleManualFixes.STALE + ")", reviewId);
     }
 
@@ -230,7 +244,7 @@ public class WorkReviewFixRows {
         List<Batch> batches = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at,target_kind
+                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at,target_kind,superseded
                        FROM work_review_fix WHERE work_item_id=? AND generation=? ORDER BY created_at, fix_id
                      """)) {
             ps.setString(1, itemId);
@@ -243,7 +257,8 @@ public class WorkReviewFixRows {
                             rs.getString(6), rs.getString(7), decodeTargets(id, rs.getBytes(8)),
                             leftStored == null ? List.of() : decode(leftStored, "work-review-fix-left:" + id,
                                     new TypeReference<List<WorkReviewFixPrompt.Left>>() {}),
-                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13)));
+                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13),
+                            rs.getBoolean(14)));
                 }
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
