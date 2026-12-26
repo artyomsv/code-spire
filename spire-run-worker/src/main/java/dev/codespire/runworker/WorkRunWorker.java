@@ -123,7 +123,7 @@ public class WorkRunWorker {
         HeldPublication held=new HeldPublication(this,publication);
         handBacks.begins(held); // Before the look at the stop, so one that comes later waits for this permit.
         try {
-            if(answered(request,held))held.cleanUp(request.runId());
+            if(new PermitTries(this,request).untilAnswered(()->answered(request,held),()->!held.isAsked()))held.cleanUp(request.runId()); // Never again once a publisher may push.
             else if(registry.isStopping())handBack(request);
         } finally {handBacks.ends(held);}
     }

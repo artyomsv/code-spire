@@ -218,10 +218,12 @@ class PermitDuringTheStopTest extends PermitCase {
         theClaimFails(isCommitted, this::stops);
     }
 
+    /** Once: a living worker makes the claim again. */
     private void theClaimFails(boolean isCommitted, Runnable then) {
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
             public boolean claim(RunCommand.PublishWorkRun request) {
+                fixture.builds.publications = publications;
                 assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
                 then.run();
                 throw new IllegalStateException("TEST database away");
@@ -256,7 +258,7 @@ class PermitDuringTheStopTest extends PermitCase {
     void aClaimWhoseAnswerWasLostWithNoStopGivesItsLeaseBack() {
         theClaimFails(true, () -> { });
 
-        assertThrows(IllegalStateException.class, () -> fixture.builds.publish(permit));
+        fixture.builds.publish(permit);
 
         assertTheSiblingRecovers();
     }
