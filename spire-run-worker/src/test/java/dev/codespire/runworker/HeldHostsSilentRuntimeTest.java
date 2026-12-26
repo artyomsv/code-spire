@@ -22,7 +22,8 @@ import org.junit.jupiter.api.Timeout;
 /** A daemon that takes the question for its units and does not answer it. */
 @QuarkusTest
 class HeldHostsSilentRuntimeTest extends HeldBuildCase {
-    private static final Duration SHORT = Duration.ofMillis(50);
+    /** Far below the limit of a test, and long enough for a slow machine to start the thread that asks. */
+    private static final Duration SHORT = Duration.ofSeconds(2);
 
     private final HeldBuildArm arm = new HeldBuildArm(new CopyOnWriteArrayList<>(List.of("TEST-unit-of-a-run")),
             new CopyOnWriteArrayList<>());

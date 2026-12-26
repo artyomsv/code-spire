@@ -149,4 +149,19 @@ class KnownHostsTest extends HeldBuildCase {
         execute("UPDATE runworker.work_run SET released_at=now() WHERE run_id=?", old);
         assertEquals("", LoggedText.of(KnownHosts.class, () -> here.hosts.start(null)));
     }
+
+    /** Any Docker host closes it. In a namespace its anchor stays, so there it needs a host. */
+    @Test
+    void theStartSaysNothingAboutABuildWhoseDiskWasDropped() throws SQLException {
+        buildOn(ELSEWHERE);
+        execute("""
+                UPDATE runworker.work_run SET store_id=gen_random_uuid(),object_key='TEST-object',data_key='TEST-key'::bytea,
+                    stored_at=now(),stored_bytes=1,handoff_dropped_at=now() WHERE run_id=?
+                """, buildOn(null));
+
+        assertEquals("", LoggedText.of(KnownHosts.class, () -> here.hosts.start(null)));
+
+        arm.isUnitKept = true;
+        assertTrue(LoggedText.of(KnownHosts.class, () -> here.hosts.start(null)).contains("name no host"));
+    }
 }
