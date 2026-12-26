@@ -15,6 +15,8 @@ import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,12 +32,14 @@ import org.junit.jupiter.api.Test;
 @TestSecurity(user = "TEST-over-admin", roles = "spire-admin")
 class WorkItemOverIT extends WorkPreparedFixture {
     private static final String HOLDS_OF_RUN = "SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?";
+    private static final String HOLDS_OF_ITEM = "SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?";
     private static final String TWO_HOURS_AGO =
             "UPDATE work_run_hold_outbox SET created_at=now()-interval '2 hours' WHERE run_id=?";
 
     @Inject RunResultSaga saga;
     @Inject WorkRunHolds holds;
     @Inject WorkItemControl control;
+    @Inject WorkLimitStopExpiry limitStops;
     final List<RunCommand.HoldWorkRun> sent = new ArrayList<>();
 
     /** The fixture's emitter keeps a dispatch; this one keeps what the hold drain sends too. */
@@ -58,16 +62,51 @@ class WorkItemOverIT extends WorkPreparedFixture {
 
     /** A build at its checkpoint whose verify failed: the item waits at the verify gate. @return the item */
     private String waitingAtTheVerifyGate(int number) throws Exception {
-        String id = admit("autonomous", number);
+        return waitingAtTheVerifyGate("autonomous", number);
+    }
+
+    private String waitingAtTheVerifyGate(String profile, int number) throws Exception {
+        String id = admit(profile, number);
         register(id);
+        buildsAndFailsVerify(id, "b".repeat(40));
+        return id;
+    }
+
+    private void buildsAndFailsVerify(String id, String head) {
         dispatcher.drain();
         RunCommand.ExecuteWorkRun build = heldCommands.getLast();
-        saga.on(new RunResult.RunWorkReady(build.runId(), build.work(), "b".repeat(40), List.of("TEST-file"),
+        saga.on(new RunResult.RunWorkReady(build.runId(), build.work(), head, List.of("TEST-file"),
                 Map.of("INPUT", 7L), 9));
         verifier.drain();
         verifyResults.apply(failed(verifies.getLast()));
         assertEquals("waiting_approval", store.load(id).workflowStatus());
+    }
+
+    private void retryBuild(String id) {
+        WorkGate gate = store.load(id).gate();
+        assertEquals(200, transitions.answer(gate.id(), gate.version(), "TEST-retry-" + gate.id(), true, null,
+                "TEST-over-admin").status());
+    }
+
+    /** Both runs of the item failed verify, and the retry after them met the run limit. @return the item */
+    private String stoppedAtTheRunLimit(int number) throws Exception {
+        String id = waitingAtTheVerifyGate("autonomous-two-runs", number);
+        retryBuild(id);
+        buildsAndFailsVerify(id, "c".repeat(40));
+        retryBuild(id);
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("policy_cap_reached", store.load(id).reason());
         return id;
+    }
+
+    private void sweepAt(Instant now) {
+        QuarkusMock.installMockForType(new WorkClock() {
+            @Override
+            public Instant now() {
+                return now;
+            }
+        }, WorkClock.class);
+        limitStops.sweep();
     }
 
     private void stop(String id) {
@@ -210,5 +249,43 @@ class WorkItemOverIT extends WorkPreparedFixture {
         holds.drain();
 
         assertEquals(2, sentToThisRun());
+    }
+
+    /** An admin may raise its limits, and it goes on from the build that waits. */
+    @Test
+    void aStopAtALimitKeepsItsBuilds() throws Exception {
+        String id = stoppedAtTheRunLimit(139);
+
+        assertEquals(0, count(HOLDS_OF_ITEM, id));
+    }
+
+    /** The profile's approval lifetime is an hour, counted from the stop: a policy saved later moves nothing. */
+    @Test
+    void aStopAtALimitEndsItsBuildsAfterTheApprovalLifetime() throws Exception {
+        String id = stoppedAtTheRunLimit(140);
+        Instant stoppedAt = store.history(id).getLast().occurredAt();
+        saveCeiling("autonomous");
+        observedAgain(id);
+        assertEquals("POLICY_OBSERVED", store.load(id).milestone());
+        assertEquals(stoppedAt.plusSeconds(3600), WorkLimitStopExpiry.keptUntil(store.history(id)));
+
+        sweepAt(stoppedAt.plus(Duration.ofMinutes(59)));
+        assertEquals(0, count(HOLDS_OF_ITEM, id));
+
+        sweepAt(stoppedAt.plus(Duration.ofMinutes(61)));
+        assertEquals(2, count(HOLDS_OF_ITEM, id), "one for each run");
+        limitStops.sweep();
+        assertEquals(2, count(HOLDS_OF_ITEM, id));
+    }
+
+    /** The new generation meets the same limit, and only the readmit itself says that the older builds are of no use. */
+    @Test
+    void aReadmitEndsTheBuildsOfTheOlderGeneration() throws Exception {
+        String id = stoppedAtTheRunLimit(141);
+
+        assertEquals(200, transitions.resume(id, store.history(id).size(), true).status());
+
+        assertEquals("policy_cap_reached", store.load(id).reason());
+        assertEquals(2, count(HOLDS_OF_ITEM + " AND generation=1", id));
     }
 }

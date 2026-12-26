@@ -154,6 +154,17 @@ public class HeldElsewhere {
         return true;
     }
 
+    /**
+     * The same for a permit that goes back unused, by a worker that is drained or stops, or after a fault. Once it is said
+     * where the build is, only its own host takes a permit back: this one would take it from that host each time.
+     *
+     * @return whether another host still has the build on its disk, and that was said before
+     */
+    boolean isKnownElsewhere(String runId) {
+        return rowOf(runId).filter(row -> !row.isDropped() && row.host() != null && !row.host().equals(host.id())
+                && !isOnThisDisk(runId, row)).isPresent() && isSaidBefore(runId);
+    }
+
     private Optional<RunWorkHeldElsewhere> answer(Need need, Row row) {
         if (isReadHere(need, row)) {
             return Optional.empty();

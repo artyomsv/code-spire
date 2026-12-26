@@ -48,6 +48,34 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
         assertEquals(List.of(), b.arm.events);
     }
 
+    /** Host B has finished its drain. It would take each permit from host A, whenever that one is slow. */
+    @Test
+    void aDrainedWorkerLeavesThePermitsOfSuchABuildToItsHostToo() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        RunCommand.PublishWorkRun permit = permitOf(build);
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        b.worker.builds.handBack(permit);
+        assertEquals(List.of(RunWorkStoreUnavailable.PUBLISHER_NOT_READY), declinesOf(build.runId()), "nobody said it yet");
+        b.worker.builds.publish(later(permit));
+
+        b.worker.builds.handBack(later(later(permit)));
+
+        assertEquals(List.of("held_elsewhere", "publisher_not_ready"), declinesOf(build.runId()).stream().sorted().toList());
+    }
+
+    /** Its own host is no other one: when it is drained the permit must go back, or it only ends. */
+    @Test
+    void theDrainedHostOfTheBuildStillGivesItsPermitBack() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        RunCommand.PublishWorkRun permit = permitOf(build);
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        b.worker.builds.publish(permit);
+
+        a.worker.builds.handBack(later(permit));
+
+        assertEquals(List.of("held_elsewhere", "publisher_not_ready"), declinesOf(build.runId()).stream().sorted().toList());
+    }
+
     @Test
     void theBuildingHostStillPublishesItFromItsDisk() throws SQLException {
         RunCommand.ExecuteWorkRun build = stored();

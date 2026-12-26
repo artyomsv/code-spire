@@ -136,9 +136,11 @@ public class WorkspaceLeases {
      * and the preservation was invisible again.
      *
      * <p>Only a lease that this worker holds: the run may be another worker's by now (artyomsv/code-spire#677).
+     *
+     * @return false when the database did not take it; then the lease still looks alive
      */
-    public void preserve(String runId) {
-        update("UPDATE runworker.run_lease SET preserved_at = now() WHERE run_id = ? AND owner_id = ?",
+    public boolean preserve(String runId) {
+        return update("UPDATE runworker.run_lease SET preserved_at = now() WHERE run_id = ? AND owner_id = ?",
                 "mark the preserved unit for", runId, statement -> {
                     statement.setString(1, runId);
                     statement.setString(2, ownerId);

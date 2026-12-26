@@ -254,13 +254,12 @@ public class DeclinedPermits {
     }
 
     boolean isDeclined(RunCommand.PublishWorkRun request) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM runworker.work_publication_declined WHERE attempt_id=? AND issued_at=?")) {
-            ps.setObject(1, request.permit().deliveryAttemptId());
-            ps.setTimestamp(2, Timestamp.from(request.permit().issuedAt()));
-            try (ResultSet row = ps.executeQuery()) {
-                return row.next();
-            }
+        return standing(request).isDeclined();
+    }
+
+    DeclinedRows.Standing standing(RunCommand.PublishWorkRun request) {
+        try (Connection c = dataSource.getConnection()) {
+            return DeclinedRows.standing(c, request);
         } catch (SQLException failure) {
             throw failed(failure);
         }
@@ -268,8 +267,12 @@ public class DeclinedPermits {
 
     /** What the orchestrator was not told yet. */
     List<RunWorkStoreUnavailable> unreported() {
+        return unreported(UnsentRows.SOME);
+    }
+
+    List<RunWorkStoreUnavailable> unreported(UnsentRows chosen) {
         try (Connection c = dataSource.getConnection()) {
-            return DeclinedRows.unreported(c, BATCH);
+            return DeclinedRows.unreported(c, chosen);
         } catch (SQLException failure) {
             throw failed(failure);
         }

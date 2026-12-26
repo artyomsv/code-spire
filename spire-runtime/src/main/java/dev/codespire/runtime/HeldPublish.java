@@ -2,6 +2,7 @@ package dev.codespire.runtime;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -22,5 +23,11 @@ public record HeldPublish(PublicationKey binding, UUID permitId, RunUnitSpec pub
         Objects.requireNonNull(publication, "publication");
         Objects.requireNonNull(lines, "lines");
         Objects.requireNonNull(start, "start");
+    }
+
+    /** For a caller that keeps no mark and only says whether the publisher may start. */
+    public HeldPublish(PublicationKey binding, UUID permitId, RunUnitSpec publication, Consumer<String> lines,
+                       BooleanSupplier allowed) {
+        this(binding, permitId, publication, lines, new HeldStart(allowed, () -> true));
     }
 }

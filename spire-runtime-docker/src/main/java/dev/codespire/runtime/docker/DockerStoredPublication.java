@@ -39,6 +39,8 @@ final class DockerStoredPublication {
 
     static final String CREATED = "created";
 
+    static final String NOT_OURS = "this publication has another owner, or its worker stops; its publisher was not started";
+
     private final DockerRunRuntime runtime;
 
     private final DockerClient client;
@@ -97,9 +99,11 @@ final class DockerStoredPublication {
                 return DockerRunRuntime.publicationCancelledBeforeStart(asked.lines());
             }
             if (!asked.start().marked().getAsBoolean()) {
-                return Finalization.faulted("this publication has another owner; its publisher was not started");
+                return Finalization.faulted(NOT_OURS);
             }
             start(client, publisher.getId());
+        } else {
+            asked.start().found().run();
         }
         // A cancel may have met the container just before its start. One that is only observed goes on: it may push now.
         if (asked.hasTheBuild() && !asked.start().allowed().getAsBoolean()) {

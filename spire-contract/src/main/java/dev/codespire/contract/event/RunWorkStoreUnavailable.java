@@ -16,13 +16,17 @@ import java.util.UUID;
  * @param permitIssuedAt when that permit was issued: one delivery can send several permits, and a late message about an
  *                       old one must not take back a newer one
  * @param cause          null when the store gave no answer, and in every message of an older run worker; else why the
- *                       publisher could not be started, {@link #PUBLISHER_NOT_READY}, or {@link #HELD_ELSEWHERE}
+ *                       publisher could not be started, {@link #PUBLISHER_NOT_READY} or {@link #FAULT_BEFORE_THE_CLAIM}, or
+ *                       {@link #HELD_ELSEWHERE}
  */
 public record RunWorkStoreUnavailable(String runId, UUID attemptId, Instant permitIssuedAt, String cause)
         implements RunResult {
 
     /** An old network policy did not go in time, for example, or the publisher of the last permit could not be removed. */
     public static final String PUBLISHER_NOT_READY = "publisher_not_ready";
+
+    /** The runtime or the database was away when the permit came, and what was left of it was too short for a publisher. */
+    public static final String FAULT_BEFORE_THE_CLAIM = "fault_before_the_claim";
 
     /** Another host still has the build on its disk, and this one could not read it from the build store. */
     public static final String HELD_ELSEWHERE = "held_elsewhere";

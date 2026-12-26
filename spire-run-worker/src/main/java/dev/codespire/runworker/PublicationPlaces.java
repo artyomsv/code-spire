@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 
@@ -101,18 +102,26 @@ public class PublicationPlaces {
      * Called when the publisher exists, and right before it is started. A build that no store has has no place yet: its
      * publisher reads the disk.
      *
-     * @return false when this permit does not publish the build any more; then nothing may be started
+     * @param mayStart asked when the row has the mark and before that is committed, because the row can be locked for long. When
+     *                 it says no, the mark does not stay
+     * @return false when this permit does not publish the build any more, or may not start; then nothing may be started
      */
-    boolean starts(RunCommand.PublishWorkRun permit) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+    boolean starts(RunCommand.PublishWorkRun permit, BooleanSupplier mayStart) {
+        try {
+            return BuildTransaction.committed(dataSource, c -> isMarked(c, permit) && mayStart.getAsBoolean());
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    private static boolean isMarked(Connection c, RunCommand.PublishWorkRun permit) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_run
                 SET publisher_started_at=COALESCE(publisher_started_at,now()),publish_from=COALESCE(publish_from,'DISK')
                 WHERE run_id=? AND permit_id=? AND (permit_issued_at IS NULL OR permit_issued_at=?) AND state='publishing'
                 """)) {
             bindPermit(ps, 1, permit);
             return ps.executeUpdate() == 1;
-        } catch (SQLException failure) {
-            throw failed(failure);
         }
     }
 

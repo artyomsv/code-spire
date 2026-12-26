@@ -47,7 +47,7 @@ class TwoHostsPublicationTest extends TwoHostsCase {
     void aHostDoesNotEndThePublicationOfAnotherHost() throws SQLException {
         RunCommand.ExecuteWorkRun build = stored();
         RunCommand.PublishWorkRun permit = claimedOnB(build);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         assertEquals(HOST_B, text("published_on", build.runId()));
 
         fixture.builds.recover();
@@ -170,7 +170,7 @@ class TwoHostsPublicationTest extends TwoHostsCase {
     @Test
     void aPublicationOfALostHostThatWasStartedEndsAndTheHolderReleases() throws SQLException {
         RunCommand.ExecuteWorkRun build = stored();
-        assertTrue(places.starts(claimedOnB(build)));
+        assertTrue(places.starts(claimedOnB(build), () -> true));
         isSilentFor(build.runId(), 13, 13);
 
         fixture.builds.recover();
@@ -255,7 +255,7 @@ class TwoHostsPublicationTest extends TwoHostsCase {
         fixture.builds.recover();
 
         assertEquals("finished", rowOf(build).state());
-        assertFalse(b.worker.builds.places.starts(permit));
+        assertFalse(b.worker.builds.places.starts(permit, () -> true));
     }
 
     /** The result says that nothing was pushed, and the publisher starts between the look and the write. */
@@ -265,7 +265,7 @@ class TwoHostsPublicationTest extends TwoHostsCase {
         RunCommand.PublishWorkRun permit = claimedOnB(build);
         isSilentFor(build.runId(), 13, 13);
         LostPublication.Claimed unstarted = new LostPublication.Claimed(rowOf(build), false);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
 
         assertFalse(places.endsLost(unstarted, new byte[] {1}, horizon()));
         assertEquals("publishing", rowOf(build).state());

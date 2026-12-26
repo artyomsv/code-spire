@@ -7,13 +7,10 @@ import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkLanding;
-import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.orchestrator.factory.LandSettings;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -86,35 +83,6 @@ public class WorkLandTransitions {
         });
     }
     /**
-     * Retry land (spec §7.6, A3) under the lock: only an item land handed over, only at the revision the operator saw,
-     * and only while the pull request still holds the head that was verified and reviewed, so no gate opens on a head
-     * nobody reviewed. The policy and authority are the ones observed now, so the gate binds the current policy
-     * revision. The operator, the note and the head read are recorded on the same event.
-     *
-     * @param head the pull request's head as the forge reported it, read before the lock
-     */
-    WorkItemTransitions.Outcome retryLandControlled(WorkItemControl.LandRequest request,WorkItemTransitions.Observation observed,String head) {
-        String id=request.id();
-        return QuarkusTransaction.requiringNew().call(()->{
-            try(Connection c=dataSource.getConnection()) {
-                if(!transitions.current(c,observed))return new WorkItemTransitions.Outcome(503,"authority_changed_during_read",transitions.require(id));
-                WorkItemTransitions.lockItem(c,id);List<EventEnvelope> history=store.history(id);WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
-                if(history.size()!=request.expected())return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
-                if(!WorkItemLifecycle.landHandedOver(item) || item.progress().execution()==null)return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
-                if(!Objects.equals(head,item.progress().execution().head()))return new WorkItemTransitions.Outcome(409,"land_head_moved",item);
-                WorkPolicy.Selection selection=transitions.select(observed,item);
-                // Land approval is the only land mode that merges; a policy that no longer asks for it has nothing to retry.
-                if(selection.selected()==null || !"approve".equals(selection.effective().get(WorkPolicy.Phase.LAND)))return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
-                WorkItemEvent observedItem=item.decision(observed.policy().revision(),WorkItemTransitions.authority(observed.source()),selection,item.phase(),item.workflowStatus(),item.reason(),
-                        item.milestone(),item.gate(),item.progress()).controlled(recorded(item).action(request.subject(),request.note(),head));
-                WorkItemEvent next=WorkItemLifecycle.retryLandGate(observedItem,item,new WorkItemLifecycle.GateOpening(history.size(),clock.now(),UUID.randomUUID()));
-                store.appendDecision(c,history,next,"retry-land:"+UUID.randomUUID());
-                return new WorkItemTransitions.Outcome(200,next.reason(),next);
-            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(IOException failure){throw new IllegalStateException("Cannot persist retry land",failure);}
-        });
-    }
-    /**
      * Stop land (spec §7.6): on an item land handed over, on one waiting at land where land cannot merge or is off,
      * which nothing else moves on (review of slice 9), or on a land that has sent no merge yet, which may wait hours
      * for its checks (review of the branch). That last row is refused in this transaction, before its merge call can
@@ -135,7 +103,7 @@ public class WorkLandTransitions {
             return new WorkItemTransitions.Outcome(200,next.reason(),next);
         });
     }
-    private static WorkControl recorded(WorkItemEvent item) {
+    static WorkControl recorded(WorkItemEvent item) {
         return item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
     }
     /**

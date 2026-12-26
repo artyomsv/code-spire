@@ -130,6 +130,22 @@ class UnfinishedWorkTest extends HeldBuildCase {
         assertInstanceOf(RunResult.RunFinished.class, rowOf(left).terminal());
     }
 
+    /** Many faults have the same class. Where it came from tells them apart, and its text may hold a secret. */
+    @Test
+    void aFailureIsLoggedWithTheRunAndWhereItCameFrom() {
+        RunCommand.ExecuteWorkRun left = leftWhilePublishing();
+        fixture.runtime.duringTheList = () -> {
+            fixture.runtime.duringTheList = () -> { };
+            throw new IllegalStateException("TEST-secret");
+        };
+
+        String logged = LoggedText.of(WorkRunWorker.class, fixture.builds::recover);
+
+        assertTrue(logged.contains("retained work recovery deferred") && logged.contains(left.runId()), logged);
+        assertTrue(logged.contains("UnfinishedWork.settle"), logged);
+        assertFalse(logged.contains("TEST-secret"), logged);
+    }
+
     /** As a worker leaves it that is gone. */
     private RunCommand.ExecuteWorkRun leftWhilePublishing() {
         RunCommand.ExecuteWorkRun held = fixture.waiting();

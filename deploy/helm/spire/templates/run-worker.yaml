@@ -323,8 +323,10 @@ spec:
           resources:
             {{- toYaml .Values.resources.services | nindent 12 }}
 ---
-# A node drain takes one run worker at a time: two can be on one node. With one run worker it still goes, or no node could be
-# drained. AlwaysAllow: a worker that never becomes ready would else block every drain.
+# Two run workers can be on one node. A node drain may take a ready one only while no other is missing, so the second one waits
+# until the replacement of the first is ready. It does not wait until the first one has finished its work. With one run worker
+# it still goes, or no node could be drained. AlwaysAllow: one that is not ready may go at any time, or a worker that never
+# becomes ready would block every drain.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

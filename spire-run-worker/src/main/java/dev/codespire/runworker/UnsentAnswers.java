@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 import org.jboss.logging.Logger;
 
 /**
@@ -35,7 +34,7 @@ final class UnsentAnswers {
     /** For a caller that finished this run: until the answer is sent it stays in hand. */
     void sendOf(String runId) {
         try {
-            send(runId::equals);
+            send(UnsentRows.of(Set.of(runId)));
         } finally {
             keep(runId);
         }
@@ -43,21 +42,21 @@ final class UnsentAnswers {
 
     /**
      * Each list ends at the first run whose answer the broker did not take: a broker that is away costs a wait or two, not
-     * one for each answer. The rows come in another order each time, so one that is always refused holds no other back.
+     * one for each answer.
      */
-    void send(Predicate<String> chosen) {
+    void send(UnsentRows chosen) {
         try {
-            send(chosen, worker.store.pendingResults(), worker.store::acknowledged);
-            send(chosen, worker.declined.unreported(), worker.declined::reported);
+            send(worker.store.pendingResults(chosen), worker.store::acknowledged);
+            send(worker.declined.unreported(chosen), worker.declined::reported);
         } finally {
             release();
         }
     }
 
-    private <R extends RunResult> void send(Predicate<String> chosen, List<R> unsent, Consumer<R> sent) {
+    private <R extends RunResult> void send(List<R> unsent, Consumer<R> sent) {
         String refused = null;
         for (R result : unsent) {
-            if (!chosen.test(result.runId()) || active.contains(result.runId())) {
+            if (active.contains(result.runId())) {
                 continue;
             }
             if (refused != null && !refused.equals(result.runId())) {

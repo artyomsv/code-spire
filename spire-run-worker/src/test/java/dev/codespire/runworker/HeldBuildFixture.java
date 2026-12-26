@@ -83,6 +83,8 @@ final class HeldBuildFixture {
         builds.staleAfterSeconds = 60;
         builds.liveness = HeartbeatLivenessTest.steady();
         builds.handBacks.pause = wait -> { };
+        builds.deadline = new StopDeadline();
+        builds.deadline.budget = Duration.ofSeconds(30);
         builds.results = buildReporter();
     }
 

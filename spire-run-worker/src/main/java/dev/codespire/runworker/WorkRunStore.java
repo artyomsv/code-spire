@@ -227,12 +227,13 @@ public class WorkRunStore {
         } catch (SQLException e) { throw database(e); }
     }
 
-    public List<RunResult> pendingResults() {
+    public List<RunResult> pendingResults() { return pendingResults(UnsentRows.SOME); }
+
+    List<RunResult> pendingResults(UnsentRows chosen) {
         List<RunResult> results = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
-                WHERE %s ORDER BY random() LIMIT 20
-                """.formatted(HeldBuildRows.UNSENT)); ResultSet rows = ps.executeQuery()) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = chosen.prepared(c,
+                "SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run WHERE "
+                        + HeldBuildRows.UNSENT); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");
                 if (rows.getTimestamp("ready_sent_at") == null && rows.getBytes("ready_result") != null)

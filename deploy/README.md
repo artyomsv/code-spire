@@ -469,9 +469,11 @@ runWorker:
 - One more review slot needs the first five rows, and no claim and no storage.
 - The cluster itself must have that much free. The quota is a limit and reserves nothing.
 - This is all for one run worker (`runWorker.replicas: 1`). With more, take each number of the column "Add" once for every run worker.
-- With `runWorker.drainSeconds: 0` a deploy leaves no old run worker at work, and half of the column "Add" is enough. With one run worker the render then asks
-  for each slot once, and not for the self-check. But a deploy still starts the new worker beside the old one, and its self-check makes four pods. With a
-  quota of exactly the smallest values, deploy when nothing runs. Or add 4 pods, 200m and 256Mi of requests, and 2 CPUs and 1Gi of limits.
+- With `runWorker.drainSeconds: 0` a deploy leaves no old run worker at work for long, and with one run worker half of the column "Add" is enough. The render then asks
+  for each slot once, and not for the self-check. But a deploy still starts the new worker beside the old one. Its self-check makes four pods, and then it takes work before the old one stops. With a
+  quota of exactly the smallest values, deploy when nothing runs. Or give the quota that a drain needs, the smallest values that the render names with `drainSeconds` above 0. For 2 reviews and 1 build at the default sizes these are
+  23 pods, 3200m and 9152Mi of requests, 30500m and 33152Mi of limits, 4 claims and 8Gi of storage.
+  With more than one run worker the render counts all this itself ("Several run workers", below).
 - The render refuses a quota that is too small for the slots of the new and the old run workers, one seat sign-in and the four pods of the new
   worker's self-check. It names each key and the smallest value
   that fits. It reads only these forms: pods and claims as `14`, CPU as `2` or `500m`, memory and storage as `5Gi` or
@@ -495,11 +497,13 @@ runWorker:
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
 `requests.storage` for the builds that may wait, not only for those that run: one claim of
 `runWorker.runs.disk.size` for each of them, on top of the two for each build slot, or the four
-with a drain (`runWorker.drainSeconds` above 0). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
+with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count the four once for each of them, also without a drain ("Several run workers"). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
 `quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
+A build of an item that stopped at a limit of its profile waits too, because an admin can raise the limits. It waits for the approval
+lifetime of the item's profile, counted from the stop. Then it is ended, and the 7 days begin.
 
 **Let the run worker finish before you update or restart it.** A restart loses every running build, `/fix` and check, and with
-more slots that is more of them. A person must then resume each item, and ask again for each `/fix`. So the worker can
+more slots that is more of them. A person must then ask again for each `/fix`, and start each work item again. With an API key that needs a new ticket ("When a build is lost", below). So the worker can
 drain first: it takes no new work, finishes what it has, and says when nothing is left. On Kubernetes a deploy asks for this by itself. On
 Docker you ask.
 
@@ -515,7 +519,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 
 | Exit code | Means | Do |
 |---|---|---|
-| 0 | nothing is left | update or restart at once |
+| 0 | nothing is left. A call that you ended at that very moment ends with 0 too, and says so | update or restart at once |
 | 1 | the worker is not drained. The text says why: the time is over, or the worker cannot go on | when the time is over, run the command again to wait longer, or accept the loss. The worker's log names the runs |
 | 2 | the text says which: the worker did not answer in 10 seconds, or in the time you gave when that is shorter (the command took its question back, so the worker does not drain later); it started again meanwhile and does not drain; it is not ready yet; or the command ran as another user than the worker, root for example | look at the log of the worker. When it is still starting, run the command again. As another user nothing was asked: run the command as it is above |
 | 64 | the command was called with anything but one whole number from 1 to 99999. Nothing was asked | correct the number |
@@ -539,7 +543,7 @@ with 1: call it again before you update. If you raised a time limit of the runs,
 - The container can read `unhealthy` in a drain, because its health check asks whether it takes new work. Nothing is wrong. A tool that
   restarts unhealthy containers would end the drain, so switch it off first.
 - To stop waiting, press Ctrl+C. The worker goes on with its drain. To end the command from another terminal, use the same `docker compose`
-  command with `exec run-worker pkill -f bin/spire-drain`. It ends every call that waits, each with exit code 143.
+  command with `exec run-worker pkill -f bin/spire-drain`. It ends every call that waits, each with exit code 143, or with 0 when the worker finished just then.
 - A `/fix` that you ask for in a drain of more than 30 minutes may be reported as failed, when a review fix takes its place. It is then cancelled, and the new
   worker does not run it, or ends it a moment after its start. Ask for it again after the update.
 - A check that was sent just as the drain began, and that waits longer than its own time limit plus 15 minutes, is reported as
@@ -588,9 +592,11 @@ A new worker that refuses to start is never ready, so the old one goes on.
   too early refuses the pods that its runs still need, and the self-check of the new worker. So first deploy the smaller `reviewConcurrency`, `buildConcurrency`, `runs.limits`, `runs.requests` or `runs.disk.size`, or `buildLane: "off"`, with the old
   quota written in your values. When the old pod is gone, deploy the smaller quota. Builds that wait for a decision, and builds that failed or were stopped, keep their claims, at the old size. So before you lower
   `persistentvolumeclaims` or `requests.storage`, look at what is in use: `kubectl -n <run namespace> describe resourcequota`. The same holds for a smaller quota with `runWorker.drainSeconds: 0`.
-- **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
+- **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and with one run worker the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
   older chart nothing drains.
+- **Do not use the deploy strategy `Recreate` with a drain,** for example from a kustomize patch of your own. No new run worker starts until the old pod is gone, for up to `drainSeconds`, and a command that waits for the
+  rollout fails. Remove the patch, or set `runWorker.drainSeconds: 0`.
 - **A scale to 0 and the drain of a node wait too.** Before `helm uninstall`, `runWorker.enabled: false`, or a change of `runWorker.runs.namespace` or
   `runWorker.runs.createNamespace`, scale the run worker to 0 and wait until its pod is gone. Each of them takes away the rights that the worker needs to
   finish. When the chart made the run namespace, the disks of builds that wait for a decision go with it. A cluster or a tool that gives a pod less time than this still loses its builds.
@@ -649,14 +655,21 @@ The last one is for the queue of the orchestrator. Without it, a check, a plan s
 
 ### Several run workers
 
-On Kubernetes the chart can run up to 12 run workers side by side (`runWorker.replicas`, 1 by default). Nobody ran two of them live yet
-(docs/UNVERIFIED.md, "Several run workers on Kubernetes").
+On Kubernetes the chart can run up to 12 run workers side by side (`runWorker.replicas`, 1 by default). Two of them ran live on a local cluster with a
+stand-in agent (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md). What was not tried is in docs/UNVERIFIED.md, "Several run workers on Kubernetes".
 
 **What you get.** Each run worker has all the slots of `reviewConcurrency` and `buildConcurrency`, so two of them do twice as much. When one dies, the other ones go on. They end the runs
-of the dead one: a build is reported as failed after about 10 minutes, and a person resumes its item. A delivery that was at work is taken over too, and usually ends with
+of the dead one: a build is reported as failed after about 10 minutes ("When a build is lost", below). A delivery that was at work is taken over too, and usually ends with
 `publication_permit_expired`, although its push may have landed. So look at the branch before you try again. To do more at once on one node, raise the slots instead: that costs less.
 
-**First raise the quota, in the same change.** Each run worker counts twice, because a deploy lets the old one finish beside the new one. For one more run worker with 2 reviews and 1 build, add to what you have now:
+**When a build is lost** because its run worker died, its run fails with `SALVAGE_FAILED`. Nothing was pushed. Nobody knows how many tokens the build used. What you can do depends on who paid:
+- **An API key:** the item cannot go on. Readmit, Recheck and Retry build all stop at `run_usage_unknown`, because the limit on the item's cost cannot be checked any more. No button and no setting takes this mark away, also not a price for the model.
+  Look at the spending on the vendor's own page. Then close the ticket and make a new one with the same text: a new item starts with no mark. This way was not tried live.
+- **A subscription seat:** its builds cost nothing per token, so the item gets no such mark. Press Readmit, or Retry build when the item waits at its verify gate. This comes from reading the code and was not tried after a lost build.
+
+The lost build keeps its claim for `runWorker.runs.heldRetention`, and the claim counts in the quota.
+
+**First raise the quota, in the same change.** Each run worker counts twice, because a deploy lets the old one finish beside the new one. For one more run worker with 2 reviews and 1 build, add to what you have now. When your quota counts the slots once, because it was made without a drain, take the last column:
 
 | Quota key | Add for one more run worker | For two run workers |
 |---|---|---|
@@ -683,21 +696,28 @@ runWorker:
 ```
 
 - The render refuses a quota that is too small and names each key. With more slots, or with other `runs.limits`, `runs.requests` or `runs.disk.size`, the numbers grow as in "Several builds at a time", once for each run worker.
+- **With `runWorker.drainSeconds: 0`** the numbers are the same. A run worker that a deploy stops leaves the pods of its runs, and another one removes them about 10 minutes later. The deploy does not wait for that, so the new run workers need
+  room beside those pods. Before you deploy again or lower the quota, wait until they are gone from the run namespace too, not only the pods of the old run workers.
 - **If you come from a version without `runWorker.replicas`, deploy two times.** First the new version with one run worker, while nothing runs. When the old pod is gone, deploy again with the
-  replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.0"). The second deploy does not replace the run worker that is there.
+  replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.1"). The second deploy does not replace the run worker that is there.
 - **To have fewer run workers, deploy two times too.** First lower `replicas`. The pods that go finish their work first, as in a deploy. When they are gone, lower the quota.
-- **12 is the most.** Each run worker reads at least one partition of its own, and the chart gives the topics 12. To have none, set `runWorker.enabled: false`.
+- **12 is the most.** A run worker gets work only from partitions of its own, and the chart asks the broker for 12 in each topic of the runs. To have none for a while, scale by hand: `kubectl -n <namespace> scale deployment/spire-run-worker --replicas=0`. The next deploy sets the number back.
+  **Do not set `runWorker.enabled: false` for that.** With `runWorker.runs.createNamespace: true`, the default, Helm then removes the run namespace, with the disks of all builds that wait or were kept.
+- **With a broker of your own, look at the partitions first.** When it refuses to make or raise them, the run workers start all the same, with a warning in the log. A topic with fewer partitions than run workers then leaves some of them
+  without that work. The warning has the command to add them by hand.
 - **They go to different nodes when they can.** This is a wish and not a rule, so two of them can also be on one node. The units have a wish of their own: a node with no other unit.
-- **A node drain takes one of them at a time** (a `PodDisruptionBudget`). With one run worker it takes that one. Each finishes its work first, for `drainSeconds` at most.
-  When no other node has room for the first one, the drain waits before it takes the second. Add a node, or set `replicas: 1` before the drain.
+- **A node drain does not take two ready ones at the same moment** (a `PodDisruptionBudget`): one run worker may be missing. The second one goes as soon as the replacement of the first is ready on another node, also when the first
+  still finishes its work. So both can finish their work side by side, each for `drainSeconds` at most. With one run worker the drain takes that one. A run worker that is not ready may go at any time.
+  When no other node has room for the replacement, the drain waits before it takes the second. Add a node, or set `replicas: 1` before the drain.
 - **Change the number only with `runWorker.replicas`.** `kubectl scale` and an autoscaler ask neither the quota nor the limit of 12. Then a run fails with `quota_exceeded`, and the next deploy can set the number back. To scale to 0
   by hand, to stop the run worker, is fine.
 - **To see that each one gets work,** look at its log: `kubectl -n <namespace> logs -l app.kubernetes.io/component=run-worker --prefix --tail=-1 | grep "reads partitions"`. The last such line of each pod must
-  name at least one partition. With a stopped or an old pod the numbers can move, so look again when the deploy is over.
+  name at least one partition. With a stopped or an old pod the numbers can move, so look again when the deploy is over. This line is about factory work (`cs.run-commands`), so with
+  `buildLane: "off"` there is none. For reviews ask the broker: `rpk group describe spire-run-worker-reviews` must name every run worker as a member with a partition of `cs.review-runs`.
 - **The kept work of a build is on a disk in the run namespace,** so any run worker can go on with it. With storage that is tied to a node, the pods of that build still go to that node.
 - **When several run workers start at once** beside running work, the quota may have no room for all their startup checks. A check that gets no room fails, and Kubernetes starts that worker again.
 - **A review waits in the line of its own run worker,** also when another one is free. Builds, checks, specifications and plans go to a worker with room.
-- **A run worker that has finished its drain takes no delivery any more.** Another run worker has four seconds to take it first. Else it gives the permit back, and the orchestrator sends another about a minute later. When no run worker is up at that moment, the item stops with `publication_permit_expired`.
+- **A run worker that has finished its drain takes no delivery any more.** Another run worker has at least four seconds to take it first. Else it gives the permit back, and the orchestrator sends another about a minute later. When no run worker is up at that moment, the item stops with `publication_permit_expired`.
 
 On Docker, Compose runs one run worker. Raise its slots there.
 
@@ -829,7 +849,7 @@ What the chart renders when enabled:
   RoleBinding in the run namespace only**: `pods` create, get, list, watch, delete; `pods/log` get; `configmaps`
   create, get, list, patch, delete; `configmaps/finalizers` update; `secrets` create and delete (no get, list or
   watch); `networkpolicies` create, list, delete; `persistentvolumeclaims` create, list, delete. No `pods/exec`, no cluster-wide role.
-- A **PodDisruptionBudget** `spire-run-worker` (`policy/v1`) in the release namespace, also with one run worker: a node drain takes one of them at a time.
+- A **PodDisruptionBudget** `spire-run-worker` (`policy/v1`) in the release namespace, also with one run worker: it lets one ready run worker be missing, and one that is not ready may always go ("Several run workers", above).
 - `factory.agentImages`, a map from harness name to agent image, rendered as `SPIRE_FACTORY_AGENT_IMAGE_<NAME>` on
   the orchestrator, so a new harness is a value and not a template. A name with no value (`codex` by default) is the
   registry's `spire-agent-<name>` at the chart's tag when the run worker is enabled, because this arm refuses an image
@@ -1117,7 +1137,7 @@ comes from `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s, set in `runWorker.extraEnv`).
   also land that long after a stop. If that is not enough, stop the item and build it again with **Disk** selected.
 - **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
   of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
-- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works, or four with a drain (`runWorker.drainSeconds` above 0). Leave room for builds whose
+- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works, or four with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count the four once for each of them, also without a drain ("Several run workers"). Leave room for builds whose
   upload failed.
 - **A store with `http://` keeps each disk longer.** The disk goes only after the link of the upload has ended, 45 minutes or more after the
   build was stored, and after the run worker has read and opened the whole object. Until then the build counts in the quota. With `https://` the disk goes at once.
