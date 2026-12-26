@@ -31,6 +31,12 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
         return texts("SELECT cause FROM runworker.work_publication_declined WHERE run_id=?", runId);
     }
 
+    /** As a drained worker does. */
+    private static void handsBack(HostWorker host, RunCommand.PublishWorkRun permit) {
+        WorkRunWorker builds = host.worker.builds;
+        builds.handBacks.handBack(new PermitTries(builds, permit));
+    }
+
     @Test
     void aPermitForSuchABuildIsDeclinedOnceAndThenLeftToItsHost() throws SQLException {
         RunCommand.ExecuteWorkRun build = stored();
@@ -57,11 +63,11 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
         RunCommand.ExecuteWorkRun build = stored();
         RunCommand.PublishWorkRun permit = permitOf(build);
         storeOf(b).answer = StoreAnswer.NO_ANSWER;
-        b.worker.builds.handBack(permit);
+        handsBack(b, permit);
         assertEquals(List.of(RunWorkStoreUnavailable.PUBLISHER_NOT_READY), declinesOf(build.runId()), "nobody said it yet");
         b.worker.builds.publish(later(permit));
 
-        b.worker.builds.handBack(later(later(permit)));
+        handsBack(b, later(later(permit)));
 
         assertEquals(List.of("held_elsewhere", "publisher_not_ready"), declinesOf(build.runId()).stream().sorted().toList());
     }
@@ -78,7 +84,7 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
         b.worker.builds.publish(permit);
         fixture.runtime.isListed = false;
 
-        a.worker.builds.handBack(later(permit));
+        handsBack(a, later(permit));
 
         assertEquals(List.of("held_elsewhere", "publisher_not_ready"), declinesOf(build.runId()).stream().sorted().toList());
     }

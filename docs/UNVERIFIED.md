@@ -95,11 +95,13 @@ a deploy with four builds at work; a drain by hand; a permit that both drained w
 - **Several startup checks at once** at a first install, or when `replicas` goes up by more than one. The quota counts one of them. A worker whose check is refused starts again.
 - **A publication that is stuck delays the next one.** One recovery pass ends the publications of dead workers one after the other, and the next pass waits for it. Builds of dead workers are reported before that, but not those that die meanwhile.
 - **A drained or stopping worker and a living one get the same permit.** The living one has 4 seconds to claim it. When its claim takes longer, for a check that must end first or a slow build store, the permit goes back and the delivery begins about a minute later.
-  The 4 seconds were chosen, not measured. Live, an idle living worker claimed in time, so no delivery had to wait. A drained worker waits twice as long after each permit of the same delivery that came back, at most half of
-  the rest of the permit. That is proven on a database with two workers and a fake runtime, not live. A sibling that needs more than half of the permit each time still never gets it while the drained worker stays up.
+  The 4 seconds were chosen, not measured. Live, an idle living worker claimed in time, so no delivery had to wait. A drained worker waits twice as long after each permit of the same delivery that came back as `publisher_not_ready`, at most half of
+  the rest of the permit. Only such a return makes the wait longer. That is proven on a database with two workers and a fake runtime, not live. A sibling that needs more than half of the permit each time still never gets it while the drained worker stays up.
 - **A permit is tried again after a fault of a moment,** once a second until it ends or for 5 minutes, whichever is first. In a stop only as long as the stop has time. Proven with a fake runtime and a database whose answers
   are made to fail, not live: no API server, Docker daemon or database was away while a permit was in hand. A fault that lasts longer than the permit still stops the item, and its finished build ends with it.
-  After a fault that took half of the permit's life the permit goes back. The half was chosen: how long a publisher needs was not measured. A first try that is only slow is still claimed, however late it is.
+  After a fault that took half of the permit's life the permit goes back. The half was chosen: how long a publisher needs was not measured. A first try that is only slow is still claimed, however late it is, as long as the permit has not ended.
+  Permits run on threads of their own, so that a cancel always finds one. Proven with a real broker and nine permits on a pool of eight threads, not with the pool of a deployed worker. A stop does not interrupt
+  such a thread: it waits for a permit that no publisher has yet, and what is still open at the end of the process is left as after a worker that died.
 - **A stop while the runtime starts or runs a publisher.** Until the runtime is about to mark or start the publisher, a stopping worker gives its permit back. On Docker that is also while the mark waits for a locked row. When the stop comes while that mark is committed, nothing is started and the claim stays with its lease given back: the next worker of the same host starts the publisher that was made, or gives the permit of a build in a store back. A worker of another Docker host cannot see that publisher, and the publication ends as unknown there. After that a push may exist, so the claim stays, and the item stops as after a worker that died.
   When the database takes the claim and its answer does not come back, the stopping worker still gives the permit back, if the database answers then. When the give-back fails, its lease goes back, and a living worker goes on with the claim.
   All this must fit in the time of the stop (`SPIRE_RUN_SHUTDOWN_BUDGET`). A wait of the runtime before its mark does not look at the stop, and two can be longer: up to 60 seconds for the pod of a check that does not go, on a lost node for example, and up to 10 minutes while the API server is away. Then the claim stays with a fresh lease, and the item stops although nothing was pushed.
@@ -919,7 +921,7 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 - **The load.** What two or more builds need of a host was not measured: the live agents were scripts. The chart's quota
   check and the guide's table (artyomsv/code-spire#669) are added up from the sizes in the code, and tests compare the two.
   Three builds ran on kind at the guide's quota, with no review beside them.
-- **An approved delivery beside a full house.** Its publisher pod runs on the control channel and takes no slot, and the
+- **An approved delivery beside a full house.** Its permit comes on the control channel, and its publisher pod takes no slot. The
   chart's quota check does not count it. By the sizes, the default quota and the guide's have room for one. Two ran on kind
   beside a build and a check, at the guide's quota for three slots. A quota of exactly the smallest values may refuse it, and more than two deliveries at once were not tried.
 
@@ -927,8 +929,7 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
   cluster three units ran on three nodes, and every later pod of all of them on one. What that does under load is not known.
 - **The four faults the proof found are fixed and not live-proven** (artyomsv/code-spire#690, 2026-12-23). No worker with the
   fixes has run a build outside CI. Five limits stay:
-  - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`. The
-    publication of an approved build runs on the control channel's threads and still warns after 60 seconds.
+  - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`.
   - An older version cannot read a stored `runtime_quota_full` result, nor load an item that has recorded it, also after a
     retry. That was read in the code, not tried.
   - A pod on a lost node that is already being deleted counts as stopped, so the watchdog is silent about it.
@@ -1687,8 +1688,8 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
 - **The permit's lifetime** (`SPIRE_WORK_PUBLICATION_PERMIT_SECONDS`, 30 by default, 300 from the chart with its run
   worker; 2026-12-18). No delivery has run on Kubernetes, so 300 is a choice and not a measurement. A cancel leaves a
   permit's publisher pod, so a push may land up to that long after the item was stopped. Tests only.
-- **A permit's record blocks the control channel** of the worker that publishes, for up to the publish window (16 minutes
-  at the defaults). A cancel for another run on that worker waits behind it.
+- **A permit's record on the control channel stays open** until its publication ends, for up to the publish window (16
+  minutes at the defaults). A cancel does not wait behind it, but the channel's age limit for a record must be longer.
 - **A publisher pod that never starts** is tried again at each recovery, for as long as the permit's row says publishing.
 - **The quota** of 12 claims and 24 GiB (13 and 26 since step 5) is a choice, not a measurement.
 

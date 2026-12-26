@@ -6,11 +6,15 @@ import dev.codespire.runtime.RunRuntime;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.reactive.messaging.Acknowledgment;
 import org.eclipse.microprofile.reactive.messaging.Incoming;
+import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 import org.jboss.logging.MDC;
 
 import java.util.Optional;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
 
 /**
  * Control that must not queue behind the run it controls.
@@ -22,12 +26,9 @@ import java.util.Optional;
  *
  * <p>So control has its own topic and its own listener, running beside the executor rather than
  * behind it. <b>{@code ordered = false} is load-bearing and is the reactive-messaging annotation,
- * not the common one.</b> The class previously used {@code io.smallrye.common.annotation.Blocking},
- * whose javadoc here claimed it left execution unordered — it has no such attribute, and Quarkus
- * maps its absence to {@code setBlockingExecutionOrdered(true)}. Control records were therefore
- * processed strictly one at a time, so a {@code cancel} hung on an unresponsive daemon blocked every
- * later cancel, for every other run. That is the outage this topic exists to prevent, reached from
- * inside instead of from the work channel.
+ * not the common one.</b> With {@code io.smallrye.common.annotation.Blocking}, which has no such
+ * attribute, Quarkus processes the records strictly one at a time, so a {@code cancel} hung on an
+ * unresponsive daemon would block every later cancel, for every other run.
  *
  * <p><b>Every replica reads every control record</b> (the channel's group id is per instance), so a
  * command for a run this replica is not executing is the ordinary case rather than an error, and is
@@ -49,32 +50,61 @@ public class RunControlListener {
     /** Written when a human stopped the run, so the timeline says who ended it and why. */
     private static final String CANCELLED = "CANCELLED";
 
-    @Inject
-    RunRegistry registry;
+    @Inject RunRegistry registry;
 
-    @Inject
-    RunClaimStore claims;
+    @Inject RunClaimStore claims;
 
-    @Inject
-    RunRuntime runtime;
+    @Inject RunRuntime runtime;
 
-    @Inject
-    HarnessRegistry harnesses;
+    @Inject HarnessRegistry harnesses;
 
     @Inject WorkRunWorker workRuns;
 
-    @Inject WorkInHand hand;
+    /**
+     * Where permits run: one can wait for minutes, and must hold nothing that a cancel needs. The threads of the method below
+     * are Vert.x's default worker pool, which the whole process shares (Quarkus: 8 for each processor, at least 200), and the
+     * channel hands out at most 256 records whose call or returned stage has not ended. Replaceable for a test.
+     */
+    Executor permits = task -> Thread.ofVirtual().name("permit").start(task);
 
+    /** The record of a permit is acked at the permit's end ({@link RunAckBudget}), although this returns at once. */
     @Incoming("run-control-in")
+    @Acknowledgment(Acknowledgment.Strategy.MANUAL)
     @Blocking(ordered = false)
-    public void onControl(RunCommand command) {
-        if (command == null) {
-            // A poison record: the deserializer already logged it and the failure strategy has it.
-            return;
+    public CompletionStage<Void> onMessage(Message<RunCommand> message) {
+        try {
+            if (message.getPayload() instanceof RunCommand.PublishWorkRun permit) {
+                Runnable publication = workRuns.taken(permit);
+                permits.execute(() -> untilItsEnd(message, publication));
+                return RunExecution.DONE;
+            }
+            onControl(message.getPayload());
+        } catch (Throwable failure) {
+            // Thrown on, it would end the channel; the failure strategy only logs it. An Error counts too.
+            return message.nack(failure);
         }
+        return message.ack();
+    }
+
+    private void untilItsEnd(Message<RunCommand> message, Runnable publication) {
+        try {
+            guarded(message.getPayload(), publication);
+        } finally {
+            RunExecution.ack(message);
+        }
+    }
+
+    /** On the caller's thread, a permit too. */
+    void onControl(RunCommand command) {
+        if (command != null) { // Else a poison record, which the deserializer already logged.
+            guarded(command, () -> dispatch(command));
+        }
+    }
+
+    private void guarded(RunCommand command, Runnable work) {
         MDC.put(RunDispatcher.RUN_ID_MDC, command.runId());
         try {
-            dispatch(command);
+            work.run();
         } catch (RuntimeException e) {
             // The channel's failure strategy is `ignore`, so anything escaping here is dropped with
             // no record at all — the precise silence this class exists to remove. Everything below
@@ -88,14 +118,12 @@ public class RunControlListener {
     }
 
     private void dispatch(RunCommand command) {
-        if(command instanceof RunCommand.HoldWorkRun hold) {
+        if (command instanceof RunCommand.HoldWorkRun hold) {
             workRuns.hold(hold);
             return;
         }
         if (command instanceof RunCommand.PublishWorkRun publication) {
-            if (!hand.during(publication.runId(), () -> workRuns.publish(publication))) {
-                workRuns.handBack(publication);
-            }
+            workRuns.taken(publication).run();
             return;
         }
         if (command instanceof RunCommand.CancelRun cancel) {

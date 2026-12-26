@@ -50,14 +50,20 @@ public class WorkInHand {
      * For work that is taken in a drain too: a permit ends in minutes, and there may be no other worker to use it.
      *
      * @return false once {@link #whenEmpty} has told somebody that nothing is in hand: the stop that follows would cut it, so
-     *         nothing was done
+     *         nothing was entered, and there is nothing to leave
      */
+    synchronized boolean enterInADrain(String name) {
+        if (isClosed) {
+            return false;
+        }
+        inHand.enter(name);
+        return true;
+    }
+
+    /** @return the answer of {@link #enterInADrain}; after a no nothing was done */
     boolean during(String name, Runnable work) {
-        synchronized (this) {
-            if (isClosed) {
-                return false;
-            }
-            inHand.enter(name);
+        if (!enterInADrain(name)) {
+            return false;
         }
         try {
             work.run();

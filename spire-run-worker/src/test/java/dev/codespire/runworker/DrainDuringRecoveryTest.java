@@ -206,7 +206,7 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         WorkPublicationClaims real = fixture.builds.publications;
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request) {
+            public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
                 fixture.builds.publications = real; // The worker claims again, and the row refuses it.
                 assertTrue(publications.claim(request));
                 throw new IllegalStateException("TEST database away");

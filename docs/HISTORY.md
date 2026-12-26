@@ -4833,8 +4833,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     `publication_permit_expired` and its finished build was ended. Now the worker tries again each second until the permit ends, for 5 minutes at most (`PermitTries`), also when it is drained, and in a stop as long as that has time. It never tries again
     once a publisher may push. A cancel does not wait for it.
     When the fault took half of the permit's life, the permit goes back and the orchestrator sends another about a minute later: a publisher that starts late would not be done in time.
-  - **A drained worker could send the same delivery back again and again** beside a living worker that needed more than four seconds for its claim. It waits twice as long now after each permit that came back, at most half of
-    what is left of the permit.
+  - **A drained worker could send the same delivery back again and again** beside a living worker that needed more than four seconds for its claim. It waits twice as long now after each permit that came back as `publisher_not_ready`, at most half of
+    what is left of the permit. Only such a return makes the wait longer.
+  - **Permits that wait hold no thread that a cancel needs.** Each permit runs on a thread of its own now. Before, enough of them could fill the pool of the control channel, and a cancel waited behind them.
 
   Upgrading: nothing to do.
 
