@@ -199,14 +199,14 @@ class PermitTriesTest extends PermitCase {
             private boolean isFirst = true;
 
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
+            public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
                 if (!isFirst) {
-                    boolean isClaimed = publications.claim(request);
+                    boolean isClaimed = publications.claim(request, tries);
                     later.add(isClaimed);
                     return isClaimed;
                 }
                 isFirst = false;
-                assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
+                assertTrue(!isCommitted || publications.claim(request, tries), "the case this test is for");
                 throw new IllegalStateException("TEST database away");
             }
         };
