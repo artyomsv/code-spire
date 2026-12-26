@@ -68,6 +68,100 @@ class WorkItemEventTest {
         assertEquals(steps, stepped.drafted(WorkDraft.admitted()).steps(), "drafted");
     }
 
+    static WorkLimitRaise raise(long extraRuns) {
+        return new WorkLimitRaise(extraRuns, false, new WorkLimitRaise.Numbers(60, 15, 20, 7200, 2_000_000, 40),
+                new WorkLimitRaise.Numbers(60, 15 + extraRuns, 20, 7200, 2_000_000, 40), "TEST-operator", "TEST-note",
+                List.of(new WorkLimitRaise.ProfileRef("TEST-profile", 2)));
+    }
+
+    @Test
+    void everyWitherCarriesTheRaise() {
+        WorkLimitRaise raise = raise(5);
+        WorkItemEvent before = item();
+        WorkItemEvent raised = before.raised(raise, before.admittedLimits());
+
+        assertEquals(raise, raised.raise());
+        assertEquals("LIMITS_RAISED", raised.milestone());
+        assertEquals(before.reason(), raised.reason(), "the raise itself moves nothing");
+        assertEquals(raise, raised.withMilestone("TEST-MILESTONE").raise(), "withMilestone");
+        assertEquals(raise, raised.decision(2, raised.authority(), raised.policy(), "spec", "active", "phase_started",
+                "PHASE_STARTED", null, raised.progress()).raise(), "decision");
+        assertEquals(raise, raised.readmit().raise(), "readmit");
+        assertEquals(raise, raised.controlled(null).raise(), "controlled");
+        assertEquals(raise, raised.prepared(null).raise(), "prepared");
+        assertEquals(raise, raised.drafted(WorkDraft.admitted()).raise(), "drafted");
+        assertEquals(raise, raised.stepped(WorkSteps.of(3)).raise(), "stepped");
+    }
+
+    /** An item that keeps no place is rebuilt from the policy, not copied. */
+    @Test
+    void reconcileCarriesTheRaise() {
+        WorkPolicyLimits pinned = new WorkPolicyLimits(60, 15, 20, 7200, 2_000_000, 40, Set.of());
+        WorkControl control = new WorkControl(null, null, null, null, null, null, null, null, "TEST-tracker-id");
+        WorkItemEvent raised = item().controlled(control).raised(raise(5), pinned);
+
+        WorkItemEvent next = WorkItemLifecycle.reconcile(raised.workItemId(), raised.sourceId(), raised.repositoryId(), raised.issue(),
+                2, raised.authority(), raised.policy(), raised);
+
+        assertEquals("specification_required", next.reason(), "rebuilt");
+        assertEquals(raise(5), next.raise());
+        assertEquals(pinned, next.admittedLimits());
+        assertEquals(control, next.control());
+    }
+
+    @Test
+    void anOlderEventWithoutARaiseStillReplays() throws Exception {
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        WorkItemEvent item = item();
+        com.fasterxml.jackson.databind.node.ObjectNode json = mapper.valueToTree(item);
+        assertNotNull(json.remove("raise"));
+        assertNotNull(((com.fasterxml.jackson.databind.node.ObjectNode) json.get("policy")).remove("extraRuns"));
+
+        WorkItemEvent replayed = mapper.treeToValue(json, WorkItemEvent.class);
+
+        assertNull(replayed.raise());
+        assertEquals(0, replayed.policy().extraRuns());
+        assertEquals(item, replayed);
+    }
+
+    @Test
+    void aRaiseSurvivesTheStoredEventRoundTrip() throws Exception {
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        WorkItemEvent raised = item().raised(raise(5), item().admittedLimits()).readmit();
+        assertEquals(5, raised.policy().extraRuns());
+        assertEquals(raised, mapper.readValue(mapper.writeValueAsBytes(raised), WorkItemEvent.class));
+    }
+
+    @Test
+    void aGrantCannotBeNegative() {
+        assertThrows(IllegalArgumentException.class, () -> raise(-1));
+    }
+
+    static final WorkPolicyLimits FIFTEEN_RUNS = new WorkPolicyLimits(60, 15, 20, 7200, 2_000_000, 40, Set.of());
+
+    /** Used runs survive a new generation, so the grant must too, and only once. */
+    @Test
+    void readmissionKeepsTheGrantOnce() {
+        WorkItemEvent once = item(FIFTEEN_RUNS).raised(raise(5), FIFTEEN_RUNS).readmit();
+        WorkItemEvent twice = once.readmit();
+
+        for (WorkItemEvent readmitted : List.of(once, twice)) {
+            assertEquals(20, readmitted.policy().limits().maxRunsPerItem());
+            assertEquals(FIFTEEN_RUNS, readmitted.admittedLimits());
+        }
+    }
+
+    @Test
+    void readmitFitsThePlanIntoTheGrantedRuns() {
+        WorkDraft approved = approvedDraft();
+        WorkItemEvent item = item(FIFTEEN_RUNS).drafted(approved).prepared(WorkDraftLifecycleTest.preparation(approved)).stepped(WorkSteps.of(5));
+        WorkProgress used = new WorkProgress(null, null, null, false, null, 15, 0, 30, 500, 6);
+        item = item.decision(1, item.authority(), item.policy(), "build", "stopped", "TEST-stopped", "TEST", null, used);
+
+        assertEquals(WorkDraft.admitted(), item.readmit().draft(), "no run is left without the grant");
+        assertEquals(approved, item.raised(raise(5), FIFTEEN_RUNS).readmit().draft());
+    }
+
     /** Decision 12: the next generation builds the plan again from step 1, with its step count back at 0. */
     @Test
     void readmitResetsTheCursorAndTheStepCount() {

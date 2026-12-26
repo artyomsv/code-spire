@@ -224,6 +224,14 @@ The draft itself is a fact on the item event, `WorkItemEvent.draft` (`WorkDraft`
 and plan references, the revision counts, the two approvals, the base commit the specification read and the setup
 revision. It holds references only; the text is stored encrypted, as a composed task's is.
 
+Raised limits are a fact on the item event too, `WorkItemEvent.raise` (`WorkLimitRaise`, artyomsv/code-spire#755): the total of the builds
+granted to this item, whether the latest raise adopted the current limits, the six numbers before and after it, the operator,
+the note, and the name and version of each profile that took part. `policy.extraRuns` is the grant inside the effective limits. In the
+database both are in the encrypted event only: no table, no column and no migration. The event also goes to `cs.work-events` as JSON that
+the application does not encrypt, with the operator and the note, as every other operator note does. There the short retention and the
+disk encryption of the broker protect it (ADR-014). An event from before reads as no raise and 0. An older orchestrator ignores both, and its next event
+of the item loses the grant.
+
 ## M3 repository ownership (ADR-042, slices 1–2)
 
 V60 adds `repository` (UUID, kind, canonical forge origin, workspace, slug, enabled, revision)
@@ -544,7 +552,7 @@ A `ready` row with a `permit_id` is a build whose permit was given back and whos
 worker names it at its start or in a cleanup. A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
 
 **Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
-(`publisher_not_ready`, and `held_elsewhere` since artyomsv/code-spire#680). A report that is sent again says the same.
+(`publisher_not_ready`, `fault_before_the_claim`, and `held_elsewhere` since artyomsv/code-spire#680; only the first makes a drained worker wait longer for a sibling). A report that is sent again says the same.
 
 **Run worker V10** (artyomsv/code-spire#677) adds three columns to `work_verify`:
 

@@ -2,6 +2,7 @@ import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
 import { DECISION_REASONS } from './decisionReasons';
 import { budgetSentence, pricingSentence } from './moneyReasons';
+import { RAISE_LIMITS_REASONS } from './raiseLimitsReasons';
 import { REFUSAL_REASONS } from './refusalReasons';
 import { REVIEW_FIX_REASONS } from './reviewFixReasons';
 
@@ -12,7 +13,7 @@ import { REVIEW_FIX_REASONS } from './reviewFixReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...RAISE_LIMITS_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
@@ -173,7 +174,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   land_merge_refused: 'GitHub refused the merge. Its message is shown with the item; fix the cause, then retry land or stop.',
   land_merge_method_not_allowed: 'This repository does not allow the saved merge method. Choose an allowed one in the land setup, then retry land or stop.',
   land_fix_attempts_exhausted: 'The checks still fail after every fix attempt the land setup allows. Look at them on GitHub, then retry land or stop.',
-  land_item_limit_reached: 'A fix would go over a limit of this item. Retry land after raising the limit, or stop.',
+  land_item_limit_reached: 'A fix would go over a limit of this item. An admin can use Raise limits to go on. Otherwise stop.',
   land_fix_review_blocked: 'The reviewer found blockers in the fix. Read the review, then retry land or stop.',
   land_checks_failed: 'A check failed on the pull request, so the factory builds a fix on the same pull request. Land waits for your approval again after it.',
   land_conflict: 'The pull request conflicts with its base branch, so the factory merges the base in and resolves the conflicts on the same pull request. Land waits for your approval again after it.',
@@ -202,7 +203,6 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   phase_completed: 'This phase completed.',
   phase_failed: 'This phase failed.',
   all_phases_completed: 'All workflow phases completed.',
-  policy_cap_reached: 'A current policy limit has been reached.',
   approval_required: 'An operator decision is required before this phase can start.',
   gate_rejected: 'An operator rejected this phase.',
   intake_approval_unavailable: 'Intake needs approval, but this approval capability is not available yet.',

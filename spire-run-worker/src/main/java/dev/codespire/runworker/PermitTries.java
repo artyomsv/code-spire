@@ -1,0 +1,157 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import dev.codespire.secrets.WithoutText;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.function.BooleanSupplier;
+import org.jboss.logging.Logger;
+
+/**
+ * The time that one worker has for one permit. The orchestrator sends a permit once and no recovery knows of one that was not
+ * claimed. So a runtime or a database that gives no answer for a moment must not end it: the item would stop, and its finished
+ * build with it.
+ */
+final class PermitTries {
+
+    /** The record of the permit waits meanwhile, and its channel has this much to spare ({@link RunAckBudget}). */
+    private static final Duration LIMIT = RunAckBudget.ACK_ALLOWANCE;
+
+    static final Duration BETWEEN = Duration.ofSeconds(1);
+
+    /** Enough for the longest permit. It only keeps the number small. */
+    private static final int MOST_DOUBLED = 10;
+
+    /** The worker's category, as in {@link HeldPublication}. */
+    private static final Logger LOG = Logger.getLogger(WorkRunWorker.class);
+
+    private final WorkRunWorker worker;
+
+    private final String runId;
+
+    private final Instant endsAt;
+
+    /** From here on less than half of the life that the permit had on arrival is left. */
+    private final Instant lateFrom;
+
+    private boolean hasFailed;
+
+    private boolean isTooLate;
+
+    private boolean isSiblingWaitedFor;
+
+    PermitTries(WorkRunWorker worker, RunCommand.PublishWorkRun request) {
+        this.worker = worker;
+        runId = request.runId();
+        Instant expires = request.permit().expiresAt();
+        Instant arrived = Instant.now();
+        Instant limit = arrived.plus(LIMIT);
+        endsAt = expires.isBefore(limit) ? expires : limit;
+        lateFrom = arrived.plus(Duration.between(arrived, expires).dividedBy(2));
+    }
+
+    /**
+     * Whether a try may still claim the permit. After a fault that took half of its life it goes back instead: a publisher
+     * needs time to start, and one that is too slow for the rest would end the item. The first try always may.
+     */
+    boolean mayClaim() {
+        isTooLate = hasFailed && !Instant.now().isBefore(lateFrom);
+        return !isTooLate;
+    }
+
+    /** What the last {@link #mayClaim} said no to. */
+    boolean isTooLate() {
+        return isTooLate;
+    }
+
+    /** What the report of a permit that goes back says. After a fault no sibling was too slow, so it makes no later wait longer. */
+    String causeOfReturn() {
+        return hasFailed ? RunWorkStoreUnavailable.FAULT_BEFORE_THE_CLAIM : RunWorkStoreUnavailable.PUBLISHER_NOT_READY;
+    }
+
+    /**
+     * Makes the step again after a failure, until the time is over.
+     *
+     * @param step looks at the stop itself, because one can begin while this waits. It must leave nothing in hand when it fails
+     * @param mayRepeat false once a publisher may push. Then the failure is thrown
+     * @return the answer of the step, or false when the time is over
+     */
+    boolean untilAnswered(BooleanSupplier step, BooleanSupplier mayRepeat) {
+        while (true) {
+            try {
+                return step.getAsBoolean();
+            } catch (RuntimeException failure) {
+                if (!mayRepeat.getAsBoolean()) {
+                    throw failure;
+                }
+                if (!isOneMoreDue(failure)) {
+                    LOG.errorf(WithoutText.of(failure), "run %s: its permit could not be handled in its time, and this worker"
+                            + " does not try it again", runId);
+                    return false;
+                }
+            }
+        }
+    }
+
+    /** Waits before it says yes. Only the first failure is logged: a fault can last for hundreds of tries. */
+    private boolean isOneMoreDue(RuntimeException failure) {
+        boolean isFirst = !hasFailed;
+        hasFailed = true;
+        if (!isTimeLeft()) {
+            return false;
+        }
+        if (isFirst) {
+            LOG.warnf(WithoutText.of(failure), "run %s: its permit could not be handled; it is tried again each second", runId);
+        }
+        try {
+            worker.handBacks.pause.last(BETWEEN);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return true; // One more, at once: in a stop it can still give the permit back.
+        }
+        return isTimeLeft();
+    }
+
+    /** The clock of the stop is asked only in a stop: to ask it starts it. */
+    private boolean isTimeLeft() {
+        return !Thread.currentThread().isInterrupted() && Instant.now().isBefore(endsAt)
+                && (!worker.registry.isStopping() || worker.deadline.timeLeft().isPositive());
+    }
+
+    /**
+     * Gives a living sibling time to claim the permit first, once for all tries.
+     *
+     * @param notReadyBefore how many permits of this delivery went back already because no publisher was ready. A sibling that
+     *                       was too slow then gets twice the time with each
+     * @return whether the wait was interrupted. The flag of the thread is cleared then: the connection pool refuses an
+     *         interrupted thread
+     */
+    boolean isInterruptedForTheSibling(int notReadyBefore) {
+        if (isSiblingWaitedFor) {
+            return false;
+        }
+        isSiblingWaitedFor = true;
+        Duration left = siblingTime(notReadyBefore);
+        try {
+            while (left.isPositive()) {
+                worker.handBacks.pause.last(shorter(left, PermitHandBack.SIBLING_FIRST));
+                left = worker.registry.isStopping() ? Duration.ZERO : left.minus(PermitHandBack.SIBLING_FIRST);
+            }
+            return false;
+        } catch (InterruptedException stopped) {
+            return true;
+        }
+    }
+
+    /** At most half of what is left, so that the give-back still finds the permit alive. A stop has no time for more than the first wait. */
+    private Duration siblingTime(int notReadyBefore) {
+        int doubled = worker.registry.isStopping() ? 0 : Math.min(notReadyBefore, MOST_DOUBLED);
+        Duration half = Duration.between(Instant.now(), endsAt).dividedBy(2);
+        return shorter(PermitHandBack.SIBLING_FIRST.multipliedBy(1L << doubled), half);
+    }
+
+    private static Duration shorter(Duration one, Duration other) {
+        return one.compareTo(other) < 0 ? one : other;
+    }
+}

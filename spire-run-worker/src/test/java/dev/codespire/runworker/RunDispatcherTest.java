@@ -359,9 +359,10 @@ class RunDispatcherTest {
         }
 
         @Override
-        public void preserve(String runId) {
+        public boolean preserve(String runId) {
             order.add("preserve");
             preserved = true;
+            return true;
         }
 
         @Override

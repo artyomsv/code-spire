@@ -5,7 +5,7 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_merge_missing: 'The pull request conflicts with its base branch, and the repair did not finish the merge. Nothing was pushed. Inspect the run for a missing base commit or files with conflict marks. Recheck to try again, resolve the conflict by hand or stop the item.',
   review_fix_protected_paths: 'The repair changed protected files, so nothing was pushed. The files are listed under Review. If the repair had to merge the base branch, recheck to try again. Otherwise finish by hand or stop the item.',
   review_fix_conflict_already_tried: 'The pull request conflicts with its base branch, and the factory already attempted a repair on this commit. Resolve the conflict by hand, or stop the item.',
-  review_fix_conflict_limit_reached: 'The pull request conflicts with its base branch, and a repair would go over a limit of this item. See the limit under Review. Raise it and recheck, resolve the conflict by hand or stop the item.',
+  review_fix_conflict_limit_reached: 'The pull request conflicts with its base branch, and a repair would go over a limit of this item. See the limit under Review. An admin can use Raise limits to go on. Otherwise resolve the conflict by hand or stop the item.',
   review_fix_requested: 'The factory is repairing a merge conflict, failed checks or review findings on this pull request. Review runs again after the push.',
   review_fix_findings_left: 'The fixer judged a finding that blocks approval wrong and left it, so nothing was pushed. Read its reasons under Review. Fix the finding by hand, or stop the item.',
   review_fix_already_made: 'The factory already attempted a repair on this commit. Repair the branch by hand or stop the item.',
@@ -18,7 +18,7 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_waits_for_manual_fix: 'A /fix run a person started on this pull request has not finished. The factory fixes the review only after it, so the two never push at once.',
   review_fix_head_moved: 'The pull request moved to a different commit during review. The factory has not verified that commit. Finish by hand or stop the item.',
   review_fix_manual_fix_pushed: 'A /fix run a person started pushed to this pull request while the factory waited, so the factory no longer fixes it. Finish it by hand, or stop the item.',
-  review_fix_item_limit_reached: 'Another review fix would go over a limit of this item. See the limit under Review. Raise it and recheck, finish by hand or stop the item.',
+  review_fix_item_limit_reached: 'Another review fix would go over a limit of this item. See the limit under Review. An admin can use Raise limits to go on. Otherwise finish by hand or stop the item.',
   review_fix_stopped_by_operator: 'An operator stopped this item during review repair. The pull request stays open.',
   readmission_review_fix_pending: 'The pull request is still open after a repair request or hand-off. Re-admitting or resuming would build a second one. Recheck it or stop it instead.',
 };

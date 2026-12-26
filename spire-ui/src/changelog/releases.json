@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "0.6.1",
+      "date": "2026-12-26",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Raise the limits of a work item that stopped at one",
+          "refs": [
+            "artyomsv/code-spire#755"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "A deploy on Kubernetes lets running builds and reviews finish",
+          "refs": [
+            "artyomsv/code-spire#678"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "Builds go to a run worker that has a free slot",
+          "refs": [
+            "artyomsv/code-spire#679"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.6.0",
       "date": "2026-12-25",
       "entries": [

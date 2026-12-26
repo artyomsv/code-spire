@@ -12,6 +12,11 @@ final class NothingElsewhere extends HeldElsewhere {
     }
 
     @Override
+    boolean isKnownElsewhere(String runId) {
+        return false;
+    }
+
+    @Override
     boolean isLeftToItsHost(RunCommand.PublishWorkRun request) {
         return false;
     }
