@@ -105,7 +105,13 @@ abstract class WorkAutomaticRetryFixture extends WorkReviewRecheckFixture {
     /** The base moved from {@code merged} to {@code tip} by one file, and the pull request changes {@link #SHARED_FILE}. */
     void baseMoved(String merged, String tip, String file) {
         compared(merged, tip, file);
+        nothingDropped(merged, tip);
         compared(tip, HEAD, SHARED_FILE);
+    }
+
+    /** The base went on from {@code merged}, so the other direction shows no file. */
+    private void nothingDropped(String merged, String tip) {
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/compare/" + tip + "..." + merged)).willReturn(okJson("{\"files\":[]}")));
     }
 
     private void compared(String base, String head, String file) {

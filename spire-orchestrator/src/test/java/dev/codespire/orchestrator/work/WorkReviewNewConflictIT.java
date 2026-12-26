@@ -104,6 +104,37 @@ class WorkReviewNewConflictIT extends WorkReviewRecheckFixture {
         conflictRepaired(id, TIP);
     }
 
+    /** A pull request can be pointed back to a base, or the base can be reset. */
+    @Test void aBaseThatComesBackWasTriedAlready() throws Exception {
+        String id = delivered(61);
+        waitingOnConflict(id);
+        conflicts(HEAD);
+        observer.advance(id);
+        leavesTheConflict(id, dispatchedFix());
+        baseIsAt(MOVED_TIP);
+        recheck(id);
+        observer.advance(id);
+        leavesTheConflict(id, conflictRepaired(id, MOVED_TIP));
+
+        baseIsAt(TIP);
+        recheck(id);
+        observer.advance(id);
+        handedAtReview(id, "review_fix_conflict_already_tried", HEAD);
+        assertEquals(2, fixResource.get(id).rounds().size());
+        assertEquals(3, runCount(id));
+    }
+
+    private void leavesTheConflict(String id, RunCommand.ExecuteWorkRun fix) {
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST-reason"))));
+        handedAtReview(id, "review_fix_conflict_left", HEAD);
+    }
+
+    private void baseIsAt(String tip) {
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/git/ref/heads/main"))
+                .willReturn(okJson("{\"object\":{\"sha\":\"" + tip + "\"}}")));
+    }
+
     @Test void anotherBaseCommitIsAnotherConflict() throws Exception {
         String id = delivered(61);
         waitingOnConflict(id);

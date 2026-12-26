@@ -52,7 +52,7 @@ export interface WorkItemDetail extends WorkItemSummary {
 }
 
 /** `waitsFor` holds `conflict`, `base_files`, `review` or `land`. `change` and `at` are of the repair that was made, for `used`. */
-export interface AutomaticRetryView { state: 'waiting' | 'used' | 'limit' | 'person'; waitsFor: string[]; change: string | null; at: string | null }
+export interface AutomaticRetryView { state: 'waiting' | 'used' | 'limit' | 'person'; waitsFor: string[]; change: string | null; at: string | null; busy?: boolean }
 
 export interface WorkItemMilestone {
   sequence: number; type: string; reason: string; occurredAt: string; phase?: string; workflowStatus?: string;

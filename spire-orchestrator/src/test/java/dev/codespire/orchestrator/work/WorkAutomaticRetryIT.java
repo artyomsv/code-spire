@@ -93,13 +93,28 @@ class WorkAutomaticRetryIT extends WorkAutomaticRetryFixture {
         baseMoved(TIP, MOVED_TIP, "TEST-base-only-file");
         int tickets = ticketReads();
         theWatchStartsNothing(id);
-        assertEquals(2, fileReads(), "both lists are read once in two passes");
+        assertEquals(3, fileReads(), "the lists are read once in two passes");
         assertEquals(tickets, ticketReads());
 
         conflictsNow(LATER_TIP);
         baseMoved(TIP, LATER_TIP, SHARED_FILE);
         watch.check();
         repairOf(id, LATER_TIP);
+    }
+
+    /** Else the limit takes the item from the review it still waits for, over a move that is no reason to build. */
+    @Test void aBaseMoveThatTouchesNothingNamesNoLimit() throws Exception {
+        String id = conflictLeft();
+        costUsedUp(id);
+        conflictsNow(MOVED_TIP);
+        baseMoved(TIP, MOVED_TIP, "TEST-base-only-file");
+        theWatchStartsNothing(id);
+        assertEquals("review_fix_conflict_left", store.load(id).reason());
+
+        conflictsNow(LATER_TIP);
+        baseMoved(TIP, LATER_TIP, SHARED_FILE);
+        watch.check();
+        handedAtReview(id, "review_fix_conflict_limit_reached", HEAD);
     }
 
     @Test void aBaseThatKeepsMovingGivesOneTry() throws Exception {

@@ -10,6 +10,7 @@ export default function AutomaticRetry({ retry }: { retry: AutomaticRetryView | 
   const text = sentence(retry, waits.length > 0);
   if (!text) return null;
   return <div className="factory-note" role="group" aria-label="Automatic try">{text}
+    {retry.busy && waits.length > 0 && ' Something is still at work on this pull request, and the factory waits for its end first.'}
     {waits.length > 0 && <ul>{waits.map(wait => <li key={wait}>{wait}</li>)}</ul>}
   </div>;
 }
@@ -17,7 +18,7 @@ export default function AutomaticRetry({ retry }: { retry: AutomaticRetryView | 
 function sentence(retry: AutomaticRetryView, isWaiting: boolean): string | null {
   switch (retry.state) {
     case 'waiting': return isWaiting
-      ? 'The factory goes on by itself when one of these happens. It looks about every 2 minutes. Until then nothing runs.' : null;
+      ? 'The factory goes on by itself when one of these happens. It looks at a batch of items every 2 minutes, so with many items it can take longer. Until then nothing runs.' : null;
     case 'used': return usedSentence(retry);
     case 'limit': return 'A limit of this item is used up, so the factory cannot go on by itself.';
     case 'person': return 'The factory does not try again by itself. A person must decide.';

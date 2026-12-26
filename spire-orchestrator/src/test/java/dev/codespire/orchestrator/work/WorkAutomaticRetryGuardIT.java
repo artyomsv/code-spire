@@ -98,6 +98,17 @@ class WorkAutomaticRetryGuardIT extends WorkAutomaticRetryFixture {
         repairOf(id, TIP);
     }
 
+    /** The tracker is asked between the watch's read and the locks, and no lock sees a change on the forge. */
+    @Test void aDraftMadeMeanwhileStartsNothing() throws Exception {
+        String id = checksLeft();
+        conflictsNow(TIP);
+        String draft = ((ObjectNode) mapper.readTree(pullJson("open", false, HEAD, "dirty", null))).put("draft", true).toString();
+        beforeTheLocks(() -> forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(draft))));
+        int revision = store.history(id).size();
+        watch.check();
+        assertEquals(revision, store.history(id).size());
+    }
+
     @Test void aRunningManualFixIsWaitedFor() throws Exception {
         String id = checksLeft();
         String manual = queueManualFix();

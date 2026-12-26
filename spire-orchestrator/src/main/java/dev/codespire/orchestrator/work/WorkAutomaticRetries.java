@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.work.WorkAutomaticRetry;
+import dev.codespire.contract.work.WorkAutomaticRetry.Change;
 import dev.codespire.contract.work.WorkAutomaticRetry.Ended;
 import dev.codespire.contract.work.WorkAutomaticRetry.Kind;
 import dev.codespire.contract.work.WorkItemEvent;
@@ -12,6 +13,7 @@ import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
@@ -34,6 +36,7 @@ class WorkAutomaticRetries {
     @Inject WorkAutomaticRetryFacts retryFacts;
     @Inject WorkPolicyRegistry policies;
     @Inject WorkBaseMove baseMove;
+    @Inject WorkLandReads reads;
     @Inject WorkItemTransitions transitions;
     @Inject WorkReviewFixModel models;
     @Inject WorkAutomaticRetryMemory memory;
@@ -44,15 +47,14 @@ class WorkAutomaticRetries {
         if (WorkAutomaticRetry.allowed(item, BEST_ENDING).isEmpty()) return;
         Seen seen = look(item, pullRequest).orElse(null);
         if (seen == null) return;
-        if (WorkAutomaticRetryStart.limitReached(seen) != null) {
-            log(seen, start.handOver(seen));
-            return;
-        }
         WorkAutomaticRetryMemory.Facts facts = new WorkAutomaticRetryMemory.Facts(seen.revision(), seen.change(), pullRequest.headSha(),
                 pullRequest.baseSha(), pullRequest.mergeableState(), policies.get(item.repositoryId()).revision());
         if (memory.waits(item.workItemId(), facts)) return;
         try {
-            attempt(seen);
+            // First what the change is worth: a limit is no reason to take the item from what it still waits for.
+            if (seen.change().kind() == Kind.REPAIR && !baseMoveMatters(seen)) return;
+            if (WorkAutomaticRetryStart.limitReached(seen) != null) log(seen, start.handOver(seen));
+            else attempt(seen);
         } catch (NotStarted reason) {
             memory.missed(item.workItemId(), facts);
             LOG.infof("Work item %s: %s, but the automatic try cannot start (%s); it is looked at again in %d minutes",
@@ -83,14 +85,39 @@ class WorkAutomaticRetries {
 
     private void attempt(Seen seen) {
         WorkItemEvent item = seen.item();
-        boolean repairs = seen.change().kind() == Kind.REPAIR;
-        if (repairs && !baseMoveMatters(seen)) return;
         WorkItemTransitions.Observation authority = transitions.observe(item.sourceId(), item.issue());
         if (authority.evidence().failure() != null) throw new NotStarted(authority.evidence().failure());
-        WorkItemTransitions.Outcome outcome = start.start(
-                new WorkAutomaticRetryStart.Try(seen, authority, repairs && models.sameModel(item)));
+        if (seen.change() == Change.LAND_CLEAR && mergeMethodRefused(item)) throw new NotStarted("land_merge_method_not_allowed");
+        boolean sameModel = seen.change().kind() == Kind.REPAIR && models.sameModel(item);
+        Seen now = readAgain(seen);
+        if (now == null) return;
+        WorkItemTransitions.Outcome outcome = start.start(new WorkAutomaticRetryStart.Try(now, authority, sameModel));
         if (outcome != null) memory.started(item.workItemId());
         log(seen, outcome);
+    }
+
+    /**
+     * The same try with the pull request as it is now: a person may have made it a draft since the watch read it, and no
+     * lock of this service sees that. Null when its base moved too, so the next pass looks again.
+     */
+    private Seen readAgain(Seen seen) {
+        WorkItemEvent item = seen.item();
+        LandState pullRequest = reads.readPullRequest(item, item.progress().execution().pullRequest().number());
+        if (pullRequest == null) throw new NotStarted("pull_request_unreadable");
+        WorkAutomaticRetryLook look = seen.look();
+        return Objects.equals(pullRequest.baseSha(), look.pullRequest().baseSha())
+                ? new Seen(seen.revision(), item, new WorkAutomaticRetryLook(pullRequest, look.review(), look.posted()), seen.mergedBases(), seen.change())
+                : null;
+    }
+
+    /** A gate for a merge that the repository forbids would only use up the head's one try. */
+    private boolean mergeMethodRefused(WorkItemEvent item) {
+        try {
+            return reads.mergeMethodRefused(item);
+        } catch (RuntimeException unread) {
+            LOG.warnf("Work item %s: the merge methods of its repository could not be read (%s)", item.workItemId(), WorkLandTarget.cause(unread));
+            throw new NotStarted("land_read_failed");
+        }
     }
 
     /** After a merge that failed, only a move of the base that touches the pull request is worth another build. */
@@ -111,7 +138,7 @@ class WorkAutomaticRetries {
             return isTouched;
         } catch (RuntimeException unread) {
             // Each forge client has its own exceptions, and none of them is an answer.
-            LOG.warnf(unread, "Work item %s: what the base branch changed since %s could not be read", id, merged);
+            LOG.warnf("Work item %s: what the base branch changed since %s could not be read (%s)", id, merged, WorkLandTarget.cause(unread));
             throw new NotStarted("base_files_unreadable");
         }
     }

@@ -574,7 +574,7 @@ one more way: an admin raises its limits ([Rule 4](#rule-4--policy-is-re-resolve
 read again, and a repair starts if it is still needed.
 
 **What starts by itself after a hand-off, and what waits for a person** (artyomsv/code-spire#754, ADR-047 and ADR-048; built, not live-proven).
-The factory looks at the pull request of a handed-over item about every 2 minutes. It goes on when a fact has changed, not after a time:
+Every 2 minutes the factory looks at the pull requests of at most 20 items, so with more items one waits for a later pass. It goes on when a fact has changed, not after a time:
 
 | What changed | What the factory does |
 |---|---|

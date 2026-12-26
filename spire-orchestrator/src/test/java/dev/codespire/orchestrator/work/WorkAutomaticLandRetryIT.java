@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import dev.codespire.contract.command.RunCommand;
@@ -8,6 +9,7 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.factory.LandSettings;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -94,6 +96,24 @@ class WorkAutomaticLandRetryIT extends WorkAutomaticRetryFixture {
         theWatchStartsNothing(id);
         // The new gate can be answered: its evidence is found although no person asked for it.
         approve(id);
+    }
+
+    /** Its approval could only fail, and the head's one try would be spent on it. */
+    @Test void aForbiddenMergeMethodAsksForNothing() throws Exception {
+        String id = landFixFailed();
+        openAt(HEAD, "clean", "success");
+        mergeCommitsAllowed(false);
+        theWatchStartsNothing(id);
+        clockAt(Instant.now().plus(WorkAutomaticRetryMemory.ASK_AGAIN_AFTER));
+        mergeCommitsAllowed(true);
+        watch.check();
+        asksForLand(id);
+    }
+
+    private void mergeCommitsAllowed(boolean allowed) {
+        forge.stubFor(get(urlEqualTo("/repos/" + scope)).willReturn(okJson(mapper.createObjectNode().put("id", 10001)
+                .put("full_name", scope).put("html_url", forge.baseUrl() + "/" + scope).put("allow_merge_commit", allowed)
+                .put("allow_squash_merge", true).put("allow_rebase_merge", true).toString())));
     }
 
     @ParameterizedTest @CsvSource({"blocked,success", "draft,success", "behind,success", "clean,pending", "clean,failure"})

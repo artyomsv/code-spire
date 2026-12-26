@@ -33,10 +33,11 @@ public class WorkAutomaticRetryView {
      * @param waitsFor of conflict, base_files, review, land; empty unless waiting or used
      * @param change the reason of the repair mark, for used
      * @param at when, for used
+     * @param busy a run, a delivery, a fix or a review is at work, and nothing starts before it ends; false unless something is waited for
      */
-    public record AutomaticRetry(String state, List<String> waitsFor, String change, Instant at) {
-        private static final AutomaticRetry LIMIT = new AutomaticRetry("limit", List.of(), null, null);
-        private static final AutomaticRetry PERSON = new AutomaticRetry("person", List.of(), null, null);
+    public record AutomaticRetry(String state, List<String> waitsFor, String change, Instant at, boolean busy) {
+        private static final AutomaticRetry LIMIT = new AutomaticRetry("limit", List.of(), null, null, false);
+        private static final AutomaticRetry PERSON = new AutomaticRetry("person", List.of(), null, null, false);
     }
 
     /** Null in every state that the rule does not cover. */
@@ -52,9 +53,10 @@ public class WorkAutomaticRetryView {
                 .filter(kind -> WorkAutomaticRetryFacts.limitReached(item, kind) == null).collect(Collectors.toSet());
         List<String> waitsFor = waitsFor(item, startable, !facts.mergedBases().isEmpty() ? "base_files" : "conflict");
         if (waitsFor.isEmpty() && (startable.size() < facts.kinds().size() || stoppedAtLimit(events))) return AutomaticRetry.LIMIT;
+        boolean busy = facts.busy() && !waitsFor.isEmpty();
         WorkItemEvent mark = facts.repairMark();
-        if (mark != null) return new AutomaticRetry("used", waitsFor, mark.reason(), timeOf(events, mark));
-        return waitsFor.isEmpty() ? AutomaticRetry.PERSON : new AutomaticRetry("waiting", waitsFor, null, null);
+        if (mark != null) return new AutomaticRetry("used", waitsFor, mark.reason(), timeOf(events, mark), busy);
+        return waitsFor.isEmpty() ? AutomaticRetry.PERSON : new AutomaticRetry("waiting", waitsFor, null, null, busy);
     }
 
     private WorkAutomaticRetryFacts.Facts facts(List<WorkItemEvent> history) {

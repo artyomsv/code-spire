@@ -18,8 +18,15 @@ it.each([
   ['land', 'The checks pass and nothing blocks the merge: the factory asks for a new land approval.'],
 ])('says what a wait for %s starts', (name, text) => {
   const note = show({ waitsFor: [name] });
-  expect(note).toHaveTextContent('The factory goes on by itself when one of these happens. It looks about every 2 minutes. Until then nothing runs.');
+  expect(note).toHaveTextContent('The factory goes on by itself when one of these happens. It looks at a batch of items every 2 minutes, so with many items it can take longer. Until then nothing runs.');
   expect(within(note!).getAllByRole('listitem').map(line => line.textContent)).toEqual([text]);
+});
+
+it('says that running work must end first', () => {
+  const words = 'Something is still at work on this pull request';
+  expect(show({ waitsFor: ['review'], busy: true })).toHaveTextContent(words);
+  cleanup();
+  expect(show({ waitsFor: ['review'] })).not.toHaveTextContent(words);
 });
 
 it('leaves out a value it does not know', () => {

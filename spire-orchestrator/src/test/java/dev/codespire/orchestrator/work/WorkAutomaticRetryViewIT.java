@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import static org.junit.jupiter.api.Assertions.*;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.work.WorkAutomaticRetryView.AutomaticRetry;
@@ -170,7 +171,7 @@ class WorkAutomaticRetryViewIT extends WorkAutomaticRetryFixture {
         conflictsNow(TIP);
         watch.check();
         handedAtReview(id, "review_fix_conflict_limit_reached", HEAD);
-        assertEquals(new AutomaticRetry("limit", List.of(), null, null), resource.get(id).automaticRetry());
+        assertEquals(new AutomaticRetry("limit", List.of(), null, null, false), resource.get(id).automaticRetry());
     }
 
     @Test void theListCarriesNoRetry() throws Exception {
@@ -180,6 +181,18 @@ class WorkAutomaticRetryViewIT extends WorkAutomaticRetryFixture {
         params.repo = repository.toString();
         WorkItemResource.View listed = resource.list(params).items().stream().filter(item -> item.id().equals(id)).findFirst().orElseThrow();
         assertNull(listed.automaticRetry());
+    }
+
+    @Test void whatIsAtWorkIsNamed() throws Exception {
+        String id = checksLeft();
+        assertFalse(resource.get(id).automaticRetry().busy());
+        String manual = queueManualFix();
+        saga.on(new RunResult.RunStarted(manual, "TEST-unit"));
+        AutomaticRetry shown = resource.get(id).automaticRetry();
+        assertTrue(shown.busy());
+        assertEquals("waiting", shown.state());
+        runEnded(manual, "cancelled");
+        assertFalse(resource.get(id).automaticRetry().busy());
     }
 
     @Test void anItemThatWaitsForNobodyHasNoRetry() throws Exception {

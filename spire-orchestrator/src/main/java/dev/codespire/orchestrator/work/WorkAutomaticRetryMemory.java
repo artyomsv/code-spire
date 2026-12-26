@@ -17,6 +17,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @ApplicationScoped
 class WorkAutomaticRetryMemory {
     static final Duration ASK_AGAIN_AFTER = Duration.ofMinutes(15);
+    /** An item can end without a word to this class, so no answer about its base stays longer. */
+    static final Duration MOVES_KEPT = Duration.ofDays(1);
 
     /** All that a try which could not start depends on: when one of these differs, it is asked again at once. */
     record Facts(int revision, Change change, String head, String base, String mergeState, long policyRevision) {}
@@ -24,7 +26,7 @@ class WorkAutomaticRetryMemory {
     private record Missed(Facts facts, Instant at) {}
 
     /** The answers for one head and one base commit of now, by the base commit that was merged. */
-    private record Moves(String head, String tip, Map<String, Boolean> touches) {}
+    private record Moves(String head, String tip, Map<String, Boolean> touches, Instant at) {}
 
     @Inject WorkClock clock;
     private final Map<String, Missed> missed = new ConcurrentHashMap<>();
@@ -54,9 +56,13 @@ class WorkAutomaticRetryMemory {
     }
 
     void touched(String itemId, WorkBaseMove.Move move, boolean isTouched) {
+        Instant now = clock.now();
+        moves.values().removeIf(old -> !now.isBefore(old.at().plus(MOVES_KEPT)));
         moves.compute(itemId, (id, known) -> known != null && isOf(known, move) ? known
-                : new Moves(move.head(), move.tip(), new ConcurrentHashMap<>())).touches().put(move.merged(), isTouched);
+                : new Moves(move.head(), move.tip(), new ConcurrentHashMap<>(), now)).touches().put(move.merged(), isTouched);
     }
+
+    int movesKept() { return moves.size(); }
 
     private static boolean isOf(Moves known, WorkBaseMove.Move move) {
         return known.head().equals(move.head()) && known.tip().equals(move.tip());

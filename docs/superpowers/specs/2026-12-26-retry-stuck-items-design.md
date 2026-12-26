@@ -1,6 +1,6 @@
 # Retry a stuck work item once, when its cause has changed
 
-Status: designed 2026-12-26, corrected the same day after two critical readings; not built. artyomsv/code-spire#754, part 2 of 3 (part 1 is artyomsv/code-spire#757). Amends ADR-047 and ADR-048.
+Status: designed 2026-12-26, corrected the same day after two critical readings; built and tested in CI, live-tried in part (docs/UNVERIFIED.md). artyomsv/code-spire#754, part 2 of 3 (part 1 is artyomsv/code-spire#757). Amends ADR-047 and ADR-048.
 Everything here comes from reading the code at `10ab520fb` and from read-only GitHub reads. Nothing was run. The rows of items 693 and 641 were read in production (read only) after the second correction; "Items 693 and 641" says what they hold.
 
 ## Intent
@@ -31,7 +31,7 @@ The rules:
 
 | Approach | Trade-off |
 |---|---|
-| **Decide in the pull request watch, and do the whole try in one transaction (chosen)** | The watch already reads the head, the conflict and the checks of each such item, about every 2 minutes, and drops them. No new sweep, no migration. The item never stands between "tried" and "started" |
+| **Decide in the pull request watch, and do the whole try in one transaction (chosen)** | The watch already reads the head, the conflict and the checks of a batch of at most 20 items every 2 minutes, and drops them. No new sweep, no migration. The item never stands between "tried" and "started" |
 | Only put the item back in review, and let the review sweep decide | The first version of this design. A conflict beside a posted review could never start, a Re-run in between could start a paid round, and the item could wait in review with no button |
 | A retry table with a due time, like `review_restart` | It fits a retry after a delay. Here time changes nothing. A second source could disagree with the item history (ADR-010) |
 | Press Recheck by timer | It repeats the same failure, and `WorkReviewFixHeads.release` frees some heads at each start, so it would build until a limit stops it |
@@ -137,9 +137,9 @@ New class `WorkAutomaticRetries`, called from `WorkPullRequestWatch.converge` wh
 1. The state is not in the table: return. One check on the loaded item.
 2. Read the history, the rounds of the head, their runs and the review row. Apply the guards and the table. No remote call.
 3. Compare with the `LandState`. No change: return. Most passes end here.
-4. A limit is used up: hand over as above, return.
-5. An older base X was merged: ask for the two file lists (2 requests, remembered for each head and T).
-6. `transitions.observe(sourceId, issue)`, about 4 ticket requests, and `WorkReviewFixModel.sameModel`.
+4. An older base X was merged: ask what the base changed from X to T, in both directions because a base can be reset, and what the pull request changes (at most 3 requests, remembered for each head and T). It touched nothing: return.
+5. A limit is used up: hand over as above, return. After step 4, so that a move that is no reason to build does not take the item from what it waits for.
+6. `transitions.observe(sourceId, issue)`, about 4 ticket requests, and `WorkReviewFixModel.sameModel`. For a clear land also the merge methods of the repository. Then read the pull request again: a person may have made it a draft meanwhile.
 7. Take the locks in the order that exists: `ReviewRoundLock`, source and policy rows, item, review-fix lock, then `review_status FOR SHARE`. Never take the round lock inside the item lock.
 8. Read all again under the locks. `transitions.current` must hold. Decide the item **on the observed policy**, as `WorkReviewRecheck.restart` does, and test mode and limits on that result.
 9. Write the mark and what follows it. When the result is not `build / active`, or for a continue mark not an open land gate, throw, so that all of it rolls back, and remember it.
@@ -171,7 +171,7 @@ A person's Recheck asks for no file test and is not counted. It repairs the conf
 
 **A difference from the ticket:** after `review_fix_conflict_run_failed`, a Recheck with the same base builds again, because `release` frees that head since artyomsv/code-spire#694. It does not answer "already tried". After `conflict_left` it does.
 
-**A conflict beside a posted review that blocks.** A Recheck leads to `review_blockers_open`, because the findings had their round. The watch then starts the conflict repair, once for the head, within about 2 minutes.
+**A conflict beside a posted review that blocks.** A Recheck leads to `review_blockers_open`, because the findings had their round. The watch then starts the conflict repair, once for the head, when its batch is read.
 
 ## Screen and history
 
@@ -191,7 +191,7 @@ public record AutomaticRetry(String state, List<String> waitsFor, String change,
 
 | Element | Text |
 |---|---|
-| `waiting` | "Spire goes on by itself when one of these happens. It looks about every 2 minutes. Until then nothing runs." and one line for each value |
+| `waiting` | "The factory goes on by itself when one of these happens. It looks at a batch of items every 2 minutes, so with many items it can take longer. Until then nothing runs." and one line for each value |
 | … `conflict` | "The pull request conflicts with its base branch: Spire starts one repair." |
 | … `base_files` | "The base branch changes a file of this pull request and still conflicts: Spire starts one repair." |
 | … `review` | "The review of this commit passes: Spire asks for the land approval." |

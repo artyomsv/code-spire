@@ -48,8 +48,10 @@ deliver, review or land, at most 20 every 2 minutes, unless a land in progress r
 | Read one pull request with its checks | at least 3 | each pass, for each item in the batch. More when the checks need more than one page |
 | The commit of the base branch now | 1 | with the read, when the pull request conflicts or is behind |
 | Notice that a stuck item can go on | 0 | it uses the read above |
-| Compare the changed files | at most 2 for each older base commit that was merged | once for each head and base commit of now; a read that failed is asked again after 15 minutes |
+| Compare the changed files | at most 3 for each older base commit that was merged | once for each head and base commit of now; a read that failed is asked again after 15 minutes |
 | Read the ticket before a try starts | about 4 | when a try can start. When it then cannot, again after 15 minutes: about 16 an hour for such an item and each orchestrator |
+| Read the merge methods of the repository | 1 | only before a land gate that opens because the land is clear |
+| Read the pull request again | at least 3, and the base commit | just before the locks of a try |
 
 One waiting item therefore costs at least 90 requests an hour, or 120 with a conflict. With more than 20 such items each one is read less often, every `ceil(N/20) x 2` minutes, so a full batch costs at
 least 1800 requests an hour. The watch has no budget and does not look at the low mark of the bell.

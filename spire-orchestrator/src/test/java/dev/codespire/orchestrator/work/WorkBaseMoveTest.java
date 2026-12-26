@@ -19,6 +19,7 @@ class WorkBaseMoveTest {
     private static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
     private static final WorkBaseMove.Move MOVE = new WorkBaseMove.Move("TEST-merged", "TEST-tip", "TEST-head");
     private static final String BASE_MOVE = "TEST-merged...TEST-tip";
+    private static final String DROPPED = "TEST-tip...TEST-merged";
     private static final String PULL_REQUEST = "TEST-tip...TEST-head";
 
     /** Answers by range; a range without an answer is a failed read. */
@@ -43,7 +44,7 @@ class WorkBaseMoveTest {
     }
 
     private static boolean touches(Optional<Set<String>> moved, Optional<Set<String>> changed) {
-        return WorkBaseMove.touches(new Fake(Map.of(BASE_MOVE, moved, PULL_REQUEST, changed)), REPO, MOVE);
+        return WorkBaseMove.touches(new Fake(Map.of(BASE_MOVE, moved, DROPPED, Optional.of(Set.of()), PULL_REQUEST, changed)), REPO, MOVE);
     }
 
     @Test void aSharedFileTouches() {
@@ -64,15 +65,22 @@ class WorkBaseMoveTest {
         assertTrue(touches(Optional.of(Set.of("a")), Optional.empty()));
     }
 
-    @Test void aMoveWithoutFilesNeedsOneReadOnly() {
-        Fake source = new Fake(Map.of(BASE_MOVE, Optional.of(Set.of())));
+    /** The base was reset to an older commit: nothing was added, and a change of the pull request's file is gone. */
+    @Test void aFileThatAResetDroppedTouches() {
+        Fake reset = new Fake(Map.of(BASE_MOVE, Optional.of(Set.of()), DROPPED, Optional.of(Set.of("shared")), PULL_REQUEST, Optional.of(Set.of("shared"))));
+        assertTrue(WorkBaseMove.touches(reset, REPO, MOVE));
+        assertTrue(WorkBaseMove.touches(new Fake(Map.of(BASE_MOVE, Optional.of(Set.of("a")), DROPPED, Optional.empty())), REPO, MOVE));
+    }
+
+    @Test void aMoveWithoutFilesNeedsNoReadOfThePullRequest() {
+        Fake source = new Fake(Map.of(BASE_MOVE, Optional.of(Set.of()), DROPPED, Optional.of(Set.of())));
         assertFalse(WorkBaseMove.touches(source, REPO, MOVE));
-        assertEquals(List.of(BASE_MOVE), source.reads);
+        assertEquals(List.of(BASE_MOVE, DROPPED), source.reads);
     }
 
     @Test void aFailedReadIsNoAnswer() {
         assertThrows(IllegalStateException.class, () -> WorkBaseMove.touches(new Fake(Map.of()), REPO, MOVE));
-        Fake half = new Fake(Map.of(BASE_MOVE, Optional.of(Set.of("a"))));
+        Fake half = new Fake(Map.of(BASE_MOVE, Optional.of(Set.of("a")), DROPPED, Optional.of(Set.of())));
         assertThrows(IllegalStateException.class, () -> WorkBaseMove.touches(half, REPO, MOVE));
     }
 }

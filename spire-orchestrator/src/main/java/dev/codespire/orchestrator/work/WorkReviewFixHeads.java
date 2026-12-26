@@ -20,6 +20,9 @@ final class WorkReviewFixHeads {
     private static final String OF_HEAD = " FROM work_review_fix f WHERE f.work_item_id=? AND f.generation=? AND f.reviewed_head=?";
     /** A fix that stopped at a limit: it merged and repaired nothing. Takes the {@link WorkLimitStop#FIX_STOPS} as an array. */
     private static final String STOPPED_AT_LIMIT = "(COALESCE(f.reason,'')='review_fix_stopped' AND COALESCE(f.note,'') = ANY(?))";
+    /** A round of a conflict that {@link #release} frees: its base may be merged again. Takes the same array. */
+    private static final String REPEATABLE = "(COALESCE(f.reason,'') IN ('review_fix_conflict_run_failed','review_fix_merge_missing',"
+            + "'review_fix_protected_paths') OR " + STOPPED_AT_LIMIT + ")";
     /**
      * Nothing of the item can still push: no run is at work, no run since {@code f} began waits for its delivery without a
      * hold or has pushed, and every delivery has ended. {@code f} is a row with {@code work_item_id} and {@code created_at}.
@@ -68,16 +71,18 @@ final class WorkReviewFixHeads {
 
     /**
      * Whether the head may get no batch. A conflict is answered only by a round that merged this base commit, so an earlier
-     * round for something else keeps it from its repair only while that round may still push.
+     * round for something else keeps it from its repair only while that round may still push. One that a round for another
+     * base replaced still answers for its own: the base can come back.
      *
      * @param base what the pull request conflicts with, or null without a conflict
      */
     static boolean usedFor(Connection c, WorkItemEvent item, String head, WorkReviewFixRows.Base base) throws SQLException {
         if (base == null) return made(c, item, head);
         try (PreparedStatement ps = c.prepareStatement("SELECT 1" + OF_HEAD
-                + " AND (NOT f.superseded AND COALESCE(f.base_tip,'')=? OR NOT " + SETTLED + ")")) {
+                + " AND (COALESCE(f.base_tip,'')=? AND (NOT f.superseded OR NOT " + REPEATABLE + ") OR NOT " + SETTLED + ")")) {
             bind(ps, item, head);
             ps.setString(4, base.tip());
+            ps.setArray(5, fixStops(c));
             try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
         }
     }

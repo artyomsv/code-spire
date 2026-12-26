@@ -892,7 +892,7 @@ this head, the rule per base commit (above) decides instead, and the Recheck rep
 review that waits on a conflict takes the ordinary Recheck and is not refused.
 
 **Automatic try (artyomsv/code-spire#754; built, not live-proven).** An item that a review fix or a land fix handed over goes on by itself, once,
-when something that matters has changed. `WorkPullRequestWatch` reads the pull request of each such item about every 2 minutes, and
+when something that matters has changed. `WorkPullRequestWatch` reads the pull requests of a batch of at most 20 items every 2 minutes, so with more items one waits for a later pass, and
 `WorkAutomaticRetries` decides on that read. The rule is `WorkAutomaticRetry` (`spire-contract`). Three changes count:
 
 | Change | Reason of the mark | The test | What starts |
@@ -944,6 +944,7 @@ computed from the same functions as the watch, with no remote call:
 | `state` | `waiting`; `used` (a repair mark exists for this head); `limit` (a limit stops every start that is left, or the item was handed over for one; it comes before `used`); `person` (nothing starts by itself) |
 | `waitsFor` | what can still start now, of `conflict`, `base_files`, `review`, `land`; empty unless `waiting` or `used`. `base_files` stands in place of `conflict` when an older base commit was merged already |
 | `change`, `at` | the reason and the time of the repair mark; null unless `used` |
+| `busy` | a run, a delivery, a fix or a review is at work, and nothing starts before it ends; false when nothing is waited for |
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,
