@@ -72,6 +72,8 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     volatile boolean isLive;
     /** Whether a listed unit carries its hold. */
     volatile boolean isHeld = true;
+    /** Whether the disk of a listed unit is here. A publisher alone has none. */
+    volatile boolean isCheckpointHere = true;
 
     HeldBuildArm(List<String> ids, List<String> events) {
         this.ids = ids;
@@ -94,6 +96,7 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
 
     @Override public boolean hasLiveProcess(RunHandle run) { return isLive; }
     @Override public boolean unitOutlivesItsWork() { return isUnitKept; }
+    @Override public boolean checkpointReadable(RunHandle run) { return isCheckpointHere; }
     @Override public boolean isWholeOnDisk(RunHandle run) { return isWhole; }
 
     @Override public boolean publisherGone(RunHandle run, UUID permit) {

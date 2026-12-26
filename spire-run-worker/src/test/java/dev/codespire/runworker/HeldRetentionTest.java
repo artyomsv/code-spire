@@ -31,10 +31,10 @@ class HeldRetentionTest {
 
     /** Everything the sweep did, in order. */
     private final List<String> events = new ArrayList<>();
-    /** The runs whose unit this worker's arm holds. */
+    /** The runs whose unit is on this worker's host. */
     private final Set<String> heldHere = new HashSet<>();
-    /** The rows this worker's arm claimed: a unit of one of them that is not found is gone. */
-    private final Set<String> ofThisArm = new HashSet<>();
+    /** The rows of this worker's host: a unit of one of them that is not found is gone. */
+    private final Set<String> ofThisHost = new HashSet<>();
     private final List<WorkRunStore.Held> due = new ArrayList<>();
     /** Not "destroyFails": the fake arm below inherits a field of that name, which would hide this one. */
     private RuntimeException removalFails;
@@ -61,16 +61,15 @@ class HeldRetentionTest {
     /** Every method the sweep reaches is answered here: the parent's would open a database. */
     private final WorkRunStore store = new WorkRunStore() {
         @Override
-        public void released(String runId) {
-            events.add("released " + runId);
-        }
-
-        @Override
-        public boolean releasedWhenGone(String runId) {
-            events.add("gone? " + runId);
-            return ofThisArm.contains(runId);
+        public boolean released(String runId) {
+            boolean isRecorded = heldHere.contains(runId) || ofThisHost.contains(runId);
+            events.add((isRecorded ? "released " : "not released ") + runId);
+            return isRecorded;
         }
     };
+
+    /** An older worker's rows get their host first. How is proven by {@link HeldHostsTest}. */
+    private int named;
 
     private final class Arm extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
         @Override
@@ -115,6 +114,12 @@ class HeldRetentionTest {
         sweep.releases = releases;
         sweep.runtime = new Arm();
         sweep.retention = WEEK;
+        sweep.hosts = new HeldHosts() {
+            @Override
+            int nameOldRows() {
+                return ++named;
+            }
+        };
         sweep.leases = new WorkspaceLeases() {
             @Override
             public void release(String id) {
@@ -148,12 +153,12 @@ class HeldRetentionTest {
         due.add(row("TEST-run-stuck"));
         due.add(row("TEST-run-next"));
         heldHere.add("TEST-run-stuck");
-        ofThisArm.add("TEST-run-next");
+        ofThisHost.add("TEST-run-next");
         removalFails = new IllegalStateException("TEST daemon unavailable");
 
         sweep.sweep();
 
-        assertEquals(List.of("destroy TEST-run-stuck", "gone? TEST-run-next", "lease TEST-run-next"), events);
+        assertEquals(List.of("destroy TEST-run-stuck", "released TEST-run-next", "lease TEST-run-next"), events);
     }
 
     /** A retry claimed a build that starts from this one while the sweep was at an earlier row. */
@@ -168,25 +173,25 @@ class HeldRetentionTest {
         assertEquals(List.of(), events);
     }
 
-    /** This worker's arm held it and it is not there: recorded as gone, so the row stops coming back. */
+    /** This worker's host held it and it is not there: recorded as gone, so the row stops coming back. */
     @Test
-    void aUnitOfThisArmThatIsGoneIsRecordedWithoutARemoval() {
+    void aUnitOfThisHostThatIsGoneIsRecordedWithoutARemoval() {
         due.add(row("TEST-run-gone"));
-        ofThisArm.add("TEST-run-gone");
+        ofThisHost.add("TEST-run-gone");
 
         sweep.sweep();
 
-        assertEquals(List.of("gone? TEST-run-gone", "lease TEST-run-gone"), events);
+        assertEquals(List.of("released TEST-run-gone", "lease TEST-run-gone"), events);
     }
 
-    /** Another arm's worker holds it: this worker cannot see the unit, so it cannot know. */
+    /** Another host holds it: this worker cannot see the unit, so it cannot know. */
     @Test
     void aUnitThisWorkerCannotSeeIsNeitherRemovedNorRecorded() {
         due.add(row("TEST-run-elsewhere"));
 
         sweep.sweep();
 
-        assertEquals(List.of("gone? TEST-run-elsewhere"), events);
+        assertEquals(List.of("not released TEST-run-elsewhere"), events);
     }
 
     @Test
@@ -199,6 +204,7 @@ class HeldRetentionTest {
 
         assertEquals(List.of(), events);
         assertTrue(asked == null, "the store was asked for builds to release");
+        assertEquals(1, named, "the other passes need the host of a row too");
     }
 
     @Test

@@ -5232,6 +5232,16 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
   Until the drain ends (on Docker, until `spire-drain` ends with 0), a delivery is still made.
 - **The chart makes a `PodDisruptionBudget`** (`policy/v1`) in the release namespace when the run worker is on. If the user of your deploy has only chosen rights, give it the right to create, read, change and delete `poddisruptionbudgets`.
 
+**A build has the name of its host** (artyomsv/code-spire#680). Only the host that made a build now removes its disk and says that it is gone. Once the disk was dropped, any Docker host can close the build. Before, a run worker on another host could record a build as removed that was still there. You still need one host for all builds (deploy/README.md, "Several builds at a time").
+- **With Podman, set `SPIRE_RUN_HOST_ID` before this update,** also with one host. Podman gives no fixed id, and without a name the run worker refuses to start. A proxy in front of the Docker socket that refuses `/info` needs the setting too.
+  deploy/README.md, "The name of the host", has the two other cases: cloned machines, and two clusters with one namespace name.
+- **V12 of the run worker only adds** one column (`work_run.held_on`) and one table (`run_host`, each host whose run worker has started). The first start gives the builds that are there the name of its host, when its build lane is on and no other host is known. With one host you do nothing.
+- **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has, and the last one then knows that it is not alone. Update the host that builds last.
+  If it starts first, it takes all builds, and those of the other hosts are recorded as removed while their volumes stay. Nothing in the database can tell it that another host exists. After the last start some builds can still have no host. Nobody removes them, and the log says so:
+  deploy/README.md, "The name of the host", has what to do.
+- **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. At each cleanup (each 10 minutes) a host names the builds that its runtime lists. One of which only a volume is left is not listed, so with two hosts it can need a name by hand.
+- **To go back** needs nothing here: an older run worker ignores the column. It then cleans up as before, so do not have a second host at that time.
+
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
 Until now two variables of the orchestrator named the harness and the model of every `/fix`, and only an API key could pay. A repository

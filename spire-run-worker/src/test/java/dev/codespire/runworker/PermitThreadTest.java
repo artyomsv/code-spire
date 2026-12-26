@@ -177,7 +177,7 @@ class PermitThreadTest extends PermitCase {
         store.mapper = mapper;
         store.encryption = encryption;
         store.leases = leases;
-        store.runtime = fixture.runtime;
+        store.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
         store.objects = objects;
         fixture.builds.store = store;
 

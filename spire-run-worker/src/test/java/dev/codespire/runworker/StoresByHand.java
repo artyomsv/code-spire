@@ -32,20 +32,26 @@ final class StoresByHand {
         claims.dataSource = tables.source();
         places.dataSource = tables.source();
         declined.dataSource = tables.source();
-        declined.runtime = arm;
-        wireTheRows(tables, arm);
+        wireTheRows(tables);
         publications.dataSource = tables.source();
         publications.store = runs;
         publications.leases = leases;
         publications.users = users;
+        isOn(TestHosts.of(arm, TestHosts.APPLICATION));
     }
 
-    private void wireTheRows(Tables tables, RunRuntime arm) {
+    /** Every store that writes or asks for the name of the host. */
+    void isOn(RunHost host) {
+        runs.host = host;
+        places.host = host;
+        declined.host = host;
+    }
+
+    private void wireTheRows(Tables tables) {
         runs.dataSource = tables.source();
         runs.mapper = tables.mapper();
         runs.encryption = tables.encryption();
         runs.leases = leases;
-        runs.runtime = arm;
         runs.objects = new HeldObjects();
         runs.objects.dataSource = tables.source();
         runs.objects.encryption = tables.encryption();

@@ -185,15 +185,7 @@ public class WorkRunWorker {
         Optional<Instant> horizon=leases.staleBefore(Duration.ofSeconds(staleAfterSeconds));
         if(horizon.isEmpty())return;
         new UnfinishedWork(this,publication).settle(horizon.orElseThrow());
-        for(var held:store.awaitingRelease()) {
-            // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
-            try {
-                if(held.terminal() instanceof RunResult.RunFailed)
-                    releaseRetired(held.execution().runId(),held.execution().work().publicationKey(),publication);
-                else releasePublished(held,publication);
-            }
-            catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
-        }
+        new HeldRemovals(this,publication).owed();
         flushResults();
         try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
         catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
@@ -211,7 +203,7 @@ public class WorkRunWorker {
             var old=store.find(previous);
             if(old.isEmpty() || !store.retire(previous,failures.of(old.orElseThrow().execution().execution(),"CANCELLED",
                     "Superseded by the retried build "+command.runId())))return;
-            releaseRetired(previous,old.orElseThrow().execution().work().publicationKey(),publication);
+            new HeldRemovals(this,publication).retired(previous,old.orElseThrow().execution().work().publicationKey());
         } catch(RuntimeException failure) {
             LOG.warnf("run %s: the superseded held build %s was not released (%s)",command.runId(),previous,failure.getClass().getSimpleName());
         }
@@ -226,7 +218,7 @@ public class WorkRunWorker {
         if(!(runtime instanceof PublicationRuntime publication))return;
         try {
             if(store.retire(command.runId(),failures.of(command.execution(),"CANCELLED","An empty plan step holds no bundle to publish")))
-                releaseRetired(command.runId(),command.work().publicationKey(),publication);
+                new HeldRemovals(this,publication).retired(command.runId(),command.work().publicationKey());
         } catch(RuntimeException failure) {
             LOG.warnf("run %s: the empty held build was not released (%s)",command.runId(),failure.getClass().getSimpleName());
         }
@@ -244,34 +236,6 @@ public class WorkRunWorker {
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
     public void flushResults() {answers.send(UnsentRows.SOME);}
-
-    /**
-     * Removes a retired build's workspace, then records it removed: a failure leaves the removal owed. The daemon
-     * lists units by their containers, so a teardown that stopped after removing them leaves volumes no unit names;
-     * the hold is asked by run id, as {@link #releasePublished} does (second review of PR #184, M-3).
-     */
-    private void releaseRetired(String id,String publicationKey,PublicationRuntime publication) {
-        if(!users.endChecks(id,HeldBuildUsers.LIMIT) || registry.isStopping())return; // The removal stays owed.
-        RunHandle handle=unitOf(id);
-        if(publication.publicationHeld(handle)){publication.destroyHeld(handle,new PublicationKey(publicationKey));store.released(id);}
-        // No unit here: gone when this worker's arm held it. Another arm's worker cannot see it, and records nothing.
-        else if(!store.releasedWhenGone(id))return;
-        leases.release(id);
-        LiveSecrets.forget(id);
-    }
-
-    void releasePublished(WorkRunStore.Held held,PublicationRuntime publication) {
-        if(!(held.terminal() instanceof RunResult.RunFinished finished) || finished.pushedRef()==null
-                || finished.agentUnobserved())return;
-        String id=held.execution().runId();
-        RunHandle handle=unitOf(id);
-        if(publication.publicationHeld(handle))publication.destroyHeld(handle,new PublicationKey(held.execution().work().publicationKey()));
-        else if(units().local(id).isPresent())throw new IllegalStateException("Published resources no longer carry their expected hold");
-        store.released(id);
-        leases.release(id);
-        LiveSecrets.forget(id);
-        LiveSecrets.forget(id+PUBLICATION_SECRETS);
-    }
 
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}

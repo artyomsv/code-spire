@@ -189,6 +189,7 @@ class PermitDuringTheStopTest extends PermitCase {
             }
         };
         fixture.builds.places.dataSource = dataSource;
+        fixture.builds.places.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
 
         controlOf(fixture).onControl(permit);
 
@@ -206,7 +207,7 @@ class PermitDuringTheStopTest extends PermitCase {
             }
         };
         fixture.builds.declined.dataSource = dataSource;
-        fixture.builds.declined.runtime = fixture.runtime;
+        fixture.builds.declined.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
         theClaimFailsInTheStop(true);
 
         controlOf(fixture).onControl(permit);

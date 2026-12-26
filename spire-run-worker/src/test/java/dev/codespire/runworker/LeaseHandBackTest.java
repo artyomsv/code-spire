@@ -48,7 +48,7 @@ class LeaseHandBackTest extends TwoWorkersPublicationCase {
         store.mapper = mapper;
         store.encryption = encryption;
         store.leases = own; // The owner of the takeover is the one that gives the lease back.
-        store.runtime = fixture.runtime;
+        store.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
         store.objects = objects;
         fixture.builds.leases = own;
         fixture.builds.store = store;

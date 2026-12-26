@@ -33,6 +33,25 @@ evidence would settle it**.
 
 ---
 
+## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
+
+**The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
+A delivery that reads the disk is settled by the host of that disk, and by another one only after two hours of silence. A delivery from a build store, or of a build without a host, is settled by any host of its runtime, as before. A row can get its host while another host settles it: the claim and the end of that delivery ask for the host again. When the name comes only after the end, the end stays.
+
+**What tests show.** `TwoHostsRowsTest`, `OtherHostsPublicationTest`, `NamedMeanwhileTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
+
+**What is open.**
+- **Nothing ran live.** No two hosts shared a database, and no database of v0.6.0 was updated to V12.
+- **You still need one host for all builds.** A check, a plan step or a retry still goes to any run worker with room. This change only stops the wrong records.
+- **A second host that has not started on this version.** The first host that builds takes all builds without a name, those of the other one too. Nothing in the database shows that the other one exists, so only the order in docs/HISTORY.md prevents it.
+- **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
+- **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
+- **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statement. A delivery from the disk that was open when the name changed ends after two hours, and not after 10 minutes.
+- **A delivery container on another host can stay behind.** When the worker of one host dies while it publishes a build that a build store has, a worker of another Docker host may make the publisher. When that publication fails, or its one cleanup
+  fails, nothing removes the ended container there: only the host of the build may record its removal. The container has the forge credential in its environment. Find it on that host with
+  `docker ps -a --filter label=dev.codespire.runId=<run_id>`, and remove it by hand when the run has ended. The next part of artyomsv/code-spire#680 is to remove it.
+- **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them.
+
 ## Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679)
 
 **The claim.** `runWorker.replicas` run workers work side by side in one run namespace. They share the work of one item, and when one dies another one reports its builds and ends its publication.
@@ -935,9 +954,8 @@ answer of the database is a stand-in.
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
-- **Two Docker hosts on one deployment leave volumes behind.** Every run worker cleans up, also with the build lane off. One that does not find a finished build of its arm records it
-  as removed (`WorkRunStore.releasedWhenGone`, `WorkRunWorker.releasePublished`), and the volumes stay on the other host. The row names the arm and not the host
-  (artyomsv/code-spire#680). That comes from reading the code.
+- **Two Docker hosts on v0.6.1 or older left volumes behind.** Every run worker cleaned up, also with the build lane off, and one that did not find a finished build recorded it
+  as removed. The volumes stayed on the other host, and nothing removes them later. That comes from reading the code. Since artyomsv/code-spire#680 a row names its host ("The host of a finished build", above).
 - **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
 
 **What would settle it.** The kill of a run worker that checks, beside a living one, on a cluster and on a Docker host with several partitions; and a check in one of them
@@ -1635,9 +1653,9 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
   works**: against the mock API server only.
 - **The retention sweep** released one build live, after its end time was set back by hand. Its choice by age is proven
   against a test database. V6 ran on a copy of the dev database; no Docker host has had its old workspaces removed by it.
-- **Two arms on one database.** A row names the arm that holds its unit. Two Docker hosts on one database, or two Kubernetes
-  workers with different run namespaces, still cannot tell each other's units apart: a worker that finds no unit of its
-  own arm records it as gone, and the unit is then never removed.
+- **Two arms on one database.** A row names the arm that holds its unit, and since artyomsv/code-spire#680 also the host: the Docker
+  host or the run namespace. A worker leaves the rows of another host alone. A row of an older worker names no
+  host, and nobody removes it until it has one. A second Docker host is still not supported ("The host of a finished build", above).
 - **A cancel in the same instant as a permit.** A cancel reads the permit and the publisher pod once, then deletes. A
   permit that makes its Secret and its pod just after that read can lose the Secret. The pod then never starts, is
   withdrawn after the start timeout, and the permit is tried again. Not tested.
