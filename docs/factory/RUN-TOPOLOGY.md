@@ -397,8 +397,9 @@ hold and a publish permit ride `cs.run-control` and never wait for a slot. The w
 refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker
 gives those commands to the next worker. Runs, checks and sign-ins end in their own time. `cs.run-control` stays open: a cancel, a hold and a permit work as before.
 Only the cancel of a sign-in waits for the next worker, because it comes on the topic that starts one.
+After the worker has said that it is drained, it takes no permit and takes over no publication. The same holds in a stop. It gives a living worker four seconds to claim the permit, then it declines it, and the orchestrator sends another (`PermitHandBack`).
 The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. The worker makes `/tmp/spire-drain` at its start for its own user alone, and uses no link and no directory of
-another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again and waits for a publication that began meanwhile. A channel that the worker left does not count in its
+another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again. A channel that the worker left does not count in its
 liveness. The operator runs the drain on Docker. On
 Kubernetes the pod's `preStop` hook runs it, so a deploy waits for the old worker's runs while the new worker takes new work. The chart gives it
 `runWorker.drainSeconds` (6000), the worker refuses to start when that is shorter than its longest run (`DrainTime`), and 0 switches it off.
@@ -449,13 +450,17 @@ tries again each minute, but not in a drain.
 
 | A command that is open in the database | Counts against |
 |---|---|
-| listed by a worker at work (seen in the last 90 s, not stopped) | that worker only, with no limit of time |
+| listed by a worker at work (seen in the last 90 s, not stopped), and not a finished build | that worker only, with no limit of time |
 | still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes |
-| a finished build whose item did not go on yet, and that no worker at work lists | the total, for at most 2 minutes from the moment its result was stored |
+| a finished build whose item did not go on yet, also when a worker still lists it | the total, for at most 2 minutes from the moment its result was stored |
 | never listed, and a worker at work reads the partition it was sent to | that worker, also when another one was chosen: a run until the hold limit passes, a check until its deadline ends it |
 | never listed, and sent by key or to a partition that no worker at work reads | the total, with the same two ends |
 | gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
 | gone from the list for longer | nothing |
+
+**Several run workers** (artyomsv/code-spire#679; two of them live-proven 2026-12-25 on local kind, SEVERAL-WORKERS-ACCEPTANCE.md). The chart runs `runWorker.replicas` of them, at most one for each of the 12 partitions. Each has all the slots, and the quota must hold them twice for every one
+(once for a single worker without a drain). What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
+pushed is only read, never made a second time.
 
 A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
 stronger.
@@ -966,7 +971,7 @@ start of the checks' egress proxy and of each check. Whoever takes the check ove
 starts.
 
 Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work of its own when
-the topic has a partition for it (§6B). Nobody ran two of them live.
+the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEVERAL-WORKERS-ACCEPTANCE.md), not on Docker.
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim

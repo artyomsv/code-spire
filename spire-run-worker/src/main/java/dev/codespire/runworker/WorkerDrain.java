@@ -23,7 +23,8 @@ import org.jboss.logging.Logger;
  *
  * <p>A drain is not a stop. {@link RunRegistry#stop} is not called, so each run ends in its own time and reports its own
  * result, and the heartbeat, the control commands and the recovery go on. It cannot be taken back: a worker that drained
- * takes nothing until it is started again.
+ * takes nothing until it is started again. A permit that comes in the drain is still used; one that comes after the answer is
+ * given back ({@link WorkRunWorker#handBack}), because the stop would cut its publication.
  *
  * <p>Each request gets an answer of its own. What one was told is never kept for the next.
  */
@@ -58,7 +59,7 @@ public class WorkerDrain {
     /** What a liveness probe would be told; a test replaces it. */
     BooleanSupplier isNotLive = () -> health.getLiveness().isDown();
 
-    /** They hear when nothing is in hand. One leaves this list only when its answer is written. */
+    /** They hear when nothing is in hand. One leaves this list when its answer is written, or when it waits no longer. */
     private final List<Path> waiting = new ArrayList<>();
 
     /** Refused, with the reason, until that is written. */
@@ -75,7 +76,8 @@ public class WorkerDrain {
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public synchronized void look() {
         requests.take().forEach(this::accept);
-        refused.entrySet().removeIf(request -> requests.answer(request.getKey(), request.getValue()));
+        refused.entrySet().removeIf(request ->
+                requests.answer(request.getKey(), request.getValue()) != DrainRequests.Answer.NOT_WRITTEN);
         if (!hand.isDraining()) {
             return;
         }
@@ -122,7 +124,7 @@ public class WorkerDrain {
         }
     }
 
-    /** For whoever reads the log and waits with no script. A permit or a recovery can bring work after the end. */
+    /** For whoever reads the log and waits with no script. An answer that is not sent can be owed after the end. */
     private void logWhetherItIsDrained() {
         boolean isDrained = hand.isEmpty();
         if (isDrained == isCalledDrained) {
@@ -146,8 +148,17 @@ public class WorkerDrain {
         answerAll("the lease heartbeat has not been written for " + age.toSeconds() + " s" + stillInHand());
     }
 
-    private void answerAll(String text) {
-        waiting.removeIf(request -> requests.answer(request, text));
+    /** @return whether somebody has the answer. A caller that ended by itself stops nobody, so it does not count */
+    private boolean answerAll(String text) {
+        boolean isTold = false;
+        for (Path request : List.copyOf(waiting)) {
+            DrainRequests.Answer answer = requests.answer(request, text);
+            isTold |= answer == DrainRequests.Answer.WRITTEN;
+            if (answer != DrainRequests.Answer.NOT_WRITTEN) {
+                waiting.remove(request);
+            }
+        }
+        return isTold;
     }
 
     private String stillInHand() {

@@ -32,9 +32,6 @@ abstract class TwoWorkersCase extends HeldBuildCase {
     @Inject
     EncryptionService encryption;
 
-    @Inject
-    HeldObjects objects;
-
     Sibling other;
 
     @BeforeEach
@@ -44,55 +41,23 @@ abstract class TwoWorkersCase extends HeldBuildCase {
 
     /** One more worker, wired as the application wires its own. */
     final class Sibling {
-        final WorkspaceLeases leases = new WorkspaceLeases();
-        final WorkVerifyStore verifies = new WorkVerifyStore();
-        final WorkRunStore runs = new WorkRunStore();
-        final HeldBuildFixture worker;
+        private final StoresByHand stores = new StoresByHand(
+                new StoresByHand.Tables(dataSource, mapper, encryption), fixture.runtime, limitedUsers());
+        final WorkspaceLeases leases = stores.leases;
+        final WorkVerifyStore verifies = stores.verifies;
+        final WorkRunStore runs = stores.runs;
+        final HeldBuildFixture worker = new HeldBuildFixture(runs, verifies, fixture.runtime);
         final OrphanWatchdog watchdog = new OrphanWatchdog();
 
         Sibling() {
-            leases.dataSource = dataSource;
-            leases.liveness = new HeartbeatLiveness();
-            leases.checks = new CheckHeartbeat();
-            leases.checks.dataSource = dataSource;
-            verifies.dataSource = dataSource;
-            verifies.mapper = mapper;
-            verifies.encryption = encryption;
-            verifies.leases = leases;
-            verifies.staleAfterSeconds = STALE_AFTER_SECONDS;
-            runs.dataSource = dataSource;
-            runs.mapper = mapper;
-            runs.encryption = encryption;
-            runs.leases = leases;
-            runs.runtime = fixture.runtime;
-            runs.objects = objects;
-            worker = new HeldBuildFixture(runs, verifies, fixture.runtime);
-            wireTheConsumers();
+            stores.wire(worker.builds, worker.checks);
             wireTheWatchdog();
-        }
-
-        private void wireTheConsumers() {
-            HeldBuildUsers ending = limitedUsers();
-            ending.runtime = fixture.runtime;
-            ending.registry = worker.builds.registry;
-            worker.uses(ending);
-            WorkPublicationClaims permits = new WorkPublicationClaims();
-            permits.dataSource = dataSource;
-            permits.store = runs;
-            permits.leases = leases;
-            permits.users = ending;
-            worker.builds.publications = permits;
-            worker.builds.declined = declined;
-            worker.builds.places = places;
-            worker.builds.claims = claims;
-            worker.builds.leases = leases;
-            worker.checks.claims = claims;
         }
 
         private void wireTheWatchdog() {
             watchdog.runtime = fixture.runtime;
             watchdog.leases = leases;
-            watchdog.claims = claims;
+            watchdog.claims = stores.claims;
             watchdog.registry = worker.builds.registry;
             watchdog.results = worker.builds.results;
             watchdog.enabled = true;

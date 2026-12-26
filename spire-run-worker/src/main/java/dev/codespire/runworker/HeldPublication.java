@@ -14,7 +14,6 @@ import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.secrets.WithoutText;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import org.jboss.logging.Logger;
 
@@ -39,10 +38,25 @@ final class HeldPublication {
 
     private final WorkRunWorker worker;
     private final PublicationRuntime publication;
+    private final PublicationResults results;
+
+    /** The arm was about to start a publisher, or found one: from here on it may push. */
+    private boolean isAsked;
 
     HeldPublication(WorkRunWorker worker, PublicationRuntime publication) {
         this.worker = worker;
         this.publication = publication;
+        this.results = new PublicationResults(worker.failures);
+    }
+
+    /** Whether there may be a publisher at work. When not, nothing of this call was started, and nothing keeps it here. */
+    boolean isAsked() {
+        return isAsked;
+    }
+
+    private void asks() {
+        isAsked = true;
+        worker.handBacks.ends(this);
     }
 
     /**
@@ -50,8 +64,7 @@ final class HeldPublication {
      *
      * @param mayStart false when it has no way to its build: it is only good to find a publisher that is there
      */
-    private record Publisher(RunUnitSpec unit, boolean mayStart) {
-    }
+    private record Publisher(RunUnitSpec unit, boolean mayStart) {}
 
     /** What an earlier call left of this permit's publication, on an arm that keeps no mark of its own. */
     private enum Earlier {
@@ -105,24 +118,19 @@ final class HeldPublication {
                 record(held, result.orElseThrow());
             }
         } catch (WorkerStopped stopped) {
-            // The row stays 'publishing' and its lease ages: the next worker observes the same publisher.
-            isLeft = true;
+            // The row stays 'publishing' and its lease ages: the next worker observes the same publisher, if there can be one.
+            isLeft = isAsked;
             LOG.infof("run %s: the worker stops; its publication is left to the next worker", id);
         } catch (RuntimeException failure) {
-            LOG.errorf("run %s: publication observation is incomplete (%s); its claimed publisher is retained", id,
-                    failure.getClass().getSimpleName());
+            LOG.errorf(WithoutText.of(failure), "run %s: publication observation is incomplete; its claimed publisher is retained", id);
         } finally {
             if (!isLeft) {
-                worker.registry.forget(id);
-                worker.leases.preserve(id);
+                worker.handBacks.letGo(id);
             }
         }
     }
 
-    /**
-     * A publisher may run in a later process than the build did, so its secrets are held again here, and the permit's
-     * forge credential with them, which may have been rotated since the build.
-     */
+    /** A publisher may run in a later process than the build did. The permit's forge credential may be newer than the build's. */
     private void holdSecrets(WorkRunStore.Held held) {
         String id = held.execution().runId();
         LiveSecrets.register(id, () -> worker.failures.scrubFor(held.execution().execution()));
@@ -139,10 +147,9 @@ final class HeldPublication {
 
     /**
      * Removes what a publication left in the arm: the unit of a build that was pushed, or the publisher of a permit that was
-     * given back. Call it after the report. The orchestrator waits for that only while the permit lives, and a removal can
-     * take minutes. The build is not in hand any more, so the next permit may come meanwhile: it waits for the lock that a
-     * take-back holds, and a late take-back sees that permit's claim in the row and takes nothing. What stays goes with a
-     * later pass ({@link LeftPublishers}), the next permit, or the release of the build.
+     * given back. Call it after the report: the orchestrator waits for that only while the permit lives, and a removal can take
+     * minutes. The next permit may come meanwhile. It waits for the lock that a take-back holds, and a late take-back sees that
+     * permit's claim and takes nothing. What stays goes with a later pass ({@link LeftPublishers}), a permit, or the release.
      */
     void cleanUp(String id) {
         try {
@@ -229,7 +236,7 @@ final class HeldPublication {
         String id = held.execution().runId();
         Earlier earlier = earlierOf(held, handle);
         if (earlier == Earlier.NOT_KNOWN) {
-            return Optional.of(failed(held, NOT_KNOWN, null));
+            return Optional.of(results.failed(held, NOT_KNOWN, null));
         }
         if (earlier == Earlier.NEVER_STARTED) {
             // A thread of the last worker may start it right now: then its mark is there, and the next recovery reads that.
@@ -239,16 +246,15 @@ final class HeldPublication {
         String cause = earlier == Earlier.A_PUBLISHER ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
         Publisher publisher = earlier == Earlier.A_PUBLISHER ? onlyToRead(held) : publisherOf(held);
         PublisherOutcome outcome = new PublisherOutcome();
-        BooleanSupplier isLeft = () -> worker.registry.isAbandoned(id);
-        WorkerStopped.check(isLeft); // The claim may have waited minutes for a check.
         HeldPublish publish = new HeldPublish(keyOf(held), held.permit().permit().deliveryAttemptId(), publisher.unit(),
                 outcome::accept, startOf(held, publisher, earlier));
-        Finalization end = WorkerStopped.after(isLeft, () -> publication.publishHeld(handle, publish));
+        WorkerStopped.check(worker.registry::isStopping);
+        Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle, publish));
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
-            return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));
+            return Optional.of(PublicationResults.finished(held, outcome.pushedRef().orElseThrow(), List.of()));
         }
         if (outcome.refused()) {
-            return Optional.of(finished(held, null, outcome.blocked()));
+            return Optional.of(PublicationResults.finished(held, null, outcome.blocked()));
         }
         if (outcome.failureCause().filter(NOT_STARTED::equals).isPresent()) {
             if (publisher.mayStart() || !publication.takesBackPermits()) {
@@ -256,7 +262,7 @@ final class HeldPublication {
             }
             // It was here a moment ago. When it is gone now, nobody saw whether it had been started.
             return earlier == Earlier.A_PUBLISHER && isPublisherGone(held, handle)
-                    ? Optional.of(failed(held, NOT_KNOWN, null)) : givenBack(held, NOT_MADE,
+                    ? Optional.of(results.failed(held, NOT_KNOWN, null)) : givenBack(held, NOT_MADE,
                             permit -> worker.declined.giveBack(permit, cause));
         }
         if (!end.salvaged()) {
@@ -268,33 +274,26 @@ final class HeldPublication {
     }
 
     private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, PublisherOutcome outcome) {
-        // The last cause: an end that nobody read adds its own after it, and then the publisher may have pushed.
-        String said = outcome.failureCause().orElse("");
+        String said = outcome.failureCause().orElse(""); // The last one: an end that nobody read adds its own after it.
         if (publication.takesBackPermits() && (STORE_UNAVAILABLE.equals(said) || NOT_READY.equals(said))) {
             String cause = NOT_READY.equals(said) ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
             return givenBack(held, outcome.failureDetail(), permit -> worker.declined.giveBack(permit, cause));
         }
-        return Optional.of(failed(held, outcome.failureCause().orElse("Publication was not observed") + ": "
+        return Optional.of(results.failed(held, outcome.failureCause().orElse("Publication was not observed") + ": "
                 + outcome.failureDetail(), outcome.pushed()));
     }
 
-    /** @param pushed whether a commit reached the forge, or null when nobody can say */
-    private RunResult failed(WorkRunStore.Held held, String detail, Boolean pushed) {
-        return PushFacts.of(worker.failures.ofPublication(held.execution().execution(), held.permit(), "PUBLISHER_FAILED", detail)
-                .withUsage(held.ready().tokenUsage()), pushed);
-    }
-
+    // A stop finds a permit that may still go back, or a publisher that may push. A mark in the row comes first: until it is
+    // committed the stop waits, and when it fails nothing was started. A stop during the commit starts nothing either; the claim
+    // stays then, as with the mark of an arm, which nobody can look at.
     private HeldStart startOf(WorkRunStore.Held held, Publisher publisher, Earlier earlier) {
         return new HeldStart(() -> publisher.mayStart() && worker.publicationAllowed(held.execution()),
-                () -> worker.places.starts(held.permit()), () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK);
+                () -> (publication.unitOutlivesItsWork() || worker.places.starts(held.permit(), () -> !worker.registry.isStopping()))
+                        && worker.registry.unlessStopping(this::asks),
+                () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK, this::asks);
     }
 
     private static PublicationKey keyOf(WorkRunStore.Held held) {
         return new PublicationKey(held.execution().work().publicationKey());
-    }
-
-    private static RunResult finished(WorkRunStore.Held held, String pushedRef, List<RunResult.BlockedChange> blocked) {
-        return new RunResult.RunFinished(held.execution().runId(), pushedRef, held.ready().changedPaths(), blocked,
-                held.ready().tokenUsage(), false, List.of());
     }
 }

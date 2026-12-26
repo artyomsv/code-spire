@@ -79,6 +79,7 @@ final class HeldBuildFixture {
         builds.failures = checks.failures;
         builds.launcher = launcher();
         builds.staleAfterSeconds = 60;
+        builds.handBacks.pause = wait -> { };
         builds.results = buildReporter();
     }
 

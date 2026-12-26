@@ -41,12 +41,9 @@ final class DeclinedRows {
         }
     }
 
-    static List<RunWorkStoreUnavailable> unreported(Connection c, int limit) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,attempt_id,issued_at,cause FROM runworker.work_publication_declined
-                WHERE reported_at IS NULL ORDER BY random() LIMIT ?
-                """)) {
-            ps.setInt(1, limit);
+    static List<RunWorkStoreUnavailable> unreported(Connection c, UnsentRows chosen) throws SQLException {
+        try (PreparedStatement ps = chosen.prepared(c,
+                "SELECT run_id,attempt_id,issued_at,cause FROM runworker.work_publication_declined WHERE reported_at IS NULL")) {
             List<RunWorkStoreUnavailable> reports = new ArrayList<>();
             try (ResultSet rows = ps.executeQuery()) {
                 while (rows.next()) {

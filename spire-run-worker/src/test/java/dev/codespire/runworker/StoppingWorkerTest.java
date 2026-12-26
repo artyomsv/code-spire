@@ -251,7 +251,7 @@ class StoppingWorkerTest extends HeldBuildCase {
         fixture.builds.publish(HeldBuildFixture.permitOf(held));
 
         assertEquals(List.of(), fixture.events);
-        assertEquals("publishing", rowOf(held).state(), "the next worker observes the claimed publication");
+        assertEquals("ready", rowOf(held).state(), "PermitHandBackTest has what a sibling does then");
     }
 
     /** The kept work of a replaced build is removed after its check, and that check's end can take minutes too. */

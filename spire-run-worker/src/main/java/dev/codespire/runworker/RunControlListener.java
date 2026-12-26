@@ -93,7 +93,9 @@ public class RunControlListener {
             return;
         }
         if (command instanceof RunCommand.PublishWorkRun publication) {
-            hand.during(publication.runId(), () -> workRuns.publish(publication));
+            if (!hand.during(publication.runId(), () -> workRuns.publish(publication))) {
+                workRuns.handBack(publication);
+            }
             return;
         }
         if (command instanceof RunCommand.CancelRun cancel) {

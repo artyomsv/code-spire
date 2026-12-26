@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.PublicationKey;
 import java.util.ArrayList;
@@ -31,6 +32,10 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return giveBack(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
     }
 
+    @Override boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
+        return giveBackUnstarted(request);
+    }
+
     @Override void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
         RunCommand.PublishWorkRun left = uncleared.get(runId);
         if (left != null) {
@@ -48,8 +53,13 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return known.contains(reportOf(request));
     }
 
-    @Override List<RunWorkStoreUnavailable> unreported() {
-        return List.copyOf(owed);
+    @Override List<RunWorkStoreUnavailable> unreported(UnsentRows chosen) {
+        return ofChosen(owed, chosen);
+    }
+
+    /** What the database answers to {@link UnsentRows}, from memory. */
+    static <T extends RunResult> List<T> ofChosen(List<T> unsent, UnsentRows chosen) {
+        return unsent.stream().filter(result -> chosen.isOfAnyRun() || chosen.runIds().contains(result.runId())).toList();
     }
 
     @Override void reported(RunWorkStoreUnavailable report) {

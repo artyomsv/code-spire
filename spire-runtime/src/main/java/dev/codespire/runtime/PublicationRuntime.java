@@ -37,12 +37,13 @@ public interface PublicationRuntime extends RunRuntime {
 
     /**
      * The same for a build that may be in a build store: its publisher then has a {@link StoreLink} and mounts no disk of the
-     * build. An arm with a mark of its own asks only {@link HeldStart#allowed}, which is the default. Every other arm asks for
-     * the mark before each start, also of a publisher that reads the disk.
+     * build. Every arm asks for the mark before each start ({@link HeldStart#marked}), also of a publisher that reads the disk.
+     * The default is for an arm that cannot say when it starts one: for its caller there may be one from the call on.
      *
      * <p>A publication with neither a link nor a mount is only good to read a publisher that is there. It starts none.
      */
     default Finalization publishHeld(RunHandle handle, HeldPublish publish) {
+        publish.start().found().run();
         return publishHeld(handle, publish.binding(), publish.permitId(), publish.publication(), publish.lines(),
                 publish.start().allowed());
     }

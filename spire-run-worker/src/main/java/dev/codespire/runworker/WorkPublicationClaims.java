@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.jboss.logging.Logger;
 
 /**
  * Claims a held build for its publication. The whole permit is judged under the build's lock before anything else is
@@ -22,6 +23,8 @@ import javax.sql.DataSource;
  */
 @ApplicationScoped
 public class WorkPublicationClaims {
+    private static final Logger LOG = Logger.getLogger(WorkPublicationClaims.class);
+
     /** PostgreSQL's code for a lock that was not free within {@code lock_timeout}. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
@@ -67,6 +70,34 @@ public class WorkPublicationClaims {
             if (!users.end(request.runId(), claim.checks(), wait.left())) {
                 return false;
             }
+        }
+    }
+
+    /** Every worker gets each permit, so with several of them all but one are refused each time: that is no warning. */
+    void logRefusal(RunCommand.PublishWorkRun request) {
+        if (isInUse(request)) {
+            LOG.infof("run %s: this publication permit is already claimed, by another worker or by an earlier copy of it",
+                    request.runId());
+            return;
+        }
+        LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a"
+                + " running check did not permit it", request.runId());
+    }
+
+    /** A failed read is a no: it is only for the log, and must not cost the answer that the caller still sends. */
+    private boolean isInUse(RunCommand.PublishWorkRun request) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM runworker.work_run
+                WHERE run_id=? AND permit_id=? AND permit_issued_at=? AND state<>'ready'
+                """)) {
+            ps.setString(1, request.runId());
+            ps.setObject(2, request.permit().deliveryAttemptId());
+            ps.setTimestamp(3, Timestamp.from(request.permit().issuedAt()));
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException unread) {
+            return false;
         }
     }
 

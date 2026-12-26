@@ -93,7 +93,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     @Test
     void aPublisherOfTheStoreThatWasStartedIsOnlyRead() {
         cutAfter(Place.STORE);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
 
         recover();
 
@@ -104,7 +104,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     @Test
     void aStartedPublisherThatIsGoneIsNeverMadeAgain() {
         cutAfter(Place.STORE);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         fixture.runtime.isPublisherGone = true;
 
         recover();
@@ -117,7 +117,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     @Test
     void aStartedPublisherThatGoesWhileItIsReadIsNeverMadeAgain() {
         cutAfter(Place.STORE);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         fixture.runtime.publisher = allowed -> {
             fixture.runtime.isPublisherGone = true;
             return CANCELLED;
@@ -132,7 +132,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     @Test
     void aMarkedPublisherThatNeverStartedGivesThePermitBack() {
         cutAfter(Place.STORE);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         fixture.runtime.publisher = allowed -> CANCELLED;
 
         recover();
@@ -163,7 +163,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     @Test
     void aDiskThatIsCutWithItsStartedPublisherIsNeverPublishedFromTheStore() {
         cutAfter(Place.DISK);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         fixture.runtime.isWhole = false;
         fixture.runtime.isPublisherGone = true;
 
@@ -177,7 +177,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     @Test
     void theRowOfAnotherArmIsNotRead() {
         cutAfter(Place.STORE);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         fixture.runtime.isUnitKept = true;
         fixture.runtime.isPublisherGone = true;
 
@@ -203,8 +203,8 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     void onlyTheOwnerOfThePublicationStarts() {
         cutAfter(Place.STORE);
 
-        assertFalse(places.starts(later(permit)), "one delivery gets several permits");
-        assertFalse(places.starts(permitOf(held)));
+        assertFalse(places.starts(later(permit), () -> true), "one delivery gets several permits");
+        assertFalse(places.starts(permitOf(held), () -> true));
         assertEquals(Optional.empty(), places.of(later(permit)));
         assertEquals(Optional.of(new Chosen(Place.STORE, false)), places.of(permit));
     }
@@ -212,7 +212,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     @Test
     void theNextPermitChoosesAgain() {
         cutAfter(Place.STORE);
-        assertTrue(places.starts(permit));
+        assertTrue(places.starts(permit, () -> true));
         assertTrue(declined.giveBack(permit, null));
         assertThrows(IllegalStateException.class, () -> places.once(fixture.waiting().runId(), () -> Place.STORE),
                 "nobody publishes this one");

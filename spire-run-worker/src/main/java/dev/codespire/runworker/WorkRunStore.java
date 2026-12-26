@@ -142,19 +142,10 @@ public class WorkRunStore {
                         && !finished.agentUnobserved(), result.runId());
     }
 
-    /** Only the arm that holds a build can say anything about its publication, so another one gets no such row. */
-    public List<Held> unfinished() {
+    /** What a recovery may settle. Another arm can say nothing about a publication. */
+    public List<Held> unfinished(java.time.Instant staleBefore) {
         List<Held> held = new ArrayList<>();
-        try (Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
-                """
-                SELECT * FROM runworker.work_run WHERE state='building' OR (state='publishing' AND held_by=?)
-                    OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
-                        WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
-                    OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
-                        WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
-                ORDER BY updated_at LIMIT 20
-                """)) {
-            ps.setString(1,arm());
+        try (Connection c=dataSource.getConnection(); PreparedStatement ps=HeldBuildRows.unfinished(c, this, staleBefore)) {
             try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         } catch(SQLException e){throw database(e);}
         return List.copyOf(held);
@@ -233,12 +224,13 @@ public class WorkRunStore {
         } catch (SQLException e) { throw database(e); }
     }
 
-    public List<RunResult> pendingResults() {
+    public List<RunResult> pendingResults() { return pendingResults(UnsentRows.SOME); }
+
+    List<RunResult> pendingResults(UnsentRows chosen) {
         List<RunResult> results = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
-                WHERE %s ORDER BY random() LIMIT 20
-                """.formatted(HeldBuildRows.UNSENT)); ResultSet rows = ps.executeQuery()) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = chosen.prepared(c,
+                "SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run WHERE "
+                        + HeldBuildRows.UNSENT); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");
                 if (rows.getTimestamp("ready_sent_at") == null && rows.getBytes("ready_result") != null)

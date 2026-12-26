@@ -99,9 +99,11 @@ final class DockerDiskPublication {
                 return DockerRunRuntime.publicationCancelledBeforeStart(publish.lines());
             }
             if (!publish.start().marked().getAsBoolean()) {
-                return Finalization.faulted("this publication has another owner; its publisher was not started");
+                return Finalization.faulted(DockerStoredPublication.NOT_OURS);
             }
             DockerStoredPublication.start(client, publisher.getId());
+        } else {
+            publish.start().found().run();
         }
         // A cancel may have met a created-but-not-running container just before start. This
         // second read closes that window; an already exited publisher is still read below.
