@@ -135,7 +135,9 @@ public class WorkItemResource {
                        /** The ticket's title when it was last observed; null when there is none to show (docs/CONTRACT.md). */
                        String title,
                        /** Set while the item is stopped at a limit that an admin can raise (artyomsv/code-spire#755). */
-                       LimitStop limitStop) {}
+                       LimitStop limitStop,
+                       /** What Spire still starts by itself while the item waits for a person (artyomsv/code-spire#754); null in the list. */
+                       WorkAutomaticRetryView.AutomaticRetry automaticRetry) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -203,9 +205,9 @@ public class WorkItemResource {
     /** One row of the list. A search shows the item's row when no view can be made of its history, whatever is wrong with it. */
     private View listed(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
         UnreadableWorkItem fallback = facts.fallback();
-        if (fallback == null) return view(facts, places);
+        if (fallback == null) return view(facts, places, null);
         if (!facts.events().isEmpty()) {
-            try { return UnreadableWorkItem.whole(view(facts, places)); }
+            try { return UnreadableWorkItem.whole(view(facts, places, null)); }
             catch (RuntimeException damaged) {
                 // Without the exception: its message can quote the event.
                 LOG.warnf("Work item %s has a damaged history (%s), so a search shows its row alone", facts.id(), damaged.getClass().getSimpleName());
@@ -219,11 +221,11 @@ public class WorkItemResource {
         WorkItemSnapshot.Moment<WorkItemSnapshot.Facts> moment;
         try { moment = snapshot.item(id); }
         catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
-        return view(moment.read(), moment.places());
+        return view(moment.read(), moment.places(), automaticRetry.of(moment.read().events()));
     }
 
     /** The names, the land row and the settings are read here, a moment after the snapshot. */
-    private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
+    private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places, WorkAutomaticRetryView.AutomaticRetry retry) {
         String id = facts.id();
         List<EventEnvelope> events = facts.events();
         if (events.isEmpty()) throw new NotFoundException();
@@ -238,7 +240,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events));
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry);
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {
@@ -248,6 +250,8 @@ public class WorkItemResource {
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
 
     @Inject WorkLandView land;
+
+    @Inject WorkAutomaticRetryView automaticRetry;
 
     @Inject WorkPreparationComposer composer;
 

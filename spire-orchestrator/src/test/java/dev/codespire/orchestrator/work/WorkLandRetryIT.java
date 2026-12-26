@@ -8,6 +8,8 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import io.restassured.response.ValidatableResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static io.restassured.RestAssured.given;
@@ -67,6 +69,15 @@ class WorkLandRetryIT extends WorkLandFixture {
         openAt(MOVED,"clean",null);
         retry(id,"TEST-retry note").statusCode(409).body("reason",is("land_head_moved"));
         assertEquals(revision,store.history(id).size(),"no gate opens on a head nobody reviewed");
+        assertNull(store.load(id).gate());assertEquals("land_blocked",store.load(id).reason());
+    }
+    enum Ended { CLOSED, MERGED }
+    /** The head is still the verified one, and each case meets one refusal only: a forge can report a merge before it closes. */
+    @ParameterizedTest @EnumSource(Ended.class) void aClosedPullRequestOpensNoGate(Ended ended) throws Exception {
+        String id=handedBlocked();long revision=store.history(id).size();
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson(ended==Ended.MERGED?"open":"closed",ended==Ended.MERGED,HEAD,"unknown",FACTORY_ID))));
+        retry(id,"TEST-retry note").statusCode(409).body("reason",is("retry_land_unavailable"));
+        assertEquals(revision,store.history(id).size());
         assertNull(store.load(id).gate());assertEquals("land_blocked",store.load(id).reason());
     }
     @Test void anEarlierApprovedGateIsNeverReused() throws Exception {

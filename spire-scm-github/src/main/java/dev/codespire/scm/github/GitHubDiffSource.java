@@ -21,7 +21,9 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -32,6 +34,9 @@ import java.util.Optional;
  * the worker's stale-run pre-check (ADR-013) guarantees current == expected.
  */
 public class GitHubDiffSource implements DiffSource, IdentitySource {
+
+    /** GitHub's own cap on the files of one compare. */
+    private static final int MAX_COMPARED_FILES = 300;
 
     private final GitHubClient client;
 
@@ -121,6 +126,29 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     @Override
     public String fetchCompareDiff(RepoRef repo, String base, String head) {
         return client.getDiff("/repos/" + repo.full() + "/compare/" + base + "..." + head);
+    }
+
+    /** The compare answer names at most {@link #MAX_COMPARED_FILES} files and does not say that it left some out. */
+    @Override
+    public Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
+        JsonNode files = client.getJson("/repos/" + repo.full() + "/compare/" + base + "..." + head).path("files");
+        if (!files.isArray() || files.size() >= MAX_COMPARED_FILES) {
+            return Optional.empty();
+        }
+        Map<String, String> contents = new HashMap<>();
+        for (JsonNode file : files) {
+            String path = file.path("filename").asText("");
+            String blob = "removed".equals(file.path("status").asText("")) ? "" : file.path("sha").asText(null);
+            if (path.isBlank() || blob == null) {
+                return Optional.empty();
+            }
+            contents.put(path, blob);
+            // A copy keeps its source, and a rename leaves nothing at the old path unless another entry names it.
+            if ("renamed".equals(file.path("status").asText("")) && file.path("previous_filename").isTextual()) {
+                contents.putIfAbsent(file.path("previous_filename").asText(), "");
+            }
+        }
+        return Optional.of(contents);
     }
 
     /**

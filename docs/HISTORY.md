@@ -4849,8 +4849,22 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     It now looks past the events that keep the item's place.
   - **A profile save also refuses the last allowed repair while it waits for a slot,** and its run is already counted. That stop counts as a stop at a limit too.
   - **A stop at a limit ended the builds of the item,** because only a readmission could go on. Now they are kept for the approval lifetime (ADR-052 amended).
+  - **Tried live in part on 2026-12-26,** on a copy of the dev database: two ways to raise an item that stopped at build started its build phase again (docs/UNVERIFIED.md).
 
   Upgrading: see "Upgrading from v0.6.0".
+
+- **A stuck work item tries again by itself, once (2026-12-26, artyomsv/code-spire#754).** Part 2 of 3. Live-tried up to the start of a repair, without a run worker (docs/UNVERIFIED.md).
+  Seen in production: two items waited for a person after a failed repair while their pull requests got a new conflict, and Recheck answered that the conflict was already tried. That was
+  never true. Now the pull request watch continues such an item when a fact changed: a new conflict that matters, a review that passed, or a land that is clear (ADR-047 and ADR-048 amended;
+  docs/CONTRACT.md, "Automatic try").
+  - **The false "already tried" had two ways in.** One was the Recheck of checks that were left. The other was an ordinary Recheck, which found the round of the checks and did not look at what it had merged.
+    Now a round answers a conflict only when it merged this base commit.
+  - **A round that a conflict replaced must still count.** Otherwise a conflict that goes away would buy a second repair of the same checks.
+  - **`cancelled` does not say who cancelled.** Each hand-off holds the runs of the item, and the worker ends them seconds later. A stored cancel, or a run that was stopped while it worked, says that it was a person.
+  - **The first design was replaced after two critical readings.** It put the item back in review and let the review sweep decide. A conflict beside a posted review could then never start, and
+    an item could wait with no button. Now the mark and what it starts are one transaction.
+
+  Upgrading: see "Upgrading from v0.6.1".
 
 ## Upgrading from v0.4.0
 
@@ -5241,6 +5255,14 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
   deploy/README.md, "The name of the host", has what to do.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. At each cleanup (each 10 minutes) a host names the builds that its runtime lists. One of which only a volume is left is not listed, so with two hosts it can need a name by hand.
 - **To go back** needs nothing here: an older run worker ignores the column. It then cleans up as before, so do not have a second host at that time.
+
+**A stuck work item tries again by itself** (artyomsv/code-spire#754). No migration, and nothing changes for the run worker.
+- **Stop every old orchestrator before the new one starts.** An older one still refuses a new conflict with the false reason "already tried", and can write it on an item that the new one would repair.
+- **Items that wait now can start a repair within minutes,** without a click: each one that was handed over after a failed repair, whose pull request has a conflict that was never merged.
+  Several builds can start together. The slots of the run workers and the limits of each item hold them back. To keep an item from it, stop it before the update.
+- **A land approval can appear by itself,** when a review passed or a land is clear again. It expires as every approval does, and the item then stops.
+- **An item with no builds left** is handed over once more, and its page offers **Raise limits**.
+- **To go back to v0.6.1,** nothing is needed. The rounds and the history stay, and stuck items wait for a person again. This was not tried.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 

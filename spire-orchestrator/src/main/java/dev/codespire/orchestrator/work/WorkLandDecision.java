@@ -25,7 +25,7 @@ final class WorkLandDecision {
     }
 
     /** The states in which GitHub merges when asked; anything else is waited for or handed. */
-    private static final Set<String> MERGEABLE = Set.of("clean", "unstable", "has_hooks");
+    static final Set<String> MERGEABLE = Set.of("clean", "unstable", "has_hooks");
 
     /** The merge methods the repository allows, and the one the land setup chose. */
     record Methods(AllowedMethods allowed, MergeMethod chosen) {}

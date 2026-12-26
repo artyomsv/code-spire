@@ -59,7 +59,9 @@ class WorkItemChangeCoverageTest {
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
     private static final String QUEUE = "covered: FactoryQueue sends '*' when the view of the queue changes (FactoryQueueNotices)";
     private static final String REVIEW = "covered: WorkItemReviewResource reads it, and the page re-reads that on the reviews feed"
-            + " (ReviewChangeNotices, useReviewChanges); no other work-item GET does";
+            + " (ReviewChangeNotices, useReviewChanges)";
+    private static final String RETRY_GUARD = "not shown: WorkAutomaticRetryFacts asks it whether something is still at work, and"
+            + " automaticRetry on the item page leaves that answer out";
     private static final Map<String, String> EXEMPT = exempt();
 
     @Inject DataSource dataSource;
@@ -178,20 +180,23 @@ class WorkItemChangeCoverageTest {
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
-        exempt.put("review_status", REVIEW);
+        exempt.put("review_status", REVIEW + "; " + RETRY_GUARD);
         exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
                 + " screens show the list stored on work_item_gate and work_land_effect");
         exempt.put("review_deferred_finding", REVIEW);
         exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
         exempt.put("review_finding", "not a work-item read: FindingRows writes it, and DeferredFindings only binds values"
                 + " with that class");
-        exempt.put("run_cancel", "not a work-item read: a review fix that takes the place of a /fix cancels it there, and the"
-                + " dispatch of the fix asks for the answer (StaleManualFixes)");
+        exempt.put("run_cancel", "covered: automaticRetry on the item page asks whether a person cancelled a run of the round, and"
+                + " the end of that run changes factory_run, which notifies");
         exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"
                 + " AttentionBroadcaster; no work-item screen shows the switch");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         exempt.put("work_run_hold_outbox", "accepted staleness: the Raise limits preview reads it once when its panel opens, no notice"
-                + " repeats that read, and the raise checks the row again under the item lock; else only a gate answer reads it");
+                + " repeats that read, and the raise checks the row again under the item lock; else only a gate answer reads it. "
+                + RETRY_GUARD);
+        exempt.put("review_checks_wait", RETRY_GUARD + "; else only actions read it: explicit Recheck checks the skipped review"
+                + " under lock before starting another review attempt");
         exempt.put("build_store", "accepted staleness: the Raise limits preview reads once whether the store of a checkpoint was"
                 + " deleted, and the raise checks it again under the item lock; else only actions read it");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
@@ -202,8 +207,6 @@ class WorkItemChangeCoverageTest {
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
                 "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
                 "work_phase_attempt", "build_store_selection",
-                // Explicit Recheck checks the skipped review under lock before starting another review attempt.
-                "review_checks_wait",
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.

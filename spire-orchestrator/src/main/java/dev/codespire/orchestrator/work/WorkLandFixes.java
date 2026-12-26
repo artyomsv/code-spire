@@ -6,6 +6,7 @@ import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.scm.PullRequestRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkLimitStop;
 import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -72,6 +73,26 @@ public class WorkLandFixes {
                         requested.control().branch(), payload.baseBranch(), payload.baseTip(), payload.instruction(), Set.copyOf(runs)));
             }
         }
+    }
+
+    /**
+     * The base commits that the land fixes of this approved head were told to merge. A fix that a limit stopped before it
+     * could run merged none. Caller holds the item lock, or only looks.
+     */
+    Set<String> mergedBases(Connection c, WorkItemEvent item, String head) throws SQLException {
+        Set<String> bases = new HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT effect_id,fix_payload FROM work_land_effect WHERE work_item_id=?"
+                + " AND generation=? AND approved_head=? AND fix_payload IS NOT NULL AND NOT COALESCE(note,'') = ANY(?)")) {
+            WorkReviewFixHeads.bind(ps, item, head);
+            ps.setArray(4, c.createArrayOf("text", WorkLimitStop.FIX_STOPS.toArray()));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Payload payload = decode(rs.getObject(1, UUID.class), rs.getBytes(2));
+                    if (payload.baseTip() != null) bases.add(payload.baseTip());
+                }
+            }
+        }
+        return bases;
     }
 
     private static int lastRequest(List<WorkItemEvent> facts) {

@@ -60,11 +60,20 @@ public interface PullRequestLander {
     /**
      * {@code mergedBy} is the stable provider id of the account the forge names as the merger, never
      * the webhook sender. {@code mergeable} is null while the forge computes it, and
-     * {@code mergeableState} is passed through verbatim ({@code unknown} included).
+     * {@code mergeableState} is passed through verbatim ({@code unknown} included). {@code draft} is null when the
+     * read does not say.
      */
     record LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                      String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
-                     CheckSummary checks) {}
+                     CheckSummary checks, Boolean draft) {
+        /** A read that does not say whether the pull request is a draft. */
+        public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
+                         String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
+                         CheckSummary checks) {
+            this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
+                    checks, null);
+        }
+    }
 
     /** {@code checked} is false when the repository did not report its merge settings. */
     record AllowedMethods(boolean checked, Set<MergeMethod> allowed) {

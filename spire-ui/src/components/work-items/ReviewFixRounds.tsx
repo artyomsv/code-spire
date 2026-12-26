@@ -4,7 +4,7 @@ import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { workReviewFixes, type ReviewFixTarget, type ReviewFixView } from './workPreparationApi';
 import { workKeys } from './workQueries';
-import { workReason } from './workReasons';
+import { roundReason } from './workReasons';
 import CheckLogWarning from './CheckLogWarning';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events'>;
@@ -24,6 +24,9 @@ function nounOf({ targetKind, targets }: ReviewFixView): string {
   return targets.some(isConflict) ? 'problem' : 'check';
 }
 
+/** A Recheck also sets a round aside when nothing starts after it, so only a later round of the same commit replaced it. */
+const isReplaced = (round: ReviewFixView, later: ReviewFixView[]) => round.superseded === true && later.some(next => next.reviewedHead === round.reviewedHead);
+
 const short = (sha: string | null) => sha ? sha.slice(0, 7) : null;
 
 /**
@@ -41,12 +44,12 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
   return <>
     {logNotice && <CheckLogWarning notice={logNotice} />}
     {made.length > 0 && <ol className="factory-runs" aria-label="Review fix rounds">
-      {made.map(round => <li key={round.id}><RoundDetails round={round} /></li>)}
+      {made.map((round, index) => <li key={round.id}><RoundDetails round={round} isReplaced={isReplaced(round, made.slice(index + 1))} /></li>)}
     </ol>}
   </>;
 }
 
-function RoundDetails({ round }: { round: ReviewFixView }) {
+function RoundDetails({ round, isReplaced }: { round: ReviewFixView; isReplaced: boolean }) {
   const noun = nounOf(round);
   const count = round.targets.length;
   return <div>
@@ -56,7 +59,8 @@ function RoundDetails({ round }: { round: ReviewFixView }) {
     {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
     {round.verification && <> · verify {round.verification.toLowerCase()}</>}
     <Remaining round={round} />
-    {round.reason && <p className="factory-note">{workReason(round.reason)}{round.note && <> ({workReason(round.note)})</>}</p>}
+    {round.reason && <p className="factory-note">{roundReason(round.reason, round.note)}</p>}
+    {isReplaced && <p className="factory-note">A later round replaced this one.</p>}
     {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
     <details><summary>{count} {noun}{count !== 1 && 's'} to fix</summary>
       <ul>{round.targets.map(target => <li key={target.number}>

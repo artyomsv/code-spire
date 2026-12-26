@@ -98,7 +98,9 @@ class WorkReviewRecheck {
         WorkReviewFixRows.lock(c, review);
         WorkReviewStatusReader.Observation status = statuses.locked(c, item);
         if (!review.equals(status.review()) || !status.open()) return null;
-        if (status.reason() == null) return "review-resume:" + next.progress().attemptId();
+        // A review that waits on a conflict is no second build for the same checks: the sweep decides the conflict.
+        if (status.reason() == null || WorkReviewStatusReader.CONFLICT.equals(status.reason()))
+            return "review-resume:" + next.progress().attemptId();
         if (!"review_skipped".equals(status.reason())
                 || status.runToken() == null || status.round() < 1 || WorkReviewFixRows.manualFixHolds(c, review)
                 || proof(c, history, review) == null) return null;
@@ -109,8 +111,11 @@ class WorkReviewRecheck {
         return "checks-recheck:" + revision + ":" + status.round() + ":" + WorkPreparation.digest(status.runToken());
     }
 
-    /** Called under the item, review round and manual-fix locks, after the ordinary fresh gate decision. */
-    boolean replace(Connection c, List<EventEnvelope> history, WorkReviewFixes.CheckRepair repair) throws SQLException {
+    /**
+     * Called under the item, review round and manual-fix locks, after the ordinary fresh gate decision. Asked only for a
+     * repair without a conflict: it proves that a second build may repair the same checks, and a conflict is another cause.
+     */
+    boolean replace(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException {
         int start = WorkReviewRecheckHistory.start(history);
         if (start < 0) return true;
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
@@ -127,7 +132,7 @@ class WorkReviewRecheck {
                 || !handed.authority().sameDecisionAuthority(current.authority())
                 || status.runToken() == null || !event.correlationId().equals(correlation(revision, status))
                 || !repair.reviewId().equals(status.review()) || !"review_skipped".equals(status.reason()) || !status.open()
-                || repair.base() != null || !repair.checksLocated()
+                || !repair.checksLocated()
                 || current.progress().limitReachedKeepingExecution(current.policy().limits()) != null) return false;
         UUID fix = proof(c, place, repair.reviewId());
         return fix != null && supersede(c, fix);
