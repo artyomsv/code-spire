@@ -165,7 +165,7 @@ public class WorkRunStore {
         List<Held> held = new ArrayList<>();
         try(Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
                 "SELECT * FROM runworker.work_run WHERE release_pending AND "+HeldHosts.MAY_BE_RECORDED_GONE+" ORDER BY updated_at LIMIT 20")) {
-            ps.setString(1,host.id());ps.setString(2,host.armOfUnnamed());ps.setString(3,host.armOfDropped());
+            ps.setString(1,host.id());ps.setString(2,host.armOfDropped());
             try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         }catch(SQLException e){throw database(e);}
         return List.copyOf(held);
@@ -194,7 +194,7 @@ public class WorkRunStore {
      */
     public boolean released(String runId) {
         return update("UPDATE runworker.work_run SET release_pending=false,released_at=now() WHERE run_id=? AND final_result IS NOT NULL AND "
-                +HeldHosts.MAY_BE_RECORDED_GONE,runId,host.id(),host.armOfUnnamed(),host.armOfDropped())==1;
+                +HeldHosts.MAY_BE_RECORDED_GONE,runId,host.id(),host.armOfDropped())==1;
     }
 
     /**
@@ -220,7 +220,7 @@ public class WorkRunStore {
             return BuildTransaction.committed(dataSource, c -> {
                 if (changed(c, "UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now() WHERE run_id=?"
                         + " AND state='building' AND " + HeldBuildRows.MAY_BE_ABANDONED, result, failure.runId(),
-                        Timestamp.from(staleBefore), host.id(), host.armOfUnnamed(), Timestamp.from(staleBefore), Timestamp.from(staleBefore)) != 1) return false;
+                        Timestamp.from(staleBefore), host.id(), Timestamp.from(staleBefore), Timestamp.from(staleBefore)) != 1) return false;
                 stop.run();
                 return true;
             });

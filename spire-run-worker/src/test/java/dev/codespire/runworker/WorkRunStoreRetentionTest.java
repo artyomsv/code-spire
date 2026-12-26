@@ -202,7 +202,7 @@ class WorkRunStoreRetentionTest {
     @Test
     void aBuildAnotherArmHoldsIsNeitherDueHereNorCalledGoneFromHere() throws Exception {
         String elsewhere = failed(WEEK.plusHours(1));
-        set(elsewhere, "held_by='TEST-another-arm',held_on=NULL");
+        set(elsewhere, "held_by='TEST-another-arm',held_on='test-another-arm:TEST-host'");
 
         assertEquals(List.of(), due());
         assertFalse(store.released(elsewhere));
@@ -216,7 +216,7 @@ class WorkRunStoreRetentionTest {
         String here = failed(Duration.ofDays(400));
         String elsewhere = failed(Duration.ofDays(400));
         set(here, "release_pending=true");
-        set(elsewhere, "release_pending=true,held_by='TEST-another-arm',held_on=NULL");
+        set(elsewhere, "release_pending=true,held_by='TEST-another-arm',held_on='test-another-arm:TEST-host'");
 
         List<String> owed = store.awaitingRelease().stream().map(held -> held.execution().runId()).filter(ids::contains)
                 .toList();

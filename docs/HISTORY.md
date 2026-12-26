@@ -5232,7 +5232,7 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
   Until the drain ends (on Docker, until `spire-drain` ends with 0), a delivery is still made.
 - **The chart makes a `PodDisruptionBudget`** (`policy/v1`) in the release namespace when the run worker is on. If the user of your deploy has only chosen rights, give it the right to create, read, change and delete `poddisruptionbudgets`.
 
-**A build has the name of its host** (artyomsv/code-spire#680). A run worker now cleans up only the builds of its own host. Before, one on another host could record a build as removed that was still there.
+**A build has the name of its host** (artyomsv/code-spire#680). Only the host that made a build now removes its disk and says that it is gone. Once the disk was dropped, any Docker host can close the build. Before, a run worker on another host could record a build as removed that was still there.
 - **A second Docker host is possible now,** with two new files, `deploy/compose.shared.yml` and `deploy/compose.worker.yml`. deploy/README.md, "A second Docker host", has every step, and also the way back. It needs a firewall rule on each host before the ports are opened, or the containers of the runs reach the broker. Tried with two Docker hosts on one PC and a stand-in agent, not with two machines and not with WireGuard (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md). Without a second host you have nothing to do: no new port is open.
 - **Roll the orchestrator before the run workers.** A run worker can now give work back (`RunWorkHeldElsewhere`). An older orchestrator drops that message: a check then ends at its time limit, and a build stays in the line for ever. With one host nothing is given back.
 - **Run workers on different hosts can all build.** A check, a plan step or a retry goes to a host that can read the build before it, and
@@ -5240,20 +5240,21 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
   When you had several hosts before this update, volumes of finished builds can have stayed behind: see deploy/README.md, "Several builds at a time".
 - **With Podman, set `SPIRE_RUN_HOST_ID` before this update,** also with one host. Podman gives no fixed id, and without a name the run worker refuses to start. A proxy in front of the Docker socket that refuses `/info` needs the setting too.
   deploy/README.md, "The name of the host", has the two other cases: cloned machines, and two clusters with one namespace name.
-- **V12 of the run worker only adds** one column (`work_run.held_on`). The first start gives the builds that are there the name of its host, when its build lane is on and no other host has a build.
-- **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has. Update the host that builds last. It gives its name to all
-  builds that have none, when no other host has a name yet, so if it starts first, the builds of the other hosts are recorded as removed and their volumes stay.
+- **V12 of the run worker only adds** one column (`work_run.held_on`) and one table (`run_host`, each host whose run worker has started). The first start gives the builds that are there the name of its host, when its build lane is on and no other host is known. With one host you do nothing.
+- **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has, and the last one then knows that it is not alone. Update the host that builds last.
+  If it starts first, it takes all builds, and those of the other hosts are recorded as removed while their volumes stay. Nothing in the database can tell it that another host exists. After the last start some builds can still have no host. Nobody removes them, and the log says so:
+  deploy/README.md, "The name of the host", has what to do.
 - **V13 of the run worker only adds** two columns (`work_verify.ran_on`, `work_run.published_on`) and the table `work_guest`: which host ran a check, which one had the last permit, and which ones may have containers of a build that a build store has.
-  A row without a host is handled as before.
+  A check or a delivery of an older run worker that names no host is ended by any host of its runtime, as before.
 - **V184 of the orchestrator only adds** three columns (`run_worker.host`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
   Roll the orchestrator first (above). A worker that does not name its host gets work as before.
 - **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
 - **`SPIRE_FACTORY_HOST_WAIT` is new** (60m; chart value `factory.hostWait`). It is how long a check or a build waits for the host that has its build, while that host takes no work and another one does. After it a check ends as "could not run", a later
   plan step asks a person, and a retry starts from the base. A delivery waits without a limit, with its reason on the item. With one host that keeps its name nothing waits for this, so you have nothing to set.
 - **An older orchestrator** ignores the columns and sends this work to any host. Do not have a second host when you go back.
-- **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. Its builds get their name from the host that has them, at the next cleanup (each 10 minutes).
+- **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. At each cleanup (each 10 minutes) a host names the builds that its runtime lists. One of which only a volume is left is not listed, so with two hosts it can need a name by hand.
 - **When you change the name of a host,** run all six statements that the log gives (deploy/README.md, "The name of the host").
-- **To go back** needs nothing in the database: an older run worker ignores the columns and the table. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names.
+- **To go back** needs nothing in the database: an older run worker ignores the columns and the tables. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names.
   When a host had another name before, run the statements for its name first. Then this query lists the runs whose containers can go:
 
   ```sql

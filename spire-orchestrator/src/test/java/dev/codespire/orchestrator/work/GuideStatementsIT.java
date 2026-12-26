@@ -70,7 +70,7 @@ class GuideStatementsIT {
     void everyWritingBlockOfTheGuideIsRunHere() {
         List<String> writing = blocks(readme).stream()
                 .filter(block -> statements(block).stream().anyMatch(one -> WRITE.matcher(one).matches())).toList();
-        assertEquals(List.of(newName(), lostHost.get(1), lostHost.get(3)), writing);
+        assertEquals(List.of(hostNames().getFirst(), hostNames().get(2), lostHost.get(1), lostHost.get(3)), writing);
     }
 
     @Test
@@ -137,9 +137,21 @@ class GuideStatementsIT {
                 UUID.randomUUID().toString(), build, LOST);
         execute("INSERT INTO runworker.work_guest(host,run_id) VALUES (?,?)", LOST, build);
 
-        assertEquals(List.of(1, 1, 1, 1, 1, 1), psql(newName().replace("<old>", LOST).replace("<new>", OTHER)));
+        assertEquals(List.of(1, 1, 1, 1, 1, 1), psql(hostNames().getFirst().replace("<old>", LOST).replace("<new>", OTHER)));
 
         assertEquals(OTHER, text("SELECT held_host FROM factory_run WHERE run_id=?", build));
+    }
+
+    /** One of a worker of v0.6.1, of which only a volume is left. */
+    @Test
+    void aBuildWithoutAHostIsListedAndGetsOne() throws SQLException {
+        String unnamed = build("unnamed", null);
+        execute("UPDATE runworker.work_run SET unit_spec='x' WHERE run_id<>?", build("without-a-unit", null));
+        assertEquals(List.of(unnamed), rows(hostNames().get(1)));
+        String naming = hostNames().get(2).replace("<host>", LOST).replace("<run_id>", unnamed);
+        assertEquals(List.of(1), psql(naming));
+        assertEquals(List.of(0), psql(naming), "it has a host");
+        assertEquals(LOST, text("SELECT held_on FROM runworker.work_run WHERE run_id=?", unnamed));
     }
 
     /** docs/HISTORY.md, the way back from the version that hides tickets without a factory label. */
@@ -152,8 +164,9 @@ class GuideStatementsIT {
         assertEquals(1, psql(found.group(1)).size());
     }
 
-    private String newName() {
-        return blocks(part("### The name of the host", "### Several run workers")).getFirst();
+    /** The statements for a new name, the list of the builds without a host, and the one that gives such a build a host. */
+    private List<String> hostNames() {
+        return blocks(part("### The name of the host", "### Several run workers"));
     }
 
     private String part(String from, String to) {

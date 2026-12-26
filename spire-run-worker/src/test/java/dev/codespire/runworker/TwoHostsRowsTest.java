@@ -165,15 +165,52 @@ class TwoHostsRowsTest extends TwoHostsCase {
         assertTrue(isAbandonedBy(second, build, () -> { }), "a worker of its host does not wait");
     }
 
-    /** Until a sweep has named the row, its arm decides. A worker without a build lane may stand beside its host. */
+    /** The same arm is no proof: another host of it may have the build. A sweep names the row first. */
     @Test
-    void aRowWithoutAHostBelongsToTheHostsOfItsArmThatBuild() throws SQLException {
-        String build = endedLongAgo();
-        execute("UPDATE runworker.work_run SET held_on=NULL WHERE run_id=?", build);
-        HostWorker laneOff = new HostWorker(HostWorker.tables(dataSource, mapper, encryption), b.arm,
-                TestHosts.of(b.arm, "TEST-host-c", "off"));
+    void nobodyRecordsABuildWithoutAHostAsGone() throws SQLException {
+        String ended = endedLongAgo();
+        String onADisk = fixture.waiting().runId();
+        isInAStore(onADisk);
+        execute("UPDATE runworker.work_run SET held_on=NULL WHERE run_id=?", ended);
+        execute("UPDATE runworker.work_run SET held_on=NULL WHERE run_id=?", onADisk);
 
-        assertFalse(laneOff.releases.stillDue(build));
-        assertTrue(a.releases.stillDue(build));
+        for (HostWorker host : List.of(a, b)) {
+            assertFalse(host.isDue(ended));
+            assertFalse(host.releases.stillDue(ended));
+            assertFalse(host.stores.runs.released(ended));
+            assertFalse(host.disks.owed().contains(onADisk));
+            assertFalse(host.disks.drop(onADisk, () -> fail("nobody knows whose disk it is")));
+        }
+        execute("UPDATE runworker.work_run SET release_pending=true WHERE run_id=?", ended);
+        assertFalse(a.isOwedARemoval(ended));
+    }
+
+    /** Its worker died in an update. The item must not wait for ever, and a sweep names the row long before. */
+    @Test
+    void aBuildWithoutAHostIsAbandonedAfterTwoHoursAndNotAtOnce() throws SQLException {
+        String build = silentFor(11);
+        execute("UPDATE runworker.work_run SET held_on=NULL WHERE run_id=?", build);
+        assertFalse(isUnfinishedFor(a, build));
+        assertFalse(isAbandonedBy(a, build, () -> fail("another host may still build it")));
+
+        String silent = silentFor(13);
+        execute("UPDATE runworker.work_run SET held_on=NULL WHERE run_id=?", silent);
+        assertTrue(isUnfinishedFor(a, silent));
+        assertTrue(isAbandonedBy(a, silent, () -> { }));
+    }
+
+    /** The class alone hides which step failed, and the message can quote what a container has. */
+    @Test
+    void aRemovalThatFailsIsLoggedWithItsStackAndWithoutItsText() {
+        RunCommand.ExecuteWorkRun retired = fixture.waiting();
+        assertTrue(runs.retire(retired.runId(), superseded(retired)));
+        fixture.runtime.duringDestroy = () -> {
+            throw new IllegalStateException("TEST-secret-of-a-container");
+        };
+
+        String said = LoggedText.of(WorkRunWorker.class, a.removals::owed);
+
+        assertTrue(said.contains(retired.runId()) && said.contains("HeldBuildArm.destroyHeld"), said);
+        assertFalse(said.contains("TEST-secret-of-a-container"), said);
     }
 }

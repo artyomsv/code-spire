@@ -1,5 +1,6 @@
 package dev.codespire.runtime.docker;
 
+import dev.codespire.secrets.WithoutText;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -48,7 +49,8 @@ final class DaemonId {
             }
             return id;
         } catch (ExecutionException refused) {
-            LOG.log(System.Logger.Level.WARNING, "the daemon refused the question for its id", refused.getCause());
+            LOG.log(System.Logger.Level.WARNING, "the daemon refused the question for its id",
+                    WithoutText.of(refused.getCause()));
         } catch (TimeoutException silent) {
             asked.cancel(true);
             LOG.log(System.Logger.Level.WARNING, "the daemon did not say its id within " + limit);

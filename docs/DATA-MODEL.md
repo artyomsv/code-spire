@@ -549,7 +549,8 @@ A `ready` row with a `permit_id` is a build whose permit was given back and whos
   A worker of that host removes the containers and the row when nothing there uses the build. On the host that made the build it waits until the disk was dropped or the build was released. The disk decides too: while the handoff volume of a build is on this host and was not dropped, nothing is removed, because the host may have had another name.
 
 **Run worker V12** (artyomsv/code-spire#680) adds `held_on` to `work_run`: the host that made the unit, as `<arm>:<name>` (the id of the Docker daemon or the run namespace, or `SPIRE_RUN_HOST_ID`). Null in the row of an older worker, until a
-worker names it at its start or in a cleanup. A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
+worker names it at its start or in a cleanup: each row whose unit its runtime lists, and every row of its arm while no other host of that arm is known. V12 also adds `run_host` (`host`, `arm`): each host whose worker has started, with a build or without one. A name in it is never removed.
+A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. For a row without a host nobody may. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
 
 **Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
 (`publisher_not_ready`, `fault_before_the_claim`, and `held_elsewhere` since artyomsv/code-spire#680; only the first makes a drained worker wait longer for a sibling). A report that is sent again says the same.

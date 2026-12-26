@@ -35,14 +35,14 @@ evidence would settle it**.
 
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
-**The claim.** Each row of a build names the host that made it. A run worker of another host never records that build as removed, never drops its disk and ends it only after two hours of silence.
+**The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Once the disk was dropped, any Docker host can close the build. Nobody closes a build without a host.
 On Docker another host may check and publish a build that a build store has. Each host removes its own containers, and a publication of a host that is gone ends after two hours of silence.
 
-**What tests show.** `TwoHostsRowsTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest`, `TwoHostsGuestGuardsTest`, `RenamedHostTest` and `HeldHostsTest` have two hosts on one real database, with stand-in runtimes. `DockerRunRuntimeIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
+**What tests show.** `TwoHostsRowsTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest`, `TwoHostsGuestGuardsTest`, `RenamedHostTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
 
 **What is open.**
 - **It ran live on one PC only** (2026-12-25 and 26, docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md): two Docker-in-Docker hosts with one database and one broker, a stand-in agent and no model. With an S3 store the first host checked and delivered a build of the second one.
-  Not tried: two machines, and an update of a database of v0.6.1 to V13.
+  Not tried: two machines, and an update of a database of v0.6.1 to V13. The rule that a build without a host waits for a name, and the table `run_host`, came after that proof.
 - **The guide for a second Docker host was followed once,** steps 1 to 5, with a plain network (deploy/README.md, "A second Docker host"). `deploy/compose-worker.sh` renders the two Compose files and compares them with the first host's.
   Its new query of step 5, which leaves out old rows, came after that. Not tried: the WireGuard steps, `ufw`, the way back to one host, Docker Desktop, more than two hosts, a Docker host beside a Kubernetes one, and a broker or a database with TLS or with a login of its own.
 - **The firewall rules of that guide** kept containers away on both hosts of that proof, also after a restart of each, and the run worker of the second host went through the bridge `spire-worker`. `wg-quick` never made them. CI only compares the text.
@@ -72,6 +72,7 @@ On Docker another host may check and publish a build that a build store has. Eac
 - **A run worker without a partition** gives no slots, so its host looks away although it runs. The bell and the item name that cause only as a possible one.
 - **After a retry has started from the base,** the build that it left is ended when any run worker reads the hold. The disk of a host that is gone keeps it until that host is back.
 - **Which slot a finished build keeps** was compared for all small states of two workers (`SlotCountStatesTest`, `SlotCountHostStatesTest`), never under load.
+- **A second host that has not started on this version.** The first host that builds takes all builds without a name, those of the other one too. Nothing in the database shows that the other one exists, so only the order in docs/HISTORY.md prevents it.
 - **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
 - **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statements. A delivery that was open under the old name ends as `PUBLICATION_UNKNOWN` after two hours, although its publisher may be on this host.
@@ -1685,8 +1686,8 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
 - **The retention sweep** released one build live, after its end time was set back by hand. Its choice by age is proven
   against a test database. V6 ran on a copy of the dev database; no Docker host has had its old workspaces removed by it.
 - **Two arms on one database.** A row names the arm that holds its unit, and since artyomsv/code-spire#680 also the host: the Docker
-  host or the run namespace. A worker leaves the rows of another host alone. Only for a row of an older worker, which names no
-  host, the arm decides alone. What is open with a second Docker host is in "The host of a finished build", above.
+  host or the run namespace. A worker leaves the rows of another host alone. A row of an older worker names no
+  host, and nobody removes it until it has one. What is open with a second Docker host is in "The host of a finished build", above.
 - **A cancel in the same instant as a permit.** A cancel reads the permit and the publisher pod once, then deletes. A
   permit that makes its Secret and its pod just after that read can lose the Secret. The pod then never starts, is
   withdrawn after the start timeout, and the permit is tried again. Not tested.
