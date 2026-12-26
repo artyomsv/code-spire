@@ -29,7 +29,7 @@ public class WorkReviewFixResource {
      * last verify outcome inside the batch, the head the next review saw and how many targets it still holds, what the
      * fixer left, and why the item was handed over.
      *
-     * @param superseded a later round replaced this one, so it no longer keeps its head from another
+     * @param superseded it no longer keeps its head from another round; a Recheck can set it and then start none
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,

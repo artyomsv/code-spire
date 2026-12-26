@@ -83,7 +83,7 @@ class WorkAutomaticRetryViewIT extends WorkAutomaticRetryFixture {
     private String fixCancelled() throws Exception {
         String id = delivered(61);
         saga.on(failure(firstBatch(id).runId(), "CANCELLED"));
-        handedAtReview(id, "review_fix_stopped", HEAD);
+        handedAtReview(id, "review_fix_run_failed", HEAD);
         return id;
     }
 
