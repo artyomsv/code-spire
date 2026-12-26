@@ -171,12 +171,8 @@ public class WorkPublicationClaims {
     private HeldClaim decidedOrRolledBack(Connection c, RunCommand.PublishWorkRun request, WaitLimit wait)
             throws SQLException {
         try {
-            HeldBuildRows.limitLockWaits(c, wait.left());
-            HeldBuildRows.lockHere(c, host, request.runId());
-            // Again for each lock: the database counts the time of each one from zero.
-            HeldBuildRows.limitLockWaits(c, wait.left());
-            HeldBuildRows.lock(c, request.runId());
-            HeldBuildRows.limitLockWaits(c, wait.left());
+            HeldBuildLocks.takeWithin(c, HeldBuildLocks.forUse(host, request.runId()), wait);
+            HeldBuildRows.limitLockWaits(c, wait.left()); // The row can be locked too.
             return decided(c, request, wait);
         } catch (SQLException failure) {
             c.rollback();

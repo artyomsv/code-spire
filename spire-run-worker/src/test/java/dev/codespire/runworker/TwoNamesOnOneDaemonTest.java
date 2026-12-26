@@ -7,10 +7,13 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import dev.codespire.contract.command.RunCommand;
 import io.quarkus.test.junit.QuarkusTest;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -93,6 +96,27 @@ class TwoNamesOnOneDaemonTest extends TwoHostsCase {
         }));
 
         assertEquals(List.of(false), others);
+    }
+
+    /** The database counts the wait for each lock from zero, so two locks could take twice the time. */
+    @Test
+    void theTimeOfAPermitCoversTheLocksOfTheNameAndOfTheDaemon() throws Exception {
+        RunCommand.ExecuteWorkRun build = stored();
+        try (Connection name = dataSource.getConnection(); Connection daemon = dataSource.getConnection()) {
+            name.setAutoCommit(false);
+            daemon.setAutoCommit(false);
+            HeldBuildRows.lockAlone(name, a.stores.runs.host, build.runId());
+            HeldBuildRows.lockAlone(daemon, renamed.stores.runs.host, build.runId());
+            long start = System.nanoTime();
+            Future<HeldClaim> publishing = threads.submit(
+                    () -> old.stores.publications.attempt(permitOf(build), WaitLimit.of(Duration.ofSeconds(4))));
+            until(() -> System.nanoTime() - start > TimeUnit.SECONDS.toNanos(3));
+            name.rollback();
+
+            assertEquals(HeldClaim.REFUSED, publishing.get(30, TimeUnit.SECONDS));
+            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(6), "the second lock got a time of its own");
+            daemon.rollback();
+        }
     }
 
     /** Its daemon may never answer, and the other one works. */

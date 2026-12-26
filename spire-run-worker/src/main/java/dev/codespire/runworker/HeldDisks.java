@@ -17,7 +17,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 @ApplicationScoped
 public class HeldDisks {
 
-    /** Whoever has the lock uses the build. The next pass asks again. */
+    /** For each lock. Whoever has it uses the build, and the next pass asks again. */
     private static final Duration LOCK_WAIT = Duration.ofSeconds(1);
 
     /** PostgreSQL's code for a lock that was not free within {@code lock_timeout}. */
