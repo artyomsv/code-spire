@@ -11,6 +11,7 @@ import dev.codespire.contract.scm.ScanningAlert;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** SCM read adapter. Diffs are fetched on demand and never persisted (ADR-011). */
 public interface DiffSource {
@@ -53,6 +54,15 @@ public interface DiffSource {
      */
     default String fetchCompareDiff(RepoRef repo, String base, String head) {
         return null;
+    }
+
+    /**
+     * The paths changed from the merge base of {@code base} and {@code head} up to {@code head}, a renamed file under
+     * both names. Empty when the forge cannot give the whole list, so a caller never takes a part of it for all of it;
+     * a read that failed throws.
+     */
+    default Optional<Set<String>> fetchChangedPaths(RepoRef repo, String base, String head) {
+        return Optional.empty();
     }
 
     /**

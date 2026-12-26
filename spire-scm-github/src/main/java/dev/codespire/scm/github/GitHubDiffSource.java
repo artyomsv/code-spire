@@ -21,8 +21,10 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * GitHub read adapter (SCM-MAPPING §2/§3). {@code workspace}=owner, {@code slug}=repo,
@@ -32,6 +34,9 @@ import java.util.Optional;
  * the worker's stale-run pre-check (ADR-013) guarantees current == expected.
  */
 public class GitHubDiffSource implements DiffSource, IdentitySource {
+
+    /** GitHub's own cap on the files of one compare. */
+    private static final int MAX_COMPARED_FILES = 300;
 
     private final GitHubClient client;
 
@@ -121,6 +126,27 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     @Override
     public String fetchCompareDiff(RepoRef repo, String base, String head) {
         return client.getDiff("/repos/" + repo.full() + "/compare/" + base + "..." + head);
+    }
+
+    /** The compare answer names at most {@link #MAX_COMPARED_FILES} files and does not say that it left some out. */
+    @Override
+    public Optional<Set<String>> fetchChangedPaths(RepoRef repo, String base, String head) {
+        JsonNode files = client.getJson("/repos/" + repo.full() + "/compare/" + base + "..." + head).path("files");
+        if (!files.isArray() || files.size() >= MAX_COMPARED_FILES) {
+            return Optional.empty();
+        }
+        Set<String> paths = new HashSet<>();
+        for (JsonNode file : files) {
+            String path = file.path("filename").asText("");
+            if (path.isBlank()) {
+                return Optional.empty();
+            }
+            paths.add(path);
+            if (file.path("previous_filename").isTextual()) {
+                paths.add(file.path("previous_filename").asText());
+            }
+        }
+        return Optional.of(paths);
     }
 
     /**
