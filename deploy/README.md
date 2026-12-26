@@ -943,10 +943,11 @@ Then ask the database on the first host:
 
 ```bash
 docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env exec postgres \
-  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT host, build_slots, partitions, seen_at FROM orchestrator.run_worker WHERE NOT is_stopped ORDER BY host"'
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT host, build_slots, partitions, seen_at FROM orchestrator.run_worker WHERE NOT is_stopped AND seen_at > now() - make_interval(secs => 90) ORDER BY host"'
 ```
 
-You must see two rows with two names, each with a partition, and a `seen_at` that is less than a minute old. The next factory runs then go to the host with the most free slots.
+You must see two rows with two names, each with a partition. The next factory runs then go to the host with the most free slots.
+The query leaves out each run worker that gave no sign for 90 seconds. Such an old row can stay for up to 24 hours, with 0 slots and no partition. It is a run worker that was replaced and could not say that it stopped, for example in step 3, which makes the broker new too. It gets no work, and you have nothing to do.
 
 **Updates.** Always the first host first, with its orchestrator. Then set the same `SPIRE_VERSION` on the second host, drain its run worker (`... exec run-worker spire-drain 4260`, with the files of step 5) and run `up -d` there. Compare `compose.worker.yml` with the new version of the file each time.
 
@@ -1014,12 +1015,13 @@ You must see two rows with two names, each with a partition, and a `seen_at` tha
    - `FIX`, or a `BUILD` with no `work_item_id`: it can have pushed before the end, so look at the branch first. Then end it. Until you do, a `/fix` also blocks the automatic fixes of its pull request:
 
      ```sql
+     SET search_path TO orchestrator;
      UPDATE orchestrator.factory_run SET status='failed',failure_cause='SANDBOX_LOST',failure_detail='The host is gone',ended_at=now()
        WHERE run_id='<run>' AND status IN ('queued','running')
          AND EXISTS (SELECT 1 FROM runworker.run_claim c WHERE c.run_id=factory_run.run_id AND c.slot='execute');
      ```
 
-     It must say `UPDATE 1`. `UPDATE 0` means that the run has ended, or that no run worker took it yet.
+     Run both lines together, for each run: without the first one the second fails with `relation "work_phase_attempt" does not exist`, and the run stays open. It must say `SET` and then `UPDATE 1`. `UPDATE 0` means that the run has ended, or that no run worker took it yet.
 
 These statements were read from the code and never run on a real loss.
 

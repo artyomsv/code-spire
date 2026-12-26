@@ -5070,7 +5070,7 @@ newest run, and the page then shows no run.
 **Work items without a factory label leave the list** (V179, artyomsv/code-spire#638). An item that only ever recorded such a ticket is hidden
 from the lists and counts at the first scan after the update. Nothing is deleted, and a factory label brings it back. Do not run an older orchestrator beside
 the new one: it makes such items again, and it does not show a hidden item again when its ticket gets a label. After going back to an older one, run
-`UPDATE work_item SET left_out = false WHERE left_out;` before you update again.
+`SET search_path TO orchestrator; UPDATE work_item SET left_out = false WHERE left_out;` before you update again.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On

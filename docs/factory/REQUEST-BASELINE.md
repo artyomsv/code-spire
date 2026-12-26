@@ -196,7 +196,7 @@ and `end_utc`. Use the account's recorded source and explicit UTC timestamps.
 
 ```sql
 SELECT path_template, SUM(calls) AS calls
-FROM forge_api_usage
+FROM orchestrator.forge_api_usage
 WHERE source = :'bot_source'
   AND method = 'GET'
   AND window_start >= :'start_utc'::timestamptz

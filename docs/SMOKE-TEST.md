@@ -2048,7 +2048,7 @@ log names every key it could not move. `/settings/llm` and `/settings/harness-cr
 **Expected:** "Spent by this app" of `TEST-shared` grows after each. With one key only, no other can have paid:
 
 ```sql
-SELECT subject_kind, subject_id, kind, cost_millicents FROM llm_charge
+SELECT subject_kind, subject_id, kind, cost_millicents FROM orchestrator.llm_charge
  WHERE credential_ref = '<keyId>' ORDER BY priced_at DESC;
 ```
 
