@@ -75,16 +75,18 @@ function useIsRepair(item: WorkItemDetail): boolean | undefined {
   return fixedReview ? reviewFix.data?.inProgress : false;
 }
 
-/** What approving a failed check does, and the limit that it counts on; no limit is named while that is not known. */
+/** What approving a failed check does, and the limit that it counts on. While the kind of build is not known, it promises no build. */
 function retryText(item: WorkItemDetail, isRepair: boolean | undefined): string {
-  if (retryCannotChangeResult(item.progress?.execution?.verification) || isRepair === undefined) return retryCopy(item);
+  if (retryCannotChangeResult(item.progress?.execution?.verification)) return retryCopy(item);
   const { runs = 0, repairs = 0 } = item.progress ?? {};
   const maxBuilds = item.effectiveLimits?.maxRunsPerItem;
   if (maxBuilds === 0) return 'No build starts: the limit for builds of the plan is 0, which stops every build, repairs too.';
+  if (isRepair === undefined) return 'Retry build continues this item if its limits still allow a build. Whether that build is a repair is not known yet.';
   const allowed = isRepair ? item.maxRepairs : maxBuilds;
   if (typeof allowed === 'number' && (isRepair ? repairs : runs) >= allowed)
     return `No build starts: this item has no ${isRepair ? 'repairs' : 'builds of the plan'} left. It stops at that limit, and an administrator can raise it.`;
-  return `${retryCopy(item)} ${isRepair ? 'It counts as a repair of this item, not as a build of the plan.' : 'It counts as a build of the plan.'}`;
+  if (!isRepair) return `${retryCopy(item)} It counts as a build of the plan.`;
+  return "A new build starts from the pull request's last commit, with the failure in its prompt. It counts as a repair of this item, not as a build of the plan.";
 }
 
 export default function DecisionEvidence({ item, approval, evidence, evidenceError }: Props) {

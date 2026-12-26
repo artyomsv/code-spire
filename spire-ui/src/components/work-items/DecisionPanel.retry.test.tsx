@@ -43,11 +43,15 @@ it.each([[true, COUNTS_AS_REPAIR], [false, COUNTS_AS_BUILD]])('asks the server w
   show(afterReviewFix);
   expect(await screen.findByText(text)).toBeInTheDocument();
 });
-it('names no count while the review fix cannot be read, also when both are used up', async () => {
-  const read = vi.spyOn(preparation, 'workReviewFixes').mockReturnValue(new Promise(() => {}));
+it.each<[string, () => Promise<never>]>([
+  ['is being read', () => new Promise(() => {})],
+  ['cannot be read', () => Promise.reject(new Error('TEST-unreadable'))],
+])('promises no build and names no count while the review fix %s', async (_, answer) => {
+  const read = vi.spyOn(preparation, 'workReviewFixes').mockImplementation(answer);
   show({ ...afterReviewFix, progress: { runs: 5, repairs: 15 }, maxRepairs: 15 });
-  expect(await screen.findByText(/A new build starts from this build's last commit/)).toBeInTheDocument();
   await waitFor(() => expect(read).toHaveBeenCalled());
+  expect(await screen.findByText(/Retry build continues this item if its limits still allow a build/)).toBeInTheDocument();
+  expect(screen.queryByText(/A new build starts/)).toBeNull();
   expect(screen.queryByText(/It counts as/)).toBeNull();
   expect(screen.queryByText(/No build starts/)).toBeNull();
 });
@@ -79,7 +83,7 @@ it.each<[string, gateway.WorkItemDetail, RegExp]>([
 ])('keeps the ordinary text for %s', async (_, item, text) => {
   show(item);
   const section = await ifApproved();
-  expect(section).toHaveTextContent("A new build starts from this build's last commit");
+  expect(section).toHaveTextContent(text === COUNTS_AS_REPAIR ? "A new build starts from the pull request's last commit" : "A new build starts from this build's last commit");
   expect(section).toHaveTextContent(text);
   expect(section).not.toHaveTextContent('No build starts');
 });
