@@ -3,5 +3,13 @@
 --
 -- held_on: the arm in lower case, a colon, and the name of the host. Also set for a build that a build store has: its
 --   containers and volumes stay on that host until handoff_dropped_at. Null: an older worker claimed the build. A worker
---   names such rows when it starts and in each retention sweep (HeldHosts), and until then the arm decides, as before.
+--   names such rows when it starts and in each retention sweep (HeldHosts): each one that its runtime lists, and all of its
+--   arm while no other host is known. Nobody removes the disk of a build without a name, or records that it is gone.
+-- run_host: each host whose worker has started, with a build or without one. So the first host that builds does not take the
+--   unnamed builds of another one that has only told its name.
 ALTER TABLE runworker.work_run ADD COLUMN held_on TEXT;
+
+CREATE TABLE runworker.run_host (
+    host TEXT PRIMARY KEY,
+    arm TEXT NOT NULL
+);

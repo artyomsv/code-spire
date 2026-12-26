@@ -1,6 +1,9 @@
 package dev.codespire.runtime.docker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -37,7 +40,7 @@ class DaemonIdTest {
     @Test
     void aSecondQuestionThatFailsIsNotCalledAnotherId() {
         Iterator<String> once = List.of("TEST-A").iterator();
-        List<String> said = new ArrayList<>();
+        List<LogRecord> said = new ArrayList<>();
         Handler listener = listenerTo(said);
         Logger log = Logger.getLogger(DaemonId.class.getName());
         log.addHandler(listener);
@@ -47,13 +50,34 @@ class DaemonIdTest {
             log.removeHandler(listener);
         }
 
-        assertEquals(List.of("the daemon refused the question for its id"), said);
+        assertEquals(List.of("the daemon refused the question for its id"), said.stream().map(LogRecord::getMessage).toList());
     }
 
-    private static Handler listenerTo(List<String> said) {
+    /** A proxy in front of the socket can answer with an address that has a password in it. */
+    @Test
+    void theTextOfARefusalIsNotLogged() {
+        List<LogRecord> said = new ArrayList<>();
+        Handler listener = listenerTo(said);
+        Logger log = Logger.getLogger(DaemonId.class.getName());
+        log.addHandler(listener);
+        try {
+            DaemonId.of(() -> {
+                throw new IllegalStateException("https://TEST-user:TEST-password@proxy.invalid");
+            });
+        } finally {
+            log.removeHandler(listener);
+        }
+
+        Throwable shown = said.getFirst().getThrown();
+        assertTrue(shown.getMessage().contains("IllegalStateException"), shown.getMessage());
+        assertFalse(shown.toString().contains("TEST-password"), shown.toString());
+        assertNull(shown.getCause());
+    }
+
+    private static Handler listenerTo(List<LogRecord> said) {
         return new Handler() {
             @Override public void publish(LogRecord entry) {
-                said.add(entry.getMessage());
+                said.add(entry);
             }
 
             @Override public void flush() {

@@ -412,7 +412,7 @@ run worker finishes its work beside a new one, the new one takes work at once. F
 - **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry goes to a host that can
   read the build, and waits while that host is full or away. It can still reach a wrong host: after a rebalance, by its key, or when the build names no host. The run worker there starts nothing and gives it back, and the orchestrator sends it again. That was never tried with two real hosts. Set
   `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
-  the build lane off, and each one cleans up only the builds of its own host ("The name of the host", below).
+  the build lane off, and each one removes only the disks of its own host. A build whose disk was already dropped can be closed by any Docker host ("The name of the host", below).
 - **Before that, a run worker of another host could record a build as removed that was still there.** Those volumes stay on the host that built it, and nothing removes them later. An ended run is no proof
   that its volumes can go: a later plan step or a retry can still start from them. Remove only what the system has recorded as removed and no build at work reads. This names those runs:
   `SELECT r.run_id FROM runworker.work_run r WHERE r.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runworker.work_run s WHERE s.start_from_run_id = r.run_id AND s.state = 'building')`.
@@ -623,7 +623,7 @@ The old run worker finishes its runs first, but it may not hear a cancel or a de
 
 ### The name of the host
 
-Each finished build is kept on the host that made it, and its row in the database has the name of that host. Only a run worker of the same host removes the build. You need to do something here in four cases only.
+Each finished build is kept on the host that made it, and its row in the database has the name of that host. Only a run worker of the same host removes the disk of the build and says that it is gone. Once the disk was dropped, because a build store has the build, a run worker of any Docker host can close it. You need to do something here in four cases only.
 
 | Runtime | Name of the host |
 |---|---|
@@ -652,6 +652,22 @@ UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
 
 The last one is for the queue of the orchestrator. Without it, a check, a plan step or a retry of an older build waits for the old name until the run worker with the new name has told the orchestrator where the build is, at its next cleanup (each 10 minutes). It tells this only of builds that are still on its disk, and after a change back to the old name too. Do not run them for a host that is new. Run them soon: a delivery that was open under the old name ends after two hours with "may have pushed", although its publisher may still be on this host.
 **Run only statements with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
+
+**Builds without a host.** A run worker of v0.6.1 or older wrote no host. A run worker names such a build when its own runtime lists it. It names all of them when its build lane is on and no other host of
+its runtime has ever started on this database. So with one host you do nothing. With more than one host, a build can stay without a name, for example when only its volume is left. No run worker removes it then,
+and the log has a warning at each start of a run worker that builds. This lists them:
+
+```sql
+SELECT run_id, held_by, state FROM runworker.work_run
+WHERE held_on IS NULL AND released_at IS NULL AND unit_spec IS NOT NULL AND state <> 'building';
+```
+
+Look on each host for what is left of one, with `docker ps -a --filter label=dev.codespire.runId=<run_id>` and `docker volume ls --filter label=dev.codespire.runId=<run_id>`. Then give it the host that has it, as that
+host's log names it. When no host has anything of it, any of them will do:
+
+```sql
+UPDATE runworker.work_run SET held_on='<host>' WHERE run_id='<run_id>' AND held_on IS NULL;
+```
 
 ### Several run workers
 

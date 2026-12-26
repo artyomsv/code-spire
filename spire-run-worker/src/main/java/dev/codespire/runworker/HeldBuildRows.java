@@ -58,7 +58,7 @@ final class HeldBuildRows {
     /**
      * Whether a worker may call a build abandoned that is still being made. Only a worker of its host can stop what is left of
      * it, so one of another host waits until it is {@link #LONG_SILENT}. After that nobody comes any more, and its item waits
-     * for an answer. Five parameters: the time before which a worker is silent, the two of {@link HeldHosts#IS_HERE}, and that
+     * for an answer. Four parameters: the time before which a worker is silent, that of {@link HeldHosts#IS_HERE}, and that
      * time twice. For an update of {@code runworker.work_run}.
      */
     static final String MAY_BE_ABANDONED =
@@ -121,7 +121,7 @@ final class HeldBuildRows {
     static PreparedStatement unfinished(Connection c, WorkRunStore asking, Instant staleBefore) throws SQLException {
         Timestamp stale = Timestamp.from(staleBefore);
         RunHost host = asking.host;
-        Object[] parameters = {stale, stale, host.id(), host.armOfUnnamed(), stale, stale,
+        Object[] parameters = {stale, stale, host.id(), stale, stale,
                 host.id(), host.arm(), stale, asking.leases.ownerId(), host.id(), host.armOfDropped(), stale, stale};
         PreparedStatement query = c.prepareStatement(UNFINISHED);
         for (int i = 0; i < parameters.length; i++) {

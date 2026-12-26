@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,14 +33,14 @@ import org.jboss.logging.Logger;
 public class HeldHosts {
 
     /**
-     * The build is on the asking worker's host. For a row without a host its arm decides. Two parameters:
-     * {@link RunHost#id} and {@link RunHost#armOfUnnamed}.
+     * The build is on the asking worker's host. A row without a host is on none: nobody knows whose it is. One parameter:
+     * {@link RunHost#id}.
      */
-    static final String IS_HERE = "(held_on=? OR (held_on IS NULL AND held_by=?))";
+    static final String IS_HERE = "held_on=?";
 
     /**
      * The asking worker may record that nothing of the build is left. Beside its own builds these are the ones whose disk was
-     * dropped: nothing of them is on their host, which may be gone too. Three parameters: those of {@link #IS_HERE} and
+     * dropped: nothing of them is on their host, which may be gone too. Two parameters: that of {@link #IS_HERE} and
      * {@link RunHost#armOfDropped}.
      */
     static final String MAY_BE_RECORDED_GONE = "(" + IS_HERE + " OR (handoff_dropped_at IS NOT NULL AND held_by=?))";
@@ -68,6 +69,11 @@ public class HeldHosts {
 
     private static final Logger LOG = Logger.getLogger(HeldHosts.class);
 
+    private final RuntimeQuestion question = new RuntimeQuestion();
+
+    /** For one question to the runtime. The next sweep asks again. */
+    Duration listLimit = Duration.ofSeconds(30);
+
     @Inject
     DataSource dataSource;
 
@@ -82,18 +88,20 @@ public class HeldHosts {
     }
 
     void start(@Observes @Priority(AFTER_THE_HOST) StartupEvent event) {
+        KnownHosts.add(dataSource, host);
         nameOldRows();
+        KnownHosts.warnAboutRowsWithoutAHost(dataSource, host);
         warnAboutAnotherName();
     }
 
     /**
-     * Names the rows that an older worker wrote. A failure changes nothing: until the next sweep the arm decides for them.
+     * Names the rows that an older worker wrote. A failure changes nothing: until the next sweep nobody removes them.
      *
      * @return how many rows it named
      */
     int nameOldRows() {
-        try (Connection c = dataSource.getConnection()) {
-            int named = (host.takesBuilds() ? nameAll(c) : 0) + nameListed(c);
+        try {
+            int named = (host.takesBuilds() ? nameAll() : 0) + nameListed();
             if (named > 0) {
                 LOG.infof("%d row(s) of an older run worker now name this host, %s", named, host.id());
             }
@@ -109,13 +117,13 @@ public class HeldHosts {
      * Every row without a host, while no other host of this arm is known: then this one made them all, and claimed each permit
      * that is open. Without that name another host could end such a publication and call its publisher gone.
      */
-    private int nameAll(Connection c) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
+    private int nameAll() throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_run SET held_on=COALESCE(held_on,?),
                     published_on=CASE WHEN state='publishing' THEN COALESCE(published_on,?) ELSE published_on END
                 WHERE (held_on IS NULL OR (state='publishing' AND published_on IS NULL)) AND held_by=?
-                    AND NOT EXISTS (SELECT 1 FROM runworker.work_run o WHERE o.held_by=? AND o.held_on<>?)
-                """)) {
+                    AND
+                """ + KnownHosts.NO_OTHER_ONE)) {
             ps.setString(1, host.id());
             ps.setString(2, host.id());
             ps.setString(3, host.arm());
@@ -125,21 +133,24 @@ public class HeldHosts {
         }
     }
 
-    /** Rows whose unit is here, whatever the other rows say. */
-    private int nameListed(Connection c) throws SQLException {
-        List<Unnamed> unnamed = unnamed(c);
+    /** Rows whose unit is here, whatever the other rows say. No connection is held while the runtime is asked. */
+    private int nameListed() throws SQLException {
+        List<Unnamed> unnamed = unnamed();
         if (unnamed.isEmpty()) {
             return 0;
         }
-        Map<String, RunHandle> units = runtime.discoverUnits().stream()
-                .collect(Collectors.toMap(RunHandle::runId, Function.identity(), (first, second) -> first));
         int named = 0;
-        for (Unnamed row : unnamed) {
-            if (units.containsKey(row.runId()) && isMadeHere(runtime, units.get(row.runId()), row.isStored())) {
-                named += name(c, row.runId());
-            }
+        for (Unnamed row : question.ask(() -> listedHere(unnamed), listLimit)) {
+            named += name(row.runId());
         }
         return named;
+    }
+
+    private List<Unnamed> listedHere(List<Unnamed> unnamed) {
+        Map<String, RunHandle> units = runtime.discoverUnits().stream()
+                .collect(Collectors.toMap(RunHandle::runId, Function.identity(), (first, second) -> first));
+        return unnamed.stream().filter(row -> units.containsKey(row.runId())
+                && isMadeHere(runtime, units.get(row.runId()), row.isStored())).toList();
     }
 
     /**
@@ -151,8 +162,8 @@ public class HeldHosts {
                 || publication.checkpointReadable(unit);
     }
 
-    private List<Unnamed> unnamed(Connection c) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
+    private List<Unnamed> unnamed() throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 SELECT run_id,stored_at IS NOT NULL FROM runworker.work_run
                 WHERE held_on IS NULL AND held_by=? AND released_at IS NULL
                 """)) {
@@ -167,8 +178,8 @@ public class HeldHosts {
         }
     }
 
-    private int name(Connection c, String runId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
+    private int name(String runId) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_run SET held_on=?,
                     published_on=CASE WHEN state='publishing' THEN COALESCE(published_on,?) ELSE published_on END
                 WHERE run_id=? AND held_on IS NULL
