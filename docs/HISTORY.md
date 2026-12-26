@@ -4798,6 +4798,18 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: see "Upgrading from v0.6.0".
 
+- **The limits of a stopped work item can be raised (2026-12-25, artyomsv/code-spire#755).** Part 1 of 3. Built, not live-proven.
+  Seen in production: 9 plan steps and 6 repairs used 15 of 15 runs, and the repair of the failed checks could not start. A higher limit in the profile changed nothing,
+  because the limits are pinned at admission, and the screen said "Raise it and recheck". Now an admin has **Raise limits**: the item takes the current limits of its
+  profile and the ceiling, or gets more builds for itself only, and goes on (ADR-045 amended; docs/CONTRACT.md, "Raise limits").
+  - **The grant is added after the meet.** Written into the pinned limits it would do nothing, because the profile and the ceiling still bind. Added last, a ceiling lowered later still brakes the item.
+  - **The save of the profile hid the state that the raise needs.** The next scan writes `POLICY_OBSERVED`, and the Recheck of checks that were left looked at the last event only.
+    It now looks past the events that keep the item's place.
+  - **A profile save also refuses the last allowed repair while it waits for a slot,** and its run is already counted. That stop counts as a stop at a limit too.
+  - **A stop at a limit ended the builds of the item,** because only a readmission could go on. Now they are kept for the approval lifetime (ADR-052 amended).
+
+  Upgrading: see "Upgrading from v0.6.0".
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -5144,6 +5156,14 @@ start. A topic that has more keeps them. On Docker the topics stay as they are, 
   2. In the broker's pod: `rpk group seek spire-run-worker --to start --topics cs.run-commands`. Then `rpk group describe spire-run-worker` must show a place for every partition that `rpk topic describe cs.run-commands -p` names. That can be more than the 12 of the chart.
      From the start and not from the end: the claims refuse what ran, and nothing is lost.
   3. Start the older versions, with one run worker.
+
+**Raise limits on a work item** (artyomsv/code-spire#755). No migration, and nothing changes for the run worker.
+- **Update every orchestrator before the first raise.** An older one does not know the decision. Its next event of the item loses the extra builds for good, and the
+  item stops again at the old limit. The same happens when you go back to v0.6.0: raise the limits again after the next update.
+- **A build of an item that stopped at a limit now keeps its disk for the approval lifetime** of the item's profile, and only then the 7 days of
+  `runWorker.runs.heldRetention` begin. If many items stop at a limit, look at the claims in the quota of your run namespace.
+- **Items that stopped at a limit before the update** can be raised too. Their builds were ended at the stop. So a plan goes on at its next step while the kept build and its build store are there, and an item that stopped at
+  verify or deliver needs **Re-admit under current policy**.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
