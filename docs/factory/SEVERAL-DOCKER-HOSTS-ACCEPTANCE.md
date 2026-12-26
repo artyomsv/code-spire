@@ -6,8 +6,9 @@ the live proof of artyomsv/code-spire#680, part of artyomsv/code-spire#666.
 The checks ran from 2026-12-25, 22:52 UTC, to 2026-12-26, about 02:30 UTC, on the operator's machine. All times are UTC. **All 12 cases passed.** Case 1 found one fault in the guide. **One statement for a host that
 never comes back failed as the guide had it,** and worked after a repair.
 
-- **Code:** commit `632d3bc82` of the branch. **These changes came after it and did not run live with two hosts:** the repeated tries and the give-back of a permit (artyomsv/code-spire#762); the name of a build without a host, the table `run_host`, and the second look at the host before a takeover and before the end of a delivery
-  (artyomsv/code-spire#764); which deliveries of another host a worker may take over or end, and which containers it removes (artyomsv/code-spire#765). They change the code of cases 4, 8, 9, 11 and 12.
+**A second run on 2026-12-26 repeated cases 4, 8, 9, 11 and 12 on newer code, and all five passed** ("The second run", below).
+
+- **Code:** commit `632d3bc82` of the branch for the first run and for this table. Code of the run worker changed after it (artyomsv/code-spire#762, artyomsv/code-spire#764, artyomsv/code-spire#765). So cases 4, 8, 9, 11 and 12 ran again on commit `34e62e63f`. **The other cases did not run again.**
 - **Hosts:** two Docker-in-Docker containers on one PC. A is the first host, with all parts. B is the second one, with the run worker only. They are not two machines.
 - **The network** between them was a plain one, and not WireGuard.
 - **The agent:** a stand-in. No model was called.
@@ -33,12 +34,34 @@ never comes back failed as the guide had it,** and worked after a repair.
 | A host that never comes back: look, repair, list | Passed | B was killed with one build on its disk (379), one in the store (381) and a run by hand at work. The look showed the two builds. In `work_run` the repair changed the row of 379 only, and no row of A. It also cleared `held_host` in five rows of `factory_run`. The statement for a build in the store and the one for guest rows found no row, because the disk of 381 was already dropped. A delivered 381 (pull request 383). 379 stopped with `publication_permit_expired` about 40 s after its approval, as the guide says. The list had one row, the run by hand. |
 | A host that never comes back: end the run | **Failed,** fault 3 | The statement gave an error and the run stayed `running`. After the repair it said `UPDATE 1`, and a second time `UPDATE 0`. |
 
+## The second run
+
+On 2026-12-26, 16:44 to 19:02 UTC, on commit `34e62e63f`: two new hosts with the same set-up, an empty database, the same stand-in agent. The gateway and the review worker were the images of v0.6.0; no case uses them.
+
+| Case | Result | What was seen |
+|---|---|---|
+| 4 | Passed | A checked and delivered the build of B (ticket 386, pull request 388) while B was stopped. It never waited for its host. Nothing was left on A or B. |
+| 8 | Passed | The delivery of ticket 390 waited 5 min 26 s with `build_host_away` and no permit; the host wait was 2 minutes. The bell had `WORK_DELIVERY_HOST_AWAY`. 36 s after the start of B it had its permit, and B delivered it (pull request 392). |
+| 9 | Passed | A released its own stopped build 393 only. The build 394 of B stayed with its two volumes for 8 min 53 s more, until B got the short retention too and released it itself. |
+| 11 | Passed | B was killed with the permit of a build of A (ticket 402), one second after its publisher had started. The item stopped about 5 minutes after the permit with `publication_permit_expired`. A ended the publication 44 min 1 s after the permit ("it may have pushed"), then removed the build and the object, and never started a publisher. B removed its dead publisher and the guest row 27 s after it was back. No branch was on the forge. |
+| 12, first way | Passed | The warning has seven statements now, and they were equal to those of the guide. The check of 396 ended as "could not run" after the host wait. After the statements both builds were delivered under the new name within 47 s (pull requests 397 and 398). |
+| 12, second way | Passed | Back on its old name, the run worker named the build of ticket 399 at its first cleanup. The check ran with no SQL, and the build was delivered (pull request 400). |
+| The guide, step 3 with `stop orchestrator run-worker` | Passed | No other restart. Both parts were newer than the broker, both partitions were read, and case 4 passed before anything else was restarted. |
+| The new query of step 5 | Passed | Two rows. The old query still had a third one. |
+| The way back to one host | Passed | With its build lane off, B still delivered its last build. After the `up -d` without `compose.shared.yml` the two ports were gone, one run worker read both partitions, and it delivered two older tickets and a new one. The rules and the `.env` were deleted by hand, without systemd. |
+| Two run workers with two names on one Docker daemon | Passed | `pg_locks` showed for both workers the lock with their own name (`held-build-on:`) and the same lock of the daemon (`held-build-in:`), for a use and for a removal. A session of the test held the lock of the daemon, so that they could be seen. Each build was checked by the other worker, and nothing was left. |
+
+Two things were seen on the way:
+
+- **With an S3 store and both hosts at work,** a build of A was checked on B, and a build of B was delivered by A. Nobody forced it.
+- **One warning,** `published workspace cleanup deferred`: Docker refused the removal of a container of ticket 409 with a conflict. The build was recorded as released half a second later, and nothing was left. The cause was not looked for.
+
 ## Faults found
 
 1. **Step 5 of the guide said "You must see two rows", and there was one more.** It had 0 slots, no partition and an old `seen_at`. Step 3 makes the broker new, so the old run worker cannot send its last status, and its row
-   stays up to 24 hours. *Repaired in the guide:* the query reads only rows of the last 90 seconds, and the text says what an old row is. The new query did not run live.
+   stays up to 24 hours. *Repaired in the guide:* the query reads only rows of the last 90 seconds, and the text says what an old row is. The new query passed in the second run.
 2. **The `ui` container read `unhealthy` and served the page.** Its check calls `localhost`, which is `::1` in this Docker 29, and nginx listens on IPv4 only. It is not a fault of artyomsv/code-spire#680.
-   *Repaired after this run,* and not run live: the check calls `127.0.0.1`.
+   *Repaired after this run:* the check calls `127.0.0.1`. In the second run the container read `healthy`.
 
 3. **The statement that ends a run of a lost host failed:** `relation "work_phase_attempt" does not exist`. A trigger on the status of `factory_run` (V154) names its tables without a schema. The service has `orchestrator` in its search path, and
    the `psql` of the guide does not. *Repaired:* the guide sets the search path first, and that was tried here on this run. A test now runs the statements of the guide as `psql` does.
@@ -50,16 +73,16 @@ never comes back failed as the guide had it,** and worked after a repair.
 
 - **WireGuard, `ufw` and a real virtual machine.** Both hosts were on one PC.
 - **systemd.** The unit `spire-ports.service`, its order before Docker, `wg-quick@wg0` and the Docker lines of step 2, point 6, did not run.
-- **The guide without a restart of the first host.** After step 3 the whole of A was restarted for the firewall check, and with it the orchestrator. The guide did not ask for a restart of the orchestrator then. It does now (artyomsv/code-spire#749), and that did not run live.
-- **The way back to one host.**
+- **Later changes that no case reached, also not in the second run:** the repeated tries and the give-back of a permit (artyomsv/code-spire#762); a build without a host, and a name that comes during a takeover (artyomsv/code-spire#764); a third permit after an older publisher.
+- **A removal by one of two workers on one daemon that waits for a use by the other one.** The session of the test was what they waited for.
+- **The end of the way back:** `systemctl disable` and the Docker lines of step 2, point 6. S3 was not selected there.
 - **A model.** The agent was a stand-in.
 - **The words on the screen.** They were read from the API and not in a browser.
-- **A check on the other host while both hosts work.** The one of case 4 came when the run worker of B was stopped.
 - **A wrong host that the broker chose.** In case 10 a person copied the command.
-- **The wait of two hours** before the statements for a lost host. The publication of case 11 ended after 44 minutes, because the times were set shorter.
+- **The wait of two hours** before the statements for a lost host. The publication of case 11 ended after 44 minutes, because the times were set shorter. So it was in the second run.
 - **A review, a reply, a specification, a plan and a `/fix`** on a lost host.
 - **That a run of the other host stays off the list.** A had no run at work at that moment.
 
 ## What stays
 
-The tickets and pull requests of the test are closed and its branches are deleted. The two hosts, the registry and the store are stopped and not deleted.
+The tickets and pull requests of the test are closed and its branches are deleted. The two hosts, the registry and the store of the second run are stopped and not deleted. Those of the first run are gone.
