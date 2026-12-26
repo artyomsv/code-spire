@@ -28,6 +28,8 @@ final class PermitTries {
 
     private final WorkRunWorker worker;
 
+    private final RunCommand.PublishWorkRun request;
+
     private final String runId;
 
     private final Instant endsAt;
@@ -37,12 +39,15 @@ final class PermitTries {
 
     private boolean hasFailed;
 
-    private boolean isTooLate;
+    private boolean isOver;
+
+    private boolean isAnswerKept;
 
     private boolean isSiblingWaitedFor;
 
     PermitTries(WorkRunWorker worker, RunCommand.PublishWorkRun request) {
         this.worker = worker;
+        this.request = request;
         runId = request.runId();
         Instant expires = request.permit().expiresAt();
         Instant arrived = Instant.now();
@@ -51,18 +56,47 @@ final class PermitTries {
         lateFrom = arrived.plus(Duration.between(arrived, expires).dividedBy(2));
     }
 
-    /**
-     * Whether a try may still claim the permit. After a fault that took half of its life it goes back instead: a publisher
-     * needs time to start, and one that is too slow for the rest would end the item. The first try always may.
-     */
-    boolean mayClaim() {
-        isTooLate = hasFailed && !Instant.now().isBefore(lateFrom);
-        return !isTooLate;
+    RunCommand.PublishWorkRun request() {
+        return request;
     }
 
-    /** What the last {@link #mayClaim} said no to. */
-    boolean isTooLate() {
-        return isTooLate;
+    /**
+     * Until when the permit may be claimed. After a fault that took half of its life it goes back instead: a publisher needs
+     * time to start, and one that is too slow for the rest would end the item. The first try has the whole life.
+     */
+    Instant claimableUntil() {
+        return hasFailed ? lateFrom : request.permit().expiresAt();
+    }
+
+    /** Asked before a try, which may be slow: the claim itself looks at {@link #claimableUntil} once more. */
+    boolean mayClaim() {
+        return !isTooLate();
+    }
+
+    private boolean isTooLate() {
+        return hasFailed && !Instant.now().isBefore(lateFrom);
+    }
+
+    /** For a permit that this worker did not claim. Not when its tries are over: a hand-back would only be one more. */
+    boolean mustGoBack() {
+        return !isOver && (isTooLate() || worker.registry.isStopping());
+    }
+
+    /** For a failure before the claim that is not tried again, because a stop began. */
+    void failed() {
+        hasFailed = true;
+    }
+
+    void sendAnswer() {
+        isAnswerKept = true; // By the call below, also when it fails.
+        worker.answers.sendOf(runId);
+    }
+
+    /** On a way out that sent no answer. To ask again after {@link #sendAnswer} could keep one that the broker has. */
+    void keepAnswer() {
+        if (!isAnswerKept) {
+            worker.answers.keep(runId);
+        }
     }
 
     /** What the report of a permit that goes back says. After a fault no sibling was too slow, so it makes no later wait longer. */
@@ -79,6 +113,7 @@ final class PermitTries {
      */
     boolean untilAnswered(BooleanSupplier step, BooleanSupplier mayRepeat) {
         while (true) {
+            isAnswerKept = false; // The step may bring a new one.
             try {
                 return step.getAsBoolean();
             } catch (RuntimeException failure) {
@@ -86,6 +121,7 @@ final class PermitTries {
                     throw failure;
                 }
                 if (!isOneMoreDue(failure)) {
+                    isOver = true;
                     LOG.errorf(WithoutText.of(failure), "run %s: its permit could not be handled in its time, and this worker"
                             + " does not try it again", runId);
                     return false;
@@ -113,10 +149,13 @@ final class PermitTries {
         return isTimeLeft();
     }
 
-    /** The clock of the stop is asked only in a stop: to ask it starts it. */
     private boolean isTimeLeft() {
-        return !Thread.currentThread().isInterrupted() && Instant.now().isBefore(endsAt)
-                && (!worker.registry.isStopping() || worker.deadline.timeLeft().isPositive());
+        return !Thread.currentThread().isInterrupted() && Instant.now().isBefore(endsAt) && isStopTimeLeft();
+    }
+
+    /** True without a stop. Its clock is asked only in a stop: to ask it starts it. */
+    boolean isStopTimeLeft() {
+        return !worker.registry.isStopping() || worker.deadline.timeLeft().isPositive();
     }
 
     /**
@@ -144,10 +183,17 @@ final class PermitTries {
         }
     }
 
-    /** At most half of what is left, so that the give-back still finds the permit alive. A stop has no time for more than the first wait. */
+    /**
+     * At most half of what is left, of the permit and of a stop, so that the give-back still has its time. A stop has no time
+     * for more than the first wait.
+     */
     private Duration siblingTime(int notReadyBefore) {
-        int doubled = worker.registry.isStopping() ? 0 : Math.min(notReadyBefore, MOST_DOUBLED);
         Duration half = Duration.between(Instant.now(), endsAt).dividedBy(2);
+        if (worker.registry.isStopping()) {
+            Duration halfOfTheStop = worker.deadline.timeLeft().dividedBy(2);
+            return shorter(PermitHandBack.SIBLING_FIRST, shorter(half, halfOfTheStop));
+        }
+        int doubled = Math.min(notReadyBefore, MOST_DOUBLED);
         return shorter(PermitHandBack.SIBLING_FIRST.multipliedBy(1L << doubled), half);
     }
 

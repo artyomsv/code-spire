@@ -244,7 +244,8 @@ class MessagingChannelsAreDeclaredTest {
     }
 
     private static Method onControl() {
-        return method(RunControlListener.class, "onControl", dev.codespire.contract.command.RunCommand.class);
+        return method(RunControlListener.class, "onMessage",
+                org.eclipse.microprofile.reactive.messaging.Message.class);
     }
 
     private static Method onCommand() {

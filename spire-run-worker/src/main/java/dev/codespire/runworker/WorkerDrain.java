@@ -24,7 +24,7 @@ import org.jboss.logging.Logger;
  * <p>A drain is not a stop. {@link RunRegistry#stop} is not called, so each run ends in its own time and reports its own
  * result, and the heartbeat, the control commands and the recovery go on. It cannot be taken back: a worker that drained
  * takes nothing until it is started again. A permit that comes in the drain is still used; one that comes after the answer is
- * given back ({@link WorkRunWorker#handBack}), because the stop would cut its publication.
+ * given back ({@link PermitHandBack#taken}), because the stop would cut its publication.
  *
  * <p>Each request gets an answer of its own. What one was told is never kept for the next.
  */
