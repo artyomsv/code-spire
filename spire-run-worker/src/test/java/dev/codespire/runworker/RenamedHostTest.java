@@ -207,7 +207,7 @@ class RenamedHostTest extends HeldElsewhereCase {
 
         RunDispatcherTest.Delivery delivery = renamed.gets(check);
 
-        assertEquals(List.of(answerTo(check, build, HOST_A)), renamed.worker.reported);
+        assertEquals(List.of(answerTo(check, build, HOST_A)), saidBy(renamed));
         assertTrue(delivery.acked);
         assertNull(delivery.nacked);
     }

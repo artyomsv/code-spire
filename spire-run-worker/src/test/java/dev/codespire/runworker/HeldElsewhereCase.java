@@ -23,7 +23,13 @@ abstract class HeldElsewhereCase extends TwoHostsCase {
         return command instanceof RunCommand.VerifyWork check
                 ? new RunWorkHeldElsewhere(check.runId(), check.attemptId(), build.runId(), place, check.expiresAt())
                 : new RunWorkHeldElsewhere(command.runId(), ((RunCommand.ExecuteWorkRun) command).work().buildAttemptId(),
-                        build.runId(), place, null);
+                        build.runId(), place, null).toSendOf(((RunCommand.ExecuteWorkRun) command).dispatchedAt());
+    }
+
+    /** What the broker took of this host, without the numbers of the looks: those are of the whole database. */
+    static List<RunResult> saidBy(HostWorker host) {
+        return host.worker.reported.stream()
+                .map(said -> said instanceof RunWorkHeldElsewhere place ? place.inOrder(null) : said).toList();
     }
 
     static String slotOf(RunCommand command) {
@@ -32,7 +38,7 @@ abstract class HeldElsewhereCase extends TwoHostsCase {
     }
 
     static List<RunResult> givenBackBy(HostWorker host) {
-        return host.worker.reported.stream().filter(RunWorkHeldElsewhere.class::isInstance).toList();
+        return saidBy(host).stream().filter(RunWorkHeldElsewhere.class::isInstance).toList();
     }
 
     /** Host B gives it back, and nothing is left of it there. */
@@ -41,7 +47,7 @@ abstract class HeldElsewhereCase extends TwoHostsCase {
 
         RunDispatcherTest.Delivery delivery = b.gets(command);
 
-        assertEquals(List.of(answerTo(command, build, place)), b.worker.reported);
+        assertEquals(List.of(answerTo(command, build, place)), saidBy(b));
         assertTrue(delivery.acked);
         assertNull(delivery.nacked);
         assertFalse(claims.taken(command.runId(), slotOf(command)), "claimed, so no host could ever do it");

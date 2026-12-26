@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -38,6 +39,17 @@ class HeldElsewhereTest extends HeldElsewhereCase {
 
         assertGivenBack(step, build, HOST_A);
         assertDoneOnA(step);
+    }
+
+    /** The same step is sent again after this, and a second copy of the answer must not take that one back. */
+    @Test
+    void theAnswerSaysToWhichSendOfAStepItBelongs() throws SQLException {
+        RunCommand.ExecuteWorkRun build = fixture.waiting();
+        RunCommand.ExecuteWorkRun step = stepAfter(build).sentAt(Instant.EPOCH.plusSeconds(680));
+
+        assertGivenBack(step, build, HOST_A);
+
+        assertEquals(step.dispatchedAt(), ((RunWorkHeldElsewhere) b.worker.reported.getFirst()).dispatchedAt());
     }
 
     /** Before: it started from the base and said nothing. */

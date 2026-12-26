@@ -44,7 +44,7 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
         storeOf(b).answer = StoreAnswer.NO_ANSWER;
 
         b.worker.builds.publish(permit);
-        assertEquals(List.of(placeOf(permit), declineOf(permit)), b.worker.reported);
+        assertEquals(List.of(placeOf(permit), declineOf(permit)), saidBy(b));
         assertEquals("ready", rowOf(build).state());
 
         RunCommand.PublishWorkRun next = later(permit);
@@ -118,7 +118,7 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
         b.worker.builds.publish(permit);
 
         assertEquals(List.of(List.of(), List.of()), declinedAtEachTry, "one refusal is not the end of the permit");
-        assertEquals(List.of(placeOf(permit), declineOf(permit)), b.worker.reported);
+        assertEquals(List.of(placeOf(permit), declineOf(permit)), saidBy(b));
         assertEquals("ready", rowOf(build).state());
     }
 
