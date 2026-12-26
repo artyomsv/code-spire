@@ -179,6 +179,8 @@ class WorkMisplacedLateIT extends WorkStepsFixture {
         assertEquals(HOST_A, placeOf(build));
         says(build, HOST_B, null);
         assertEquals(HOST_B, placeOf(build));
+        says(build, HOST_A, 1L);
+        assertEquals(HOST_A, placeOf(build), "a number replaces a place without one");
     }
 
     /**

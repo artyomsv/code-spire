@@ -58,6 +58,18 @@ final class DeclinedRows {
         }
     }
 
+    /** Whether a permit of this build was given back for this cause. */
+    static boolean isGivenBackFor(Connection c, String runId, String cause) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_publication_declined WHERE run_id=? AND cause=?")) {
+            ps.setString(1, runId);
+            ps.setString(2, cause);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+
     /** A permit lives for minutes. After a day neither its copy nor its report can change anything. */
     private static void deleteOld(Connection c) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(

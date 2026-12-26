@@ -219,13 +219,18 @@ public class HeldElsewhere {
                 && !isOnThisDisk(runId, row)).isPresent() && isSaidBefore(runId);
     }
 
+    /**
+     * After the drop, each host of the build's arm may read it. Only a worker of that arm knows that, and its {@link HeldPlaces}
+     * says it, with a number. So another arm gives none: its place is then used only until that one comes.
+     */
     private Optional<RunWorkHeldElsewhere> answer(Need need, Row row) {
         if (isReadHere(need, row)) {
             return Optional.empty();
         }
         String place = row.host() == null ? HostPlace.anyOf(row.arm()) : row.host();
+        Long order = row.isDropped() && !host.arm().equals(row.arm()) ? null : (Long) row.order();
         return Optional.of(new RunWorkHeldElsewhere(need.runId(), need.attemptId(), need.heldRunId(), place, need.expiresAt(),
-                need.dispatchedAt(), row.order()));
+                need.dispatchedAt(), order));
     }
 
     /**
@@ -249,8 +254,11 @@ public class HeldElsewhere {
         if (!isReadFromAnyHost) {
             return false;
         }
-        stored.learn(need.runId(), need.store()); // This worker may never have heard of the store.
-        return stored.isWhole(need.heldRunId());
+        try {
+            return stored.isSaidWhole(need.runId(), need.store(), need.heldRunId());
+        } catch (IllegalStateException failure) {
+            throw new Unread(failure);
+        }
     }
 
     /** A runtime that does not answer has not said it, and must not dead-letter the command. The next command asks again. */
@@ -282,13 +290,8 @@ public class HeldElsewhere {
     }
 
     private boolean isSaidBefore(String runId) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM runworker.work_publication_declined WHERE run_id=? AND cause=?")) {
-            ps.setString(1, runId);
-            ps.setString(2, RunWorkStoreUnavailable.HELD_ELSEWHERE);
-            try (ResultSet row = ps.executeQuery()) {
-                return row.next();
-            }
+        try (Connection c = dataSource.getConnection()) {
+            return DeclinedRows.isGivenBackFor(c, runId, RunWorkStoreUnavailable.HELD_ELSEWHERE);
         } catch (SQLException failure) {
             throw new Unread(failure);
         }

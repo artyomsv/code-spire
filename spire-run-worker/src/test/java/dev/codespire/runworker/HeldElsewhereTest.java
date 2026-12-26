@@ -145,6 +145,18 @@ class HeldElsewhereTest extends HeldElsewhereCase {
         assertGivenBack(HeldBuildFixture.checkOf(other), other, HOST_A);
     }
 
+    /** Before: the number made it the newest place, and only the old host was left of a whole arm. */
+    @Test
+    void anotherArmGivesNoNumberOnceTheDiskIsDropped() throws SQLException {
+        for (boolean isDropped : List.of(false, true)) {
+            RunCommand.ExecuteWorkRun build = stored();
+            execute("UPDATE runworker.work_run SET held_by='KUBERNETES',held_on='kubernetes:TEST-runs',handoff_dropped_at="
+                    + (isDropped ? "now()" : "NULL") + " WHERE run_id=?", build.runId());
+            assertGivenBack(HeldBuildFixture.checkOf(build), build, "kubernetes:TEST-runs");
+            assertEquals(isDropped, ((RunWorkHeldElsewhere) b.worker.reported.getFirst()).placeOrder() == null);
+        }
+    }
+
     /** The broker gives it a second time, and the first worker has it. */
     @Test
     void aClaimedCommandIsNotGivenBackAgain() throws SQLException {

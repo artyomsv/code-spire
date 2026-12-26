@@ -452,7 +452,7 @@ V184 adds `host` to it: the host that the worker names, `<arm>:<name>`, null fro
 this one starts from, `start_run_id`, and `start_known`. The queue writes them before it looks at its rows (`WorkStarts`). Known and null: the build
 starts from the base or from the branch of its pull request. The claim makes the same choice again and decides.
 `factory_run.held_host_order` is the number of the look that found `held_host` (`RunWorkHeldElsewhere.placeOrder`). A place with a lower number, or with none, does not replace one that has a number.
-Null: the end of the build said it, or an older run worker.
+Null: the end of the build said it, an older run worker, or a worker of another arm after the disk was dropped.
 
 V185 adds two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
 another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the

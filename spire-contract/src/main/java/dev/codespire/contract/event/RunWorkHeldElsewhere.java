@@ -23,7 +23,8 @@ import java.util.UUID;
  * @param dispatchedAt the same for a build: {@link dev.codespire.contract.command.RunCommand.ExecuteWorkRun#dispatchedAt} of its
  *                  command. Null for a check, for a permit and for a command that did not have it
  * @param placeOrder a number that grows with each look of a run worker at the build. A place with a lower one is older, and
- *                  must not replace a later one: two answers about one build can travel under two keys. Null from an older worker
+ *                  must not replace a later one: two answers about one build can travel under two keys. Null from an older worker,
+ *                  and from another arm once the disk was dropped. It then never replaces a place that has a number
  */
 public record RunWorkHeldElsewhere(String runId, UUID attemptId, String heldRunId, String place, Instant expiresAt,
                                    Instant dispatchedAt, Long placeOrder) implements RunResult {
