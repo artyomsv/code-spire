@@ -885,7 +885,7 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 - **The load.** What two or more builds need of a host was not measured: the live agents were scripts. The chart's quota
   check and the guide's table (artyomsv/code-spire#669) are added up from the sizes in the code, and tests compare the two.
   Three builds ran on kind at the guide's quota, with no review beside them.
-- **An approved delivery beside a full house.** Its publisher pod runs on the control channel and takes no slot, and the
+- **An approved delivery beside a full house.** Its permit comes on the control channel, and its publisher pod takes no slot. The
   chart's quota check does not count it. By the sizes, the default quota and the guide's have room for one. Two ran on kind
   beside a build and a check, at the guide's quota for three slots. A quota of exactly the smallest values may refuse it, and more than two deliveries at once were not tried.
 
@@ -893,8 +893,7 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
   cluster three units ran on three nodes, and every later pod of all of them on one. What that does under load is not known.
 - **The four faults the proof found are fixed and not live-proven** (artyomsv/code-spire#690, 2026-12-23). No worker with the
   fixes has run a build outside CI. Five limits stay:
-  - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`. The
-    publication of an approved build runs on the control channel's threads and still warns after 60 seconds.
+  - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`.
   - An older version cannot read a stored `runtime_quota_full` result, nor load an item that has recorded it, also after a
     retry. That was read in the code, not tried.
   - A pod on a lost node that is already being deleted counts as stopped, so the watchdog is silent about it.
@@ -1654,8 +1653,8 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
 - **The permit's lifetime** (`SPIRE_WORK_PUBLICATION_PERMIT_SECONDS`, 30 by default, 300 from the chart with its run
   worker; 2026-12-18). No delivery has run on Kubernetes, so 300 is a choice and not a measurement. A cancel leaves a
   permit's publisher pod, so a push may land up to that long after the item was stopped. Tests only.
-- **A permit's record blocks the control channel** of the worker that publishes, for up to the publish window (16 minutes
-  at the defaults). A cancel for another run on that worker waits behind it.
+- **A permit's record on the control channel stays open** until its publication ends, for up to the publish window (16
+  minutes at the defaults). A cancel does not wait behind it, but the channel's age limit for a record must be longer.
 - **A publisher pod that never starts** is tried again at each recovery, for as long as the permit's row says publishing.
 - **The quota** of 12 claims and 24 GiB (13 and 26 since step 5) is a choice, not a measurement.
 
