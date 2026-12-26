@@ -535,6 +535,7 @@ A `ready` row with a `permit_id` is a build whose permit was given back and whos
 **Run worker V12** (artyomsv/code-spire#680) adds `held_on` to `work_run`: the host that made the unit, as `<arm>:<name>` (the id of the Docker daemon or the run namespace, or `SPIRE_RUN_HOST_ID`). Null in the row of an older worker, until a
 worker names it at its start or in a cleanup: each row whose unit its runtime lists, and every row of its arm while no other host of that arm is known. V12 also adds `run_host` (`host`, `arm`): each host whose worker has started, with a build or without one. A name in it is never removed.
 A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. For a row without a host nobody may. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
+A publication that reads the disk is settled by the host of the build. Another host of the arm settles it when its publisher reads a store, when the row names no host, or after 12 stale times of silence.
 
 **Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
 (`publisher_not_ready` or `fault_before_the_claim`; only the first makes a drained worker wait longer for a sibling). A report that is sent again says the same.

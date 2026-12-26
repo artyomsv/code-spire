@@ -162,7 +162,7 @@ class HeldPassWithoutUnitTest extends HeldBuildCase {
         }
         Set<List<DeclinedPermits.Left>> orders = new HashSet<>();
         for (int pass = 0; pass < 20; pass++) {
-            orders.add(declined.leftOn("DOCKER").stream().filter(left -> fixture.ids.contains(left.runId())).toList());
+            orders.add(declined.leftHere().stream().filter(left -> fixture.ids.contains(left.runId())).toList());
         }
         assertTrue(orders.size() > 1, "the same order in each pass");
     }
@@ -185,7 +185,7 @@ class HeldPassWithoutUnitTest extends HeldBuildCase {
     @Test
     void publishersThatCannotBeReadDoNotEndThePass() {
         fixture.builds.declined = new FakeDeclinedPermits() {
-            @Override List<Left> leftOn(String arm) {
+            @Override List<Left> leftHere() {
                 throw new IllegalStateException("TEST the list could not be read");
             }
         };

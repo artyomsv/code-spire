@@ -36,8 +36,9 @@ evidence would settle it**.
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
 **The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
+A delivery that reads the disk is settled by the host of that disk, and by another one only after two hours of silence. A delivery from a build store, or of a build without a host, is settled by any host of its runtime, as before.
 
-**What tests show.** `TwoHostsRowsTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
+**What tests show.** `TwoHostsRowsTest`, `OtherHostsPublicationTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
 
 **What is open.**
 - **Nothing ran live.** No two hosts shared a database, and no database of v0.6.0 was updated to V12.
@@ -45,7 +46,7 @@ evidence would settle it**.
 - **A second host that has not started on this version.** The first host that builds takes all builds without a name, those of the other one too. Nothing in the database shows that the other one exists, so only the order in docs/HISTORY.md prevents it.
 - **Two hosts with one name.** Cloned machines have one Docker id, and two clusters can have a run namespace of the same name. Nothing measures that. An operator must set `SPIRE_RUN_HOST_ID`.
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
-- **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statement.
+- **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statement. A delivery from the disk that was open when the name changed ends after two hours, and not after 10 minutes.
 - **A delivery container on another host can stay behind.** When the worker of one host dies while it publishes a build that a build store has, a worker of another Docker host may make the publisher. When that publication fails, or its one cleanup
   fails, nothing removes the ended container there: only the host of the build may record its removal. The container has the forge credential in its environment. Find it on that host with
   `docker ps -a --filter label=dev.codespire.runId=<run_id>`, and remove it by hand when the run has ended. The next part of artyomsv/code-spire#680 is to remove it.

@@ -164,7 +164,7 @@ class PermitTooLateTest extends PermitCase {
             }
         };
         fixture.builds.declined.dataSource = dataSource;
-        fixture.builds.declined.runtime = fixture.runtime;
+        fixture.builds.declined.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
 
         theSecondTryClaimsAndThen(() -> { });
 
@@ -207,7 +207,7 @@ class PermitTooLateTest extends PermitCase {
             }
         };
         fixture.builds.declined.dataSource = dataSource;
-        fixture.builds.declined.runtime = fixture.runtime;
+        fixture.builds.declined.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
 
         theSecondTryClaimsAndThen(() -> { });
 
