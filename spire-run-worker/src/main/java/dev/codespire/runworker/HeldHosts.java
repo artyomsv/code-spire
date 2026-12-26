@@ -64,18 +64,20 @@ public class HeldHosts {
                 WHERE r.held_by=?
             """;
 
-    private static final String IS_PUBLISHED_FROM_THE_DISK = "(state='publishing' AND " + UnfinishedRows.READS_THE_DISK + ")";
+    /** The publisher is where the build is. One parameter: {@link RunHost#armOfDropped}, whose stored builds any host publishes. */
+    private static final String IS_PUBLISHED_AT_THE_BUILD =
+            "(state='publishing' AND (held_by IS DISTINCT FROM ? OR " + UnfinishedRows.READS_THE_DISK + "))";
 
-    /** One parameter: this host. */
+    /** Two parameters: that of {@link #IS_PUBLISHED_AT_THE_BUILD}, and this host. */
     private static final String THE_PUBLISHER_TOO =
-            "published_on=CASE WHEN " + IS_PUBLISHED_FROM_THE_DISK + " THEN COALESCE(published_on,?) ELSE published_on END";
+            "published_on=CASE WHEN " + IS_PUBLISHED_AT_THE_BUILD + " THEN COALESCE(published_on,?) ELSE published_on END";
 
-    /** Parameters: this host two times, the arm, and those of {@link KnownHosts#NO_OTHER_ONE}. */
+    /** Parameters: this host, those of the two parts above in turn, the arm, and those of {@link KnownHosts#NO_OTHER_ONE}. */
     private static final String NAME_ALL = "UPDATE runworker.work_run SET held_on=COALESCE(held_on,?)," + THE_PUBLISHER_TOO
-            + " WHERE (held_on IS NULL OR (" + IS_PUBLISHED_FROM_THE_DISK + " AND published_on IS NULL)) AND held_by=? AND "
+            + " WHERE (held_on IS NULL OR (" + IS_PUBLISHED_AT_THE_BUILD + " AND published_on IS NULL)) AND held_by=? AND "
             + KnownHosts.NO_OTHER_ONE;
 
-    /** Parameters: this host two times, the run, and whether a store had its build when the row was read. */
+    /** Parameters: this host, those of {@link #THE_PUBLISHER_TOO}, the run, and whether a store had its build when the row was read. */
     private static final String NAME_ONE = "UPDATE runworker.work_run SET held_on=?," + THE_PUBLISHER_TOO
             + " WHERE run_id=? AND held_on IS NULL AND (stored_at IS NOT NULL)=?";
 
@@ -130,18 +132,20 @@ public class HeldHosts {
 
     /**
      * Every row without a host, while no other host of this arm is known: then this one made them all, and claimed each permit
-     * that is open. A publisher that reads a store gets no host: it can be on one that has not started yet, and that one must
+     * that is open. On Docker a publisher that reads a store gets no host: it can be on one that has not started yet, and that one must
      * find its row. The recovery names it, or reads it where it is ({@link UnfinishedRows#MAY_BE_CALLED_GONE}).
      */
     private int nameAll() throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(NAME_ALL)) {
             ps.setString(1, host.id());
-            ps.setString(2, host.id());
-            ps.setString(3, host.arm());
-            ps.setString(4, host.arm());
-            ps.setString(5, host.id());
+            ps.setString(2, host.armOfDropped());
+            ps.setString(3, host.id());
+            ps.setString(4, host.armOfDropped());
+            ps.setString(5, host.arm());
             ps.setString(6, host.arm());
             ps.setString(7, host.id());
+            ps.setString(8, host.arm());
+            ps.setString(9, host.id());
             return ps.executeUpdate();
         }
     }
@@ -198,9 +202,10 @@ public class HeldHosts {
     private int name(Unnamed row) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(NAME_ONE)) {
             ps.setString(1, host.id());
-            ps.setString(2, host.id());
-            ps.setString(3, row.runId());
-            ps.setBoolean(4, row.isStored());
+            ps.setString(2, host.armOfDropped());
+            ps.setString(3, host.id());
+            ps.setString(4, row.runId());
+            ps.setBoolean(5, row.isStored());
             return ps.executeUpdate();
         }
     }
