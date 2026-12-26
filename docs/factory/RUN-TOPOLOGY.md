@@ -982,7 +982,7 @@ start of the checks' egress proxy and of each check. Whoever takes the check ove
 starts.
 
 Two run workers of one version on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work of its own when
-the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEVERAL-WORKERS-ACCEPTANCE.md), not on Docker.
+the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEVERAL-WORKERS-ACCEPTANCE.md), and on one Docker daemon on 2026-12-26 (SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim

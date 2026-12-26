@@ -73,7 +73,8 @@ Two things were seen on the way:
 
 - **WireGuard, `ufw` and a real virtual machine.** Both hosts were on one PC.
 - **systemd.** The unit `spire-ports.service`, its order before Docker, `wg-quick@wg0` and the Docker lines of step 2, point 6, did not run.
-- **Later changes that no case reached, also not in the second run:** the repeated tries and the give-back of a permit (artyomsv/code-spire#762); a build without a host, and a name that comes during a takeover (artyomsv/code-spire#764); a third permit after an older publisher.
+- **Later changes that no case reached, also not in the second run:** the repeated tries and the give-back of a permit (artyomsv/code-spire#762); a build without a host, and a name that comes during a takeover (artyomsv/code-spire#764); a third permit after an older publisher; a takeover of a delivery of an older run worker (artyomsv/code-spire#765); and all that the review of artyomsv/code-spire#766 changed after commit `34e62e63f`: the send that an answer names, the numbers of the places, and the second look after a fault of the database. So the give-back of case 10 ran live only as it was at `632d3bc82`.
+- **The steps of the guide that changed after both runs.** docs/UNVERIFIED.md, "The host of a finished build", names each one.
 - **A removal by one of two workers on one daemon that waits for a use by the other one.** The session of the test was what they waited for.
 - **The end of the way back:** `systemctl disable` and the Docker lines of step 2, point 6. S3 was not selected there.
 - **A model.** The agent was a stand-in.

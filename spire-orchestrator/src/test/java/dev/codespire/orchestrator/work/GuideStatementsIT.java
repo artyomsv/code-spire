@@ -5,16 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -37,22 +33,20 @@ class GuideStatementsIT {
 
     private static final String LOST = "docker:TEST-lost";
     private static final String OTHER = "docker:TEST-other";
-    private static final Pattern BLOCK = Pattern.compile("^ *```sql\\n(.*?)^ *```$", Pattern.MULTILINE | Pattern.DOTALL);
     private static final Pattern WRITE = Pattern.compile("^\\s*(UPDATE|INSERT|DELETE)\\b.*", Pattern.DOTALL);
 
     @Inject
     DataSource dataSource;
 
-    private String readme;
+    private GuideText readme;
     private List<String> lostHost;
 
     @BeforeEach
     void readsTheGuide() throws Exception {
-        Path root = repositoryRoot();
         Flyway.configure().dataSource(dataSource).schemas("runworker").defaultSchema("runworker")
-                .locations("filesystem:" + root.resolve("spire-run-worker/src/main/resources/db/migration")).load().migrate();
-        readme = textOf(root.resolve("deploy/README.md"));
-        lostHost = blocks(part("**A host that will never come back.**", "#### Back to one host"));
+                .locations("filesystem:" + GuideText.repositoryRoot().resolve("spire-run-worker/src/main/resources/db/migration")).load().migrate();
+        readme = GuideText.of("deploy/README.md");
+        lostHost = readme.part("**A host that will never come back.**", "#### Back to one host").blocks(LOST);
         assertEquals(4, lostHost.size(), "look, repair, list and end");
         execute("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,host) VALUES ('TEST-guide-lost','DOCKER',1,1,now(),?)", LOST);
         execute("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,host) VALUES ('TEST-guide-other','DOCKER',1,1,now(),?)", OTHER);
@@ -68,8 +62,8 @@ class GuideStatementsIT {
     /** A block that is new must be run by a test here too. */
     @Test
     void everyWritingBlockOfTheGuideIsRunHere() {
-        List<String> writing = blocks(readme).stream()
-                .filter(block -> statements(block).stream().anyMatch(one -> WRITE.matcher(one).matches())).toList();
+        List<String> writing = readme.blocks(LOST).stream()
+                .filter(block -> GuideText.statements(block).stream().anyMatch(one -> WRITE.matcher(one).matches())).toList();
         assertEquals(List.of(hostNames().getFirst(), hostNames().get(2), lostHost.get(1), lostHost.get(3)), writing);
     }
 
@@ -80,14 +74,19 @@ class GuideStatementsIT {
         execute("INSERT INTO runworker.run_claim(run_id,slot) VALUES (?,'execute')", silent);
         execute("INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at) VALUES (?,'TEST-owner',now()-interval '11 minutes')", silent);
         String atWork = taken("at-work", "running", "TEST-guide-other");
-        execute("INSERT INTO runworker.run_lease(run_id,owner_id) VALUES (?,'TEST-owner')", atWork);
+        lease(atWork);
         run("in-the-line", "queued");
+        // The first worker died between the two, and the second one has the run at work.
+        lease(taken("goes-on", "running", "TEST-guide-lost"));
+        String kept = taken("kept", "running", "TEST-guide-lost");
+        lease(kept);
+        execute("UPDATE runworker.run_lease SET preserved_at=now() WHERE run_id=?", kept);
         // A worker lists a command before it claims it. When it dies between the two, the broker gives the command to another one.
         hold(run("listed-and-not-claimed", "queued"), "TEST-guide-lost");
 
         List<String> listed = rows(lostHost.get(2)).stream().filter(run -> run.startsWith("TEST-guide-")).sorted().toList();
 
-        assertEquals(List.of(onTheLostHost, silent), listed);
+        assertEquals(List.of(onTheLostHost, kept, silent), listed);
     }
 
     @Test
@@ -115,23 +114,25 @@ class GuideStatementsIT {
                 + " WHERE run_id=?", stored);
         String ofTheOther = build("other", OTHER);
         execute("INSERT INTO runworker.work_guest(host,run_id) VALUES (?,?)", LOST, ofTheOther);
+        check(onDisk, LOST);
+        check(ofTheOther, OTHER);
         assertEquals(List.of(onDisk, stored), rows(lostHost.get(0)).stream().sorted().toList());
 
-        assertEquals(List.of(1, 1, 1, 2), psql(lostHost.get(1)));
+        assertEquals(List.of(1, 1, 1, 1, 2), psql(lostHost.get(1)));
         assertEquals(List.of(stored), rows(lostHost.get(0)));
         assertEquals("true false", text("SELECT (handoff_dropped_at IS NOT NULL) || ' ' || (released_at IS NOT NULL)"
                 + " FROM runworker.work_run WHERE run_id=?", stored));
         assertEquals("false false", text("SELECT (handoff_dropped_at IS NOT NULL) || ' ' || (released_at IS NOT NULL)"
                 + " FROM runworker.work_run WHERE run_id=?", ofTheOther));
         assertEquals(OTHER, text("SELECT held_host FROM factory_run WHERE run_id=?", ofTheOther));
+        assertEquals(OTHER, text("SELECT string_agg(ran_on,' ') FROM runworker.work_verify WHERE cleaned_at IS NULL"), "a use that is still open");
     }
 
     @Test
     void aHostGetsItsNewName() throws SQLException {
         String build = build("renamed", LOST);
         execute("UPDATE runworker.work_run SET published_on=?,given_back_on=? WHERE run_id=?", LOST, LOST, build);
-        execute("INSERT INTO runworker.work_verify(attempt_id,run_id,command,state,ran_on) VALUES (?::uuid,?,'x','running',?)",
-                UUID.randomUUID().toString(), build, LOST);
+        check(build, LOST);
         execute("INSERT INTO runworker.work_guest(host,run_id) VALUES (?,?)", LOST, build);
 
         assertEquals(List.of(1, 1, 1, 1, 1, 1, 1), psql(hostNames().getFirst().replace("<old>", LOST).replace("<new>", OTHER)));
@@ -157,31 +158,14 @@ class GuideStatementsIT {
     @Test
     void theHiddenItemsAreShownAgain() throws Exception {
         Matcher found = Pattern.compile("`([^`]*UPDATE work_item SET left_out[^`]*)`")
-                .matcher(textOf(repositoryRoot().resolve("docs/HISTORY.md")));
+                .matcher(GuideText.of("docs/HISTORY.md").text());
         assertTrue(found.find(), "docs/HISTORY.md does not say how the hidden items come back");
         assertEquals(1, psql(found.group(1)).size());
     }
 
     /** The statements for a new name, the list of the builds without a host, and the one that gives such a build a host. */
     private List<String> hostNames() {
-        return blocks(part("### The name of the host", "### Several run workers"));
-    }
-
-    private String part(String from, String to) {
-        int start = readme.indexOf(from);
-        int end = readme.indexOf(to, start);
-        assertTrue(start >= 0 && end > start, "deploy/README.md has no part from \"" + from + "\" to \"" + to + "\"");
-        return readme.substring(start, end);
-    }
-
-    /** With the names of this test in the place of {@code <lost>}. */
-    private static List<String> blocks(String text) {
-        return BLOCK.matcher(text).results().map(block -> block.group(1).replace("<lost>", LOST)).toList();
-    }
-
-    private static List<String> statements(String block) {
-        String code = String.join("\n", block.lines().filter(line -> !line.strip().startsWith("--")).toList());
-        return Arrays.stream(code.split(";")).map(String::strip).filter(one -> !one.isEmpty()).toList();
+        return readme.part("### The name of the host", "### Several run workers").blocks(LOST);
     }
 
     /** The interface of the work on a connection with the search path of {@code psql}. */
@@ -206,7 +190,7 @@ class GuideStatementsIT {
     private List<Integer> psql(String block) throws SQLException {
         return asPsql(statement -> {
             List<Integer> changed = new ArrayList<>();
-            for (String one : statements(block)) {
+            for (String one : GuideText.statements(block)) {
                 statement.execute(one);
                 if (WRITE.matcher(one).matches()) {
                     changed.add(statement.getUpdateCount());
@@ -251,6 +235,17 @@ class GuideStatementsIT {
         execute("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES (?,?,true,now())", worker, runId);
     }
 
+    /** A sign of life of now. */
+    private void lease(String runId) throws SQLException {
+        execute("INSERT INTO runworker.run_lease(run_id,owner_id) VALUES (?,'TEST-owner')", runId);
+    }
+
+    /** A check that has not ended. */
+    private void check(String runId, String host) throws SQLException {
+        execute("INSERT INTO runworker.work_verify(attempt_id,run_id,command,state,ran_on) VALUES (?::uuid,?,'x','running',?)",
+                UUID.randomUUID().toString(), runId, host);
+    }
+
     /** A finished build that waits, in the tables of both services. */
     private String build(String name, String host) throws SQLException {
         String runId = run(name, "awaiting_delivery");
@@ -281,20 +276,5 @@ class GuideStatementsIT {
         for (int i = 0; i < values.length; i++) {
             ps.setString(i + 1, values[i]);
         }
-    }
-
-    private static String textOf(Path file) throws IOException {
-        return Files.readString(file).replace("\r\n", "\n");
-    }
-
-    private static Path repositoryRoot() throws IOException {
-        Path candidate = Path.of("").toRealPath();
-        while (candidate != null && !Files.exists(candidate.resolve("deploy/README.md"))) {
-            candidate = candidate.getParent();
-        }
-        if (candidate == null) {
-            throw new IllegalStateException("No deploy/README.md above " + Path.of("").toRealPath());
-        }
-        return candidate;
     }
 }

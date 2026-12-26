@@ -761,6 +761,7 @@ Know this before you begin:
   The store must answer from Docker's default bridge on **both** hosts ("Build storage", below).
 
 This guide is for two Linux hosts, `deploy/compose.ghcr.yml` and the published images. Docker Desktop was not tried. In the commands `10.77.0.1` is the first host and `10.77.0.2` the second one. Use your own addresses, IPv4 only.
+On the second host each Docker command has `sudo`. On the first host, run the `docker compose` commands as you always do.
 If you use `deploy/compose.socket.yml`, add it to each command of the first host, as always.
 
 **Before step 1, look at Docker on both hosts.** Install Docker Engine 28.0 or later with the Compose plugin on the second host now. Then run this on each host:
@@ -777,6 +778,7 @@ The version must be 28.0 or later: with an older one the run worker starts, and 
 **Step 1. Bring the first host to one fixed version.** Every run worker and the orchestrator need the version after v0.6.1, before the second host exists.
 
 1. Open `deploy/.env` on the first host. Set `SPIRE_VERSION` to a release version, or to a `sha-<short>` tag. Do not use `edge`: each host pulls it one time only, so the two hosts would run different images.
+   Take the folders `deploy/` and `infra/` of this repository from that same version too: the tag, or the commit of the `sha-` tag. Keep your `deploy/.env` and each file of your own. `compose.shared.yml` and `compose.worker.yml` are new after v0.6.1, and an older `compose.ghcr.yml` does not pass the new settings `SPIRE_RUN_HOST_ID` and `SPIRE_FACTORY_HOST_WAIT`.
 2. Update as always: let the run worker drain first ("Let the run worker finish before you update or restart it", above), and then:
 
    ```bash
@@ -887,16 +889,16 @@ When a service on the first host makes the private address (Tailscale, OpenVPN o
    SPIRE_RUN_TOPIC_PARTITIONS=2
    ```
 
-2. **Drain the run worker first.** This step makes the broker, the database and the run worker new, so everything stops for about a minute. The `stop` is there because an orchestrator or a run worker that lives through a restart of the broker can read nothing more and still look healthy (artyomsv/code-spire#749):
+2. **Drain the run worker first.** This step makes the broker, the database and the run worker new, so everything stops for about a minute. The `stop` is there because an orchestrator or a run worker that lives through a restart of the broker can read nothing more and still look healthy (artyomsv/code-spire#749). The review worker (`worker`) is stopped too, as a precaution: this fault was not seen in it:
 
    ```bash
-   docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env --profile factory stop orchestrator run-worker
+   docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env --profile factory stop orchestrator worker run-worker
    docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env --profile factory up -d
    docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env --profile factory ps
    ```
 
    You must see `10.77.0.1:34792->19092/tcp` for the broker and `10.77.0.1:34732->5432/tcp` for the database. **`0.0.0.0` there is wrong:** stop, and correct `SPIRE_SHARED_ADDRESS`. "Cannot assign requested address" means that this host does not have the address.
-   In the column `STATUS`, `orchestrator` and `run-worker` must not be up longer than `redpanda`. When one is, it did not restart: run the `stop` and the `up -d` again.
+   In the column `STATUS`, `orchestrator`, `worker` and `run-worker` must not be up longer than `redpanda`. When one is, it did not restart: run the `stop` and the `up -d` again.
 3. The log of the run worker must name two partitions: `docker compose ... logs --since 10m run-worker | grep "reads partitions"` ends with `reads partitions [0, 1] of cs.run-commands`.
 4. From now on use both `-f` in **every** command on this host. Without the second one Compose closes the two ports, and the second host stops working.
 5. On the second host, each of these three must print `open`:
@@ -921,7 +923,7 @@ When a service on the first host makes the private address (Tailscale, OpenVPN o
 
    - **34767 is there to test the check.** It is the bundled Keycloak, which every container may reach. When it says `closed`, the container reaches nothing, and the other two lines prove nothing. With an identity provider of your own it is `closed` always. Then put a port of the first host in its place that a container of this host can open.
    - **No line, fewer lines or an error is not a pass.** The container did not run. Repair that, and do the check again.
-   - **When 34792 or 34732 says `OPEN`,** go back at once: run the `up -d` of this step without `-f deploy/compose.shared.yml`. That makes the broker new again, so then run `docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory restart orchestrator run-worker`. It cuts what the run worker has in hand. Then repair the rule of that host, and begin this step again.
+   - **When 34792 or 34732 says `OPEN`,** go back at once: run the `up -d` of this step without `-f deploy/compose.shared.yml`. That makes the broker new again, so then run `docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory restart orchestrator worker run-worker`. It cuts what the run worker has in hand. Then repair the rule of that host, and begin this step again.
 
    Do step 2, point 5, and this check again after the first restart of each host, and after each change of the firewall. A tool that empties all tables takes the rules away without a word.
 
@@ -971,8 +973,8 @@ When a service on the first host makes the private address (Tailscale, OpenVPN o
 
 ```bash
 cd /opt/spire-worker
-docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory up -d
-docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory logs -f run-worker
+sudo docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory up -d
+sudo docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory logs -f run-worker
 ```
 
 In the log you must see:
@@ -994,7 +996,17 @@ docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-fil
 You must see two rows with two names, each with a partition. The next factory runs then go to the host with the most free slots.
 The query leaves out each run worker that gave no sign for 90 seconds. Such an old row can stay for up to 24 hours, with 0 slots and no partition. It is a run worker that was replaced and could not say that it stopped, for example in step 3, which makes the broker new too. It gets no work, and you have nothing to do.
 
-**Updates.** Always the first host first, with its orchestrator. Then set the same `SPIRE_VERSION` on the second host, drain its run worker (`... exec run-worker spire-drain 4260`, with the files of step 5) and run `up -d` there. Compare `compose.worker.yml` with the new version of the file each time.
+**Updates.** Always the first host first, with its orchestrator, and with the files of the same version (step 1, point 1). Then on the second host:
+
+1. Send the new `compose.worker.yml` (step 4, point 2), and set the same `SPIRE_VERSION` in `.env`.
+2. Let its run worker drain. The command must end with 0:
+
+   ```bash
+   cd /opt/spire-worker
+   sudo docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory exec run-worker spire-drain 4260
+   ```
+
+3. Run the `up -d` of step 5.
 
 #### When a host is off
 
@@ -1003,7 +1015,7 @@ The query leaves out each run worker that gave no sign for 90 seconds. Such an o
   One case is an exception: the store gave no answer when the other host asked for that build. Then the build waits for its own host.
 - **What the host had in hand is lost.** A work item's build is reported as failed when its run worker is back, or after two hours by the other one. A review, a reply, a `/fix`, a specification or a plan is reported only when a run worker starts on that host again.
 - **When the first host is off, everything stops.** It has the database and the broker. When it is back, let the run worker of the second host drain ("Updates", above) and then restart it, because after an outage of the broker it can read nothing more and still look healthy (artyomsv/code-spire#749):
-  `docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory restart run-worker`. When the drain does not end with 0, restart it all the same. Then `... logs --since 5m run-worker | grep "makes its run units"` must print a line.
+  `sudo docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory restart run-worker`. When the drain does not end with 0, restart it all the same. Then `... logs --since 5m run-worker | grep "makes its run units"` must print a line.
 
 **A host that will never come back.** Its builds on disk are lost. The rows still name it, so deliveries wait for it, and the files of its builds in a store are never deleted. These statements repair that.
 
@@ -1035,17 +1047,20 @@ The query leaves out each run worker that gave no sign for 90 seconds. Such an o
    UPDATE runworker.work_run SET released_at=now(),release_pending=false WHERE held_on='<lost>' AND stored_at IS NULL
      AND released_at IS NULL AND state IN ('ready','finished');
    DELETE FROM runworker.work_guest WHERE host='<lost>';
+   -- Its checks: without this, each start of a run worker can say that this host has a new name.
+   UPDATE runworker.work_verify SET cleaned_at=now() WHERE ran_on='<lost>' AND cleaned_at IS NULL;
    UPDATE orchestrator.factory_run SET held_host=NULL WHERE held_host='<lost>';
    COMMIT;
    ```
 
 6. Look at your work items. A build in the store goes on by itself. For a lost build, a plan step asks you, and a retry starts from the base. A delivery of a lost build ends soon with `publication_permit_expired`, and its item stops: start that ticket again.
-7. Look for runs that nobody will end. This list has only runs that a run worker took, and that worker is gone: it was on the lost host, or it gave no sign for ten minutes:
+7. Look for runs that nobody will end. This list has only runs that a run worker took, and that worker is gone: it was on the lost host, or it gave no sign for ten minutes. A run with a newer sign is not on it, because another run worker has that run:
 
    ```sql
    SELECT r.run_id, r.kind, r.status, r.review_id, r.work_item_id, r.started_at FROM orchestrator.factory_run r
      WHERE r.status IN ('queued','running')
        AND EXISTS (SELECT 1 FROM runworker.run_claim c WHERE c.run_id=r.run_id AND c.slot='execute')
+       AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=r.run_id AND l.preserved_at IS NULL AND l.heartbeat_at >= now() - interval '10 minutes')
        AND (EXISTS (SELECT 1 FROM orchestrator.run_worker_hold h JOIN orchestrator.run_worker w USING (worker_id)
                       WHERE h.hold_id=r.run_id AND h.is_held AND w.host='<lost>')
          OR EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=r.run_id AND l.heartbeat_at < now() - interval '10 minutes'))
@@ -1069,7 +1084,7 @@ The query leaves out each run worker that gave no sign for 90 seconds. Such an o
 
      Run both lines together, for each run: without the first one the second fails with `relation "work_phase_attempt" does not exist`, and the run stays open. It must say `SET` and then `UPDATE 1`. `UPDATE 0` means that the run has ended, or that no run worker took it yet.
 
-These statements were tried once, with a second host that was killed and one run by hand on it. In point 5, the first statement and the one for `work_guest` found no row in that try. The two hours of point 2 were not waited, and no review, reply, `/fix`, specification or plan was on that host.
+These statements were tried once, with a second host that was killed and one run by hand on it. In point 5, the first statement and the one for `work_guest` found no row in that try. The statement for `work_verify`, and the line of the list in point 7 that leaves out a run with a newer sign, came later: only a test runs them. The two hours of point 2 were not waited, and no review, reply, `/fix`, specification or plan was on that host.
 
 #### Back to one host
 
@@ -1077,18 +1092,18 @@ These statements were tried once, with a second host that was killed and one run
    Then let the run worker on the second host drain: the command of "Updates". It must end with 0.
 2. Set `SPIRE_RUN_BUILD_LANE=off` in `/opt/spire-worker/.env` and run the `up -d` of step 5 again. This host now gets no new build, and it still delivers and cleans up the builds that it has.
 3. Approve the deliveries that wait, or stop their items. Run the `SELECT` again to see what is left. A check or a plan step that you find now waits 60 minutes and then asks you: set `SPIRE_RUN_BUILD_LANE=on` again until it is done. With S3, a row with `is_in_store` needs nothing more from this host after about an hour.
-4. When no row is left, stop it: `docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory down`. The build of a stopped item stays for 7 days (`SPIRE_RUN_HELD_RETENTION`).
+4. When no row is left, let the run worker drain once more, because it still took reviews: the command of "Updates". It must end with 0. Then stop it at once: `sudo docker compose -f compose.worker.yml -f compose.socket.yml --env-file .env --profile factory down`. The build of a stopped item stays for 7 days (`SPIRE_RUN_HELD_RETENTION`).
    If you do not want to wait, stop the host now and run the statements of "A host that will never come back".
 5. On the first host, drain the run worker, and then run these **without** `-f deploy/compose.shared.yml`. The `stop` is needed: Compose makes only the broker and the database new, and a drained run worker takes nothing until it starts again.
 
    ```bash
-   docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory stop orchestrator run-worker
+   docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory stop orchestrator worker run-worker
    docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory up -d
    docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory ps
    docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory logs --since 10m run-worker | grep "reads partitions"
    ```
 
-   In `ps` the two ports must be gone, and `orchestrator` and `run-worker` must not be up longer than `redpanda`. The last line of the log must end with `reads partitions [0, 1] of cs.run-commands`: the partitions stay, and one run worker reads them all. Then remove `SPIRE_SHARED_ADDRESS` from `deploy/.env`.
+   In `ps` the two ports must be gone, and `orchestrator`, `worker` and `run-worker` must not be up longer than `redpanda`. The last line of the log must end with `reads partitions [0, 1] of cs.run-commands`: the partitions stay, and one run worker reads them all. Then remove `SPIRE_SHARED_ADDRESS` from `deploy/.env`.
 6. **After** the two ports are gone, take the network and the rules away, on both hosts: `sudo systemctl disable --now wg-quick@wg0`, or `sudo systemctl disable --now spire-ports` for a network of your own. On the first host, take the two lines of step 2, point 6, out again with `sudo systemctl edit docker`, also when they name another service.
 7. Delete `/opt/spire-worker/.env`: it has the keyset. If somebody else can have read it, change the password of the database and the keys that you stored.
 

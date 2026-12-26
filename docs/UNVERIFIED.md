@@ -45,7 +45,9 @@ On Docker another host may check and publish a build that a build store has. Eac
   Not tried: two machines, and an update of a database of v0.6.1 to V13 and V14. A second run on 2026-12-26 repeated five cases on commit `34e62e63f`, with the locks of a build by its host and by its daemon, and with the sign of life of a host. No case of it reached these, so they did not run live with two hosts: the removal of an older publisher before a third permit; the repeated tries and the give-back of a permit (artyomsv/code-spire#762); a build without a host that waits for a name, and a name that comes during a takeover (artyomsv/code-spire#764); a takeover of a delivery of an older run worker (artyomsv/code-spire#765); and all that the review of artyomsv/code-spire#766 changed after that commit: the send that an answer names, the numbers of the places, and the second look after a fault of the database.
   Two run workers with two names on one Docker daemon ran live once, and both took both locks. That a removal of one waits for a use by the other one was not seen by itself.
 - **The guide for a second Docker host was followed twice,** steps 1 to 5, with a plain network, and the way back to one host once (deploy/README.md, "A second Docker host"). `deploy/compose-worker.sh` renders the two Compose files and compares them with the first host's.
-  The new query of step 5 and the `stop` of the orchestrator and the run worker around each new start of the broker passed in the second run. Not tried: the WireGuard steps, systemd, `ufw`, the way back with an S3 store, Docker Desktop, more than two hosts, a Docker host beside a Kubernetes one, and a broker or a database with TLS or with a login of its own.
+  The new query of step 5 and the `stop` of the orchestrator and the run worker around each new start of the broker passed in the second run.
+  **These parts of the guide changed after both runs and did not run live:** the review worker in the `stop`, in the `restart` after an open port and in both looks at `ps`; the files of the same version in step 1 and in "Updates"; the second drain before the `down` of the way back; `sudo` before each Docker command of the second host;
+  the line of the list of dead runs that leaves out a run with a newer sign; and the statement for `work_verify` in the repair for a lost host. `GuideStatementsIT` runs the last two. That the review worker can go deaf after a restart of the broker (artyomsv/code-spire#749) was never seen. Not tried: the WireGuard steps, systemd, `ufw`, the way back with an S3 store, Docker Desktop, more than two hosts, a Docker host beside a Kubernetes one, and a broker or a database with TLS or with a login of its own.
 - **The firewall rules of that guide** kept containers away on both hosts of that proof, also after a restart of each, and the run worker of the second host went through the bridge `spire-worker`. Neither `wg-quick` nor the unit `spire-ports.service` ever made them: a start script stood in for systemd and ran the `iptables` line before Docker. So the order of the unit before Docker, and the Docker lines of step 2, point 6, never ran. CI only compares the text.
   Without the rules a check container reaches the broker, which has no login. Nothing in the product looks whether they are there.
   That rootless Docker and Podman go around them, and that `network-pre.target` puts the rule after the tools that load saved rules, was read and not measured.
@@ -1012,7 +1014,8 @@ of its own when the topic has a partition for it (artyomsv/code-spire#679). Two 
 answer of the database is a stand-in.
 
 **What is open.**
-- **Two workers never ran live on Docker.** On Kubernetes they did, and one checked and delivered what the other one had built. No worker was killed there while it had a check.
+- **On one Docker daemon two workers ran live once,** on 2026-12-26 with two names (docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md): each build was checked by the other one. That a removal of one waits for a use by the other was not seen by itself.
+  On Kubernetes two ran live too, and one checked and delivered what the other one had built. No worker was killed on Kubernetes while it had a check.
 - **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it makes anything, before each start and at each look
   at a pod, and it removes only what is its own. When it freezes between an answer and the next call, it can still make objects of a check that another
   worker has ended by then: a claim, a policy, a Secret with the forge credential and a pod that cannot start, or a volume and a container that is not
@@ -1579,7 +1582,7 @@ API, a missing image, a push during a review and three reviews at once.
   liveness probe, and under Compose it exits (code 3) and is restarted, both before the sibling's 10-minute horizon.
   Proven against fakes only (HeartbeatLivenessTest, HeartbeatSelfExitTest, LeaseHeartbeatLivenessTest,
   HeartbeatLivenessLimitTest): no live run has lost its database, no probe has restarted a worker for it, no
-  `Quarkus.asyncExit` has run under Compose, and two run workers have still not run live.
+  `Quarkus.asyncExit` has run under Compose, and no live run had a worker that was alive without a heartbeat beside a second one.
 - **A drain, a preemption, a lost node and a unit that fills its own volume.** The tests write the pod states by hand.
 - **An abandoned agent that still runs at the sweep.** Live, the agent had finished before the lease went stale.
 - **That 45 s is enough** for many reviews at once with a slow broker. One open review took 22 s. A report the broker
