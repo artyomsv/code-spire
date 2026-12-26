@@ -74,6 +74,10 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     volatile boolean isHeld = true;
     /** Whether the disk of a listed unit is here. A publisher alone has none. */
     volatile boolean isCheckpointHere = true;
+    /** Runs when the arm is asked for that disk. */
+    volatile Runnable beforeTheCheckpoint = () -> { };
+    /** Whether it frees the disk of a build that a store has. */
+    volatile boolean freesDisks;
     /** The checks that it lists for each unit. */
     final List<UUID> checksHere = new CopyOnWriteArrayList<>();
     /** The daemon does not answer when it is asked for that disk. */
@@ -100,7 +104,10 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
 
     @Override public boolean hasLiveProcess(RunHandle run) { return isLive; }
     @Override public boolean unitOutlivesItsWork() { return isUnitKept; }
+    @Override public boolean dropsKeptWork() { return freesDisks; }
+    @Override public boolean dropKeptWork(RunHandle run, PublicationKey key) { return freesDisks; }
     @Override public boolean checkpointReadable(RunHandle run) {
+        beforeTheCheckpoint.run();
         if (checkpointFails) throw new IllegalStateException("TEST daemon away");
         return isCheckpointHere;
     }
