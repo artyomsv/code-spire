@@ -123,6 +123,44 @@ class OtherHostsPublicationTest extends HeldBuildCase {
         assertTrue(isSettledBy(runs));
     }
 
+    /** An older worker claimed its permit, also after a rollback. The disk still says where its publisher is. */
+    @Test
+    void aPublicationFromTheDiskThatNamesNoHostIsLeftToTheHostOfTheBuild() throws SQLException {
+        isStartedFrom(Place.DISK);
+        namesNoHostOfThePermit();
+
+        for (int[] minutes : new int[][] {{0, 0}, {11, 11}, {13, 11}, {11, 13}}) {
+            isSilentFor(minutes[0], minutes[1]);
+            assertFalse(isSettledBy(b.stores.runs), minutes[0] + " and " + minutes[1] + " minutes");
+            assertTrue(isSettledBy(runs));
+        }
+        b.worker.builds.recover();
+        assertEquals("publishing", rowOf(build).state());
+
+        fixture.builds.recover();
+
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void aLongSilenceEndsAPublicationThatNamesNoHost() throws SQLException {
+        isStartedFrom(Place.DISK);
+        namesNoHostOfThePermit();
+        isSilentFor(13, 13);
+
+        assertThatHostBCallsItUnknown();
+    }
+
+    @Test
+    void aStoredBuildThatIsPublishedFromTheDiskAndNamesNoHostIsLeftToItsHost() throws SQLException {
+        isInAStore();
+        isStartedFrom(Place.DISK);
+        namesNoHostOfThePermit();
+
+        assertFalse(isSettledBy(b.stores.runs));
+        assertTrue(isSettledBy(runs));
+    }
+
     /** Its item must not wait for ever. */
     @Test
     void aLongSilenceEndsThePublicationOfALostHost() throws SQLException {

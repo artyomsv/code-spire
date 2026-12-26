@@ -5243,7 +5243,7 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
   If it starts first, it takes all builds, and those of the other hosts are recorded as removed while their volumes stay. Nothing in the database can tell it that another host exists. After the last start some builds can still have no host. Nobody removes them, and the log says so:
   deploy/README.md, "The name of the host", has what to do.
 - **V13 of the run worker only adds** two columns (`work_verify.ran_on`, `work_run.published_on`) and the table `work_guest`: which host ran a check, which one had the last permit, and which ones may have containers of a build that a build store has.
-  A check or a delivery of an older run worker that names no host is ended by any host of its runtime, as before.
+  A check of an older run worker that names no host is ended by any host of its runtime, as before. A delivery that names none is too, but one that reads the disk is left to the host of the build for two hours.
 - **V184 of the orchestrator only adds** three columns (`run_worker.host`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
   Roll the orchestrator first (above). A worker that does not name its host gets work as before.
 - **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
