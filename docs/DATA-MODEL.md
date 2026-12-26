@@ -142,6 +142,13 @@ V162 adds `work_review_fix.superseded`: a Recheck set aside this handed-over rou
 the same head (artyomsv/code-spire#694). The unique index on `(work_item_id, generation, reviewed_head)` now covers only
 rows that are not superseded.
 
+Since artyomsv/code-spire#754 a round is superseded in one more case, with no migration: a new round that merges a base commit which this one did
+not merge replaces it. The older row is set in the transaction that inserts the new one, because the index needs that. When a limit
+stops the start, nothing is inserted beside it and the older row stays. Such a row still counts as the one repair of its head once the conflict is
+gone: a superseded row with no `base_tip` and no limit note counts while a later row of the same head has a `base_tip`. Rows that
+were superseded in the other cases do not count. The mark of an automatic try, `AUTOMATIC_RETRY`, is an event of the item only: no table, no
+column and no new component of `WorkItemEvent`.
+
 V157 adds `work_check_log_notice`, one row per `(work_item_id, generation)`: the latest read of failed checks met logs
 longer than the CI log limit. `head_commit`, `limit_kib`, `logs` (read), `oversized`, `largest_bytes` (null when unknown).
 Sizes only, so nothing is encrypted. A read whose logs all fit deletes the row; one that fetched no log leaves the row of the same head. Its trigger sends `work_item_changed`.

@@ -18,6 +18,8 @@ export interface WorkItemDetail extends WorkItemSummary {
    * whether it was ended already. Absent from an older server.
    */
   limitStop?: { limit: string | null; buildKeptUntil: string | null } | null;
+  /** What the factory does by itself with an item it handed over; null in every other state, absent from an older server. */
+  automaticRetry?: AutomaticRetryView | null;
   /** Null when the item does not wait for a build slot; absent from an older server. */
   queue?: import('./factoryQueueApi').QueuePlace | null;
   progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
@@ -48,6 +50,9 @@ export interface WorkItemDetail extends WorkItemSummary {
   /** The operators this item names, as they last signed in: never an email (live land acceptance, issue #62). */
   operators?: WorkOperator[];
 }
+
+/** `waitsFor` holds `conflict`, `base_files`, `review` or `land`. `change` and `at` are of the repair that was made, for `used`. */
+export interface AutomaticRetryView { state: 'waiting' | 'used' | 'limit' | 'person'; waitsFor: string[]; change: string | null; at: string | null; busy?: boolean }
 
 export interface WorkItemMilestone {
   sequence: number; type: string; reason: string; occurredAt: string; phase?: string; workflowStatus?: string;

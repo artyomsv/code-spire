@@ -15,6 +15,8 @@ import dev.codespire.contract.scm.ScmApiException;
 import org.jboss.logging.Logger;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.function.Supplier;
 
@@ -100,7 +102,12 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
-    public java.util.Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+    public Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
+        return withRetry("fetchChangedFiles", () -> delegate.fetchChangedFiles(repo, base, head));
+    }
+
+    @Override
+    public Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
         // An optional probe: one try, outside the host's circuit, so its failure never blocks the compare after it.
         return delegate.isAncestor(repo, ancestor, head);
     }

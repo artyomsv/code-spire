@@ -165,6 +165,8 @@ export interface ReviewFixView {
   createdAt: string;
   runId: string | null;
   verification: string | null;
+  /** Set aside, so another round may take its commit; absent from an older server. */
+  superseded?: boolean;
 }
 /** The item's review fix state and rounds. `stoppable`: Stop (`/stop-land`) ends the item; readmit and resume are refused meanwhile. */
 export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
