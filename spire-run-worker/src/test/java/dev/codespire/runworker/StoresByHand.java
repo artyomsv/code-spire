@@ -33,7 +33,6 @@ final class StoresByHand {
         claims.dataSource = tables.source();
         places.dataSource = tables.source();
         declined.dataSource = tables.source();
-        declined.runtime = arm;
         wireTheRows(tables);
         publications.dataSource = tables.source();
         publications.store = runs;
@@ -51,6 +50,7 @@ final class StoresByHand {
         users.host = host;
         publications.host = host;
         places.host = host;
+        declined.host = host;
         guests.host = host;
     }
 

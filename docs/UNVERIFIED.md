@@ -51,6 +51,9 @@ On Docker another host may check and publish a build that a build store has. Eac
   A check that it ran stays `running` in the run worker's table. The item does not wait for it: the orchestrator ends the check at its deadline.
 - **A delivery of a lost host that had pushed.** It ends as `PUBLICATION_UNKNOWN`, and a person must look at the branch. When that host comes back, the result that its own thread has is dropped.
 
+- **A publisher that was made and never started** stays on its host when the permit goes back. When another host claims a later permit of the same delivery and gives it back too, the row names that host. A third permit on the first host
+  then finds the old container, whose time is over, and the delivery ends as failed. Nothing is pushed twice. The same can happen after a host got a new name, until the statements for its name ran. Both were read in the code, not seen.
+
 ## Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679)
 
 **The claim.** `runWorker.replicas` run workers work side by side in one run namespace. They share the work of one item, and when one dies another one reports its builds and ends its publication.
