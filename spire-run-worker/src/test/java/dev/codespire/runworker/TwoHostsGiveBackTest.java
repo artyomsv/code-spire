@@ -227,13 +227,13 @@ class TwoHostsGiveBackTest extends TwoHostsCase {
         assertTrue(declined.isDeclined(third));
     }
 
-    /** Nobody has read what the publisher of an open permit did. */
+    /** Nobody has read what the publisher of an open permit did. The row still says that host B gave the one before it back. */
     @Test
     void thePublisherOfAnOpenPermitIsNeverTakenAway() throws SQLException {
-        RunCommand.PublishWorkRun second = later(givenBackOnA(stored()));
-        assertTrue(b.stores.publications.claim(second));
+        RunCommand.PublishWorkRun third = later(givenBackOnBoth(stored()));
+        assertTrue(a.stores.publications.claim(third));
 
-        a.worker.builds.declined.clearEarlier(later(second), (binding, attempt) -> fail("it may have pushed"));
+        a.worker.builds.declined.clearEarlier(later(third), (binding, attempt) -> fail("it may have pushed"));
     }
 
     private static boolean isListedOn(HostWorker host, RunCommand.ExecuteWorkRun build) {
