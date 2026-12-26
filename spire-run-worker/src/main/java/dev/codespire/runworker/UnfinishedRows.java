@@ -22,29 +22,27 @@ final class UnfinishedRows {
             + " OR held_on IS NULL OR (stored_at IS NOT NULL AND publish_from IS DISTINCT FROM 'DISK'))";
 
     /**
-     * The asking worker's daemon may have the publisher: only the host that claimed the permit has it. Its parameters are those
-     * of {@link #nameTheHost}.
-     */
-    static final String PUBLISHER_MAY_BE_HERE = "COALESCE(published_on=?," + IS_NOT_KNOWN_ELSEWHERE + ")";
-
-    /**
-     * No worker has this publication in hand, and the asking one may look for its publisher. One of another host
-     * waits until it is {@link HeldBuildRows#LONG_SILENT}. Parameters: the time before which a worker is silent, those of
+     * No worker has this publication in hand, and the asking one may look for its publisher: only the host that claimed the permit
+     * has it. When the row does not say which one, a host that cannot have it waits until the row is
+     * {@link HeldBuildRows#LONG_SILENT}. A row that names another host is left to {@link LostPublication}, however old it is, also
+     * when it got that name a moment ago. Parameters: the time before which a worker is silent, those of
      * {@link #nameTheHost}, and that time twice.
      */
     static final String IS_LEFT_TO_THIS_HOST =
-            HeldBuildRows.NO_LIVE_OWNER + " AND (" + PUBLISHER_MAY_BE_HERE + " OR " + HeldBuildRows.LONG_SILENT + ")";
+            HeldBuildRows.NO_LIVE_OWNER + " AND COALESCE(published_on=?," + IS_NOT_KNOWN_ELSEWHERE + " OR "
+                    + HeldBuildRows.LONG_SILENT + ")";
 
     /** The publisher reads the disk, so it is on the host of the build. Where one that reads a store is, the build does not say. */
     static final String READS_THE_DISK = "(stored_at IS NULL OR publish_from IS NOT DISTINCT FROM 'DISK')";
 
     /**
      * The asking worker looked for the publisher and may say that it is gone. Only when that one was on its host: when the row
-     * does not say where, another host may have it, and gets a long time to find it. This worker's own lease is fresh by then, so
-     * the silence is that of the row alone: neither the claim of a recovery nor a name changes {@code updated_at}. Parameters:
-     * those of {@link #nameTheHost}, and the time before which a worker is silent.
+     * does not say where, another host may have it, and gets a long time to find it. Once the row names another host, its age
+     * says nothing: that host is asked for ({@link LostPublication}). This worker's own lease is fresh by then, so the silence
+     * is that of the row alone: neither the claim of a recovery nor a name changes {@code updated_at}. Parameters: those of
+     * {@link #nameTheHost}, and the time before which a worker is silent.
      */
-    static final String MAY_BE_CALLED_GONE = "(COALESCE(published_on=?," + HeldHosts.IS_HERE + " AND " + READS_THE_DISK
+    static final String MAY_BE_CALLED_GONE = "COALESCE(published_on=?,(" + HeldHosts.IS_HERE + " AND " + READS_THE_DISK
             + ") OR updated_at < " + HeldBuildRows.LONG_AGO + ")";
 
     /**
@@ -158,7 +156,8 @@ final class UnfinishedRows {
     }
 
     /**
-     * Sets the parameters of {@link #PUBLISHER_MAY_BE_HERE}, which are the first ones of {@link #MAY_BE_CALLED_GONE} too.
+     * Sets the two parameters for this host in {@link #IS_LEFT_TO_THIS_HOST}, which are the first ones of
+     * {@link #MAY_BE_CALLED_GONE} too.
      *
      * @return the number of the parameter after them
      */

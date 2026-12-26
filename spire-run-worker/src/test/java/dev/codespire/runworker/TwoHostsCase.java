@@ -53,7 +53,11 @@ abstract class TwoHostsCase extends HeldBuildCase {
 
     /** A worker of this host. It can read every build that a store has. */
     HostWorker hostOn(HeldBuildArm arm, String id) {
-        HostWorker host = new HostWorker(HostWorker.tables(dataSource, mapper, encryption), arm, TestHosts.of(arm, id));
+        return hostOn(arm, TestHosts.of(arm, id));
+    }
+
+    HostWorker hostOn(HeldBuildArm arm, RunHost named) {
+        HostWorker host = new HostWorker(HostWorker.tables(dataSource, mapper, encryption), arm, named);
         storeOf(host).isConfirmed = true;
         storeOf(host).answer = StoreAnswer.THERE;
         return host;

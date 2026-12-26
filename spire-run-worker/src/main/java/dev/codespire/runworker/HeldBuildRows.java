@@ -65,10 +65,20 @@ final class HeldBuildRows {
     static final String MAY_BE_ABANDONED =
             NO_LIVE_OWNER + " AND (held_by IS NULL OR " + HeldHosts.IS_HERE + " OR " + LONG_SILENT + ")\n";
 
-    /** One build on one host. Two parameters: the host and the run. */
-    private static final String SHARED_HERE = "SELECT pg_advisory_xact_lock_shared(hashtextextended('held-build-on:' || ? || ' ' || ?, 0))";
+    /**
+     * One build on one host: by the name of the host, and then by what its daemon calls itself. The second one is for two workers
+     * that have two names on one daemon, and the first one also counts when only one of two could ask the daemon. Always in this
+     * order. Without an answer of the daemon the second one is null, and locks nothing. Four parameters: the name and the run,
+     * {@link RunHost#daemon} and the run.
+     */
+    private static final String ON_ONE_HOST = """
+            SELECT %1$s(hashtextextended('held-build-on:' || ? || ' ' || ?, 0)),
+                %1$s(hashtextextended('held-build-in:' || ? || ' ' || ?, 0))
+            """;
 
-    private static final String ALONE_HERE = "SELECT pg_advisory_xact_lock(hashtextextended('held-build-on:' || ? || ' ' || ?, 0))";
+    private static final String SHARED_HERE = ON_ONE_HOST.formatted("pg_advisory_xact_lock_shared");
+
+    private static final String ALONE_HERE = ON_ONE_HOST.formatted("pg_advisory_xact_lock");
 
     private HeldBuildRows() {
     }
@@ -91,7 +101,7 @@ final class HeldBuildRows {
      */
     static void lockHere(Connection claim, RunHost host, String heldRunId) throws SQLException {
         if (hasOwnRemovals(host)) {
-            onHost(claim, SHARED_HERE, host.id(), heldRunId);
+            onHost(claim, SHARED_HERE, host, heldRunId);
         }
     }
 
@@ -114,7 +124,7 @@ final class HeldBuildRows {
     }
 
     static void lockAlone(Connection removal, RunHost host, String heldRunId) throws SQLException {
-        onHost(removal, ALONE_HERE, host.id(), heldRunId);
+        onHost(removal, ALONE_HERE, host, heldRunId);
     }
 
     /** Where each unit is known by its one host alone, one lock is enough. */
@@ -122,10 +132,12 @@ final class HeldBuildRows {
         return host.armOfDropped() != null;
     }
 
-    private static void onHost(Connection c, String lock, String host, String heldRunId) throws SQLException {
+    private static void onHost(Connection c, String lock, RunHost host, String heldRunId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(lock)) {
-            ps.setString(1, host);
+            ps.setString(1, host.id());
             ps.setString(2, heldRunId);
+            ps.setString(3, host.daemon());
+            ps.setString(4, heldRunId);
             ps.executeQuery().close();
         }
     }
@@ -151,6 +163,21 @@ final class HeldBuildRows {
             ps.setString(1, heldRunId);
             ps.setString(2, host.id());
             return attempts(ps);
+        }
+    }
+
+    /**
+     * Whether a living worker runs a check of this build, under whatever name of its host. {@link #owedChecks} leaves out one of
+     * another name, and that one can be on this daemon too, with no container yet that would show it.
+     */
+    static boolean isBeingChecked(Connection c, String heldRunId, long staleAfterSeconds) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_verify WHERE run_id=? AND state='running' AND NOT (" + OWNER_IS_SILENT + ")")) {
+            ps.setString(1, heldRunId);
+            ps.setDouble(2, staleAfterSeconds);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
         }
     }
 
