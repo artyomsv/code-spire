@@ -19,7 +19,7 @@ dependencies {
     api(project(":spire-contract"))
     implementation(project(":spire-diff"))
     implementation(project(":spire-http"))
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
     implementation("org.yaml:snakeyaml:2.5")
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))

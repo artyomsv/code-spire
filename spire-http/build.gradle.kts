@@ -19,7 +19,7 @@ repositories {
 }
 
 dependencies {
-    api("com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    api("com.fasterxml.jackson.core:jackson-databind:2.23.1")
     api(project(":spire-contract")) // the forge API usage message that ForgeApiFlush builds
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
