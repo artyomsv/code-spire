@@ -3,8 +3,10 @@ headline: A deploy on Kubernetes lets running builds and reviews finish
 refs: artyomsv/code-spire#678
 ---
 - When a deploy replaces the run worker, the old one finishes the builds, checks, fixes and reviews that it has, for up to 100 minutes (`runWorker.drainSeconds`, 6000 seconds). The new one takes new work meanwhile.
+  `helm upgrade --reuse-values` gives no drain: set `runWorker.drainSeconds` and the quota yourself.
+- If you changed the strategy of the run worker's Deployment to `Recreate`, remove that change or set `runWorker.drainSeconds: 0`. Else no run worker takes work while the old one finishes.
 - The quota of the run namespace counts every slot twice, because both run workers are at work together. The default is now 27 pods, 32 CPUs and 35Gi at the limits. If you set `runWorker.runs.quota` yourself, raise it, or set
-  `runWorker.drainSeconds: 0` to keep the old behaviour. The chart refuses a quota that is too small and names the key.
+  `runWorker.drainSeconds: 0` to keep the old behaviour. The chart refuses a quota that is too small and names the key, when it is written in a form such as `27`, `500m` or `35Gi`.
 - If you raised a time limit of the run worker, or `SPIRE_RUN_RESULT_ACK_SECONDS` above 57, raise `runWorker.drainSeconds` too. The run worker refuses to start when it is shorter than its longest run.
 - The run worker now also refuses to start when the record age of a lane is shorter than the longest run of that lane, on Docker too. The defaults pass. If you raised a time limit or
   `SPIRE_RUN_RESULT_ACK_SECONDS`, raise the variable that its log names to the number that it names.
