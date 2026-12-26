@@ -65,10 +65,10 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    // FactoryDrainQueryIT and GuideStatementsIT run the SQL that these files print, so a changed statement must run the tests again.
+    // FactoryDrainQueryIT, GuideStatementsIT, GuideLostHostIT and GuideHiddenItemsIT run the SQL that these files print, so a changed statement must run the tests again.
     inputs.file(rootProject.layout.projectDirectory.file("docs/HISTORY.md")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.layout.projectDirectory.file("deploy/README.md")).withPathSensitivity(PathSensitivity.RELATIVE)
-    // GuideStatementsIT makes the tables of the run worker from its own migrations.
+    // GuideDatabase makes the tables of the run worker from its own migrations.
     inputs.dir(rootProject.layout.projectDirectory.dir("spire-run-worker/src/main/resources/db/migration"))
         .withPathSensitivity(PathSensitivity.RELATIVE)
     // Run only inside the worker's real-container journey proof, under its Docker task lock.

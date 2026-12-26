@@ -170,7 +170,7 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
 
 A second Docker host (deploy/README.md, "A second Docker host") moves the boundary of the installation, and an operator must choose that:
 
-- **Three ports leave the first host.** The broker (34792) and the database (34732) are opened only by `deploy/compose.shared.yml`, on the one address in `SPIRE_SHARED_ADDRESS`. It has no default. The bundled Keycloak (34767) is on every address in
+- **Three ports leave the first host.** The broker (34792) and the database (34732) are opened only by `deploy/compose.shared.yml`, on the one address in `SPIRE_SHARED_ADDRESS`. It has no default. Before either port opens, `deploy/shared-address.sh` refuses `0.0.0.0`, a public address, anything but IPv4, and an address that is not the one in `deploy/.env`. It cannot see whether the firewall rule names that address. The bundled Keycloak (34767) is on every address in
   any installation. `deploy/compose-worker.sh` fails in CI when the normal stack opens one of the two, or when they are on more than that address.
 - **None of the three has TLS, and the broker has no login.** Who can reach the broker can write commands to the run workers and results to the orchestrator. The network between the hosts must be private and encrypted, WireGuard for example.
   The binding to one address is no firewall: another machine in that network reaches the ports.

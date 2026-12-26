@@ -6,13 +6,39 @@
 #
 # NEITHER PORT HAS TLS, AND THE BROKER HAS NO PASSWORD. Who reaches the broker can give orders to the run workers. So both
 # ports are bound to one address, SPIRE_SHARED_ADDRESS, and it must be an IPv4 address of a private network, a VPN for
-# example. There is no default: an empty value stops Compose. Never give 0.0.0.0 or a public address.
+# example. There is no default: an empty value stops Compose. Never give 0.0.0.0 or a public address: the service
+# shared-address refuses both, and an address that is not the one in deploy/.env, before one of the two ports is open.
 #
 # THE ADDRESS ALONE PROTECTS NOTHING FROM THE CONTAINERS OF THE RUNS. They run code that a model wrote, and without a
 # firewall rule on each host they reach both ports. Make the two rules of the guide (step 2) before you use this file. The
 # rules work for a Docker service that runs as root only: not for rootless Docker, Podman or SPIRE_RUN_DOCKER_HOST.
 services:
+  # It ends at once. With 1 the broker and the database do not start, so neither port opens (shared-address.sh). Nothing of the
+  # file but this one address is read, and it has no network.
+  shared-address:
+    image: alpine:3.20
+    network_mode: none
+    restart: "no"
+    entrypoint: ["sh", "/shared-address.sh"]
+    command: ["${SPIRE_SHARED_ADDRESS:?set in .env}", "/deploy.env"]
+    volumes:
+      - type: bind
+        source: ./shared-address.sh
+        target: /shared-address.sh
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env
+        target: /deploy.env
+        read_only: true
+        bind:
+          create_host_path: false
+
   redpanda:
+    depends_on:
+      shared-address:
+        condition: service_completed_successfully
     # Compose replaces a command as a whole, so this is the one of compose.yml and compose.ghcr.yml with a second listener.
     # deploy/compose-worker.sh fails when the rest of it differs.
     command:
@@ -31,6 +57,9 @@ services:
       - "${SPIRE_SHARED_ADDRESS:?set in .env}:34792:19092"
 
   postgres:
+    depends_on:
+      shared-address:
+        condition: service_completed_successfully
     ports:
       - "${SPIRE_SHARED_ADDRESS:?set in .env}:34732:5432"
 

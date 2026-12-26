@@ -596,7 +596,7 @@ missed it. While no worker has ever reported there is no limit, which is what an
 slots in the orchestrator's own settings, because it would drift from the workers'; and priorities in Kafka, which has none.
 
 **Amended 2026-12-25 (artyomsv/code-spire#680, a place in the line; live-proven 2026-12-26 with two Docker hosts on one PC, not for a later step).** A check, a later step or a retry goes only to a host that can read the build before it. When that host has no free slot, this row waits and the rows behind it go on: the
-one exception to the order of the line. It has an end, `SPIRE_FACTORY_HOST_WAIT` (60 minutes), counted only while another host takes work. Reviews have no place: any worker can do each of them.
+one exception to the order of the line. The wait for a free slot there has no end. Only the wait for a host that takes no builds has one, `SPIRE_FACTORY_HOST_WAIT` (60 minutes), counted while another host does take them. Reviews have no place: any worker can do each of them.
 
 **Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,
 `build-runs`, with `SPIRE_RUN_BUILD_CONCURRENCY` slots for each run worker (default 1). A specification, a plan, a build,

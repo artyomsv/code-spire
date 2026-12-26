@@ -147,7 +147,7 @@ options need different URLs, are all in [docs/SMOKE-TEST.md](docs/SMOKE-TEST.md)
 > dashboard to `localhost`, or put a TLS terminator in front of it.
 
 ```bash
-cp deploy/.env.example deploy/.env      # every value is required; none has a default
+install -m 600 deploy/.env.example deploy/.env   # every value is required; none has a default
 docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env up -d
 ```
 

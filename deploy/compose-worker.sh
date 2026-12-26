@@ -3,10 +3,11 @@
 #
 #   compose.worker.yml   has every variable of the run worker in compose.ghcr.yml, passes it on in the same way, and names the
 #                        ports that compose.shared.yml opens
-#   compose.shared.yml   opens two ports on one address, and changes nothing else of the broker
+#   compose.shared.yml   opens two ports on one address, and changes nothing else of the broker. Before that, shared-address.sh
+#                        must accept the address
 #
 # and an installation without them opens neither port. The firewall rules of the guide name the bridge and the ports of these
-# files. It renders the files and starts no container. Needs docker and jq.
+# files. It renders the files and runs shared-address.sh here; it starts no container. Needs docker and jq.
 #
 #   ./deploy/compose-worker.sh
 set -euo pipefail
@@ -120,11 +121,20 @@ same "the check of the guide gets its answer from the container, and has a port 
 # --- The first host, with either stack ---
 PUBLISHED='.services | to_entries[] | .key as $service | .value.ports[]? | "\($service) \(.host_ip // "every address"):\(.published) -> \(.target)"'
 LISTENERS='.services.redpanda.command[] | select(test("^--(advertise-)?kafka-addr="))'
+ISSUER='"\(.services.keycloak.environment.KC_HOSTNAME)/realms/spire" as $keycloak
+    | [.services[] | .environment.SPIRE_OIDC_AUTH_SERVER_URL? // empty] | unique | if . == [$keycloak] then "the same" else "\($keycloak) and \(.)" end'
+# The three lines that an e2e run takes the "#" away from.
+sed -E 's/^#(SPIRE_(UI_PORT|KEYCLOAK_PORT|OIDC_AUTH_SERVER_URL)=)/\1/' "$WORK/default.env" > "$WORK/e2e.env"
 for file in compose.yml compose.ghcr.yml; do
     render "$WORK/default.env" "$file" > "$WORK/plain.json"
     render "$WORK/default.env" "$file" compose.shared.yml > "$WORK/shared.json"
-    same "$file alone opens the dashboard and Keycloak only" "keycloak ui" \
-        "$(jq -r '.services | to_entries[] | select(.value.ports != null) | .key' "$WORK/plain.json" | sort | xargs)"
+    same "$file alone opens the dashboard and Keycloak only, on the ports of the packaged stack" \
+        "$(printf 'keycloak every address:34767 -> 8080\nui every address:34700 -> 8080')" "$(jq -r "$PUBLISHED" "$WORK/plain.json" | sort)"
+    same "the services of $file look for the issuer where Keycloak names itself" "the same" "$(jq -r "$ISSUER" "$WORK/plain.json")"
+    render "$WORK/e2e.env" "$file" > "$WORK/e2e.json"
+    same "$file with the e2e lines of the example moves both ports" \
+        "$(printf 'keycloak every address:34867 -> 8080\nui every address:34800 -> 8080')" "$(jq -r "$PUBLISHED" "$WORK/e2e.json" | sort)"
+    same "and its services look for the issuer there" "the same" "$(jq -r "$ISSUER" "$WORK/e2e.json")"
     same "$file with compose.shared.yml opens two more ports, on one address" \
         "$({ jq -r "$PUBLISHED" "$WORK/plain.json"; echo "postgres $ADDRESS:34732 -> 5432"; echo "redpanda $ADDRESS:34792 -> 19092"; } | sort)" \
         "$(jq -r "$PUBLISHED" "$WORK/shared.json" | sort)"
@@ -135,9 +145,42 @@ for file in compose.yml compose.ghcr.yml; do
         "$(jq -r "$LISTENERS" "$WORK/plain.json" | sed -e 's|^--kafka-addr=.*|&,SHARED://0.0.0.0:19092|' \
             -e "s|^--advertise-kafka-addr=.*|&,SHARED://$ADDRESS:34792|")" \
         "$(jq -r "$LISTENERS" "$WORK/shared.json")"
+    same "the broker and the database of $file wait until the address is accepted" "service_completed_successfully service_completed_successfully" \
+        "$(jq -r '[.services.redpanda, .services.postgres] | map(.depends_on["shared-address"].condition) | join(" ")' "$WORK/shared.json")"
+    # A value of the shell wins over the file. The check must get that one, and not the one in the file.
+    SPIRE_SHARED_ADDRESS=192.168.7.7 render "$WORK/default.env" "$file" compose.shared.yml > "$WORK/exported.json"
+    same "the check gets the address on which $file opens the ports" "192.168.7.7 192.168.7.7 192.168.7.7" \
+        "$(jq -r '[.services["shared-address"].command[0], .services.redpanda.ports[0].host_ip, .services.postgres.ports[0].host_ip] | join(" ")' "$WORK/exported.json")"
+    same "the check of $file runs shared-address.sh with deploy/.env" "sh /shared-address.sh /deploy.env .env:/deploy.env shared-address.sh:/shared-address.sh" \
+        "$(jq -r '.services["shared-address"] | (.entrypoint + .command[1:] + ([.volumes[] | "\(.source | split("[/\\\\]"; "") | last):\(.target)"] | sort)) | join(" ")' "$WORK/shared.json")"
     refuses SPIRE_SHARED_ADDRESS "$file" compose.shared.yml
     refuses SPIRE_RUN_TOPIC_PARTITIONS "$file" compose.shared.yml
 done
+
+# --- What shared-address.sh accepts ---
+address() {   # address <expected text> <the address that Compose uses> <a line of the env file>...
+    local expected="$1" used="$2" said
+    shift 2
+    printf '%s\n' "$@" > "$WORK/address.env"
+    if said="$(sh "$DEPLOY/shared-address.sh" "$used" "$WORK/address.env" 2>&1)"; then said="accepted: $said"; else said="refused: $said"; fi
+    case "$said" in
+        *"$expected"*) pass "address \"$used\" with \"$1\": $expected" ;;
+        *) fail "address \"$used\" with \"$1\": expected \"$expected\", got: $said" ;;
+    esac
+}
+for good in 10.77.0.1 192.168.1.20 172.16.0.1 172.31.255.254 100.64.0.1 100.127.255.254; do
+    address "accepted: OK" "$good" "SPIRE_SHARED_ADDRESS=$good"
+done
+for public in 0.0.0.0 127.0.0.1 203.0.113.7 172.15.0.1 172.32.0.1 100.63.0.1 100.128.0.1 192.169.0.1; do
+    address "is not an address of a private network" "$public" "SPIRE_SHARED_ADDRESS=$public"
+done
+for other in "" " " ::1 fd00::1 "[::]" localhost 10.77.0 10.77.0.1. 10..0.1 10.77.0.1.2 10.77.0.256 10.077.0.1 10.77.0.1/24 "10.77.0.1 "; do
+    address "is not an IPv4 address" "$other" "SPIRE_SHARED_ADDRESS=$other"
+done
+address "A value of your shell wins" 192.168.7.7 SPIRE_SHARED_ADDRESS=10.77.0.1
+address "A value of your shell wins" 10.77.0.1 "#SPIRE_SHARED_ADDRESS=10.77.0.1"
+address "A value of your shell wins" 10.77.0.1 SPIRE_SHARED_ADDRESS=10.77.0.1 SPIRE_SHARED_ADDRESS=10.77.0.9
+address "accepted: OK" 10.77.0.1 SPIRE_SHARED_ADDRESS=10.77.0.9 'SPIRE_SHARED_ADDRESS="10.77.0.1"  # the first host'
 
 for name in SPIRE_SHARED_ADDRESS SPIRE_RUN_TOPIC_PARTITIONS SPIRE_VERSION POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD \
     SPIRE_ENCRYPTION_KEYSET SPIRE_OIDC_AUTH_SERVER_URL SPIRE_OIDC_RUN_WORKER_SECRET SPIRE_TRUSTED_PROXIES; do
