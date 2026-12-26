@@ -118,9 +118,9 @@ spire:
     # No other host may have the same name. Without a name the worker refuses to start.
     host-id: ${SPIRE_RUN_HOST_ID:}
     # Whether this worker serves the build lane (BuildLane): specification and plan runs, builds, /fix and verifies.
-    # on (default) or off; anything else refuses startup. All run workers share one consumer group there, and a
-    # build is kept where it ran: beside a Docker worker set off on the Kubernetes one, or a later step that the
-    # other arm takes cannot read the build before it.
+    # on (default) or off; anything else refuses startup. All run workers share one consumer group there. A check, a later
+    # step or a retry goes to a host that can read the build before it. Another arm never can, so beside a Docker worker
+    # off on the Kubernetes one keeps all builds on one arm.
     build-lane: ${SPIRE_RUN_BUILD_LANE:on}
     # How many factory runs this worker has in hand at once (BuildSlots): specification and plan runs, builds, /fix and
     # checks, each one slot for its whole time. Per instance, like the review slots. Under 1 refuses startup. Each

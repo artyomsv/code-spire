@@ -114,6 +114,9 @@ jobs:
       - name: Compose passes the run worker's slots through
         run: bash ./deploy/compose-slots.sh
 
+      - name: The Compose files of a second Docker host agree with the first
+        run: bash ./deploy/compose-worker.sh
+
       - name: No drift between the chart and the rendered manifests
         run: bash ./deploy/render-manifests.sh --check
 

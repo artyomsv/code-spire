@@ -155,6 +155,15 @@ everything reads it" above.
   for the download would leave some builds in the store for ever. The worker waits up to 600 seconds for a publisher that has started. The pull of its image
   comes before that and may take 600 seconds more, so the record of a permit may stay open for 28 minutes (`RunAckBudget`).
 
+**Amended 2026-12-25 (artyomsv/code-spire#680, step 5: several Docker hosts; live-proven 2026-12-26 with two Docker hosts on one PC, docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).** "Only the arm that holds a build reads it" stays. Inside one arm the host counts now.
+- **The row names the host that made the build** (`work_run.held_on`), and only a run worker of that host removes its disk. With the arm alone, a worker on another host found nothing and recorded the build as removed.
+- **A build without a host is nobody's.** An older run worker wrote no host. A worker names the builds that its runtime lists, and all others only while no other host of its arm has ever started (`runworker.run_host`). So one host needs no step, and with more a build can wait for a person. Rejected: the arm as proof. A host whose list failed would lose its builds to another one.
+- **A Docker host reads a build of another one from the store only.** Disks are never copied between hosts. While the first host still has the disk, the store must say that it has the whole object. After the disk was dropped, any host may record the build as removed.
+- **A command on a wrong host goes back** before the worker starts anything (`RunWorkHeldElsewhere`), and the orchestrator corrects the place and sends it again. Rejected: a topic for each host. A host that is gone would leave commands in it that nobody reads.
+- **A host that is away: a wait with an end, and then a retry from the base.** The code of the base is in the forge, so any host can build again. Rejected: to wait for ever, and to call the build lost at once, because a restart takes minutes. A delivery waits without a limit: the build is paid for and approved.
+- **A host that is gone for ever is for a person to say.** No code can tell it from one that is only off. The guide has the statements.
+- **The second host is a run worker and no more.** It reaches the broker and the database of the first one over a private network. Rejected: ports with TLS and logins made by Code Spire. It ends no TLS anywhere (docs/TLS.md), and a VPN does it for both ports.
+
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
 saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.
@@ -500,7 +509,7 @@ runs of a draining worker blocked the new one. Now each worker lists the runs th
   delivery for that time. It was not decided (docs/UNVERIFIED.md, "Several run workers on Kubernetes").
 
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
-do not harm each other's checks and publications. A second one gets work of its own when the topic has a partition for it (artyomsv/code-spire#679, above). Two of them ran live on Kubernetes on 2026-12-25, not on Docker.
+do not harm each other's checks and publications. A second one gets work of its own when the topic has a partition for it (artyomsv/code-spire#679, above). Two of them ran live on Kubernetes on 2026-12-25, and on one Docker daemon on 2026-12-26 (SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
   renews it. A worker ends its own checks, and those of its arm's builds whose owner was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
   conditional update that makes it the owner. A worker that stops gives its checks up, so the next one ends them at once.
@@ -585,6 +594,9 @@ the row locks it holds. A `/fix` and a manual run are sent at once, because a pe
 A pass ends at the first claim that finds no slot, because a slot that becomes free a moment later belongs to the row that
 missed it. While no worker has ever reported there is no limit, which is what an install with an older worker needs. Rejected: a number of
 slots in the orchestrator's own settings, because it would drift from the workers'; and priorities in Kafka, which has none.
+
+**Amended 2026-12-25 (artyomsv/code-spire#680, a place in the line; live-proven 2026-12-26 with two Docker hosts on one PC, not for a later step).** A check, a later step or a retry goes only to a host that can read the build before it. When that host has no free slot, this row waits and the rows behind it go on: the
+one exception to the order of the line. The wait for a free slot there has no end. Only the wait for a host that takes no builds has one, `SPIRE_FACTORY_HOST_WAIT` (60 minutes), counted while another host does take them. Reviews have no place: any worker can do each of them.
 
 **Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,
 `build-runs`, with `SPIRE_RUN_BUILD_CONCURRENCY` slots for each run worker (default 1). A specification, a plan, a build,

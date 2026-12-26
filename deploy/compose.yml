@@ -233,8 +233,7 @@ services:
       SPIRE_RUN_REVIEW_CONCURRENCY: ${SPIRE_RUN_REVIEW_CONCURRENCY:-2}
       SPIRE_RUN_BUILD_CONCURRENCY: ${SPIRE_RUN_BUILD_CONCURRENCY:-1}
       # How many partitions the topics of the runs get. Several run workers need at least one each.
-      # All that build must share one Docker daemon or run namespace (until artyomsv/code-spire#680): else a check does not
-      # find its build. Switch the build lane of one on another host off (SPIRE_RUN_BUILD_LANE).
+      # One on another host: compose.shared.yml and compose.worker.yml (deploy/README.md, "A second Docker host").
       SPIRE_RUN_TOPIC_PARTITIONS: ${SPIRE_RUN_TOPIC_PARTITIONS:-1}
       SPIRE_RUN_BUILD_LANE: ${SPIRE_RUN_BUILD_LANE:-on}
       # What the rows call this host. Empty: the id of its Docker daemon. Podman needs a name here.
