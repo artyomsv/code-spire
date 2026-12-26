@@ -1,7 +1,8 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.secrets.WithoutText;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,8 +11,9 @@ import java.util.function.BooleanSupplier;
 import org.jboss.logging.Logger;
 
 /**
- * A permit that came to a worker that is drained or stops (artyomsv/code-spire#679). Its stop would cut the publication, and
- * another worker may take over what was cut only long after the permit has ended.
+ * A permit that goes back unused (artyomsv/code-spire#679): a fault or the wait for its turn left it too short, or it came to
+ * a worker that is drained or stops. That stop would cut the publication, and another worker may take over what was cut only
+ * long after the permit has ended.
  *
  * <p>Not left for the next worker: that one reads no control command from before its start, and the orchestrator sends a
  * permit once. A declined one it takes back, and it sends another.
@@ -20,9 +22,13 @@ final class PermitHandBack {
 
     /**
      * Every worker gets the permit at the same time, and a declined one is refused to all of them. So a living sibling has
-     * this long to claim it first. Also in a stop: on Kubernetes it follows "drained" at once.
+     * this long to claim it first. Also in a stop: on Kubernetes it follows "drained" at once. A drained worker waits longer
+     * when the delivery came back before ({@link PermitTries}).
      */
     static final Duration SIBLING_FIRST = Duration.ofSeconds(4);
+
+    /** How often a give-back that failed is made again. */
+    private static final int MORE_GIVE_BACKS = 2;
 
     private static final Duration POLL = Duration.ofMillis(100);
 
@@ -43,6 +49,11 @@ final class PermitHandBack {
     /** Runs whose lease the database did not take back. A stop tries again. */
     private final Set<String> owed = ConcurrentHashMap.newKeySet();
 
+    final PermitTurns turns = new PermitTurns();
+
+    /** How long a permit is tried. Its record waits meanwhile, and the channel has this much to spare ({@link RunAckBudget}). */
+    Duration limit = RunAckBudget.ACK_ALLOWANCE;
+
     Pause pause = wait -> TimeUnit.NANOSECONDS.sleep(wait.toNanos());
 
     PermitHandBack(WorkRunWorker worker) {
@@ -57,6 +68,7 @@ final class PermitHandBack {
     /** Also when it ended before. A publication ends here just before its publisher may push. */
     void ends(Object permit) {
         open.remove(permit);
+        turns.end(permit);
     }
 
     /** Whether this worker stops and nothing of this permit may push yet. After that nothing goes back. */
@@ -65,36 +77,87 @@ final class PermitHandBack {
     }
 
     /**
-     * Declines the permit unless another worker claims it first. The control channel is not ordered, so no cancel waits
-     * behind this.
+     * A permit that arrived. It is in hand from here on: a drain and a stop wait for it, also before its thread begins.
      */
-    void handBack(RunCommand.PublishWorkRun request) {
-        Object permit = new Object();
-        begins(permit);
+    TakenPermit taken(RunCommand.PublishWorkRun request) {
+        PermitTries tries = new PermitTries(worker, request);
+        if (!worker.hand.enterInADrain(request.runId())) { // This worker has said that it is drained, and the stop follows.
+            begins(tries);
+            return new TakenPermit(() -> handBack(tries), () -> letsGo(tries));
+        }
+        Runnable publication = publication(tries);
+        return new TakenPermit(leaving(request.runId(), publication), leaving(request.runId(), () -> letsGo(tries)));
+    }
+
+    private Runnable leaving(String runId, Runnable last) {
+        return () -> {
+            try {
+                last.run();
+            } finally {
+                worker.hand.leave(runId);
+            }
+        };
+    }
+
+    /** Nothing was done with it. The row may still have an answer of its run that nobody sent. */
+    private void letsGo(PermitTries tries) {
         try {
-            boolean isLate = Thread.currentThread().isInterrupted(); // Then there is no time to wait for a sibling.
-            if (!uninterrupted(() -> isDeclined(request, isLate))) {
-                return;
-            }
-            LOG.infof("run %s: this worker is drained or stops; the orchestrator is asked for another permit", request.runId());
-            if (!Thread.currentThread().isInterrupted()) {
-                worker.answers.sendOf(request.runId()); // Else any other worker sends it: the row has it.
-            }
+            tries.keepAnswer();
         } finally {
-            ends(permit);
+            ends(tries.holder());
         }
     }
 
-    private boolean isDeclined(RunCommand.PublishWorkRun request, boolean isLate) {
-        if (worker.declined.isDeclined(request)) {
+    /** As {@link #taken}, for a permit that is in hand already. */
+    Runnable publication(PermitTries tries) {
+        if (!(worker.runtime instanceof PublicationRuntime arm)) {
+            return () -> { };
+        }
+        HeldPublication held = new HeldPublication(worker, arm);
+        tries.heldBy(held);
+        begins(held); // Before the look at the stop, so one that comes later waits for this permit.
+        return () -> worker.publish(tries, held);
+    }
+
+    /**
+     * Declines the permit unless another worker claims it first. A failure is tried again as long as the permit lives. Never
+     * once the time of a stop is over: the process would be ended by force, or its database closed under this.
+     *
+     * @param tries what this worker did with the permit already
+     */
+    void handBack(PermitTries tries) {
+        begins(tries);
+        tries.goesBack();
+        try {
+            if (!tries.isStopTimeLeft() || !tries.untilAnswered(() -> isDeclined(tries), () -> true)) {
+                return;
+            }
+            LOG.infof("run %s: its permit goes back unused; the orchestrator is asked for another one", tries.request().runId());
+            if (!Thread.currentThread().isInterrupted()) {
+                tries.sendAnswer(); // Else any other worker sends it: the row has it.
+            }
+        } finally {
+            ends(tries);
+        }
+    }
+
+    private boolean isDeclined(PermitTries tries) {
+        boolean isLate = Thread.currentThread().isInterrupted(); // Then there is no time to wait for a sibling.
+        return uninterrupted(() -> isDeclined(tries, isLate));
+    }
+
+    private boolean isDeclined(PermitTries tries, boolean isLate) {
+        RunCommand.PublishWorkRun request = tries.request();
+        DeclinedRows.Standing standing = worker.declined.standing(request);
+        if (standing.isDeclined()) {
             return true; // By the give-back below, or by an earlier copy.
         }
         if (worker.units().publishable(request.runId()).isEmpty()) {
             return false;
         }
-        boolean isInterrupted = !isLate && isWaitInterrupted();
+        boolean isInterrupted = !isLate && tries.isInterruptedForTheSibling(standing.notReadyBefore());
         try {
-            return worker.declined.decline(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
+            return tries.hasTurn() && tries.isStopTimeLeft() && worker.declined.decline(request, tries.causeOfReturn());
         } finally {
             if (isInterrupted) {
                 Thread.currentThread().interrupt();
@@ -102,29 +165,34 @@ final class PermitHandBack {
         }
     }
 
-    /** An interrupt ends the wait, and its flag is cleared: the connection pool refuses an interrupted thread. */
-    private boolean isWaitInterrupted() {
-        try {
-            pause.last(SIBLING_FIRST);
-            return false;
-        } catch (InterruptedException stopped) {
-            return true;
+    /**
+     * After a claim and the read of its row, which may have taken long: a stop may have begun, or too little of the permit is
+     * left. In the second case this worker does nothing more for the run, also when another one has taken it over meanwhile.
+     *
+     * @return whether no publisher may be asked for
+     */
+    boolean endsAfterTheClaim(PermitTries tries) {
+        if (tries.mayClaim()) {
+            return gaveBack(tries);
         }
+        givesUp(tries);
+        return true;
     }
 
     /**
-     * For the thread that claimed this permit itself and started no publisher. Never for a recovery: the
-     * publisher of an older claim may have pushed. The row refuses it when another worker took the publication over meanwhile.
+     * For the thread that claimed this permit itself and started no publisher. Never for a recovery, and never for a claim of
+     * an earlier try or copy: a recovery of this worker has the same owner, and its publisher may have pushed. The row refuses
+     * it when another worker took the publication over meanwhile.
      *
-     * @return whether the worker stops and the build waits again
+     * @return whether the worker stops, or it is too late for a publisher, and the build waits again
      */
-    boolean gaveBack(RunCommand.PublishWorkRun request) {
-        if (!worker.registry.isStopping()) {
+    boolean gaveBack(PermitTries tries) {
+        if (!tries.isClaimOwn() || !worker.registry.isStopping() && tries.mayClaim()) {
             return false;
         }
         return uninterrupted(() -> {
-            String id = request.runId();
-            boolean isBack = worker.declined.giveBackOwn(request, worker.leases.ownerId());
+            String id = tries.request().runId();
+            boolean isBack = worker.declined.giveBackOwn(tries.request(), worker.leases.ownerId(), tries.causeOfReturn());
             if (isBack) {
                 letGo(id);
                 LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
@@ -133,14 +201,31 @@ final class PermitHandBack {
         });
     }
 
-    /** {@link #gaveBack}, or else the lease at least: then a living worker goes on with the claim at once. */
-    void givesUp(RunCommand.PublishWorkRun request) {
+    /**
+     * {@link #gaveBack}, or else the lease at least: then a living worker goes on with the claim at once. A failure is
+     * only logged.
+     */
+    void givesUp(PermitTries tries) {
         boolean isBack = false;
         try {
-            isBack = gaveBack(request);
+            isBack = isBackInTheEnd(tries);
         } finally {
             if (!isBack) {
-                letGo(request.runId());
+                letGo(tries.request().runId());
+            }
+        }
+    }
+
+    private boolean isBackInTheEnd(PermitTries tries) {
+        for (int more = MORE_GIVE_BACKS; ; more--) {
+            try {
+                return gaveBack(tries);
+            } catch (RuntimeException failure) {
+                if (more == 0 || !tries.isTimeLeft() || tries.isInterruptedInThePause()) {
+                    LOG.warnf(WithoutText.of(failure), "run %s: its claim could not be given back; a recovery goes on with it",
+                            tries.request().runId());
+                    return false;
+                }
             }
         }
     }

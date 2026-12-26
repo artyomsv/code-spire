@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -207,14 +206,14 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         WorkPublicationClaims real = fixture.builds.publications;
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request) {
-                assertTrue(publications.claim(request));
+            public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
+                fixture.builds.publications = real; // The worker claims again, and the row refuses it.
+                assertTrue(publications.claim(request, tries));
                 throw new IllegalStateException("TEST database away");
             }
         };
 
-        assertThrows(IllegalStateException.class, () -> fixture.builds.publish(permitOf(held)));
-        fixture.builds.publications = real;
+        fixture.builds.publish(permitOf(held));
         assertEquals("publishing", rowOf(held).state());
         execute("UPDATE runworker.run_lease SET preserved_at=NULL WHERE run_id=?", held.runId());
         return held;

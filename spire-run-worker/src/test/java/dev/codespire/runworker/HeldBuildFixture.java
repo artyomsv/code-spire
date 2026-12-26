@@ -80,6 +80,8 @@ final class HeldBuildFixture {
         builds.launcher = launcher();
         builds.staleAfterSeconds = 60;
         builds.handBacks.pause = wait -> { };
+        builds.deadline = new StopDeadline();
+        builds.deadline.budget = Duration.ofSeconds(30);
         builds.results = buildReporter();
     }
 

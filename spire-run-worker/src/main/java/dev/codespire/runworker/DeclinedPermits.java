@@ -133,8 +133,8 @@ public class DeclinedPermits {
     }
 
     /** The same for the worker that claimed the permit and asked for no publisher: not once another one took it over. */
-    boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
-        return isGivenBack(request, new Return(WAIT_AGAIN_OWN, RunWorkStoreUnavailable.PUBLISHER_NOT_READY, ownerId));
+    boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
+        return isGivenBack(request, new Return(WAIT_AGAIN_OWN, cause, ownerId));
     }
 
     private boolean isGivenBack(RunCommand.PublishWorkRun request, Return back) {
@@ -254,13 +254,12 @@ public class DeclinedPermits {
     }
 
     boolean isDeclined(RunCommand.PublishWorkRun request) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM runworker.work_publication_declined WHERE attempt_id=? AND issued_at=?")) {
-            ps.setObject(1, request.permit().deliveryAttemptId());
-            ps.setTimestamp(2, Timestamp.from(request.permit().issuedAt()));
-            try (ResultSet row = ps.executeQuery()) {
-                return row.next();
-            }
+        return standing(request).isDeclined();
+    }
+
+    DeclinedRows.Standing standing(RunCommand.PublishWorkRun request) {
+        try (Connection c = dataSource.getConnection()) {
+            return DeclinedRows.standing(c, request);
         } catch (SQLException failure) {
             throw failed(failure);
         }

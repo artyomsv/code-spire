@@ -32,8 +32,8 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return giveBack(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
     }
 
-    @Override boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
-        return giveBackUnstarted(request);
+    @Override boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
+        return giveBack(request, cause);
     }
 
     @Override void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
@@ -49,8 +49,8 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return uncleared.values().stream().map(left -> new Left(left.runId(), left.permit().deliveryAttemptId())).toList();
     }
 
-    @Override boolean isDeclined(RunCommand.PublishWorkRun request) {
-        return known.contains(reportOf(request));
+    @Override DeclinedRows.Standing standing(RunCommand.PublishWorkRun request) {
+        return new DeclinedRows.Standing(known.contains(reportOf(request)), 0);
     }
 
     @Override List<RunWorkStoreUnavailable> unreported(UnsentRows chosen) {
