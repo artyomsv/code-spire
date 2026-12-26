@@ -64,8 +64,8 @@ public class DeclinedPermits {
     RunHost host;
 
     /**
-     * How long {@link #clearGivenBack} waits for the build. A permit that finds a longer removal at work is not taken, and
-     * the orchestrator sends another. Not final: a test waits less.
+     * How long {@link #clearGivenBack} waits for the build, all its locks together. A permit that finds a longer removal at
+     * work is not taken, and the orchestrator sends another. Not final: a test waits less.
      */
     Duration clearWait = Duration.ofSeconds(30);
 
@@ -164,7 +164,7 @@ public class DeclinedPermits {
     /**
      * Takes from the arm what it still has of a permit that was given back, or its next publisher would only read that old
      * end again. {@link #waitsAgain} alone leaves a build that waits and has a permit, so the row proves that this permit
-     * pushed nothing. {@link HeldBuildRows#lockForRemoval} is held meanwhile: a claim on this host takes it too and moves the
+     * pushed nothing. {@link HeldBuildLocks#forRemoval} is held meanwhile: a claim on this host takes it too and moves the
      * row on, so the publisher of a permit that may have pushed is never taken away here. Once the arm has nothing more, the row
      * forgets the permit. A permit of another host is left alone: this one would find nothing, and the row would forget what
      * that one still has.
@@ -195,8 +195,8 @@ public class DeclinedPermits {
                 return; // The ordinary build: it waits for no lock.
             }
             BuildTransaction.committed(dataSource, c -> {
+                HeldBuildLocks.takeWithin(c, HeldBuildLocks.forRemoval(host, runId), WaitLimit.of(clearWait));
                 HeldBuildRows.limitLockWaits(c, clearWait);
-                HeldBuildRows.lockForRemoval(c, host, runId);
                 Optional<LeftPermits.GivenBack> left = look.at(c);
                 left.ifPresent(found -> takeBack.accept(found.binding(), found.permit()));
                 if (left.isPresent()) {
