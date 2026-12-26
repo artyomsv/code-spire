@@ -46,7 +46,7 @@ brings the values of an older chart. A run worker more than the partitions would
 {{- $replicas := toString $asked -}}
 {{- $most := include "spire.runWorker.partitions" . | atoi -}}
 {{- if or (not (regexMatch "^[1-9][0-9]?$" $replicas)) (gt (atoi $replicas) $most) -}}
-{{- fail (printf "runWorker.replicas is %q; it must be a whole number from 1 to %d, because each run worker needs a partition of its own. To run none, set runWorker.enabled to false." $replicas $most) -}}
+{{- fail (printf "runWorker.replicas is %q; it must be a whole number from 1 to %d, because each run worker needs a partition of its own. To run none for a while, scale the run worker's Deployment to 0 with kubectl. Do not set runWorker.enabled to false for that: it can delete the run namespace, with the disks of every kept build." $replicas $most) -}}
 {{- end -}}
 {{- $replicas -}}
 {{- end -}}

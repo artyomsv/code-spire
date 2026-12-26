@@ -663,7 +663,8 @@ runWorker:
 - **If you come from a version without `runWorker.replicas`, deploy two times.** First the new version with one run worker, while nothing runs. When the old pod is gone, deploy again with the
   replicas and the quota (docs/HISTORY.md, "Upgrading from v0.6.1"). The second deploy does not replace the run worker that is there.
 - **To have fewer run workers, deploy two times too.** First lower `replicas`. The pods that go finish their work first, as in a deploy. When they are gone, lower the quota.
-- **12 is the most.** A run worker gets work only from partitions of its own, and the chart asks the broker for 12 in each topic of the runs. To have none, set `runWorker.enabled: false`.
+- **12 is the most.** A run worker gets work only from partitions of its own, and the chart asks the broker for 12 in each topic of the runs. To have none for a while, scale by hand: `kubectl -n <namespace> scale deployment/spire-run-worker --replicas=0`. The next deploy sets the number back.
+  **Do not set `runWorker.enabled: false` for that.** With `runWorker.runs.createNamespace: true`, the default, Helm then removes the run namespace, with the disks of all builds that wait or were kept.
 - **With a broker of your own, look at the partitions first.** When it refuses to make or raise them, the run workers start all the same, with a warning in the log. A topic with fewer partitions than run workers then leaves some of them
   without that work. The warning has the command to add them by hand.
 - **They go to different nodes when they can.** This is a wish and not a rule, so two of them can also be on one node. The units have a wish of their own: a node with no other unit.
