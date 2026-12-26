@@ -56,7 +56,7 @@ One row per profile, for its newest version. The row expands to that profile's o
 - The checkbox is on by default. The list shows only while it is on (operator, 2026-12-25).
 - One line per repository: name, where the profile is used, and the version change. Above 5 repositories the list shows
   the first 5 and "Show all 12", and nothing can be confirmed until all are shown. Two repositories with the same path
-  on different forges show their forge address too.
+  on different forges show their forge address too, and the kind of forge when that is the same.
 - Any older version is moved, not only the one before.
 - Off, the panel says that the repositories stay on their versions.
 - With no repository using the profile, there is no checkbox. A new profile has none either.

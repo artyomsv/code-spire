@@ -34,22 +34,22 @@ export function useVersionSave({ profiles, existing, usage, saved, refused }: Ve
   // the server refuses it; counting on from the re-read profiles would create one more version instead.
   const version = attempted ?? Math.max(0, ...versions) + 1;
   const users = existing ? behind(usersOf(existing.id, usage.repositories ?? [], usage.policies), version) : [];
-  const unread = unreadReason(usage), isReading = !!existing && usage.pending, isMoving = wantsMove && !unread;
+  const unread = unreadReason(usage), isReading = !!existing && usage.pending;
+  // Cleared, not only masked: when the policies can be read again, moving is the operator's choice to make once more.
+  if (unread && wantsMove) setWantsMove(false);
 
   async function submit(draft: ProfileDraft) {
     setBusy(true); setError(''); setAttempted(version);
-    // Saved as a version only: the re-read after a refusal must not tick the box again by itself.
-    if (existing && unread) setWantsMove(false);
     try {
       const profile: api.Profile = { ...draft, id: existing?.id ?? crypto.randomUUID(), version };
-      saved(existing ? await api.createVersion(profile, isMoving ? targetsOf(users) : []) : { profile: await api.saveProfile(profile), moved: [] });
+      saved(existing ? await api.createVersion(profile, wantsMove ? targetsOf(users) : []) : { profile: await api.saveProfile(profile), moved: [] });
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); refused(); } finally { setBusy(false); }
   }
   return {
     busy, error, submit, taken: takenNotice(existing, versions, version),
     // Nothing moves that the operator was not shown, so a folded list must be opened first.
-    isBlocked: isReading || (isMoving && hasHidden(users, isExpanded)),
-    move: { users, version, isReading, unread, checked: isMoving, onChange: setWantsMove, isExpanded, onExpand: setExpanded },
+    isBlocked: isReading || (wantsMove && hasHidden(users, isExpanded)),
+    move: { users, version, isReading, unread, checked: wantsMove, onChange: setWantsMove, isExpanded, onExpand: setExpanded },
     /** Another base profile: its own number, and its own list to look through. */
     restart: () => { setAttempted(undefined); setExpanded(false); },
   };

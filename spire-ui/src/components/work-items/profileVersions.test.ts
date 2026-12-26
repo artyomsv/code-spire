@@ -28,6 +28,13 @@ describe('repositoryNames', () => {
       'TEST-one': 'TEST-owner/TEST-one · https://github.example.test', 'TEST-twin': 'TEST-owner/TEST-one · https://second.example.test',
       'TEST-two': 'TEST-owner/TEST-two' });
   });
+  it('adds the kind of forge when two share the address too', () => {
+    const one = repository('TEST-one'), kind = { ...one, id: 'TEST-kind', scmType: 'gitlab' };
+    const elsewhere = { ...one, id: 'TEST-elsewhere', forgeOrigin: 'https://second.example.test' };
+    expect(repositoryNames([one, kind, elsewhere])).toEqual({
+      'TEST-one': 'TEST-owner/TEST-one · https://github.example.test · github', 'TEST-kind': 'TEST-owner/TEST-one · https://github.example.test · gitlab',
+      'TEST-elsewhere': 'TEST-owner/TEST-one · https://second.example.test' });
+  });
   it('names a user of a profile with its forge when only the other registration uses another profile', () => {
     const one = repository('TEST-one'), twin = { ...one, id: 'TEST-twin', forgeOrigin: 'https://second.example.test' };
     expect(usersOf('TEST-a', [one, twin], { 'TEST-one': policy(1, profile('TEST-a', 1)) }).map(user => user.repository))

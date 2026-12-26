@@ -141,6 +141,19 @@ describe('a new version', () => {
     expect(await screen.findByText(/^A version newer than v4 exists now/)).toBeInTheDocument();
     expect(screen.queryByText(/^v4 exists now/)).toBeNull();
   });
+  it('leaves the box off when the policies can be read again after a failure', async () => {
+    vi.mocked(api.policy).mockImplementation(async id => { if (id === 'TEST-two') throw new Error('TEST-outage'); return server[id]; });
+    await openEditor();
+    await waitFor(() => expect(save()).toBeEnabled());
+    vi.mocked(api.policy).mockImplementation(async id => server[id]);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh profiles' }));
+    await waitFor(() => expect(screen.getByRole('checkbox')).toBeEnabled());
+    expect(await box()).not.toBeChecked();
+    expect(screen.getByText('The repositories stay on their current versions.')).toBeInTheDocument();
+    // Moving is still possible, when the operator asks for it.
+    fireEvent.click(await box());
+    expect(within(list()!).getAllByRole('listitem')).toHaveLength(2);
+  });
   it('leaves the box off after a refused save that was to create the version only', async () => {
     vi.mocked(api.policy).mockImplementation(async id => { if (id === 'TEST-two') throw new Error('TEST-outage'); return stored[id]; });
     vi.mocked(api.createVersion).mockRejectedValueOnce(new Error('400: TEST-refusal'));

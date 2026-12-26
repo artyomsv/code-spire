@@ -27,16 +27,23 @@ export function groupProfiles(profiles: Profile[]): ProfileGroup[] {
     .sort((a, b) => a.current.precedence - b.current.precedence);
 }
 
+/** The names one repository can have, shortest first. The last one is unique: the registry has one row for each. */
+function namesOf({ workspace, slug, forgeOrigin, scmType }: Repository): string[] {
+  const path = `${workspace}/${slug}`, forge = `${path} · ${forgeOrigin}`;
+  return [path, forge, `${forge} · ${scmType}`];
+}
+
 /**
- * What to call each repository, by id: its path, and its forge too when another registration has the same path. Two
- * forges may hold the same `team/service`, and a move must say which one it changes.
+ * What to call each repository, by id: the shortest name that no other registration has. Two forges may hold the same
+ * `team/service`, also at one address, and a move must say which one it changes.
  */
 export function repositoryNames(repositories: Repository[]): Record<string, string> {
-  const pathOf = ({ workspace, slug }: Repository) => `${workspace}/${slug}`;
-  const paths = new Map<string, number>();
-  for (const repository of repositories) paths.set(pathOf(repository), (paths.get(pathOf(repository)) ?? 0) + 1);
-  return Object.fromEntries(repositories.map(repository => [repository.id,
-    paths.get(pathOf(repository))! > 1 ? `${pathOf(repository)} · ${repository.forgeOrigin}` : pathOf(repository)]));
+  const count = new Map<string, number>();
+  for (const name of repositories.flatMap(namesOf)) count.set(name, (count.get(name) ?? 0) + 1);
+  return Object.fromEntries(repositories.map(repository => {
+    const names = namesOf(repository);
+    return [repository.id, names.find(name => count.get(name) === 1) ?? names[names.length - 1]];
+  }));
 }
 
 /** The repositories that use the profile in any version. One whose policy is not in `policies` is not counted. */
