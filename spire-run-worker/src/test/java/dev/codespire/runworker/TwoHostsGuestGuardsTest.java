@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
@@ -77,6 +78,27 @@ class TwoHostsGuestGuardsTest extends TwoHostsCase {
         removeGuestsOfB();
 
         assertEquals(0, removalsOn(b));
+    }
+
+    /** The push is recorded, and nothing of the build is owed any more. Its publisher still has the forge credential. */
+    @Test
+    void aPublisherThatIsLeftAfterThePushIsRemovedByTheNextWorkerOfItsHost() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        b.arm.duringDestroy = () -> {
+            throw new IllegalStateException("TEST the worker died before its cleanup");
+        };
+        b.worker.builds.publish(permitOf(build));
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+        fixture.builds.recover();
+        assertNotNull(text("released_at", build.runId()));
+        assertEquals(List.of(HOST_B), hostsOfGuests(build.runId()));
+
+        b.arm.duringDestroy = () -> { };
+        b.arm.events.clear();
+        hostOn(b.arm, "TEST-host-b").worker.builds.recover();
+
+        assertEquals(1, removalsOn(b));
+        assertEquals(List.of(), hostsOfGuests(build.runId()));
     }
 
     /** The database was away for long, so every host looks silent. The one that has the publisher gets time to come back. */
