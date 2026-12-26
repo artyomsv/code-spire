@@ -66,13 +66,17 @@ class HeldElsewherePermitTest extends HeldElsewhereCase {
         assertEquals(List.of("held_elsewhere", "publisher_not_ready"), declinesOf(build.runId()).stream().sorted().toList());
     }
 
-    /** Its own host is no other one: when it is drained the permit must go back, or it only ends. */
+    /**
+     * Its own host is no other one: when it is drained the permit must go back, or it only ends. Only the row says that here,
+     * because the containers of the build were pruned and the daemon does not list it.
+     */
     @Test
     void theDrainedHostOfTheBuildStillGivesItsPermitBack() throws SQLException {
         RunCommand.ExecuteWorkRun build = stored();
         RunCommand.PublishWorkRun permit = permitOf(build);
         storeOf(b).answer = StoreAnswer.NO_ANSWER;
         b.worker.builds.publish(permit);
+        fixture.runtime.isListed = false;
 
         a.worker.builds.handBack(later(permit));
 
