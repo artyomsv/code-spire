@@ -2,10 +2,13 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -108,12 +111,12 @@ class TwoHostsGiveBackTest extends TwoHostsCase {
         assertEquals(List.of(HOST_B), hostsOfGuests(build.runId()), "it removes the publisher");
     }
 
-    /** The usual order of an upgrade: the start names the row, and the recovery makes the publisher after it. */
+    /** The row names this host already, and nothing says yet that a publisher comes. */
     @Test
     void aRecoveryOfARowThatTheStartNamedExpectsItsPublisher() throws SQLException {
         RunCommand.ExecuteWorkRun build = claimedByAnOlderWorker();
-        a.hosts.nameOldRows();
-        assertEquals(HOST_A, text("published_on", build.runId()));
+        execute("UPDATE runworker.work_run SET held_on='docker:TEST-host-a',published_on='docker:TEST-host-a' WHERE run_id=?",
+                build.runId());
         assertEquals(List.of(), hostsOfGuests(build.runId()), "the case this test is for");
 
         assertTrue(a.stores.runs.claimPublicationRecovery(build.runId(), Instant.now().minusSeconds(60)));
@@ -132,6 +135,71 @@ class TwoHostsGiveBackTest extends TwoHostsCase {
 
         assertNull(text("published_on", build.runId()));
         assertEquals(List.of(), hostsOfGuests(build.runId()));
+    }
+
+    /**
+     * Its publisher can be on a host that has not started yet. With the name of this one it would be ended here and never read.
+     * Host A names all rows when it is alone, and else those whose disk it has.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aStartDoesNotSayWhereAPublisherThatReadsAStoreIs(boolean isAlone) throws SQLException {
+        RunCommand.ExecuteWorkRun build = claimedByAnOlderWorker();
+        execute("UPDATE runworker.work_run SET publish_from='STORE',publisher_started_at=now() WHERE run_id=?", build.runId());
+        if (!isAlone) {
+            execute("UPDATE runworker.work_run SET held_on='docker:TEST-host-b' WHERE run_id=?", fixture.waiting().runId());
+        }
+
+        a.hosts.nameOldRows();
+
+        assertEquals(HOST_A, text("held_on", build.runId()));
+        assertNull(text("published_on", build.runId()));
+        assertEquals(0, a.hosts.nameOldRows(), "it is named, and no pass names it again");
+    }
+
+    /** Host A gave its permit back, and host B the next one. The row names host B only. */
+    private RunCommand.PublishWorkRun givenBackOnBoth(RunCommand.ExecuteWorkRun build) {
+        RunCommand.PublishWorkRun second = later(givenBackOnA(build));
+        assertTrue(b.stores.publications.claim(second));
+        assertTrue(declined.giveBack(second, null));
+        return second;
+    }
+
+    /** The arm finds a publisher by its delivery, and would start that old one, whose time is over. */
+    @Test
+    void theOldPublisherOfThisHostGoesBeforeItsNextOneIsMade() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        RunCommand.PublishWorkRun third = later(givenBackOnBoth(build));
+        List<UUID> goneBefore = new CopyOnWriteArrayList<>();
+        fixture.runtime.duringPublication = () -> goneBefore.addAll(takenOnA);
+
+        a.worker.builds.publish(third);
+
+        assertEquals(List.of(third.permit().deliveryAttemptId()), goneBefore);
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void aPermitIsNotClaimedWhileTheOldPublisherOfThisHostStays() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        RunCommand.PublishWorkRun third = later(givenBackOnBoth(build));
+        fixture.runtime.takesBack = attempt -> {
+            throw new IllegalStateException("TEST daemon refused");
+        };
+
+        a.worker.builds.publish(third);
+
+        assertEquals("ready", rowOf(build).state());
+        assertTrue(declined.isDeclined(third));
+    }
+
+    /** Nobody has read what the publisher of an open permit did. */
+    @Test
+    void thePublisherOfAnOpenPermitIsNeverTakenAway() throws SQLException {
+        RunCommand.PublishWorkRun second = later(givenBackOnA(stored()));
+        assertTrue(b.stores.publications.claim(second));
+
+        a.worker.builds.declined.clearEarlier(later(second), (binding, attempt) -> fail("it may have pushed"));
     }
 
     private static boolean isListedOn(HostWorker host, RunCommand.ExecuteWorkRun build) {

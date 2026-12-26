@@ -74,6 +74,8 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     volatile boolean isHeld = true;
     /** Whether the disk of a listed unit is here. A publisher alone has none. */
     volatile boolean isCheckpointHere = true;
+    /** The checks that it lists for each unit. */
+    final List<UUID> checksHere = new CopyOnWriteArrayList<>();
     /** The daemon does not answer when it is asked for that disk. */
     volatile boolean checkpointFails;
 
@@ -102,6 +104,8 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
         if (checkpointFails) throw new IllegalStateException("TEST daemon away");
         return isCheckpointHere;
     }
+
+    @Override public List<UUID> verifiesHere(RunHandle run) { return List.copyOf(checksHere); }
 
     @Override public boolean isWholeOnDisk(RunHandle run) { return isWhole; }
 

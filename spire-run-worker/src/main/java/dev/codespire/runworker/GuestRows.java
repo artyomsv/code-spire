@@ -91,17 +91,17 @@ public class GuestRows {
     }
 
     /**
-     * Forgets the guest once the removal returned. All of it under the build's lock, which a check and a permit take before
-     * they write their row, so neither can begin on this host meanwhile.
+     * Forgets the guest once the removal returned. All of it under {@link HeldBuildRows#lockForRemoval}, which a check and a
+     * permit on this host take before they write their row, so neither can begin here meanwhile. Another host goes on: the
+     * runtime of this one may never answer.
      *
      * @param removal says whether it removed something. The row stays when it says no, or throws
      * @return false when somebody uses the build or its lock, when nothing was removed, or when the row is gone
      */
     boolean remove(Guest guest, Predicate<Guest> removal) {
         try {
-            return BuildTransaction.underTheLock(dataSource, guest.runId(), c -> {
-                return isRemovable(c, guest) && removal.test(guest) && isForgotten(c, guest);
-            });
+            return BuildTransaction.under(dataSource, c -> HeldBuildRows.lockForRemoval(c, host, guest.runId()),
+                    c -> isRemovable(c, guest) && removal.test(guest) && isForgotten(c, guest));
         } catch (SQLException failure) {
             throw failed(failure);
         }

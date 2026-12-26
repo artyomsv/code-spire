@@ -108,11 +108,27 @@ class OtherHostsPublicationTest extends HeldBuildCase {
         execute("UPDATE runworker.work_run SET published_on=NULL WHERE run_id=?", build.runId());
     }
 
+    /** Its publisher can be on any host, and only the one that has it can say what it did. The host of the disk cannot. */
     @Test
-    void aPublicationFromAStoreIsSettledByAnyHostWhenItNamesNone() throws SQLException {
+    void aPublicationFromAStoreThatNamesNoHostIsReadWhereItsPublisherIs() throws SQLException {
         isInAStore();
         isStartedFrom(Place.STORE);
         namesNoHostOfThePermit();
+        execute("UPDATE runworker.work_run SET held_on='docker:TEST-host-b' WHERE run_id=?", build.runId());
+
+        b.worker.builds.recover();
+        assertEquals("publishing", rowOf(build).state());
+
+        newOnA.worker.builds.recover();
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void aLongSilenceEndsAPublicationFromAStoreThatNamesNoHost() throws SQLException {
+        isInAStore();
+        isStartedFrom(Place.STORE);
+        namesNoHostOfThePermit();
+        isSilentFor(13, 13);
 
         assertThatHostBCallsItUnknown();
     }
@@ -186,9 +202,13 @@ class OtherHostsPublicationTest extends HeldBuildCase {
     }
 
     @Test
-    void aBuildWithoutAHostIsSettledByItsArm() throws SQLException {
+    void aBuildWithoutAHostIsSettledByItsArmAfterALongSilence() throws SQLException {
         execute("UPDATE runworker.work_run SET held_on=NULL,published_on=NULL WHERE run_id=?", build.runId());
         isStartedFrom(Place.DISK);
+        b.worker.builds.recover();
+        assertEquals("publishing", rowOf(build).state(), "it may be on a host that has not started yet");
+
+        isSilentFor(13, 13);
 
         assertThatHostBCallsItUnknown();
     }

@@ -64,6 +64,21 @@ public class HeldHosts {
                 WHERE r.held_by=?
             """;
 
+    private static final String IS_PUBLISHED_FROM_THE_DISK = "(state='publishing' AND " + UnfinishedRows.READS_THE_DISK + ")";
+
+    /** One parameter: this host. */
+    private static final String THE_PUBLISHER_TOO =
+            "published_on=CASE WHEN " + IS_PUBLISHED_FROM_THE_DISK + " THEN COALESCE(published_on,?) ELSE published_on END";
+
+    /** Parameters: this host two times, the arm, and those of {@link KnownHosts#NO_OTHER_ONE}. */
+    private static final String NAME_ALL = "UPDATE runworker.work_run SET held_on=COALESCE(held_on,?)," + THE_PUBLISHER_TOO
+            + " WHERE (held_on IS NULL OR (" + IS_PUBLISHED_FROM_THE_DISK + " AND published_on IS NULL)) AND held_by=? AND "
+            + KnownHosts.NO_OTHER_ONE;
+
+    /** Parameters: this host two times, the run, and whether a store had its build when the row was read. */
+    private static final String NAME_ONE = "UPDATE runworker.work_run SET held_on=?," + THE_PUBLISHER_TOO
+            + " WHERE run_id=? AND held_on IS NULL AND (stored_at IS NOT NULL)=?";
+
     /** {@link RunHost} has its name by then, and no channel has started. */
     private static final int AFTER_THE_HOST = WorkerDrain.BEFORE_THE_CHANNELS + 1;
 
@@ -115,15 +130,11 @@ public class HeldHosts {
 
     /**
      * Every row without a host, while no other host of this arm is known: then this one made them all, and claimed each permit
-     * that is open. Without that name another host could end such a publication and call its publisher gone.
+     * that is open. A publisher that reads a store gets no host: it can be on one that has not started yet, and that one must
+     * find its row. The recovery names it, or reads it where it is ({@link UnfinishedRows#MAY_BE_CALLED_GONE}).
      */
     private int nameAll() throws SQLException {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET held_on=COALESCE(held_on,?),
-                    published_on=CASE WHEN state='publishing' THEN COALESCE(published_on,?) ELSE published_on END
-                WHERE (held_on IS NULL OR (state='publishing' AND published_on IS NULL)) AND held_by=?
-                    AND
-                """ + KnownHosts.NO_OTHER_ONE)) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(NAME_ALL)) {
             ps.setString(1, host.id());
             ps.setString(2, host.id());
             ps.setString(3, host.arm());
@@ -180,13 +191,12 @@ public class HeldHosts {
         }
     }
 
-    /** Not when a store got the build since the row was read: what the runtime listed may be a publisher only. */
+    /**
+     * The disk that is here is that of the build, and says where a publisher is only when that one reads it. Not when a store got
+     * the build since the row was read: what the runtime listed may be a publisher only.
+     */
     private int name(Unnamed row) throws SQLException {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET held_on=?,
-                    published_on=CASE WHEN state='publishing' THEN COALESCE(published_on,?) ELSE published_on END
-                WHERE run_id=? AND held_on IS NULL AND (stored_at IS NOT NULL)=?
-                """)) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(NAME_ONE)) {
             ps.setString(1, host.id());
             ps.setString(2, host.id());
             ps.setString(3, row.runId());

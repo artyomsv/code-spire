@@ -131,12 +131,14 @@ class DockerVerifyIT {
         runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> true);
         assertTrue(runtime.publicationHeld(held));
         assertFalse(verifyResources(held.runId()).isEmpty());
+        assertEquals(List.of(attempt), runtime.verifiesHere(held), "each check once, whatever its number of containers");
         for (RunHandle unit : runtime.discoverUnits()) {
             if (unit.runId().equals(held.runId())) assertNotEquals(DockerRunRuntime.VERIFY, role(unit.providerRunId()));
         }
         runtime.removeVerify(held, attempt);
         runtime.removeVerify(held, attempt);
         assertTrue(verifyResources(held.runId()).isEmpty());
+        assertEquals(List.of(), runtime.verifiesHere(held));
         assertTrue(volumes(held.runId()).stream().noneMatch(volume -> volume.getName().contains(attempt.toString())));
         runtime.destroyHeld(held, KEY);
     }

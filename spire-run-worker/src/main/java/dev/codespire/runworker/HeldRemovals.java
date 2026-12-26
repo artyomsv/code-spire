@@ -61,12 +61,24 @@ final class HeldRemovals {
         }
         RunHandle handle = worker.unitOf(id);
         if (publication.publicationHeld(handle)) {
+            if (isLeftToItsCheck(handle)) {
+                return;
+            }
             remove(handle, publicationKey);
         }
         if (worker.store.released(id)) {
             worker.leases.release(id);
             LiveSecrets.forget(id);
         }
+    }
+
+    /** Then the removal stays owed, or the guest row stays, and a later pass does it. */
+    private boolean isLeftToItsCheck(RunHandle unit) {
+        boolean isChecked = worker.users.isCheckedHere(publication, unit);
+        if (isChecked) {
+            LOG.debugf("run %s: a check of it still runs on this host; a later pass removes it", unit.runId());
+        }
+        return isChecked;
     }
 
     /** The host first: once something is removed, nothing here shows any more that an unnamed build was this host's. */
@@ -83,6 +95,9 @@ final class HeldRemovals {
         String id = held.execution().runId();
         RunHandle handle = worker.unitOf(id);
         if (publication.publicationHeld(handle)) {
+            if (isLeftToItsCheck(handle)) {
+                return;
+            }
             remove(handle, held.execution().work().publicationKey());
         } else if (worker.units().local(id).isPresent()) {
             throw new IllegalStateException("Published resources no longer carry their expected hold");

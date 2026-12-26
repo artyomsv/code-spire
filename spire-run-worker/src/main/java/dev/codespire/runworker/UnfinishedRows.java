@@ -35,12 +35,17 @@ final class UnfinishedRows {
     static final String IS_LEFT_TO_THIS_HOST =
             HeldBuildRows.NO_LIVE_OWNER + " AND (" + PUBLISHER_MAY_BE_HERE + " OR " + HeldBuildRows.LONG_SILENT + ")";
 
+    /** The publisher reads the disk, so it is on the host of the build. Where one that reads a store is, the build does not say. */
+    static final String READS_THE_DISK = "(stored_at IS NULL OR publish_from IS NOT DISTINCT FROM 'DISK')";
+
     /**
-     * The asking worker looked for the publisher and may say that it is gone. Its own lease is fresh by then, so the silence is
-     * that of the row alone: neither the claim of a recovery nor a name changes {@code updated_at}. Parameters: those of
-     * {@link #nameTheHost}, and the time before which a worker is silent.
+     * The asking worker looked for the publisher and may say that it is gone. Only when that one was on its host: when the row
+     * does not say where, another host may have it, and gets a long time to find it. This worker's own lease is fresh by then, so
+     * the silence is that of the row alone: neither the claim of a recovery nor a name changes {@code updated_at}. Parameters:
+     * those of {@link #nameTheHost}, and the time before which a worker is silent.
      */
-    static final String MAY_BE_CALLED_GONE = "(" + PUBLISHER_MAY_BE_HERE + " OR updated_at < " + HeldBuildRows.LONG_AGO + ")";
+    static final String MAY_BE_CALLED_GONE = "(COALESCE(published_on=?," + HeldHosts.IS_HERE + " AND " + READS_THE_DISK
+            + ") OR updated_at < " + HeldBuildRows.LONG_AGO + ")";
 
     /**
      * A publication that a worker may take over: its own, or one that {@link #IS_LEFT_TO_THIS_HOST}. When its row names no host
@@ -53,10 +58,11 @@ final class UnfinishedRows {
             """ + IS_LEFT_TO_THIS_HOST + ")))\n";
 
     /**
-     * For {@link LostPublication}, which only writes an end: the row names another host and is {@link HeldBuildRows#LONG_SILENT}.
-     * Only on an arm that can publish the builds of every host. {@link #losing} has its parameters.
+     * For {@link LostPublication}, which only writes an end: the row names another host and is {@link HeldBuildRows#LONG_SILENT},
+     * and so is that host. Only on an arm that can publish the builds of every host. {@link #losing} has its parameters.
      */
-    private static final String MAY_BE_LOST = "(published_on<>? AND held_by=? AND " + HeldBuildRows.LONG_SILENT + ")\n";
+    private static final String MAY_BE_LOST = "(published_on<>? AND held_by=? AND " + HeldBuildRows.LONG_SILENT + " AND "
+            + KnownHosts.PUBLISHING_HOST_IS_SILENT + ")\n";
 
     /**
      * 20 builds and 20 others, so that neither hides the other. Work that a living worker has in hand is not in it, or more
@@ -141,7 +147,7 @@ final class UnfinishedRows {
     }
 
     private static Object[] losing(RunHost host, Timestamp stale) {
-        return new Object[] {host.id(), host.armOfDropped(), stale, stale};
+        return new Object[] {host.id(), host.armOfDropped(), stale, stale, stale};
     }
 
     /** @param first the number of the parameter that gets the first value */
@@ -152,7 +158,7 @@ final class UnfinishedRows {
     }
 
     /**
-     * Sets the parameters of {@link #PUBLISHER_MAY_BE_HERE}.
+     * Sets the parameters of {@link #PUBLISHER_MAY_BE_HERE}, which are the first ones of {@link #MAY_BE_CALLED_GONE} too.
      *
      * @return the number of the parameter after them
      */

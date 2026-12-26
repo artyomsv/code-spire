@@ -152,6 +152,15 @@ final class DockerVerifyUnits {
         return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, false);
     }
 
+    /** Its containers name it. A check makes the first one within moments of its volume. */
+    List<UUID> attemptsHere(RunHandle handle) {
+        return client.listContainersCmd().withShowAll(true)
+                .withLabelFilter(Map.of(DockerRunRuntime.RUN_ID_LABEL, handle.runId(),
+                        DockerRunRuntime.ROLE_LABEL, DockerRunRuntime.VERIFY))
+                .exec().stream().map(container -> UUID.fromString(container.getLabels().get(DockerRunRuntime.VERIFY_ATTEMPT_LABEL)))
+                .distinct().toList();
+    }
+
     void remove(RunHandle handle, UUID attemptId) {
         for (Container container : client.listContainersCmd().withShowAll(true)
                 .withLabelFilter(Map.of(DockerRunRuntime.RUN_ID_LABEL, handle.runId(),

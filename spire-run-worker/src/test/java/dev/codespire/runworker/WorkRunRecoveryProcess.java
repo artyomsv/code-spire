@@ -76,7 +76,7 @@ public final class WorkRunRecoveryProcess {
         } else {
             OrphanWatchdog watchdog=new OrphanWatchdog();watchdog.runtime=runtime;watchdog.leases=leases;watchdog.claims=claims;
             watchdog.registry=worker.registry;watchdog.results=reporter;watchdog.enabled=true;watchdog.staleAfterSeconds=60;
-            watchdog.stops=new HeldStops();watchdog.stops.dataSource=stores.source();
+            watchdog.stops=new HeldStops();watchdog.stops.dataSource=stores.source();watchdog.stops.host=store.host;
             if(!mode.equals("hold"))watchdog.sweep(); // The hold probe stops inside explicit control, before any orphan stop.
             write(mapper,directory,"recovered-"+mode+".json",Map.of("held",runtime.publicationHeld(new RunHandle(id,id)),
                     "head",store.find(id).orElseThrow().ready().head(),"builds",builds.get(),"owner",leases.ownerId()));
@@ -102,7 +102,7 @@ public final class WorkRunRecoveryProcess {
     }
     /** A worker on these tables, as a deployment wires it; its caller adds what launches and what reports. */
     private static WorkRunWorker worker(Stores stores,PublicationRuntime runtime) {
-        HeldBuildUsers users=new HeldBuildUsers();users.dataSource=stores.source();users.runtime=runtime;users.registry=new RunRegistry();users.host=stores.runs().host;
+        HeldBuildUsers users=new HeldBuildUsers();users.dataSource=stores.source();users.runtime=runtime;users.registry=new RunRegistry();users.host=stores.runs().host;users.staleAfterSeconds=60;
         WorkPublicationClaims publications=new WorkPublicationClaims();
         publications.dataSource=stores.source();publications.store=stores.runs();publications.leases=stores.leases();publications.users=users;publications.host=users.host;
         WorkRunWorker worker=new WorkRunWorker();worker.hand=new WorkInHand();worker.elsewhere=new NothingElsewhere();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.places=new PublicationPlaces();worker.places.dataSource=stores.source();worker.places.host=users.host;worker.guests=new GuestRows();worker.guests.dataSource=stores.source();worker.guests.staleAfterSeconds=60;worker.guests.host=users.host;worker.users=users;worker.publications=publications;
