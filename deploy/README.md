@@ -1069,7 +1069,7 @@ The query leaves out each run worker that gave no sign for 90 seconds. Such an o
 
    With the error `A run worker of this host was alive in the last two hours` nothing is changed, and the last line says `ROLLBACK`. Look at the name again: it may be the one of a host that works. Or wait until the two hours are over.
 6. Look at your work items. A build in the store goes on by itself. For a lost build, a plan step asks you, and a retry starts from the base. A delivery of a lost build ends soon with `publication_permit_expired`, and its item stops: start that ticket again.
-7. Look for runs that nobody will end. This list has only runs that a run worker took more than ten minutes ago, with no sign of life since then, and that no living run worker has in its hands. It does not ask for the host: for a review or a reply nothing may say which host had it. Run both statements, and run them again five minutes later in the same `psql`. Only a run that is there both times is dead, because the result of a run can still be on its way:
+7. Look for runs that nobody will end. This list has only runs that a run worker took more than ten minutes ago, with no sign of life since then, and that no living run worker has in its hands. It does not ask for the host: for a review or a reply nothing may say which host had it. Run both statements, and run them again five minutes later in the same `psql`. A run that is there only once is not dead: its result was still on its way:
 
    ```sql
    CREATE OR REPLACE TEMP VIEW dead_run AS
@@ -1083,9 +1083,15 @@ The query leaves out each run worker that gave no sign for 90 seconds. Such an o
    SELECT * FROM dead_run ORDER BY claimed_at;
    ```
 
-   A run on the list is never started again. Leave a run that is not on it: the other host has it, or starts it when it has room. One case is different: a run with the status `dispatch_uncertain` that is not on the list was not taken by anybody. The bell names it. When it stays so, `POST /api/runs/<run>/dispatch-resolution` with `{"neverRan": true}` ends the wait.
+   **A run on the list can still work on a host that lives,** when the run worker there was restarted without a drain. So look on each living Docker host first: `sudo docker ps -a --filter label=dev.codespire.runId=<run>`. When it prints a container, do not end the run and do not start the work again. The run worker of that host reports the run when its agent ends, or stops the agent after its time limit (30 minutes, or your `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, counted from when the run worker finds it). Then run the list again. Only a run that is on the list both times, and has no container on a living host, is dead. It is never started again.
 
-   What to do with a run on the list, by its kind:
+   **Leave a run that is not on the list:** the other host has it, or starts it when it has room. With the status `dispatch_uncertain` this is not sure, and the bell names the run. Look in this order:
+
+   - Run `docker compose -f deploy/compose.ghcr.yml -f deploy/compose.shared.yml --env-file deploy/.env exec redpanda rpk group describe spire-run-worker`, or `spire-run-worker-reviews` for a review or a reply. While a partition has a `LAG` that is not 0, the command can still be in the line: wait.
+   - When each `LAG` is 0, run `SELECT claimed_at FROM runworker.run_claim WHERE run_id='<run>' AND slot='execute';`. With a row, a run worker took the run: leave it, and look at the list again later.
+   - With no row, no run worker got it: `POST /api/runs/<run>/dispatch-resolution` with `{"neverRan": true}` ends the wait.
+
+   What to do with a dead run, by its kind:
 
    - `REVIEW`, `RECONCILE`: press Stop on the review, and then Re-run.
    - `FOLLOWUP`: the answer to a reply on a pull request. It never comes, so write the reply again. Then end the run with the `UPDATE` below. The review can say that the bot is answering until its next round.
