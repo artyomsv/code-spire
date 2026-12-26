@@ -21,10 +21,14 @@ final class KnownHosts {
             AND NOT EXISTS (SELECT 1 FROM runworker.work_run o WHERE o.held_by=? AND o.held_on<>?)
             """;
 
-    /** One that is still being made gets its name in a later sweep, and one that never had a unit left nothing. */
+    /**
+     * One that is still being made gets its name in a later sweep, and one that never had a unit left nothing. One whose disk
+     * was dropped needs no name where any host closes it ({@link RunHost#armOfDropped}, the second parameter).
+     */
     private static final String WITHOUT_A_HOST = """
             SELECT count(*) FROM runworker.work_run WHERE held_on IS NULL AND held_by=? AND released_at IS NULL
                 AND state<>'building' AND unit_spec IS NOT NULL
+                AND (handoff_dropped_at IS NULL OR held_by IS DISTINCT FROM ?)
             """;
 
     private static final Logger LOG = Logger.getLogger(KnownHosts.class);
@@ -51,6 +55,7 @@ final class KnownHosts {
         }
         try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(WITHOUT_A_HOST)) {
             ps.setString(1, host.arm());
+            ps.setString(2, host.armOfDropped());
             try (ResultSet row = ps.executeQuery()) {
                 row.next();
                 if (row.getInt(1) > 0) {

@@ -183,6 +183,9 @@ class TwoHostsRowsTest extends TwoHostsCase {
         }
         execute("UPDATE runworker.work_run SET release_pending=true WHERE run_id=?", ended);
         assertFalse(a.isOwedARemoval(ended));
+        isDropped(ended);
+        assertTrue(b.isOwedARemoval(ended), "nothing of it is on any host");
+        assertTrue(b.stores.runs.released(ended));
     }
 
     /** Its worker died in an update. The item must not wait for ever, and a sweep names the row long before. */
