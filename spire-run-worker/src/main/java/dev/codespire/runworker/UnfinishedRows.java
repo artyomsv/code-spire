@@ -106,8 +106,8 @@ final class UnfinishedRows {
     }
 
     /**
-     * The rule of the list once more, for a claim, without what is lost: that is only ended. It locks the row until the claim is over, so the row gets its host before
-     * this look or after the claim, and never between.
+     * The rule of the list once more, for a claim, without what is lost: that is only ended. It locks the row until the claim
+     * is over, so the row gets its host before this look or after the claim, and never between.
      */
     static boolean maySettle(Connection claim, WorkRunStore asking, String runId, Instant staleBefore) throws SQLException {
         try (PreparedStatement ps = claim.prepareStatement(SETTLED_ONE)) {
