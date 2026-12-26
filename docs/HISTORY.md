@@ -4830,8 +4830,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
 - **A permit survives a fault of a moment (2026-12-26, artyomsv/code-spire#679).** Built, not live-proven. Two remarks of the last review of the change above. The first fault is older than several run workers.
   - **One failed question ended a finished build.** The orchestrator sends a permit once. When the list of the units or the database failed at that moment, the run worker dropped the permit and wrote nothing. The item stopped with
-    `publication_permit_expired` and its finished build was ended. Now the worker tries again each second until the permit ends (`PermitTries`), also when it is drained, and in a stop as long as that has time. It never tries again
+    `publication_permit_expired` and its finished build was ended. Now the worker tries again each second until the permit ends, for 5 minutes at most (`PermitTries`), also when it is drained, and in a stop as long as that has time. It never tries again
     once a publisher may push. A cancel does not wait for it.
+    When the fault took half of the permit's life, the permit goes back and the orchestrator sends another about a minute later: a publisher that starts late would not be done in time.
   - **A drained worker could send the same delivery back again and again** beside a living worker that needed more than four seconds for its claim. It waits twice as long now after each permit that came back, at most half of
     what is left of the permit.
 

@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.work.WorkPublicationPermit;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,14 +28,6 @@ class PermitTriesTest extends PermitCase {
     @BeforeEach
     void waitsAreWrittenDown() {
         fixture.builds.handBacks.pause = waits::add;
-    }
-
-    /** The next list works again, and so do those of the sibling, which has the same arm. */
-    private void theFirstListFails() {
-        fixture.runtime.duringTheList = () -> {
-            fixture.runtime.duringTheList = () -> { };
-            throw new IllegalStateException("TEST daemon away");
-        };
     }
 
     private void assertPublishedHere() {
@@ -62,7 +53,7 @@ class PermitTriesTest extends PermitCase {
         controlOf(fixture).onControl(permit);
 
         assertEquals(List.of(PermitTries.BETWEEN, PermitHandBack.SIBLING_FIRST), waits);
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 
     @Test
@@ -73,7 +64,7 @@ class PermitTriesTest extends PermitCase {
         controlOf(fixture).onControl(permit);
 
         assertEquals(List.of(PermitTries.BETWEEN, PermitHandBack.SIBLING_FIRST), waits);
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 
     /** Its sibling had its time already, and the permit does not get longer. */
@@ -98,7 +89,7 @@ class PermitTriesTest extends PermitCase {
         controlOf(fixture).onControl(permit);
 
         assertEquals(List.of(PermitHandBack.SIBLING_FIRST, PermitTries.BETWEEN), waits);
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 
     /** It was not drained, so it began to publish. After the wait it must not go on with that. */
@@ -113,7 +104,7 @@ class PermitTriesTest extends PermitCase {
         controlOf(fixture).onControl(permit);
 
         assertEquals(List.of(PermitTries.BETWEEN, PermitHandBack.SIBLING_FIRST), waits);
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 
     /** The process ends: one more try at once, and that one gives the permit back. */
@@ -132,7 +123,7 @@ class PermitTriesTest extends PermitCase {
         assertEquals(List.of(PermitTries.BETWEEN), waits, "there is no time for a sibling");
         assertTrue(declined.isDeclined(permit));
         other.worker.builds.flushResults();
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 
     /** The process would be ended by force, and nothing else of the stop would be done. */
@@ -156,10 +147,8 @@ class PermitTriesTest extends PermitCase {
             waits.add(wait);
             TimeUnit.MILLISECONDS.sleep(50);
         };
-        WorkPublicationPermit long60 = permit.permit();
-        Instant end = Instant.now().plusSeconds(1);
-        RunCommand.PublishWorkRun brief = permit.withPermit(new WorkPublicationPermit(long60.work(), long60.deliveryAttemptId(),
-                long60.head(), long60.issuedAt(), end, long60.protectedPaths()));
+        RunCommand.PublishWorkRun brief = endingIn(Duration.ofSeconds(1));
+        Instant end = brief.permit().expiresAt();
 
         String logged = LoggedText.of(WorkRunWorker.class, () -> controlOf(fixture).onControl(brief));
 
@@ -245,6 +234,7 @@ class PermitTriesTest extends PermitCase {
 
         assertEquals(List.of(leases.ownerId()), owners);
         assertEquals(List.of(), waits);
+        assertEquals(List.of(held.runId() + " (its answer is not sent)"), fixture.builds.hand.names());
     }
 
     /** A check, a next step or a recovery may take the build meanwhile. */

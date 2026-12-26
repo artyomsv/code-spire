@@ -121,11 +121,14 @@ public class WorkRunWorker {
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
         HeldPublication held=new HeldPublication(this,publication);
+        PermitTries tries=new PermitTries(this,request); // None once a publisher may push.
         handBacks.begins(held); // Before the look at the stop, so one that comes later waits for this permit.
         try {
-            if(new PermitTries(this,request).untilAnswered(()->answered(request,held),()->!held.isAsked()))held.cleanUp(request.runId()); // Never again once a publisher may push.
-            else if(registry.isStopping())handBack(request);
-        } finally {handBacks.ends(held);}
+            if(tries.untilAnswered(()->tries.mayClaim() && answered(request,held),()->!held.isAsked()))held.cleanUp(request.runId());
+            else if(tries.isTooLate() || registry.isStopping())handBacks.handBack(request,tries);
+        } finally { // Once, on every way out: after a failure nobody knows what its publisher did.
+            answers.keep(request.runId());handBacks.ends(held);
+        }
     }
 
     /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until a publisher may push. */
@@ -147,16 +150,13 @@ public class WorkRunWorker {
         try {
             stored.learn(request.runId(),request.store());
             isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,held,unit);
-        } finally {
-            active.leave(request.runId());
-            answers.keep(request.runId()); // Here too: after a failure nobody knows what its publisher did.
-        }
+        } finally {active.leave(request.runId());}
         if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
         answers.sendOf(request.runId()); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         return isClaimed;
     }
 
-    /** For a permit that comes when this worker is drained or stops. Nothing changes when another worker claims it. */
+    /** For a permit that comes when this worker is drained. Nothing changes when another worker claims it. */
     void handBack(RunCommand.PublishWorkRun request) {handBacks.handBack(request);}
 
     /** After the runs, whose stop has the same end ({@link ReadOnlyRunShutdown}). */
