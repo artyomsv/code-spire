@@ -533,7 +533,7 @@ The claim of the next permit sets `permit_issued_at` and clears the other two. A
 A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
 
 **Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
-(`publisher_not_ready`). A report that is sent again says the same.
+(`publisher_not_ready` or `fault_before_the_claim`; only the first makes a drained worker wait longer for a sibling). A report that is sent again says the same.
 
 **Run worker V10** (artyomsv/code-spire#677) adds three columns to `work_verify`:
 

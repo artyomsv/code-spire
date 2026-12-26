@@ -108,7 +108,7 @@ disk although a store was asked for: a cause of the upload such as `unreachable`
 run worker asked the store before it claimed the permit and got no answer, or it claimed the permit and the publisher could not read the
 store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). `cause` is then null, as in every message of an older run worker. Or the
 run worker could not make the publisher ready, and `cause` is `publisher_not_ready` (artyomsv/code-spire#676): on Kubernetes an old network policy did not go in
-time, or the API server did not make the policy in time; on both arms the publisher of the last permit could not be removed, or one was made and never started. A cause, also one that the
+time, or the API server did not make the policy in time; on both arms the publisher of the last permit could not be removed, or one was made and never started. It is `fault_before_the_claim` when the runtime or the database was away and too little of the permit was left for a publisher; the orchestrator treats both the same. A cause, also one that the
 orchestrator does not know, says nothing about the store: it does not count as silent, and the next permit goes out after a minute
 without a question to the store. The orchestrator takes back that one permit, found by its
 `issuedAt`, and the delivery is `pending` again, with the reason `build_store_unavailable` when there is no cause and `publisher_not_ready` when there is one. It never cancels the run. The first permit of

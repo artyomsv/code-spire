@@ -76,6 +76,17 @@ class PermitSiblingTimeTest extends PermitCase {
         assertEquals(List.of(PermitHandBack.SIBLING_FIRST), waits);
     }
 
+    /** Nor was one too slow when the runtime or the database was away. */
+    @Test
+    void aPermitThatCameBackAfterAFaultChangesNothing() {
+        RunCommand.PublishWorkRun third = after(2, RunWorkStoreUnavailable.FAULT_BEFORE_THE_CLAIM);
+        isDrained();
+
+        controlOf(fixture).onControl(third);
+
+        assertEquals(List.of(PermitHandBack.SIBLING_FIRST), waits);
+    }
+
     @Test
     void aStoppingWorkerHasNoTimeForMoreThanTheFirstWait() {
         RunCommand.PublishWorkRun third = after(2, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);

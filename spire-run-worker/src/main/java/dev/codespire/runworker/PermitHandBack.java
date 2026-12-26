@@ -1,7 +1,6 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,8 +9,8 @@ import java.util.function.BooleanSupplier;
 import org.jboss.logging.Logger;
 
 /**
- * A permit that came to a worker that is drained or stops (artyomsv/code-spire#679). Its stop would cut the publication, and
- * another worker may take over what was cut only long after the permit has ended.
+ * A permit that goes back unused (artyomsv/code-spire#679): a fault left it too short, or it came to a worker that is drained
+ * or stops. That stop would cut the publication, and another worker may take over what was cut only long after the permit has ended.
  *
  * <p>Not left for the next worker: that one reads no control command from before its start, and the orchestrator sends a
  * permit once. A declined one it takes back, and it sends another.
@@ -65,19 +64,24 @@ final class PermitHandBack {
         return worker.registry.isStopping() && open.contains(permit);
     }
 
+    void handBack(RunCommand.PublishWorkRun request) {
+        handBack(request, new PermitTries(worker, request));
+    }
+
     /**
      * Declines the permit unless another worker claims it first. A failure is tried again as long as the permit lives. The
      * control channel is not ordered, so no cancel waits behind this.
+     *
+     * @param tries what this worker did with the permit already
      */
-    void handBack(RunCommand.PublishWorkRun request) {
+    void handBack(RunCommand.PublishWorkRun request, PermitTries tries) {
         Object permit = new Object();
         begins(permit);
         try {
-            PermitTries tries = new PermitTries(worker, request);
             if (!tries.untilAnswered(() -> isDeclined(request, tries), () -> true)) {
                 return;
             }
-            LOG.infof("run %s: this worker is drained or stops; the orchestrator is asked for another permit", request.runId());
+            LOG.infof("run %s: its permit goes back unused; the orchestrator is asked for another one", request.runId());
             if (!Thread.currentThread().isInterrupted()) {
                 worker.answers.sendOf(request.runId()); // Else any other worker sends it: the row has it.
             }
@@ -101,7 +105,7 @@ final class PermitHandBack {
         }
         boolean isInterrupted = !isLate && tries.isInterruptedForTheSibling(standing.notReadyBefore());
         try {
-            return worker.declined.decline(request, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
+            return worker.declined.decline(request, tries.causeOfReturn());
         } finally {
             if (isInterrupted) {
                 Thread.currentThread().interrupt();

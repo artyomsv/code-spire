@@ -211,6 +211,7 @@ class PermitDuringTheStopTest extends PermitCase {
 
         controlOf(fixture).onControl(permit);
 
+        assertEquals(List.of(held.runId() + " (its answer is not sent)"), fixture.builds.hand.names());
         assertTheSiblingRecovers();
     }
 

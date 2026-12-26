@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.secrets.WithoutText;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,14 +32,42 @@ final class PermitTries {
 
     private final Instant endsAt;
 
+    /** From here on less than half of the life that the permit had on arrival is left. */
+    private final Instant lateFrom;
+
+    private boolean hasFailed;
+
+    private boolean isTooLate;
+
     private boolean isSiblingWaitedFor;
 
     PermitTries(WorkRunWorker worker, RunCommand.PublishWorkRun request) {
         this.worker = worker;
         runId = request.runId();
         Instant expires = request.permit().expiresAt();
-        Instant limit = Instant.now().plus(LIMIT);
+        Instant arrived = Instant.now();
+        Instant limit = arrived.plus(LIMIT);
         endsAt = expires.isBefore(limit) ? expires : limit;
+        lateFrom = arrived.plus(Duration.between(arrived, expires).dividedBy(2));
+    }
+
+    /**
+     * Whether a try may still claim the permit. After a fault that took half of its life it goes back instead: a publisher
+     * needs time to start, and one that is too slow for the rest would end the item. The first try always may.
+     */
+    boolean mayClaim() {
+        isTooLate = hasFailed && !Instant.now().isBefore(lateFrom);
+        return !isTooLate;
+    }
+
+    /** What the last {@link #mayClaim} said no to. */
+    boolean isTooLate() {
+        return isTooLate;
+    }
+
+    /** What the report of a permit that goes back says. After a fault no sibling was too slow, so it makes no later wait longer. */
+    String causeOfReturn() {
+        return hasFailed ? RunWorkStoreUnavailable.FAULT_BEFORE_THE_CLAIM : RunWorkStoreUnavailable.PUBLISHER_NOT_READY;
     }
 
     /**
@@ -56,7 +85,7 @@ final class PermitTries {
                 if (!mayRepeat.getAsBoolean()) {
                     throw failure;
                 }
-                if (!isOneMoreDue()) {
+                if (!isOneMoreDue(failure)) {
                     LOG.errorf(WithoutText.of(failure), "run %s: its permit could not be handled in its time, and this worker"
                             + " does not try it again", runId);
                     return false;
@@ -65,10 +94,15 @@ final class PermitTries {
         }
     }
 
-    /** Waits before it says yes. */
-    private boolean isOneMoreDue() {
+    /** Waits before it says yes. Only the first failure is logged: a fault can last for hundreds of tries. */
+    private boolean isOneMoreDue(RuntimeException failure) {
+        boolean isFirst = !hasFailed;
+        hasFailed = true;
         if (!isTimeLeft()) {
             return false;
+        }
+        if (isFirst) {
+            LOG.warnf(WithoutText.of(failure), "run %s: its permit could not be handled; it is tried again each second", runId);
         }
         try {
             worker.handBacks.pause.last(BETWEEN);
