@@ -1,0 +1,96 @@
+name: ci
+on:
+  push:
+    branches: ['tmp/mutate-680-q']
+permissions:
+  contents: read
+jobs:
+  module:
+    name: run worker module
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: bash .github/mutate/run.sh :spire-run-worker:test
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: module
+          path: '**/build/test-results/**/*.xml'
+          if-no-files-found: warn
+
+  breaks-1:
+    name: breaks PR1 1 to 20, 35 to 38
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: node .github/mutate/run.mjs one
+      - if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs two
+
+  breaks-2:
+    name: breaks PR1 21 to 34, 39 to 43
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - id: helm-version
+        run: echo "v=v$(sed -n 's/^REQUIRED_HELM=//p' deploy/render-manifests.sh)" >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ steps.helm-version.outputs.v }}
+      - run: node .github/mutate/run.mjs four
+      - if: ${{ !cancelled() }}
+        run: node .github/mutate/run.mjs three
+
+  config:
+    name: touched contract and orchestrator classes, arch, changelog, sheets
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - name: Architecture tests
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/mutate/run.sh :spire-arch:test
+      - name: Touched classes
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/mutate/run.sh :spire-contract:test --tests '*.HostPlaceTest' --tests '*.BuildStoreMessagesTest' :spire-orchestrator:test --tests '*.WorkDeliveryStoreIT'
+      - name: Changelog
+        if: ${{ !cancelled() }}
+        run: |
+          node --test tools/changelog/ && node tools/changelog/changelog.mjs validate && node tools/changelog/changelog.mjs gate --base "$(git merge-base origin/master e287e925f)" --head e287e925f
+      - name: Architecture sheets
+        if: ${{ !cancelled() }}
+        run: |
+          node docs/architecture/build.mjs
+          git status --porcelain -- docs/architecture
+          git --no-pager diff --no-color --stat -- docs/architecture
+          test -z "$(git status --porcelain -- docs/architecture)" && echo "SHEETS ok"
