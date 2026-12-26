@@ -634,7 +634,7 @@ Each finished build is kept on the host that made it, and its row in the databas
 
 **When the name of a host changes,** nothing cleans up the builds that it made before. The name changes when you set or change `SPIRE_RUN_HOST_ID`, and when Docker loses its id
 (the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the first five statements. You can also run them yourself, with the two names from the log
-("this worker makes its run units on the host ..."). Run all of them:
+("this worker makes its run units on the host ..."). The log has one group for each other host with open work. Run only the group with the old name of this host, and run all of that group:
 
 ```sql
 UPDATE runworker.work_run SET held_on='<new>' WHERE held_on='<old>';
@@ -645,7 +645,7 @@ DELETE FROM runworker.work_guest WHERE host='<old>';
 UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
 ```
 
-The last one changes nothing yet: no version writes that column. Do not run them for a host that is new. Run them soon: on Docker a delivery that was open under the old name ends after two hours with "may have pushed", although its publisher may still be on this host. On Kubernetes it stays open, and its build and what is left of its publisher are kept, until the statements ran. Then the run worker looks for the publisher and records what it finds.
+The last one changes nothing yet: no version writes that column. Do not run them for a host that is new. Run them soon: on Docker a delivery that was open under the old name ends after two hours. When its publisher was started, it ends with "may have pushed", although the publisher may still be on this host. When none was started, it ends with "nothing was pushed". On Kubernetes it stays open, and its build and what is left of its publisher are kept, until the statements ran. Then the run worker looks for the publisher and records what it finds.
 **Run only statements with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
 
 **Builds without a host.** A run worker of v0.6.1 or older wrote no host. A run worker names such a build when its own runtime lists it. It names all of them when its build lane is on and no other host of

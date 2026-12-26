@@ -923,7 +923,7 @@ run id, so its end is still reported (`HeldUnits.recoverable`). In a row without
 when the permit ends. When the permit ended longer ago than the stale time and no living worker has the lease, the run worker ends the row as
 `PUBLISHER_FAILED` (`UnstartedPublication`), and the retention can release what is left. A mark that comes at the same moment wins or finds the row ended.
 
-All this is for the host that claimed the permit (`published_on`): another one cannot see the publisher. On Kubernetes it leaves the row alone. On Docker it only ends the row, after 12 stale times without a sign of life (`LostPublication`): `PUBLICATION_UNKNOWN` with the mark set, "nothing was pushed"
+All this is for the host that claimed the permit (`published_on`): another one cannot see the publisher. On Kubernetes it leaves the row alone. On Docker it only ends the row, after 12 stale times without a sign of life of the row and when no run worker of that host is alive (`LostPublication`): `PUBLICATION_UNKNOWN` with the mark set, "nothing was pushed"
 without it. It never looks for a publisher and never makes one. A worker does this only after it wrote its own heartbeat for one stale time: after an outage of the database every other host looks silent. What a check or a publisher left on a host is removed by a worker of that host (`GuestUnits`, table `work_guest`).
 
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The Kubernetes arm says `PUBLISHER_NOT_READY` for a publisher that it did not start, when the policy was not in place in 20 seconds, or in 5 for one that reads the disk (`LatePolicy`). Both give the permit back, and only the first blames the store. The row goes back to `ready` and the report is owed, in one transaction; then
@@ -978,7 +978,8 @@ the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEV
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim
-(`HeldBuildRows`), and the claim says who is let in:
+(`HeldBuildRows`), and the claim says who is let in. On Docker they also share a second lock, of the build on their own host.
+A removal or a stop there has that one for itself while the daemon works, so no other host waits for the daemon (`lockForRemoval`). The claim says:
 
 - A check is refused when the build is published or retired, or when another build starts from it. Its row is stored
   finished with "could not run" in the claim, and it made nothing.
