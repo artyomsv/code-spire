@@ -147,6 +147,18 @@ public class WorkspaceLeases {
                 });
     }
 
+    /**
+     * {@link #preserve}, and the lease names nobody. For a publication that another host must settle: a lease in this worker's
+     * name would keep it in this worker's recovery and in its drain, and so would no lease at all.
+     */
+    public boolean disown(String runId) {
+        return update("UPDATE runworker.run_lease SET preserved_at=now(),owner_id='nobody' WHERE run_id=? AND owner_id=?",
+                "give away the lease of", runId, statement -> {
+                    statement.setString(1, runId);
+                    statement.setString(2, ownerId);
+                });
+    }
+
     /** Give up the lease. A run whose unit was destroyed no longer owns anything. */
     public void release(String runId) {
         update("DELETE FROM runworker.run_lease WHERE run_id = ?", "release the lease for", runId,

@@ -2,7 +2,9 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import org.jboss.logging.Logger;
 
 /**
@@ -20,10 +22,19 @@ final class UnseenPublication {
         this.worker = worker;
     }
 
-    /** When the row is another host's by now, nothing is written. The caller gives the lease back, and that host settles it. */
+    /**
+     * When the row is another host's by now, nothing is written and this worker lets go of it: that host settles it. The time
+     * comes from the database, as for the list: {@link HeldBuildRows#LONG_AGO} makes an error of this worker's clock 12 times
+     * as large. When the database does not answer, the next pass asks again.
+     */
     void end(RunCommand.PublishWorkRun permit, RunResult result) {
+        Optional<Instant> stale = worker.leases.staleBefore(Duration.ofSeconds(worker.staleAfterSeconds));
+        if (stale.isEmpty()) {
+            return;
+        }
         byte[] sealed = worker.store.encode(result.runId(), "final", result);
-        if (!worker.places.endsUnseen(permit, sealed, Instant.now().minusSeconds(worker.staleAfterSeconds))) {
+        if (!worker.places.endsUnseen(permit, sealed, stale.orElseThrow())) {
+            worker.leases.disown(result.runId());
             LOG.infof("run %s: its publisher is not here, and its row names another host by now or is over", result.runId());
         }
     }
