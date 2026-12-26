@@ -160,6 +160,7 @@ abstract class BuildStoreKindCase {
         WorkRunWorker worker = new WorkRunWorker();
         worker.hand = new WorkInHand();
         worker.runtime = arm;
+        worker.users = new HeldBuildUsers(); // This arm lists no checks, so it asks no database.
         worker.registry = new RunRegistry();
         worker.claims = new RunClaimStore() {
             @Override public boolean taken(String id, String slot) {
