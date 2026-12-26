@@ -103,9 +103,7 @@ class GuideStatementsIT {
     @Test
     void aRunThatNoWorkerTookIsNotEnded() throws SQLException {
         String waiting = run("in-the-line", "queued");
-
         assertEquals(List.of(0), psql(lostHost.get(3).replace("<run>", waiting)));
-
         assertEquals("queued", text("SELECT status FROM factory_run WHERE run_id=?", waiting));
     }
 
@@ -141,10 +139,12 @@ class GuideStatementsIT {
         assertEquals(OTHER, text("SELECT held_host FROM factory_run WHERE run_id=?", build));
     }
 
-    /** One of a worker of v0.6.1, of which only a volume is left. */
+    /** One of a worker of v0.6.1, of which only a volume is left. Any host closes one whose disk was dropped. */
     @Test
     void aBuildWithoutAHostIsListedAndGetsOne() throws SQLException {
         String unnamed = build("unnamed", null);
+        execute("UPDATE runworker.work_run SET store_id=gen_random_uuid(),object_key='TEST-key',data_key='x',stored_at=now(),stored_bytes=1,"
+                + "handoff_dropped_at=now() WHERE run_id=?", build("dropped", null));
         execute("UPDATE runworker.work_run SET unit_spec='x' WHERE run_id<>?", build("without-a-unit", null));
         assertEquals(List.of(unnamed), rows(hostNames().get(1)));
         String naming = hostNames().get(2).replace("<host>", LOST).replace("<run_id>", unnamed);
