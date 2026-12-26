@@ -108,6 +108,19 @@ class TwoHostsGiveBackTest extends TwoHostsCase {
         assertEquals(List.of(HOST_B), hostsOfGuests(build.runId()), "it removes the publisher");
     }
 
+    /** The usual order of an upgrade: the start names the row, and the recovery makes the publisher after it. */
+    @Test
+    void aRecoveryOfARowThatTheStartNamedExpectsItsPublisher() throws SQLException {
+        RunCommand.ExecuteWorkRun build = claimedByAnOlderWorker();
+        a.hosts.nameOldRows();
+        assertEquals(HOST_A, text("published_on", build.runId()));
+        assertEquals(List.of(), hostsOfGuests(build.runId()), "the case this test is for");
+
+        assertTrue(a.stores.runs.claimPublicationRecovery(build.runId(), Instant.now().minusSeconds(60)));
+
+        assertEquals(List.of(HOST_A), hostsOfGuests(build.runId()), "it removes the publisher");
+    }
+
     /** The publisher may be on another host, or only another host has the disk that it reads. */
     @ParameterizedTest
     @ValueSource(strings = {"publish_from='STORE',publisher_started_at=now()", "publish_from='DISK'", "permit_issued_at=NULL"})

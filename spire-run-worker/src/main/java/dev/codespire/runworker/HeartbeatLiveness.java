@@ -118,12 +118,13 @@ public class HeartbeatLiveness {
     }
 
     /**
-     * Whether this worker wrote its heartbeat for that long. When the database was away, every other worker looks silent too.
+     * Whether this worker wrote its heartbeat for that long, and still does: after a gap the next write is what ends the row
+     * of them, and a pass can come before it. When the database was away, every other worker looks silent too.
      * So nobody is called lost before the others had this time to come back.
      */
     public boolean isSteadyFor(Duration time) {
         Instant since = steadySince.get();
-        return since != null && !since.plus(time).isAfter(clock.instant());
+        return since != null && !overLimit(age()) && !since.plus(time).isAfter(clock.instant());
     }
 
     /** How long since the last heartbeat write, or since startup before the first; zero before startup. */

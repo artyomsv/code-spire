@@ -645,7 +645,7 @@ DELETE FROM runworker.work_guest WHERE host='<old>';
 UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
 ```
 
-The last one changes nothing yet: no version writes that column. Do not run them for a host that is new. Run them soon: a delivery that was open under the old name ends after two hours with "may have pushed", although its publisher may still be on this host.
+The last one changes nothing yet: no version writes that column. Do not run them for a host that is new. Run them soon: on Docker a delivery that was open under the old name ends after two hours with "may have pushed", although its publisher may still be on this host. On Kubernetes it stays open, and its build and what is left of its publisher are kept, until the statements ran. Then the run worker looks for the publisher and records what it finds.
 **Run only statements with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
 
 **Builds without a host.** A run worker of v0.6.1 or older wrote no host. A run worker names such a build when its own runtime lists it. It names all of them when its build lane is on and no other host of

@@ -107,6 +107,21 @@ class NamedMeanwhileTest extends HeldBuildCase {
         assertTrue(isClaimedBy(newOnA));
     }
 
+    /** Host B may end such a row after a long silence. It may not take it over: that could make a second publisher. */
+    @Test
+    void aLongSilenceDoesNotLetAnotherHostClaimIt() throws SQLException {
+        isStarted();
+        execute("UPDATE runworker.work_run SET updated_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        isListedByHostB();
+
+        getsItsHost();
+
+        assertFalse(isClaimedBy(b));
+        assertTrue(isListedBy(b), "only to end it");
+        assertTrue(isClaimedBy(newOnA));
+    }
+
     /** The name is written and not committed. A claim that did not wait for the row would read that it has none. */
     @Test
     void aClaimDoesNotPassANameThatIsBeingWritten() throws SQLException {
