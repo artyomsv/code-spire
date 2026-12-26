@@ -19,6 +19,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -41,11 +42,22 @@ class HeldHostsTest extends HeldBuildCase {
 
     @BeforeEach
     void onlyTheRowsOfThisCase() throws SQLException {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("DELETE FROM runworker.work_run")) {
-            ps.executeUpdate();
-        }
+        deleteAll("work_run");
+        noHostHasStarted();
         arm.isUnitKept = false;
         here = worker("on");
+    }
+
+    /** The hosts of this class would be known to the other ones. */
+    @AfterEach
+    void noHostHasStarted() throws SQLException {
+        deleteAll("run_host");
+    }
+
+    private void deleteAll(String table) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("DELETE FROM runworker." + table)) {
+            ps.executeUpdate();
+        }
     }
 
     private HostWorker worker(String lane) {
@@ -174,7 +186,7 @@ class HeldHostsTest extends HeldBuildCase {
         assertEquals(1, here.hosts.nameOldRows());
     }
 
-    /** The start goes on: until a sweep gets an answer, the arm decides for these rows. */
+    /** The start goes on: until a sweep gets an answer, nobody removes these builds. */
     @Test
     void aRuntimeThatIsAwayDoesNotStopTheStart() throws SQLException {
         buildOn(ELSEWHERE);
@@ -248,7 +260,7 @@ class HeldHostsTest extends HeldBuildCase {
         assertEquals("", warning(here));
     }
 
-    /** Its arm decides for it, so it may be a build of this host. */
+    /** It may be a build of this host. */
     @Test
     void anOpenBuildWithoutAHostGivesNoWarning() throws SQLException {
         buildOn(ELSEWHERE);

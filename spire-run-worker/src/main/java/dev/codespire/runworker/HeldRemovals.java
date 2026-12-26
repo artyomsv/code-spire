@@ -36,7 +36,7 @@ final class HeldRemovals {
                     published(held);
                 }
             } catch (RuntimeException failure) {
-                LOG.warnf("run %s: published workspace cleanup deferred (%s)", id, failure.getClass().getSimpleName());
+                LOG.warnf(WithoutText.of(failure), "run %s: published workspace cleanup deferred", id);
             }
         }
     }

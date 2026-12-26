@@ -52,7 +52,8 @@ public class RunHost {
                         + " other host has."));
         String host = HostPlace.host(arm(), name);
         if (!HostPlace.isValid(host)) {
-            throw new IllegalStateException("The name of this host is \"" + name + "\". Set " + VARIABLE + " to 1 to 128 letters,"
+            // Without the name: a value that was put here by mistake can be a secret.
+            throw new IllegalStateException("The name of this host cannot be used. Set " + VARIABLE + " to 1 to 128 letters,"
                     + " digits, colons, dots, underscores or hyphens, with a letter or a digit first.");
         }
         return host;
@@ -71,14 +72,6 @@ public class RunHost {
 
     boolean takesBuilds() {
         return buildLane.isOn();
-    }
-
-    /**
-     * The arm whose rows without a host count as this host's. Null with the build lane off: such a worker may already stand
-     * beside the host that made those builds.
-     */
-    String armOfUnnamed() {
-        return takesBuilds() ? arm() : null;
     }
 
     /** The arm whose builds leave nothing on their host once their disk was dropped. Null when the unit stays there. */
