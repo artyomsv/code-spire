@@ -81,6 +81,28 @@ class HeldPlacesTest extends HeldElsewhereCase {
         assertEquals(List.of(ARM), placesOf(build, b), "once after a start");
     }
 
+    /**
+     * Host B could not read the object once, and leaves each later permit to host A. With the wide place one would go to host B
+     * alone while host A is away, and nobody would answer it.
+     */
+    @Test
+    void aBuildWhosePermitsAreLeftToItsHostKeepsThatPlaceUntilTheDiskIsGone() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        a.places.sweep();
+        storeOf(b).answer = StoreAnswer.NO_ANSWER;
+        b.worker.builds.publish(permitOf(build));
+
+        a.places.sweep();
+        HostWorker back = restarted();
+        back.places.sweep();
+        assertEquals(List.of(ARM, HOST_A), placesOf(build, a), "what it said before is not true any more");
+        assertEquals(List.of(HOST_A), placesOf(build, back));
+
+        isDropped(build.runId());
+        back.places.sweep();
+        assertEquals(List.of(HOST_A, ARM), placesOf(build, back));
+    }
+
     /** Else each sweep of one worker would write over what the other one said. */
     @Test
     void twoHostsNeverSayTwoThingsAboutOneBuild() throws SQLException {

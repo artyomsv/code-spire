@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunWorkHeldElsewhere;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.secrets.WithoutText;
@@ -25,7 +26,9 @@ import org.jboss.logging.Logger;
  * Tells the orchestrator where the finished builds can be read, because what it knows can be old (artyomsv/code-spire#680).
  *
  * <p><b>The rule:</b> while the disk of a build is here, its host says who can read the build: every host of the arm when a store
- * has it too, else this host. When the disk was dropped, each worker of the arm says that every host can. Of any other build a
+ * has it too, else this host. After another host gave a permit back because it could not read the object, it is this host only,
+ * for as long as that is on record: the other one leaves the later permits to this host, so none may go out while this host is
+ * away ({@link HeldElsewhere#isLeftToItsHost}). When the disk was dropped, each worker of the arm says that every host can. Of any other build a
  * worker says nothing, so two hosts never write over each other. Under another name than the row has, a worker says only its own
  * host: another host that finds the object broken would give the work back to the old name.
  *
@@ -60,8 +63,11 @@ public class HeldPlaces {
     /** The place that the broker took for each run, since this worker started. */
     private final Map<String, String> told = new ConcurrentHashMap<>();
 
-    /** @param isOfThisHost whether its row names this host */
-    private record Held(String runId, boolean isStored, boolean isDropped, boolean isOfThisHost) {
+    /**
+     * @param isOfThisHost whether its row names this host
+     * @param isLeftToItsHost whether another host gave a permit back because only the host of the disk can publish it
+     */
+    private record Held(String runId, boolean isStored, boolean isDropped, boolean isOfThisHost, boolean isLeftToItsHost) {
     }
 
     @Scheduled(every = "${spire.run.held-retention-sweep}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -106,7 +112,7 @@ public class HeldPlaces {
     }
 
     private String placeOnThisDisk(Held build) {
-        return build.isOfThisHost() ? host.placeOf(build.isStored()) : host.id();
+        return build.isOfThisHost() && !build.isLeftToItsHost() ? host.placeOf(build.isStored()) : host.id();
     }
 
     /** The object is the only copy, and this arm reads it from any host. On another arm its unit stays, and says where. */
@@ -140,16 +146,20 @@ public class HeldPlaces {
      */
     private List<Held> finished() throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id, stored_at IS NOT NULL, handoff_dropped_at IS NOT NULL, held_on=? FROM runworker.work_run
+                SELECT run_id, stored_at IS NOT NULL, handoff_dropped_at IS NOT NULL, held_on=?,
+                    EXISTS (SELECT 1 FROM runworker.work_publication_declined d WHERE d.run_id=work_run.run_id AND d.cause=?)
+                FROM runworker.work_run
                 WHERE held_by=? AND state='ready' AND ready_sent_at IS NOT NULL
                     AND released_at IS NULL AND NOT release_pending ORDER BY run_id
                 """)) {
             ps.setString(1, host.id());
-            ps.setString(2, host.arm());
+            ps.setString(2, RunWorkStoreUnavailable.HELD_ELSEWHERE);
+            ps.setString(3, host.arm());
             List<Held> rows = new ArrayList<>();
             try (ResultSet found = ps.executeQuery()) {
                 while (found.next()) {
-                    rows.add(new Held(found.getString(1), found.getBoolean(2), found.getBoolean(3), found.getBoolean(4)));
+                    rows.add(new Held(found.getString(1), found.getBoolean(2), found.getBoolean(3), found.getBoolean(4),
+                            found.getBoolean(5)));
                 }
             }
             return rows;

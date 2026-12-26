@@ -45,8 +45,8 @@ On Docker another host may check and publish a build that a build store has. Eac
 - **You still need one host for all builds.** The queue now sends a check, a plan step and a retry to a host that can read the build (`FactoryTwoHostsIT`, `WorkStepHostIT`: one real database, no run worker and no broker). A command can still reach a wrong host: after the broker
   gives the partitions to other workers, by its key, and for a build that names no host, from an older run worker for example. The run worker there then gives it back and starts nothing (`HeldElsewhereTest`, `WorkMisplacedIT`: a real database each, but no broker between the two).
 - **A build that was given back because the store was silent keeps the narrow place** while its disk is there. The orchestrator then sends its work only to the host that made it, also when the store answers again. When that host is away, the work waits, and the limit below ends it; a delivery waits until that host is back.
-  After the disk was dropped, any run worker of the arm makes the place wide again at its cleanup, and a restart of the run worker of that host does it earlier (`HeldPlacesTest`).
-  One rare case stays: another host gave a permit back because the store was silent, that restart makes the place wide, the host then goes away and the store is silent again. The other host does not answer the next permit, and the item stops with `publication_permit_expired`.
+  After the disk was dropped, any run worker of the arm makes the place wide again at its cleanup. A restart of the run worker of that host does it earlier, but not after a permit was given back: then the place stays narrow while the disk is there, for a day at least (`HeldPlacesTest`).
+  One rare case stays: the host says the wide place in the same moment in which another host gives the permit back, and it goes away before its next cleanup, at most 10 minutes later. The other host may then not answer the next permit, and the item stops with `publication_permit_expired`.
 - **Work that is given back again and again** has no count. Each time the place of the build is corrected, so the next try goes to its host. Without a status of any run worker the orchestrator sends it by its key again after a minute, and the limit ends it (`WorkGivenBackAgainIT`). With a known worker each return starts
   the wait again: two workers that both say that the other one has the build would go on for ever. Nothing in the code does that, and no test shows it.
 - **An orchestrator of v0.6.1 or older drops the message.** The check then ends at its own time limit, and the build stays `queued`. This was read in the code, not tried.
@@ -65,6 +65,9 @@ On Docker another host may check and publish a build that a build store has. Eac
 - **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them. Its rows in `work_guest` stay too, and so do its containers until it is back.
   A check that it ran stays `running` in the run worker's table. The item does not wait for it: the orchestrator ends the check at its deadline.
 - **A delivery of a lost host that had pushed.** It ends as `PUBLICATION_UNKNOWN`, and a person must look at the branch. When that host comes back, the result that its own thread has is dropped.
+
+- **A publisher that was made and never started** stays on its host when the permit goes back. When another host claims a later permit of the same delivery and gives it back too, the row names that host. A third permit on the first host
+  then finds the old container, whose time is over, and the delivery ends as failed. Nothing is pushed twice. The same can happen after a host got a new name, until the statements for its name ran. Both were read in the code, not seen.
 
 ## Several run workers on Kubernetes (2026-12-25, artyomsv/code-spire#679)
 
@@ -1665,9 +1668,9 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
   works**: against the mock API server only.
 - **The retention sweep** released one build live, after its end time was set back by hand. Its choice by age is proven
   against a test database. V6 ran on a copy of the dev database; no Docker host has had its old workspaces removed by it.
-- **Two arms on one database.** A row names the arm that holds its unit. Two Docker hosts on one database, or two Kubernetes
-  workers with different run namespaces, still cannot tell each other's units apart: a worker that finds no unit of its
-  own arm records it as gone, and the unit is then never removed.
+- **Two arms on one database.** A row names the arm that holds its unit, and since artyomsv/code-spire#680 also the host: the Docker
+  host or the run namespace. A worker leaves the rows of another host alone. Only for a row of an older worker, which names no
+  host, the arm decides alone. A second Docker host is still not supported ("The host of a finished build", above).
 - **A cancel in the same instant as a permit.** A cancel reads the permit and the publisher pod once, then deletes. A
   permit that makes its Secret and its pod just after that read can lose the Secret. The pod then never starts, is
   withdrawn after the start timeout, and the permit is tried again. Not tested.

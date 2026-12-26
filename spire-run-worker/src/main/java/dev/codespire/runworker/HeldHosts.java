@@ -105,16 +105,22 @@ public class HeldHosts {
         }
     }
 
-    /** Every row without a host, while no other host of this arm is known: then this one made them all. */
+    /**
+     * Every row without a host, while no other host of this arm is known: then this one made them all, and claimed each permit
+     * that is open. Without that name another host could end such a publication and call its publisher gone.
+     */
     private int nameAll(Connection c) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET held_on=? WHERE held_on IS NULL AND held_by=?
+                UPDATE runworker.work_run SET held_on=COALESCE(held_on,?),
+                    published_on=CASE WHEN state='publishing' THEN COALESCE(published_on,?) ELSE published_on END
+                WHERE (held_on IS NULL OR (state='publishing' AND published_on IS NULL)) AND held_by=?
                     AND NOT EXISTS (SELECT 1 FROM runworker.work_run o WHERE o.held_by=? AND o.held_on<>?)
                 """)) {
             ps.setString(1, host.id());
-            ps.setString(2, host.arm());
+            ps.setString(2, host.id());
             ps.setString(3, host.arm());
-            ps.setString(4, host.id());
+            ps.setString(4, host.arm());
+            ps.setString(5, host.id());
             return ps.executeUpdate();
         }
     }
@@ -162,10 +168,14 @@ public class HeldHosts {
     }
 
     private int name(Connection c, String runId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE runworker.work_run SET held_on=? WHERE run_id=? AND held_on IS NULL")) {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run SET held_on=?,
+                    published_on=CASE WHEN state='publishing' THEN COALESCE(published_on,?) ELSE published_on END
+                WHERE run_id=? AND held_on IS NULL
+                """)) {
             ps.setString(1, host.id());
-            ps.setString(2, runId);
+            ps.setString(2, host.id());
+            ps.setString(3, runId);
             return ps.executeUpdate();
         }
     }
