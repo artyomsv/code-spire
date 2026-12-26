@@ -63,7 +63,16 @@ public class WorkPublicationClaims {
      * @return false when this permit publishes nothing
      */
     public boolean claim(RunCommand.PublishWorkRun request) {
-        Duration life = Duration.between(Instant.now(), request.permit().expiresAt());
+        return claim(request, request.permit().expiresAt());
+    }
+
+    /**
+     * The same for a permit that is good for less than its life.
+     *
+     * @param before no claim is committed from here on, whatever it waited for ({@link PermitTries#claimableUntil})
+     */
+    public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
+        Duration life = Duration.between(Instant.now(), before);
         WaitLimit wait = WaitLimit.of(life.compareTo(HeldBuildUsers.LIMIT) < 0 ? life : HeldBuildUsers.LIMIT);
         while (true) {
             HeldClaim claim = attempt(request, wait);

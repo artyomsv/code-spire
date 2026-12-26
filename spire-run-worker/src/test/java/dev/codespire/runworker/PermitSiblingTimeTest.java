@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -96,6 +97,31 @@ class PermitSiblingTimeTest extends PermitCase {
 
         assertEquals(List.of(PermitHandBack.SIBLING_FIRST), waits);
         assertTrue(declined.isDeclined(third));
+    }
+
+    /** The rest is for the give-back and for its report. */
+    @Test
+    void theWaitIsAtMostHalfOfWhatIsLeftOfTheStop() {
+        fixture.builds.deadline.budget = Duration.ofSeconds(4);
+        stops();
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(waited().compareTo(Duration.ofSeconds(2)) <= 0, waited().toString());
+        assertTrue(declined.isDeclined(permit));
+    }
+
+    /** The database may be closed by then. */
+    @Test
+    void nothingIsDeclinedWhenTheStopIsOverAfterTheWait() {
+        fixture.builds.handBacks.pause =
+                wait -> fixture.builds.deadline.nanoTime = () -> System.nanoTime() + Duration.ofMinutes(1).toNanos();
+        stops();
+
+        controlOf(fixture).onControl(permit);
+
+        assertFalse(declined.isDeclined(permit));
+        assertEquals("ready", rowOf(held).state());
     }
 
     @Test

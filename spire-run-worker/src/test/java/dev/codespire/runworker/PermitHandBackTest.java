@@ -11,6 +11,7 @@ import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.runtime.RunUnitSpec;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
@@ -91,7 +92,7 @@ class PermitHandBackTest extends PermitCase {
             }
         };
         fixture.builds.publications = new WorkPublicationClaims() {
-            @Override public boolean claim(RunCommand.PublishWorkRun request) {
+            @Override public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
                 claimed.add(request.runId());
                 return publications.claim(request);
             }
@@ -109,7 +110,7 @@ class PermitHandBackTest extends PermitCase {
         List<String> prepared = new CopyOnWriteArrayList<>();
         whileThePublisherIsPrepared(() -> prepared.add(held.runId()));
         fixture.builds.publications = new WorkPublicationClaims() {
-            @Override public boolean claim(RunCommand.PublishWorkRun request) {
+            @Override public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
                 boolean isClaimed = publications.claim(request);
                 stops();
                 return isClaimed;

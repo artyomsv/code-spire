@@ -11,6 +11,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -109,7 +110,7 @@ class PermitDuringTheStopTest extends PermitCase {
 
         controlOf(fixture).onControl(permit);
 
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 
     /** The claim is committed, and the arm was not asked. */
@@ -223,7 +224,7 @@ class PermitDuringTheStopTest extends PermitCase {
     private void theClaimFails(boolean isCommitted, Runnable then) {
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request) {
+            public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
                 fixture.builds.publications = publications;
                 assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
                 then.run();
@@ -291,6 +292,6 @@ class PermitDuringTheStopTest extends PermitCase {
 
         controlOf(fixture).onControl(permit);
 
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 }

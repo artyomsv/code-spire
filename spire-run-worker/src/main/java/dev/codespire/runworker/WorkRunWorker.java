@@ -120,59 +120,59 @@ public class WorkRunWorker {
         return result;
     }
 
-    public void publish(RunCommand.PublishWorkRun request) {
-        if(!(runtime instanceof PublicationRuntime publication))return;
-        HeldPublication held=new HeldPublication(this,publication);
-        PermitTries tries=new PermitTries(this,request); // None once a publisher may push.
-        handBacks.begins(held); // Before the look at the stop, so one that comes later waits for this permit.
+    Runnable taken(RunCommand.PublishWorkRun request) {return handBacks.taken(request);} // From the control channel.
+    public void publish(RunCommand.PublishWorkRun request) {handBacks.publication(request).run();}
+
+    /** No try is made once a publisher may push. */
+    void publish(PermitTries tries,HeldPublication held) {
         try {
-            if(tries.untilAnswered(()->tries.mayClaim() && answered(request,held),()->!held.isAsked()))held.cleanUp(request.runId());
-            else if(tries.isTooLate() || registry.isStopping())handBacks.handBack(request,tries);
-        } finally { // Once, on every way out: after a failure nobody knows what its publisher did.
-            answers.keep(request.runId());handBacks.ends(held);
-        }
+            if(tries.untilAnswered(()->tries.mayClaim() && answered(tries,held),()->!held.isAsked()))held.cleanUp(tries.request().runId());
+            else if(tries.mustGoBack())handBacks.handBack(tries);
+        } finally {tries.keepAnswer();handBacks.ends(held);} // After a failure nobody knows what its publisher did.
     }
 
     /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until a publisher may push. */
-    private boolean answered(RunCommand.PublishWorkRun request,HeldPublication held) {
+    private boolean answered(PermitTries tries,HeldPublication held) {
+        String id=tries.request().runId();
         try {
             if(registry.isStopping())return false; // Before any question: a decline by one of them would not wait for a sibling.
-            Optional<RunHandle> unit=units().publishable(request.runId());
-            return unit.isPresent() && active.enterAlone(request.runId()) && published(request,held,unit.orElseThrow());
+            Optional<RunHandle> unit=units().publishable(id);
+            return unit.isPresent() && active.enterAlone(id) && published(tries,held,unit.orElseThrow());
         } catch(RuntimeException failure) {
             if(!handBacks.mayGoBack(held))throw failure;
-            LOG.warnf(WithoutText.of(failure),"run %s: its publication failed in the stop, before a publisher was asked for",request.runId());
+            LOG.warnf(WithoutText.of(failure),"run %s: its publication failed in the stop, before a publisher was asked for",id);
+            tries.failed();
             return false;
         }
     }
 
     /** The caller entered the run as active, and this leaves it. The answer is as in {@link #answered}. */
-    private boolean published(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
+    private boolean published(PermitTries tries,HeldPublication held,RunHandle unit) {
+        RunCommand.PublishWorkRun request=tries.request();
         boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
-            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,held,unit);
+            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(tries,held,unit);
         } finally {active.leave(request.runId());}
         if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
-        answers.sendOf(request.runId()); // Before any removal: the orchestrator waits for the answer only while the permit lives.
+        tries.sendAnswer(); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         return isClaimed;
     }
-
-    /** For a permit that comes when this worker is drained. Nothing changes when another worker claims it. */
-    void handBack(RunCommand.PublishWorkRun request) {handBacks.handBack(request);}
 
     /** After the runs, whose stop has the same end ({@link ReadOnlyRunShutdown}). */
     void awaitHandBacks(@Observes @Priority(Interceptor.Priority.LIBRARY_AFTER) ShutdownEvent event) {handBacks.awaitAll(deadline);}
 
-    private boolean claimed(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
+    private boolean claimed(PermitTries tries,HeldPublication held,RunHandle unit) {
+        RunCommand.PublishWorkRun request=tries.request();
         if(!held.clearsTheLastPermit(request,unit) || registry.isStopping())return false; // That may have taken half a minute.
         try {
-            if(!publications.claim(request)) {publications.logRefusal(request);return false;}
+            if(!publications.claim(request,tries.claimableUntil())) {publications.logRefusal(request);return false;}
             if(handBacks.gaveBack(request))return false; // The claim may have waited minutes, and a link to the build can take the time of the stop.
             held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
         } catch(RuntimeException failure) {
             if(!handBacks.mayGoBack(held)) {if(!held.isAsked())handBacks.letGo(request.runId());throw failure;} // Here, where no other thread of this worker has the run.
             LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its permit",request.runId());
+            tries.failed();
             handBacks.givesUp(request); // Also when only the answer of the claim was lost.
             return false; // A build that waits still is declined next, and one of another worker is left alone.
         }
