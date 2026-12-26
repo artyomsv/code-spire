@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
@@ -44,6 +45,10 @@ public class HeldBuildUsers {
 
     private static final int STATEMENT_TIMEOUT_SECONDS = 5;
 
+    /** Two parameters: the attempts, and the seconds after which the owner of a check is silent. */
+    private static final String ONE_IS_ALIVE = "SELECT 1 FROM runworker.work_verify WHERE attempt_id=ANY(?) AND state='running'"
+            + " AND NOT (" + HeldBuildRows.OWNER_IS_SILENT + ")";
+
     @Inject
     DataSource dataSource;
 
@@ -55,6 +60,9 @@ public class HeldBuildUsers {
 
     @Inject
     RunHost host;
+
+    @ConfigProperty(name = "spire.run.orphan-stale-after-seconds")
+    long staleAfterSeconds;
 
     /** Between two looks at a check that is being ended. */
     Duration pause = Duration.ofSeconds(1);
@@ -102,6 +110,27 @@ public class HeldBuildUsers {
             }
         }
         return true;
+    }
+
+    /**
+     * Whether a living worker runs a check of this unit on this host, whatever name of the host its row has. Asked before all of
+     * a unit is removed: a worker that replaces one under a new name does not find that check by its rows.
+     */
+    boolean isCheckedHere(PublicationRuntime publication, RunHandle unit) {
+        List<UUID> here = publication.verifiesHere(unit);
+        if (here.isEmpty()) {
+            return false;
+        }
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(ONE_IS_ALIVE)) {
+            ps.setQueryTimeout(STATEMENT_TIMEOUT_SECONDS);
+            ps.setArray(1, c.createArrayOf("uuid", here.toArray()));
+            ps.setDouble(2, staleAfterSeconds);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException failure) {
+            throw unreadable(failure);
+        }
     }
 
     private record Check(String runId, UUID attempt) {}

@@ -32,6 +32,15 @@ public class PublicationPlaces {
     record Chosen(Place from, boolean isStarted) {
     }
 
+    /** Parameters: the result, those of {@link #bindPermit}, its host, and three times the time before which a worker is silent. */
+    private static final String LOST = """
+            UPDATE runworker.work_run SET state='finished',updated_at=now(),final_result=?
+            WHERE run_id=? AND permit_id=? AND (permit_issued_at IS NULL OR permit_issued_at=?) AND published_on=?
+                AND state='publishing' AND final_result IS NULL AND
+            """ + HeldBuildRows.LONG_SILENT + " AND " + KnownHosts.PUBLISHING_HOST_IS_SILENT;
+
+    private static final String LOST_UNSTARTED = LOST + " AND publisher_started_at IS NULL";
+
     @Inject
     DataSource dataSource;
 
@@ -178,19 +187,15 @@ public class PublicationPlaces {
     }
 
     /**
-     * Ends the publication of a permit whose host is {@link HeldBuildRows#LONG_SILENT}. That is asked in the same statement,
-     * and so is the mark when the result says that nothing was pushed. The build's lock is held, because a recovery on that
-     * host takes the lease under it.
+     * Ends the publication of a permit whose row is {@link HeldBuildRows#LONG_SILENT} and whose host is silent. Both are asked in
+     * the same statement: that host may have started again, and it reads what its publisher did. So is the mark when the result
+     * says that nothing was pushed. The build's lock is held, because a recovery on that host takes the lease under it.
      *
      * @param result the terminal result, encrypted for the row
      */
     boolean endsLost(LostPublication.Claimed claimed, byte[] result, Instant staleBefore) {
         RunCommand.PublishWorkRun permit = claimed.held().permit();
-        String sql = """
-                UPDATE runworker.work_run SET state='finished',updated_at=now(),final_result=?
-                WHERE run_id=? AND permit_id=? AND (permit_issued_at IS NULL OR permit_issued_at=?) AND published_on=?
-                    AND state='publishing' AND final_result IS NULL AND
-                """ + HeldBuildRows.LONG_SILENT + (claimed.mayHavePushed() ? "" : " AND publisher_started_at IS NULL");
+        String sql = claimed.mayHavePushed() ? LOST : LOST_UNSTARTED;
         try {
             return BuildTransaction.underTheLock(dataSource, permit.runId(), c -> {
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
@@ -199,6 +204,7 @@ public class PublicationPlaces {
                     ps.setString(5, claimed.held().publishedOn());
                     ps.setTimestamp(6, Timestamp.from(staleBefore));
                     ps.setTimestamp(7, Timestamp.from(staleBefore));
+                    ps.setTimestamp(8, Timestamp.from(staleBefore));
                     return ps.executeUpdate() == 1;
                 }
             });

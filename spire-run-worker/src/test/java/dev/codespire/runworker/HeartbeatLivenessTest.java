@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Map;
 
@@ -90,6 +91,34 @@ class HeartbeatLivenessTest {
         liveness.clock = at(LIMIT.plus(JUST_PAST));
 
         assertFalse(liveness.isSteadyFor(HEARTBEAT));
+    }
+
+    /** The first heartbeat after a gap is written while a recovery asks. With one old and one new time it would look steady. */
+    @Test
+    void aHeartbeatThatComesDuringTheQuestionIsSeenWholeOrNotAtAll() {
+        writtenAt(Duration.ZERO);
+        writtenAt(LIMIT);
+        Duration back = LIMIT.plus(JUST_PAST);
+        liveness.clock = new Clock() {
+            @Override
+            public Instant instant() {
+                writtenAt(back);
+                return liveness.clock.instant();
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+        };
+
+        assertFalse(liveness.isSteadyFor(HEARTBEAT));
+        assertTrue(liveness.isSteadyFor(Duration.ZERO), "the heartbeat was written");
     }
 
     private void writtenAt(Duration sinceStart) {

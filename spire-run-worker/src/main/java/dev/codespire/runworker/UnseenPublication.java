@@ -23,7 +23,8 @@ final class UnseenPublication {
     }
 
     /**
-     * When the row is another host's by now, nothing is written and this worker lets go of it: that host settles it. The time
+     * When the row is another host's by now, or names none for a publisher that can be on any, nothing is written and this worker
+     * lets go of it: the host that has the publisher settles it. Else each pass looks again until the long time is over. The time
      * comes from the database, as for the list: {@link HeldBuildRows#LONG_AGO} makes an error of this worker's clock 12 times
      * as large. When the database does not answer, the next pass asks again.
      */
@@ -35,7 +36,7 @@ final class UnseenPublication {
         byte[] sealed = worker.store.encode(result.runId(), "final", result);
         if (!worker.places.endsUnseen(permit, sealed, stale.orElseThrow())) {
             worker.leases.disown(result.runId());
-            LOG.infof("run %s: its publisher is not here, and its row names another host by now or is over", result.runId());
+            LOG.debugf("run %s: its publisher is not here, and its row does not say that it was", result.runId());
         }
     }
 }

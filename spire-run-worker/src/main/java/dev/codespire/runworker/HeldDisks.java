@@ -67,8 +67,10 @@ public class HeldDisks {
     }
 
     /**
-     * Removes the disk of a build that nobody uses, and records it, all under the build's lock: a check, a next step and
-     * a publication take the same lock before they start, so none of them can begin to read a disk that goes.
+     * Removes the disk of a build that nobody uses, and records it, all under {@link HeldBuildRows#lockForRemoval}: a check, a
+     * next step and a publication on this host take the same lock before they start, so none of them can begin to read a disk
+     * that goes. Another host reads the build from its store. When it publishes meanwhile, nothing is recorded here, and a
+     * later pass or the release does that.
      *
      * @param removal says whether the disk is gone
      * @return false when somebody uses the build, when it is on another host, or when the disk was not removed
@@ -96,7 +98,7 @@ public class HeldDisks {
 
     private boolean isUnused(Connection c, String runId) throws SQLException {
         HeldBuildRows.limitLockWaits(c, LOCK_WAIT);
-        HeldBuildRows.lock(c, runId);
+        HeldBuildRows.lockForRemoval(c, host, runId);
         return isOwed(c, runId) && HeldBuildRows.owedChecks(c, host, runId).isEmpty()
                 && !HeldBuildRows.hasSuccessor(c, runId);
     }

@@ -24,6 +24,11 @@ final class BuildTransaction {
         boolean run(Connection c) throws SQLException;
     }
 
+    @FunctionalInterface
+    interface Lock {
+        void take(Connection c) throws SQLException;
+    }
+
     /**
      * Commits when the work says so. In every other case, also when it throws, nothing of it stays.
      *
@@ -53,10 +58,15 @@ final class BuildTransaction {
      * @return false also when somebody else has the lock
      */
     static boolean underTheLock(DataSource source, String heldRunId, Work work) throws SQLException {
+        return under(source, c -> HeldBuildRows.lock(c, heldRunId), work);
+    }
+
+    /** {@link #underTheLock} with another lock of the build. */
+    static boolean under(DataSource source, Lock lock, Work work) throws SQLException {
         try {
             return committed(source, c -> {
                 HeldBuildRows.limitLockWaits(c, LOCK_WAIT);
-                HeldBuildRows.lock(c, heldRunId);
+                lock.take(c);
                 return work.run(c);
             });
         } catch (SQLException failure) {

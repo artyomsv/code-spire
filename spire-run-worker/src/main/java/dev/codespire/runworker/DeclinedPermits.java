@@ -161,37 +161,54 @@ public class DeclinedPermits {
     /**
      * Takes from the arm what it still has of a permit that was given back, or its next publisher would only read that old
      * end again. {@link #waitsAgain} alone leaves a build that waits and has a permit, so the row proves that this permit
-     * pushed nothing. The build's lock is held meanwhile: a claim takes it too and moves the row on, so the publisher of a
-     * permit that may have pushed is never taken away here. Once the arm has nothing more, the row forgets the permit. A
-     * permit of another host is left alone: this one would find nothing, and the row would forget what that one still has.
+     * pushed nothing. {@link HeldBuildRows#lockForRemoval} is held meanwhile: a claim on this host takes it too and moves the
+     * row on, so the publisher of a permit that may have pushed is never taken away here. Once the arm has nothing more, the row
+     * forgets the permit. A permit of another host is left alone: this one would find nothing, and the row would forget what
+     * that one still has.
      *
      * @param takeBack may throw; then the next permit must not be claimed, and a later call tries again
      */
     void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
-        try (Connection c = dataSource.getConnection()) {
-            if (LeftPermits.of(c, host, runId).isEmpty()) {
+        clear(runId, c -> LeftPermits.of(c, host, runId), takeBack);
+    }
+
+    /**
+     * Takes away what an earlier permit of the same delivery left on this host, when another host had one after it: the row
+     * names the last host only. An arm that names a publisher by its delivery would start that old one with the new permit, and
+     * its time is over. Each permit of a build that waits was given back, so what is here pushed nothing.
+     */
+    void clearEarlier(RunCommand.PublishWorkRun request, BiConsumer<PublicationKey, UUID> takeBack) {
+        clear(request.runId(), c -> LeftPermits.earlier(c, host, request), takeBack);
+    }
+
+    @FunctionalInterface
+    private interface Look {
+        Optional<LeftPermits.GivenBack> at(Connection c) throws SQLException;
+    }
+
+    private void clear(String runId, Look look, BiConsumer<PublicationKey, UUID> takeBack) {
+        try {
+            if (!isAnythingLeft(look)) {
                 return; // The ordinary build: it waits for no lock.
             }
-            c.setAutoCommit(false);
-            clearLocked(c, runId, takeBack);
+            BuildTransaction.committed(dataSource, c -> {
+                HeldBuildRows.limitLockWaits(c, clearWait);
+                HeldBuildRows.lockForRemoval(c, host, runId);
+                Optional<LeftPermits.GivenBack> left = look.at(c);
+                left.ifPresent(found -> takeBack.accept(found.binding(), found.permit()));
+                if (left.isPresent()) {
+                    LeftPermits.forget(c, host, runId);
+                }
+                return left.isPresent();
+            });
         } catch (SQLException failure) {
             throw failed(failure);
         }
     }
 
-    private void clearLocked(Connection c, String runId, BiConsumer<PublicationKey, UUID> takeBack)
-            throws SQLException {
-        try {
-            HeldBuildRows.limitLockWaits(c, clearWait);
-            HeldBuildRows.lock(c, runId);
-            Optional<LeftPermits.GivenBack> left = LeftPermits.of(c, host, runId);
-            if (left.isPresent()) {
-                takeBack.accept(left.orElseThrow().binding(), left.orElseThrow().permit());
-                LeftPermits.forget(c, host, runId);
-                c.commit();
-            }
-        } finally {
-            c.rollback(); // Frees the lock. After the commit there is nothing left to undo.
+    private boolean isAnythingLeft(Look look) throws SQLException {
+        try (Connection c = dataSource.getConnection()) {
+            return look.at(c).isPresent();
         }
     }
 

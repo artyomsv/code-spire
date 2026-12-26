@@ -5242,8 +5242,8 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 - **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has, and the last one then knows that it is not alone. Update the host that builds last.
   If it starts first, it takes all builds, and those of the other hosts are recorded as removed while their volumes stay. Nothing in the database can tell it that another host exists. After the last start some builds can still have no host. Nobody removes them, and the log says so:
   deploy/README.md, "The name of the host", has what to do.
-- **V13 of the run worker only adds** two columns (`work_verify.ran_on`, `work_run.published_on`) and the table `work_guest`: which host ran a check, which one had the last permit, and which ones may have containers of a build that a build store has.
-  A check of an older run worker that names no host is ended by any host of its runtime, as before. A delivery that names none is too, but one that reads the disk is left to the host of the build for two hours.
+- **V13 of the run worker only adds** three columns (`work_verify.ran_on`, `work_run.published_on`, `run_host.seen_at`) and the table `work_guest`: which host ran a check, which one had the last permit, when a host last gave a sign of life, and which ones may have containers of a build that a build store has.
+  A check of an older run worker that names no host is ended by any host of its runtime, as before. A delivery that names none, and whose publisher was started, is read by the host that has its publisher. When no host has it, it ends after two hours as `PUBLICATION_UNKNOWN`: look at the branch then.
 - **V184 of the orchestrator only adds** three columns (`run_worker.host`, `work_run_effect.start_run_id` and `start_known`). The queue now sends a check, a plan step or a retry only to a host that can read the build. With one host nothing changes.
   Roll the orchestrator first (above). A worker that does not name its host gets work as before.
 - **V185 of the orchestrator only adds** two columns to `work_run_effect` and to `work_verify_effect`, and makes one trigger new. No state of an effect is new, so the query of "Upgrading from v0.4.0" stays as it is.
@@ -5251,17 +5251,18 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
   plan step asks a person, and a retry starts from the base. A delivery waits without a limit, with its reason on the item. With one host that keeps its name nothing waits for this, so you have nothing to set.
 - **An older orchestrator** ignores the columns and sends this work to any host. Do not have a second host when you go back.
 - **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. At each cleanup (each 10 minutes) a host names the builds that its runtime lists. One of which only a volume is left is not listed, so with two hosts it can need a name by hand.
-- **When you change the name of a host,** run all six statements that the log gives (deploy/README.md, "The name of the host").
+- **When you change the name of a host,** the log gives one group of statements for each other host with open work. Run only the group with a name that this same host had before, and run all six of that group (deploy/README.md, "The name of the host"). The group of another host would give its builds to this one, and they would be recorded as removed while they are still there.
 - **To go back** needs nothing in the database: an older run worker ignores the columns and the tables. It then cleans up as before, so do not have a second host at that time. It also leaves the containers alone that `work_guest` names.
-  When a host had another name before, run the statements for its name first. Then this query lists the runs whose containers can go:
+  When a host had another name before, run the statements for its name first. Then this query lists the runs whose containers can go, and says for which ones you must look for the build first:
 
   ```sql
-  SELECT g.host, g.run_id FROM runworker.work_guest g JOIN runworker.work_run r USING (run_id)
+  SELECT g.host, g.run_id, r.released_at IS NULL AND r.handoff_dropped_at IS NULL AS look_for_the_build FROM runworker.work_guest g JOIN runworker.work_run r USING (run_id)
   WHERE (r.released_at IS NOT NULL OR r.handoff_dropped_at IS NOT NULL OR r.held_on <> g.host)
     AND r.state <> 'publishing'
     AND NOT EXISTS (SELECT 1 FROM runworker.work_verify v WHERE v.run_id = g.run_id AND v.state = 'running');
   ```
 
+  When `look_for_the_build` is true, run `docker volume ls --filter label=dev.codespire.runId=<run_id>` on that host first. When it lists a volume whose name ends with `-handoff`, this host made the build under another name, and the build is still on its disk: remove nothing of that run.
   Remove only containers of these runs, and only on the host that the row names: `docker ps -a --filter label=dev.codespire.runId=<run_id>`. The containers of every other run may be a build or a delivery that somebody still needs.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)

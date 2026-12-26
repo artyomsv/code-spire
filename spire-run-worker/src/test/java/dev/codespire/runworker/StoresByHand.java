@@ -28,6 +28,7 @@ final class StoresByHand {
         users.dataSource = tables.source();
         users.runtime = arm;
         elsewhere.runtime = arm;
+        users.staleAfterSeconds = TwoWorkersCase.STALE_AFTER_SECONDS;
         leases.dataSource = tables.source();
         leases.liveness = HeartbeatLivenessTest.unstarted();
         leases.checks = new CheckHeartbeat();
@@ -55,6 +56,7 @@ final class StoresByHand {
         declined.host = host;
         guests.host = host;
         elsewhere.host = host;
+        leases.checks.host = host;
     }
 
     private void wireTheRows(Tables tables) {

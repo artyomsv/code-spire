@@ -43,8 +43,8 @@ final class GuestUnits {
         }
         RunHandle unit = new RunHandle(guest.runId(), guest.runId());
         try {
-            // Its answer decides nothing. A daemon that says nothing must hang here, and not under the lock that the other
-            // hosts wait for.
+            // Its answer decides nothing. A daemon that says nothing must hang here, and not under the lock that the users on
+            // this host wait for.
             publication.publicationHeld(unit);
             worker.guests.remove(guest, found -> isRemoved(found, unit));
             return true;
@@ -62,6 +62,9 @@ final class GuestUnits {
     private boolean isRemoved(GuestRows.Guest guest, RunHandle unit) {
         if (guest.isOnADisk() && publication.checkpointReadable(unit)) {
             return false;
+        }
+        if (worker.users.isCheckedHere(publication, unit)) {
+            return false; // Begun since the rows were read, by a worker that has the old name of this host.
         }
         publication.destroyHeld(unit, guest.binding());
         return true;

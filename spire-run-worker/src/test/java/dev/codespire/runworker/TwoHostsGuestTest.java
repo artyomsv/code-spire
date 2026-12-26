@@ -136,7 +136,7 @@ class TwoHostsGuestTest extends TwoHostsCase {
         RunCommand.ExecuteWorkRun build = stored();
         leftOnB(build);
 
-        try (LockHolder claim = new LockHolder(build)) {
+        try (LockHolder claim = new LockHolder(build, b.stores.runs.host)) {
             b.worker.builds.recover();
             assertEquals(0, removalsOn(b));
         }
@@ -239,6 +239,7 @@ class TwoHostsGuestTest extends TwoHostsCase {
         watchdog.heartbeatEvery = Duration.ofSeconds(30);
         watchdog.stops = new HeldStops();
         watchdog.stops.dataSource = dataSource;
+        watchdog.stops.host = host.stores.runs.host;
         return watchdog;
     }
 
