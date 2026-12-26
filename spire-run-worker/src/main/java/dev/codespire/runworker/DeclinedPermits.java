@@ -40,9 +40,12 @@ public class DeclinedPermits {
     private record Return(String waitAgain, String cause, String owner) {
     }
 
-    /** A claim of an older worker wrote no time of the permit. */
+    /**
+     * A claim of an older worker wrote no time of the permit. The next one can be such a claim too, and it writes no host: with
+     * the old name in {@code published_on} this host would later answer for a publisher that is on another one.
+     */
     private static final String WAIT_AGAIN = """
-            UPDATE runworker.work_run SET state='ready',updated_at=now()
+            UPDATE runworker.work_run SET state='ready',updated_at=now(),given_back_on=published_on,published_on=NULL
             WHERE run_id=? AND permit_id=? AND state='publishing'
                 AND (permit_issued_at IS NULL OR permit_issued_at=?)
             """;

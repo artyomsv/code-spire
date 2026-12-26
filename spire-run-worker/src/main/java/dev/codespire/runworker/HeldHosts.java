@@ -246,6 +246,7 @@ public class HeldHosts {
     private String renaming(String old) {
         return Stream.of("UPDATE runworker.work_run SET held_on='%1$s' WHERE held_on='%2$s';",
                         "UPDATE runworker.work_run SET published_on='%1$s' WHERE published_on='%2$s';",
+                        "UPDATE runworker.work_run SET given_back_on='%1$s' WHERE given_back_on='%2$s';",
                         "UPDATE runworker.work_verify SET ran_on='%1$s' WHERE ran_on='%2$s';",
                         "INSERT INTO runworker.work_guest(host,run_id) SELECT '%1$s',run_id FROM runworker.work_guest"
                                 + " WHERE host='%2$s' ON CONFLICT DO NOTHING;",
