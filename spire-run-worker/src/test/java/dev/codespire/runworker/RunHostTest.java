@@ -60,6 +60,19 @@ class RunHostTest {
         host.check(null);
 
         assertEquals("docker:TEST-set", host.id());
+        assertEquals("TEST-measured", host.daemon(), "two names can be on one daemon");
+    }
+
+    /** Then nothing would show that a second worker with another name is on the same daemon. */
+    @Test
+    void aDaemonThatDoesNotSayWhoItIsGivesAWarningAndNoRefusal() {
+        arm.isUnitKept = false;
+        RunHost host = host(null, "TEST-set");
+
+        String said = LoggedText.of(RunHost.class, () -> host.check(null));
+
+        assertNull(host.daemon());
+        assertTrue(said.contains("never run a second worker on it with another name"), said);
     }
 
     /** The name goes into a statement that the log offers to an operator. A wrong value can be a secret, so nobody repeats it. */

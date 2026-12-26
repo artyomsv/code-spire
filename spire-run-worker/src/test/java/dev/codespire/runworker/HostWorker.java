@@ -39,6 +39,7 @@ final class HostWorker {
         releases.host = host;
         disks.dataSource = source;
         disks.host = host;
+        disks.staleAfterSeconds = TwoWorkersCase.STALE_AFTER_SECONDS;
         hosts.dataSource = source;
         hosts.host = host;
         hosts.runtime = arm;

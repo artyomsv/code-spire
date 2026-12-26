@@ -978,7 +978,7 @@ the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEV
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
 starts from the held build and a publication each take one database lock per held build at their claim
-(`HeldBuildRows`), and the claim says who is let in. On Docker they also share a second lock, of the build on their own host.
+(`HeldBuildRows`), and the claim says who is let in. On Docker they also share a second lock, of the build on their own host. It is taken by the name of the host and by the id of its daemon, because two names can be on one daemon.
 A removal or a stop there has that one for itself while the daemon works, so no other host waits for the daemon (`lockForRemoval`). The claim says:
 
 - A check is refused when the build is published or retired, or when another build starts from it. Its row is stored
