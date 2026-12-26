@@ -15,7 +15,9 @@ import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,9 +80,12 @@ class NamedMeanwhileTest extends HeldBuildCase {
         return Instant.now().minusSeconds(60);
     }
 
+    private boolean isListedBy(HostWorker worker) {
+        return worker.stores.runs.unfinished(horizon()).stream().anyMatch(held -> held.execution().runId().equals(build.runId()));
+    }
+
     private void isListedByHostB() {
-        assertTrue(b.stores.runs.unfinished(horizon()).stream().anyMatch(held -> held.execution().runId().equals(build.runId())),
-                "the case this test is for");
+        assertTrue(isListedBy(b), "the case this test is for");
     }
 
     private boolean isClaimedBy(HostWorker worker) {
@@ -136,6 +141,38 @@ class NamedMeanwhileTest extends HeldBuildCase {
         assertEquals("publishing", rowOf(build).state());
         newOnA.worker.builds.recover();
         assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    /** Else it takes the lease again in each pass, and its drain waits until host A comes. */
+    @Test
+    void aHostThatMayNotEndItLetsGoOfIt() {
+        isStarted();
+        b.arm.beforeThePublisherIsLookedFor = this::getsItsHost;
+
+        b.worker.builds.recover();
+
+        assertFalse(isListedBy(b));
+        assertFalse(b.stores.runs.isUnsent(build.runId()));
+        assertTrue(b.worker.builds.hand.names().stream().noneMatch(name -> name.contains(build.runId())));
+        assertTrue(isListedBy(newOnA));
+    }
+
+    /** The clock of the worker is an hour ahead. By that clock a row of 13 minutes would be silent for long. */
+    @Test
+    void theEndReadsTheClockOfTheDatabase() throws SQLException {
+        isStarted();
+        execute("UPDATE runworker.work_run SET updated_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        b.worker.builds.leases = new WorkspaceLeases() {
+            @Override public Optional<Instant> staleBefore(Duration staleAfter) {
+                return Optional.of(Instant.now().minus(Duration.ofHours(1)));
+            }
+        };
+        b.worker.builds.leases.dataSource = dataSource;
+        b.arm.beforeThePublisherIsLookedFor = this::getsItsHost;
+
+        b.worker.builds.recover();
+
+        assertEquals("publishing", rowOf(build).state());
     }
 
     /** Nothing was pushed, so host A can give the permit back, and the build waits again. */
