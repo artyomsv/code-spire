@@ -123,6 +123,27 @@ class HeldHostsTest extends HeldBuildCase {
         assertNull(text("published_on", waiting));
     }
 
+    /** The store got the build after its row was read. Another host may publish it by now, so the unit may be a publisher only. */
+    @Test
+    void doesNotNameABuildThatAStoreGotMeanwhile() throws SQLException {
+        buildOn(ELSEWHERE);
+        String old = buildOn(null);
+        units.add(old);
+        arm.duringTheList = () -> isStoredNow(old);
+        assertEquals(0, here.hosts.nameOldRows());
+
+        assertNull(text("held_on", old));
+    }
+
+    private void isStoredNow(String build) {
+        try {
+            execute("UPDATE runworker.work_run SET store_id=gen_random_uuid(),object_key='TEST-object',"
+                    + "data_key='TEST-key'::bytea,stored_at=now(),stored_bytes=1 WHERE run_id=?", build);
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
     /** Which of the two made the old rows is not known, and a wrong name would let it record them as gone. */
     @Test
     void aSecondHostNamesNothing() throws SQLException {
