@@ -117,7 +117,7 @@ class WorkGivenBackAgainIT extends WorkStepsFixture {
                 + " AND waits_for_host_since IS NULL", check.attemptId()));
     }
 
-    /** Its run said that it is sent again, and that is not true any more. */
+    /** Its run said that the work item says what happens next. Now it says why nothing does. */
     @Test
     void aStepThatEndsAfterTheLimitSaysThatItWasNotStarted() throws Exception {
         RunCommand.ExecuteWorkRun step = sentStep(366);

@@ -399,7 +399,8 @@ not wait here, but they count.
   `SPIRE_FACTORY_HOST_WAIT` (60m; chart value `factory.hostWait`), counted from the moment that this work is first found with its host away. After a time in which no run worker takes work, it counts from zero again. Then a check ends as "could not run", a later
   plan step asks you, and a retry starts from the base. A delivery waits without a limit, because nothing is lost by it. The bell and the item say so. Start the run worker of that host to end the wait.
   When it runs already, its build lane is off, or `cs.run-commands` has fewer partitions than there are run workers (`SPIRE_RUN_TOPIC_PARTITIONS`), or the host has a new name ("The name of the host").
-  With one host that keeps its name nothing waits for this. When the disk of the only host is lost, or the host got a new name and the disk is gone, a delivery of an older build waits until you stop its item.
+  With one host that keeps its name nothing waits for this. When the host got a new name and the disk is gone, a delivery of an older build waits until you stop its item.
+  When the disk is lost and the host keeps its name, the delivery does not wait: its permit ends and the item stops with `publication_permit_expired`.
 - To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
   in `docs/HISTORY.md`, "Upgrading from v0.4.0". To go back to v0.5.0 or older when `cs.run-commands` has more than one partition (always on Kubernetes), first give each one a saved

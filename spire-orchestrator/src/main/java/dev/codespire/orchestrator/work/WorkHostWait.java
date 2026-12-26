@@ -49,7 +49,14 @@ public class WorkHostWait {
     /** On the page of a run that was given back and is not sent again. */
     static final String NOT_STARTED = "The host that has the build it starts from took no work in time. It was not started.";
 
-    private static final List<String> TABLES = List.of("work_run_effect", "work_verify_effect");
+    private static final String GIVEN_BACK = " WHERE state = 'pending' AND given_back_at IS NOT NULL";
+
+    private static final String MARKED = " SET waits_for_host_since = CASE WHEN attempt_id = ANY(?) THEN now() END"
+            + " WHERE state = 'pending' AND (waits_for_host_since IS NULL) = (attempt_id = ANY(?))";
+
+    private static final List<Waiting> WAITING = List.of(
+            new Waiting("SELECT attempt_id FROM work_run_effect" + GIVEN_BACK, "UPDATE work_run_effect" + MARKED),
+            new Waiting("SELECT attempt_id FROM work_verify_effect" + GIVEN_BACK, "UPDATE work_verify_effect" + MARKED));
 
     /** One bind: the limit in seconds. The database's clock wrote the start of the wait, so it also says when it is over. */
     private static final String IS_OVER = "state = 'pending' AND waits_for_host_since <= now() - make_interval(secs => ?)";
@@ -75,6 +82,10 @@ public class WorkHostWait {
     @ConfigProperty(name = "spire.factory-host-wait")
     Duration limit;
 
+    /** The statements for one kind of work. {@code marked} has the attempts whose host is away two times. */
+    private record Waiting(String givenBack, String marked) {
+    }
+
     private record Build(UUID attempt, String itemId, String runId) {
     }
 
@@ -96,11 +107,9 @@ public class WorkHostWait {
     /** Writes only a change: each write tells the open pages of the item. */
     private void mark(FactoryQueueView.Found found) {
         try (Connection c = dataSource.getConnection()) {
-            for (String table : TABLES) {
-                Object[] away = (found.usage().isGated() ? awayIn(found) : givenBackIn(c, table)).toArray();
-                try (PreparedStatement ps = c.prepareStatement("UPDATE " + table + " SET waits_for_host_since ="
-                        + " CASE WHEN attempt_id = ANY(?) THEN now() END"
-                        + " WHERE state = 'pending' AND (waits_for_host_since IS NULL) = (attempt_id = ANY(?))")) {
+            for (Waiting kind : WAITING) {
+                Object[] away = (found.usage().isGated() ? awayIn(found) : givenBackIn(c, kind.givenBack())).toArray();
+                try (PreparedStatement ps = c.prepareStatement(kind.marked())) {
                     ps.setArray(1, c.createArrayOf("uuid", away));
                     ps.setArray(2, c.createArrayOf("uuid", away));
                     ps.executeUpdate();
@@ -115,10 +124,9 @@ public class WorkHostWait {
         return found.pending().stream().filter(row -> found.usage().isAway(row.place())).map(FactoryOrder.Pending::attemptId).toList();
     }
 
-    private static List<UUID> givenBackIn(Connection c, String table) throws SQLException {
+    private static List<UUID> givenBackIn(Connection c, String query) throws SQLException {
         List<UUID> rows = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM " + table
-                + " WHERE state = 'pending' AND given_back_at IS NOT NULL"); ResultSet rs = ps.executeQuery()) {
+        try (PreparedStatement ps = c.prepareStatement(query); ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 rows.add(rs.getObject(1, UUID.class));
             }
