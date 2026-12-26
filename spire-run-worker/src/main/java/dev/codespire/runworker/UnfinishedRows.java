@@ -43,17 +43,20 @@ final class UnfinishedRows {
     static final String MAY_BE_CALLED_GONE = "(" + PUBLISHER_MAY_BE_HERE + " OR updated_at < " + HeldBuildRows.LONG_AGO + ")";
 
     /**
-     * A publication that a worker may settle: its own, or one that {@link #IS_LEFT_TO_THIS_HOST}. When its row names no host of
-     * the permit, only a worker of the arm of the build. One whose row names another host is in it only when it is
-     * {@link HeldBuildRows#LONG_SILENT}, for {@link LostPublication}, and only on an arm that can publish the builds of every
-     * host. {@link #settling} has its parameters.
+     * A publication that a worker may take over: its own, or one that {@link #IS_LEFT_TO_THIS_HOST}. When its row names no host
+     * of the permit, only a worker of the arm of the build. Never one whose row names another host: a takeover can make a
+     * publisher. {@link #settling} has its parameters.
      */
-    private static final String MAY_BE_SETTLED = """
-            ((COALESCE(published_on=?,held_by=?)
+    private static final String MAY_BE_TAKEN_OVER = """
+            (COALESCE(published_on=?,held_by=?)
                 AND (EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?) OR (
-            """ + IS_LEFT_TO_THIS_HOST + """
-                ))) OR (published_on<>? AND held_by=? AND
-            """ + HeldBuildRows.LONG_SILENT + "))\n";
+            """ + IS_LEFT_TO_THIS_HOST + ")))\n";
+
+    /**
+     * For {@link LostPublication}, which only writes an end: the row names another host and is {@link HeldBuildRows#LONG_SILENT}.
+     * Only on an arm that can publish the builds of every host. {@link #losing} has its parameters.
+     */
+    private static final String MAY_BE_LOST = "(published_on<>? AND held_by=? AND " + HeldBuildRows.LONG_SILENT + ")\n";
 
     /**
      * 20 builds and 20 others, so that neither hides the other. Work that a living worker has in hand is not in it, or more
@@ -64,27 +67,28 @@ final class UnfinishedRows {
             (SELECT * FROM runworker.work_run WHERE state='building' AND updated_at < ? AND
             """ + HeldBuildRows.MAY_BE_ABANDONED + """
              ORDER BY updated_at LIMIT 20) UNION ALL
-            (SELECT * FROM runworker.work_run WHERE (state='publishing' AND
-            """ + MAY_BE_SETTLED + """
-                ) OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
+            (SELECT * FROM runworker.work_run WHERE (state='publishing' AND (
+            """ + MAY_BE_TAKEN_OVER + " OR " + MAY_BE_LOST + """
+                )) OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
                     WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
                 OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                     WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
              ORDER BY updated_at LIMIT 20)
             """;
 
-    /** One publication, locked. Parameters: the run, and those of {@link #MAY_BE_SETTLED}. */
+    /** One publication, locked. Parameters: the run, and those of {@link #MAY_BE_TAKEN_OVER}. */
     private static final String SETTLED_ONE =
-            "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing' AND " + MAY_BE_SETTLED + " FOR UPDATE";
+            "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing' AND " + MAY_BE_TAKEN_OVER + " FOR UPDATE";
 
     /**
      * A worker from before the names claimed the permit, and started no publisher. Not one that chose the disk: only the host
      * of the build has that. Not one without the time of its permit either: nobody knows whether it started one.
-     * Parameters: the host, and the run.
+     * A row that names this host already is in it too, so that its publisher counts as a guest. Parameters: the host, the run,
+     * and the host.
      */
     private static final String NAMED_BY_A_RECOVERY = """
-            UPDATE runworker.work_run SET published_on=? WHERE run_id=? AND state='publishing' AND published_on IS NULL
-                AND publisher_started_at IS NULL AND permit_issued_at IS NOT NULL AND publish_from IS DISTINCT FROM 'DISK'
+            UPDATE runworker.work_run SET published_on=? WHERE run_id=? AND state='publishing' AND (published_on=? OR (published_on IS NULL
+                AND publisher_started_at IS NULL AND permit_issued_at IS NOT NULL AND publish_from IS DISTINCT FROM 'DISK'))
             """;
 
     private UnfinishedRows() {
@@ -97,11 +101,12 @@ final class UnfinishedRows {
         PreparedStatement ps = c.prepareStatement(UNFINISHED);
         bind(ps, 1, abandoning);
         bind(ps, 1 + abandoning.length, settling(asking, stale));
+        bind(ps, 1 + abandoning.length + settling(asking, stale).length, losing(asking.host, stale));
         return ps;
     }
 
     /**
-     * The rule of the list once more, for a claim. It locks the row until the claim is over, so the row gets its host before
+     * The rule of the list once more, for a claim, without what is lost: that is only ended. It locks the row until the claim is over, so the row gets its host before
      * this look or after the claim, and never between.
      */
     static boolean maySettle(Connection claim, WorkRunStore asking, String runId, Instant staleBefore) throws SQLException {
@@ -122,7 +127,7 @@ final class UnfinishedRows {
      */
     static boolean namesThePublisher(Connection claim, RunHost host, String runId) throws SQLException {
         try (PreparedStatement ps = claim.prepareStatement(NAMED_BY_A_RECOVERY)) {
-            bind(ps, 1, host.id(), runId);
+            bind(ps, 1, host.id(), runId, host.id());
             if (ps.executeUpdate() == 1) {
                 GuestRows.expect(claim, host, runId);
             }
@@ -132,8 +137,11 @@ final class UnfinishedRows {
 
     private static Object[] settling(WorkRunStore asking, Timestamp stale) {
         RunHost host = asking.host;
-        return new Object[] {host.id(), host.arm(), asking.leases.ownerId(), stale, host.id(), host.id(), stale, stale,
-                host.id(), host.armOfDropped(), stale, stale};
+        return new Object[] {host.id(), host.arm(), asking.leases.ownerId(), stale, host.id(), host.id(), stale, stale};
+    }
+
+    private static Object[] losing(RunHost host, Timestamp stale) {
+        return new Object[] {host.id(), host.armOfDropped(), stale, stale};
     }
 
     /** @param first the number of the parameter that gets the first value */
