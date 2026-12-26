@@ -8,6 +8,7 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import java.util.ArrayList;
@@ -41,6 +42,11 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
 
     FakeHeldRuntime(WorkRunWorkerTest test) {
         this.test = test;
+    }
+
+    @Override
+    public RuntimeType type() {
+        return RuntimeType.DOCKER;
     }
 
     @Override

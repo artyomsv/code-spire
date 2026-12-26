@@ -14,8 +14,8 @@ import java.util.List;
 import javax.sql.DataSource;
 
 /**
- * The factory queue's rows for the bell: work waits and no run worker can take it, and a run without news whose slot
- * was given back. No text holds a count or a time: the bell pushes the whole list on every change of a row.
+ * The factory queue's rows for the bell: work waits and no run worker can take it, work waits for the host that has its build,
+ * and a run without news whose slot was given back. No text holds a count or a time: the bell pushes the whole list on every change of a row.
  */
 @ApplicationScoped
 public class FactoryQueueAttentionRows {
@@ -24,7 +24,13 @@ public class FactoryQueueAttentionRows {
 
     static final String LIMIT_CODE = "RUN_SLOT_LIMIT_PASSED";
 
+    static final String HOST_AWAY_CODE = "FACTORY_HOST_AWAY";
+
     private static final int MAX_ROWS = 5;
+
+    private static final String WAITS_FOR_A_HOST = "SELECT EXISTS (SELECT 1 FROM work_run_effect WHERE state = 'pending'"
+            + " AND waits_for_host_since IS NOT NULL) OR EXISTS (SELECT 1 FROM work_verify_effect WHERE state = 'pending'"
+            + " AND waits_for_host_since IS NOT NULL)";
 
     /**
      * One bind: the runs whose slot was given back ({@link FactorySlots#pastTheLimit}). Which ones these are is decided there and
@@ -47,6 +53,7 @@ public class FactoryQueueAttentionRows {
 
     public void collect(Connection c, List<AttentionView> rows) throws SQLException {
         noWorker(c, rows);
+        hostAway(c, rows);
         runsPastTheLimit(c, rows);
     }
 
@@ -67,6 +74,20 @@ public class FactoryQueueAttentionRows {
             rows.add(new AttentionView(NO_WORKER_CODE, Severity.BLOCKING, null,
                     "Factory work is waiting and no run worker takes it. Start a run worker whose build lane is on"
                             + " (SPIRE_RUN_BUILD_LANE). The work then starts by itself.", "/work-items"));
+        }
+    }
+
+    /** One row for all checks and builds. The list says which of them wait; a delivery has a row of its own ({@link WorkAttentionRows}). */
+    private static void hostAway(Connection c, List<AttentionView> rows) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(WAITS_FOR_A_HOST); ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            if (rs.getBoolean(1)) {
+                rows.add(new AttentionView(HOST_AWAY_CODE, Severity.WARNING, null,
+                        "A check or a build waits, because no run worker that can read its finished build takes work. Start the run"
+                                + " worker of the host that made it. If it runs already, its build lane is off, or the command topic"
+                                + " has fewer partitions than there are run workers (SPIRE_RUN_TOPIC_PARTITIONS). The wait ends after "
+                                + WorkHostWait.VARIABLE + ".", "/work-items"));
+            }
         }
     }
 

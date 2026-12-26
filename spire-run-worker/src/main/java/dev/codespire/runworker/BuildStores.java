@@ -39,19 +39,30 @@ public class BuildStores {
     @Inject
     EncryptionService encryption;
 
+    /** The database gave no answer, so nobody knows what the store would say. */
+    static final class Unread extends IllegalStateException {
+
+        Unread(SQLException cause) {
+            super("A build store could not be read or kept", cause);
+        }
+    }
+
     /**
      * Keeps a store, unless a newer revision of it is kept already. Never throws: a store that cannot be opened or
      * written is one this worker does not know.
      *
      * @param aad what the connection was encrypted for
+     * @return false when the database failed, so that a later try can keep it
      */
-    void learn(SealedBuildStore sealed, String aad) {
+    boolean learn(SealedBuildStore sealed, String aad) {
         try {
             keep(opened(sealed, aad));
+            return true;
         } catch (RuntimeException | IOException | SQLException unusable) {
             // Without its text: that of a parser can hold a part of what it read, and that is the keys.
             LOG.warnf(WithoutText.of(unusable), "build store %s, revision %d: it could not be kept", sealed.id(),
                     sealed.revision());
+            return !(unusable instanceof SQLException);
         }
     }
 
@@ -65,7 +76,11 @@ public class BuildStores {
         }
     }
 
-    /** How to reach the store, or empty when this worker does not know it. */
+    /**
+     * How to reach the store, or empty when this worker does not know it.
+     *
+     * @throws Unread when the database failed
+     */
     Optional<StoreConnection> find(UUID id) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "SELECT connection FROM runworker.build_store WHERE id=? AND deleted_at IS NULL")) {
@@ -74,7 +89,7 @@ public class BuildStores {
                 return row.next() ? Optional.of(connection(id, row.getBytes(1))) : Optional.empty();
             }
         } catch (SQLException e) {
-            throw new IllegalStateException("A build store could not be read", e);
+            throw new Unread(e);
         }
     }
 

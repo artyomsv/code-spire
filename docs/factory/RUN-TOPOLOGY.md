@@ -451,8 +451,8 @@ tries again each minute, but not in a drain.
 | A command that is open in the database | Counts against |
 |---|---|
 | listed by a worker at work (seen in the last 90 s, not stopped), and not a finished build | that worker only, with no limit of time |
-| still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes |
-| a finished build whose item did not go on yet, also when a worker still lists it | the total, for at most 2 minutes from the moment its result was stored |
+| still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes. When another host takes builds and that worker's host is known: a worker that gives slots on its host, else nobody |
+| a finished build whose item did not go on yet, also when a worker still lists it | the total, for at most 2 minutes from the moment its result was stored. When only some hosts can read the build: the worker there with the most free slots, for the same time |
 | never listed, and a worker at work reads the partition it was sent to | that worker, also when another one was chosen: a run until the hold limit passes, a check until its deadline ends it |
 | never listed, and sent by key or to a partition that no worker at work reads | the total, with the same two ends |
 | gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
@@ -461,6 +461,14 @@ tries again each minute, but not in a drain.
 **Several run workers** (artyomsv/code-spire#679; two of them live-proven 2026-12-25 on local kind, SEVERAL-WORKERS-ACCEPTANCE.md). The chart runs `runWorker.replicas` of them, at most one for each of the 12 partitions. Each has all the slots, and the quota must hold them twice for every one
 (once for a single worker without a drain). What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
 pushed is only read, never made a second time.
+
+**On which host a build can be read** (artyomsv/code-spire#680; built, not live-proven, and all builds still need one host). The result of a build names the place (`HeldIn.host`, `HostPlace`): one host, or each host of an arm when a build store has it. A check goes to a worker
+that can read its build. So does a next step or a retry (`WorkStarts` finds the build that it starts from; the claim asks again). A land fix, a review fix, a first build and a draft go to any host. A row with no free slot on its hosts
+waits, and the rows behind it go on (`NoRoomOnItsHost`). `WorkHostWait` ends the wait for a host that takes no work for `SPIRE_FACTORY_HOST_WAIT` (60 minutes) while another one does. A permit goes out only while a worker that can read the build is at work
+(`WorkDeliveryHosts`). `HeldPlaces` corrects what the orchestrator knows: the host of the disk names itself, or the whole arm when a store has the build too and no other host gave a permit back for want of it, and after the disk was dropped each worker of the arm names the arm. While another host takes builds too, such a command never goes by its key.
+
+A command can still reach a wrong host, after a rebalance for example. `HeldElsewhere` then answers `RunWorkHeldElsewhere` before the worker lists, claims or starts anything, and `WorkMisplaced` corrects the
+place of the build and puts the work back in the line. It does so only for the send that the answer names (`dispatchedAt` of a build, `expiresAt` of a check), and it keeps a place only when no later look is known (`placeOrder`). A Docker host takes the work of another one when the build store has the whole build, or when the disk was dropped and the store is all that is left.
 
 A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
 stronger.

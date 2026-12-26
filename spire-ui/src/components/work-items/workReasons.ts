@@ -2,6 +2,7 @@ import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { AUTOMATIC_RETRY_REASONS } from './automaticRetryReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
 import { DECISION_REASONS } from './decisionReasons';
+import { DELIVERY_REASONS } from './deliveryReasons';
 import { LAND_REASON_TEXTS } from './landReasons';
 import { budgetSentence, pricingSentence } from './moneyReasons';
 import { RAISE_LIMITS_REASONS } from './raiseLimitsReasons';
@@ -16,7 +17,7 @@ import { FIX_STOP_CAUSES, REVIEW_FIX_REASONS } from './reviewFixReasons';
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
 const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...RAISE_LIMITS_REASONS,
-  ...LAND_REASON_TEXTS, ...AUTOMATIC_RETRY_REASONS,
+  ...LAND_REASON_TEXTS, ...AUTOMATIC_RETRY_REASONS, ...DELIVERY_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
@@ -92,19 +93,6 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   artifacts_unavailable: 'The tracker artifacts could not be read. Check the references and source account.',
   single_step_plan_required: 'The plan must contain one step and reference this specification version.',
   publication_hold_unavailable: 'Build execution is waiting for publication hold support.',
-  policy_changed_before_delivery: 'Policy changed before delivery completed. Delivery has stopped.',
-  publication_permit_expired: 'No publication outcome was observed before permission expired. Delivery has stopped.',
-  publication_dispatch_uncertain: 'Publication was not acknowledged. Its outcome is still being checked.',
-  publication_dispatch_missed: 'Publication could not be dispatched. The current policy will be checked before retrying.',
-  build_store_unavailable: 'The build store that has this build gives no answer. Delivery goes on when it answers.',
-  publisher_not_ready: 'The run worker could not make the publisher of this build ready. Delivery is tried again each minute. The log of the run worker names the cause.',
-  publication_failed: 'The publisher did not report a successful delivery.',
-  held_run_not_ready: 'The build has no observed checkpoint ready for publication.',
-  verified_build_required: 'Delivery requires verification of this build.',
-  verified_checkpoint_not_observed: 'Verification of the retained build could not be confirmed.',
-  draft_pr_unsupported: 'This forge cannot create the requested draft pull request.',
-  requested_pr_state_not_observed: 'The forge did not confirm the requested pull request state.',
-  proposal_outcome_unknown: 'The pull request response was lost. The forge is being checked for an existing request.',
   delivered_pr_required: 'Review is waiting for a delivered pull request.',
   review_result_pending: 'Waiting for a completed review of this build.',
   review_in_progress: 'The reviewer is reviewing this build now.',
@@ -154,10 +142,11 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   tool_missing: 'A tool was probably missing from the agent image (exit code 126 or 127).',
   timed_out: 'The checks did not finish within the verify time limit.',
   checkpoint_missing: "The build's commits could not be read for verification.",
-  verify_could_not_run: 'Verification could not run.',
+  verify_could_not_run: 'Verification could not run. The run worker could not do it or did not answer in time, or no run worker that can read the build took work.',
   runtime_quota_full: 'The checks could not start, because the quota of the run namespace was full. There is room again when a kept build is approved, when a stopped one is removed, or when the quota is raised.',
   // A plan built step by step (M4 slice 3, decisions 7 and 11).
   step_run_failed: "The step's run failed before it was verified; Retry builds this step again from where it started.",
+  host_away: 'The host that has the build of the step before took no work in time, so this build was not started.',
   step_checkpoint_lost: "This step's commits are gone and so is where it started; Readmit builds the plan again from step 1.",
   plan_produced_no_change: 'Every step of the plan finished without changing anything, so there is nothing to deliver. Readmit to build it again, or stop.',
   verify_command_invalid: 'A check command is over 1000 characters, or there are more than 20.',

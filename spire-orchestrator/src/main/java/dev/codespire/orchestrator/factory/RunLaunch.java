@@ -44,6 +44,10 @@ public class RunLaunch {
     @Inject
     RunPlacement placement;
 
+    /** For a work item's build, which can be sent again while the answer to its first send is still on the way. */
+    @Inject
+    RunSends sends;
+
     /**
      * What became of a command handed to the broker.
      *
@@ -124,15 +128,28 @@ public class RunLaunch {
         } catch (IllegalStateException e) {
             if (e instanceof BrokerAckFailure ack && !ack.mayHaveLanded()) {
                 LOG.errorf(e, "run %s was recorded but the broker refused its dispatch outright", runId);
-                projection.dispatchFailed(runId, DISPATCH_FAILED_DETAIL);
+                if (!isRecordedAsWork(command, RunSends.Answer.REFUSED, DISPATCH_FAILED_DETAIL)) {
+                    projection.dispatchFailed(runId, DISPATCH_FAILED_DETAIL);
+                }
                 return new DefiniteMiss(e);
             }
             LOG.errorf(e, "run %s was recorded and its dispatch attempted, but no acknowledgement came"
                     + " back; whether it is running is unknown until its result arrives or an operator"
                     + " says", runId);
-            projection.dispatchUncertain(runId, uncertainDetail(runId));
+            if (!isRecordedAsWork(command, RunSends.Answer.UNKNOWN, uncertainDetail(runId))) {
+                projection.dispatchUncertain(runId, uncertainDetail(runId));
+            }
             return new Uncertain(e);
         }
+    }
+
+    /** @return whether it is a build of a work item. Nothing changes then when a later send of the same run has the row */
+    private boolean isRecordedAsWork(RunCommand command, RunSends.Answer answer, String detail) {
+        if (!(command instanceof RunCommand.ExecuteWorkRun work)) {
+            return false;
+        }
+        sends.record(answer, new RunSends.Send(work.runId(), work.dispatchedAt()), detail);
+        return true;
     }
 
     /**

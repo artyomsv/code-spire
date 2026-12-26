@@ -8,7 +8,7 @@ import { agentInternetLabel } from './agentInternet';
 import type { Approval } from './approvalsApi';
 import type { Artifact } from './workPreparationApi';
 import { workRefusal } from './workReasons';
-import { isVerifyResultGate, noChecksOutcome, retryCannotChangeResult } from './VerifyResult';
+import { isVerifyResultGate, noChecksOutcome, resultReason, retryCannotChangeResult } from './VerifyResult';
 import { STEPS_BINDING } from './workPreparationApi';
 import type { PreparationEvidence } from './workPreparationApi';
 
@@ -50,9 +50,10 @@ function ArtifactRef({ artifact }: { artifact: Artifact }) {
 
 /** What Retry build does, by why the build was not verified (M4; plan steps, M4 slice 3 decisions 7 and 11). */
 function retryCopy(item: WorkItemDetail): string {
-  const reason = item.progress?.execution?.verification?.reason;
+  const reason = resultReason(item);
   if (retryCannotChangeResult(item.progress?.execution?.verification))
     return 'Retry build is not offered: this item has no check commands, so a new build would not be checked either.';
+  if (reason === 'host_away') return 'Start the run worker of that host first. Retry builds this step again from where it started, and waits for that host.';
   if (reason === 'step_run_failed') return "The step's run failed before it was verified; Retry builds this step again from where it started.";
   if (reason === 'checkpoint_missing' && item.preparation?.bindingVersion === STEPS_BINDING)
     return "The earlier steps' commits are gone; Readmit builds the plan again from step 1.";

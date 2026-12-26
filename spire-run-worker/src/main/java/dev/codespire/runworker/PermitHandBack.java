@@ -152,7 +152,7 @@ final class PermitHandBack {
         if (standing.isDeclined()) {
             return true; // By the give-back below, or by an earlier copy.
         }
-        if (worker.units().publishable(request.runId()).isEmpty()) {
+        if (worker.units().publishable(request.runId()).isEmpty() || worker.elsewhere.isKnownElsewhere(request.runId())) {
             return false;
         }
         boolean isInterrupted = !isLate && tries.isInterruptedForTheSibling(standing.notReadyBefore());

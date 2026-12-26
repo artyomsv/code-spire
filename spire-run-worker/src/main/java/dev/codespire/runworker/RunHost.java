@@ -77,6 +77,12 @@ public class RunHost {
         return id;
     }
 
+    /** Which hosts can read a finished build of this one, as the orchestrator is told it. */
+    String placeOf(boolean isStored) {
+        String arm = armOfDropped();
+        return isStored && arm != null ? HostPlace.anyOf(arm) : id();
+    }
+
     /**
      * What the runtime calls itself, whatever the setting says: two workers with two names can be on one Docker daemon. Asked once,
      * at the start. Null when it did not say it, and then only the name tells hosts apart.

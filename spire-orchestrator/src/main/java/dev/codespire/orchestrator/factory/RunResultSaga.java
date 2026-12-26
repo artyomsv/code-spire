@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import io.smallrye.common.annotation.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -45,6 +46,9 @@ public class RunResultSaga {
     dev.codespire.orchestrator.work.WorkDeliveryStores deliveryStores;
 
     @Inject
+    dev.codespire.orchestrator.work.WorkMisplaced misplaced;
+
+    @Inject
     dev.codespire.orchestrator.work.WorkDraftResults drafts;
 
     @Inject
@@ -74,6 +78,11 @@ public class RunResultSaga {
         // No outcome either: the run is as it was, and only its delivery waits.
         if (result instanceof RunWorkStoreUnavailable unanswered) {
             deliveryStores.onUnavailable(unanswered);
+            return;
+        }
+        // Nor is this one: a worker got work for a build of another host, and started nothing.
+        if (result instanceof RunWorkHeldElsewhere givenBack) {
+            misplaced.onHeldElsewhere(givenBack);
             return;
         }
         MDC.put(MDC_RUN_ID, result.runId());

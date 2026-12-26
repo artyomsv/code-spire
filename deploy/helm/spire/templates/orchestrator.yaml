@@ -54,6 +54,14 @@ which decrypts event payloads and provider credentials.
 - name: SPIRE_FACTORY_SLOT_HOLD_LIMIT
   value: {{ $hold | quote }}
 {{- end }}
+{{- $hostWait := .Values.factory.hostWait }}
+{{- if not (or (kindIs "invalid" $hostWait) (eq (toString $hostWait) "")) }}
+{{- if not (regexMatch "^[1-9][0-9]*[smh]$" (toString $hostWait)) }}
+{{- fail (printf "factory.hostWait is %q; give whole seconds, minutes or hours such as 60m, or leave it empty." (toString $hostWait)) }}
+{{- end }}
+- name: SPIRE_FACTORY_HOST_WAIT
+  value: {{ $hostWait | quote }}
+{{- end }}
 {{- end -}}
 apiVersion: apps/v1
 kind: Deployment

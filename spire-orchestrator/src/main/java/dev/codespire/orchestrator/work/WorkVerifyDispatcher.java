@@ -19,6 +19,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -42,7 +43,8 @@ public class WorkVerifyDispatcher {
     private record Claimed(RunCommand.VerifyWork command, RunTarget target) {}
 
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
-     *  @throws NoFreeSlot when the check may go and no slot is free for it */
+     *  @throws NoFreeSlot when the check may go and no slot is free for it
+     *  @throws NoRoomOnItsHost when the free slots are on hosts that cannot read its build */
     public boolean dispatch(FactoryTurn turn) {
         UUID attempt = turn.attemptId();
         KnownPartitions known = turn.topic().get();
@@ -61,10 +63,12 @@ public class WorkVerifyDispatcher {
             case RunLaunch.Uncertain ignored -> "uncertain";
         };
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain'")) {
+             PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain' AND expires_at=?")) {
             ps.setString(1, state);
             ps.setString(2, "uncertain".equals(state) ? "dispatch_uncertain" : null);
             ps.setObject(3, attempt);
+            // Only its own send. A run worker may have given it back meanwhile, and another orchestrator sent it again.
+            ps.setTimestamp(4, Timestamp.from(claimed.command().expiresAt()));
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         return !"pending".equals(state);
@@ -91,7 +95,7 @@ public class WorkVerifyDispatcher {
         if (command == null) return null;
         if (command.commands().isEmpty()) return new Claimed(command, null);
         try (Connection c = dataSource.getConnection()) {
-            RunTarget target = slots.requireFree(c, turn, known);
+            RunTarget target = slots.requireFree(c, turn.at(WorkStarts.hostsOf(c, command.runId())), known);
             return new Claimed(command.endingAt(markClaimed(c, command, target))
                     .withStore(stores.holding(c, command.runId(), command.runId()).orElse(null)), target);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

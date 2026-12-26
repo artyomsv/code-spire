@@ -394,6 +394,12 @@ not wait here, but they count.
 - A run that a working run worker reports keeps its slot until it ends. Any other run, for example one of a worker that went silent, no longer counts
   `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent started, or after its own start when no agent did, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
 - An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
+- Work that needs a finished build waits for the host that has it. When that host takes no work while another one does, a check or a build waits
+  `SPIRE_FACTORY_HOST_WAIT` (60m; chart value `factory.hostWait`), counted from the moment that this work is first found with its host away. After a time in which no run worker takes work, it counts from zero again. Then a check ends as "could not run", a later
+  plan step asks you, and a retry starts from the base. A delivery waits without a limit, because nothing is lost by it. The bell and the item say so. Start the run worker of that host to end the wait.
+  When it runs already, its build lane is off, or `cs.run-commands` has fewer partitions than there are run workers (`SPIRE_RUN_TOPIC_PARTITIONS`), or the host has a new name ("The name of the host").
+  With one host that keeps its name nothing waits for this. When the host got a new name and the disk is gone, a delivery of an older build waits until you stop its item.
+  When the disk is lost and the host keeps its name, the delivery does not wait: its permit ends and the item stops with `publication_permit_expired`.
 - To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
   in `docs/HISTORY.md`, "Upgrading from v0.4.0". To go back to v0.5.0 or older when `cs.run-commands` has more than one partition (always on Kubernetes), first give each one a saved
@@ -404,8 +410,8 @@ run worker finishes its work beside a new one, the new one takes work at once. F
 
 - On Kubernetes the chart sets 12 (`SPIRE_RUN_TOPIC_PARTITIONS`), and the run worker makes or raises them when it starts. On Docker the default is 1 and
   the worker asks the broker nothing. One run worker needs no more. How to have more on Kubernetes: "Several run workers", below.
-- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. Work goes to the worker with room, not to the one that
-  has the build. On another host a check ends with `checkpoint_missing`, a plan step fails `CHECKPOINT_MISSING`, and a retry starts from the base. Set
+- **All run workers that build must share one Docker daemon or one run namespace,** until artyomsv/code-spire#680. A check, a plan step or a retry goes to a host that can
+  read the build, and waits while that host is full or away. It can still reach a wrong host: after a rebalance, by its key, or when the build names no host. The run worker there starts nothing and gives it back, and the orchestrator sends it again. That was never tried with two real hosts. Set
   `SPIRE_RUN_BUILD_LANE=off` on a run worker of another host. It can still do reviews. On Docker, use one host when you can. The cleanup of finished builds runs on every run worker, also with
   the build lane off, and each one removes only the disks of its own host. A build whose disk was already dropped can be closed by any Docker host ("The name of the host", below).
 - **Before that, a run worker of another host could record a build as removed that was still there.** Those volumes stay on the host that built it, and nothing removes them later. An ended run is no proof
@@ -635,7 +641,7 @@ Each finished build is kept on the host that made it, and its row in the databas
 **Never run two run workers with two names on one Podman, or behind such a proxy,** also not for a moment while you change the name. Nothing shows them that they share it, and one can remove what the other one has just started. Stop the old one first.
 
 **When the name of a host changes,** nothing cleans up the builds that it made before. The name changes when you set or change `SPIRE_RUN_HOST_ID`, and when Docker loses its id
-(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the first six statements. You can also run them yourself, with the two names from the log
+(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with these statements. You can also run them yourself, with the two names from the log
 ("this worker makes its run units on the host ..."). The log has one group for each other host with open work. Run only the group with the old name of this host, and run all of that group:
 
 ```sql
@@ -648,7 +654,7 @@ DELETE FROM runworker.work_guest WHERE host='<old>';
 UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
 ```
 
-The last one changes nothing yet: no version writes that column. Do not run them for a host that is new. Run them soon: on Docker a delivery that was open under the old name ends after two hours. When its publisher was started, it ends with "may have pushed", although the publisher may still be on this host. When none was started, it ends with "nothing was pushed". On Kubernetes it stays open, and its build and what is left of its publisher are kept, until the statements ran. Then the run worker looks for the publisher and records what it finds.
+The last one is for the queue of the orchestrator. Without it, a check, a plan step or a retry of an older build waits for the old name until the run worker with the new name has told the orchestrator where the build is, at its next cleanup (each 10 minutes). It tells this only of builds that are still on its disk, and after a change back to the old name too. Do not run them for a host that is new. Run them soon: on Docker a delivery that was open under the old name ends after two hours. When its publisher was started, it ends with "may have pushed", although the publisher may still be on this host. When none was started, it ends with "nothing was pushed". On Kubernetes it stays open, and its build and what is left of its publisher are kept, until the statements ran. Then the run worker looks for the publisher and records what it finds.
 **Run only statements with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
 
 **Builds without a host.** A run worker of v0.6.1 or older wrote no host. A run worker names such a build when its own runtime lists it. It names all of them when its build lane is on and no other host of
@@ -826,9 +832,9 @@ paid for. A build that passes is pushed and gets its pull request. After a faile
 | Kubernetes only | `"on"` (default) | specifications, plans, builds and `/fix` on Kubernetes |
 | Kubernetes and Docker | `"off"` on the Kubernetes one | specifications, plans, builds and `/fix` on Docker; reviews on either |
 
-Left `"on"`, the two share the build lane: a build is kept where it ran, so a later step or a retry that the other arm
-takes cannot read the build before it (a step fails `CHECKPOINT_MISSING`, a retry starts from the base), and a check
-that the other arm takes is answered `checkpoint_missing` and does not run. With `"off"` and no Docker worker, a build waits in the queue and nothing
+Left `"on"`, the two share the build lane: a build is kept where it ran. An arm that gets a later step, a retry or a check
+of a build of the other arm starts nothing and gives it back. It is then sent to the arm that has the build, and waits
+while that arm is full or away. With `"off"` and no Docker worker, a build waits in the queue and nothing
 refuses it. Quote the value: a bare `off` is YAML's `false`, and the render fails. Both workers also need their agent
 images from a registry: the Kubernetes one reads image labels there, and would report one that only the Docker host has
 as missing.
@@ -1203,7 +1209,7 @@ there, and not only on the host or in the network of a Compose project.
 
 - **Behind a company proxy,** a store with `http://` needs a direct way from the default bridge: an upload, a check and a delivery never use the proxy for it. Only the clone of a build that starts from a stored one goes through the
   proxy, as a tunnel. When the proxy refuses that tunnel, name the store in `SPIRE_RUN_NO_PROXY`.
-- **Use one Docker host for each database.** A second one finds nothing of a build that the first one keeps on its disk. It can still take the build's permit.
+- **Use one Docker host for each database.** A second one cannot read a build that the first one keeps on its disk, and it can still take the permit of a build in the store.
   artyomsv/code-spire#680 is to change that.
 - **What is left of a stopped item.** With Disk, the workspace volume of its build can be read on the host until the retention ends. With S3 the same is
   true for a build whose disk was not deleted before the stop, for example in the 45 minutes after an `http://` upload. After the disk is deleted only the encrypted file is left.

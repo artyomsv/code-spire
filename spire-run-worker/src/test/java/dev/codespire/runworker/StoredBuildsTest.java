@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.objectstore.ObjectStoreException;
@@ -125,6 +126,17 @@ class StoredBuildsTest {
         size = OptionalLong.of(4096);
         sizeFailure = new ObjectStoreException(StoreFault.UNREACHABLE);
         assertFalse(stored.isWhole(RUN));
+    }
+
+    /** A reader takes the disk then. Who answers for the build must know that nobody was asked. */
+    @Test
+    void aFailedDatabaseIsNoSilentStore() {
+        sizeFailure = new BuildStores.Unread(new java.sql.SQLException("TEST refused"));
+        assertFalse(stored.isWhole(RUN));
+        assertThrows(BuildStores.Unread.class, () -> stored.isSaidWhole("TEST-next", null, RUN));
+
+        sizeFailure = new ObjectStoreException(StoreFault.UNREACHABLE);
+        assertFalse(stored.isSaidWhole("TEST-next", null, RUN));
     }
 
     @Test

@@ -25,13 +25,17 @@ final class StoredWork {
         this.worker = worker;
     }
 
-    /** The place of a ready build. Its row decides: a store counts only once it confirmed the object. */
+    /**
+     * The place of a ready build, and the hosts that can read it there. Its row decides: a store counts only once it confirmed
+     * the object. A ready without a bundle has nothing that somebody could read.
+     */
     RunResult placed(RunResult result) {
-        if (!(result instanceof RunResult.RunWorkReady ready)) {
+        if (!(result instanceof RunResult.RunWorkReady ready) || ready.empty()) {
             return result;
         }
-        Optional<HeldObject.Place> stored = worker.stored.confirmed(ready.runId());
-        return stored.isEmpty() ? ready : ready.withHeldIn(HeldIn.store(stored.orElseThrow().storeId()));
+        HeldIn said = ready.heldIn() == null ? HeldIn.disk(null) : ready.heldIn();
+        HeldIn place = worker.stored.confirmed(ready.runId()).map(HeldObject.Place::storeId).map(HeldIn::store).orElse(said);
+        return ready.withHeldIn(place.at(worker.host.placeOf(place.kind() == HeldIn.Kind.STORE)));
     }
 
     /**

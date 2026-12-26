@@ -7,7 +7,8 @@ import java.util.UUID;
  * Where the work of a finished build is kept.
  *
  * @param storeId the build store, null on a disk
- * @param host    the run worker's machine that holds the disk; null when nobody said it
+ * @param host    which hosts can read the build ({@link HostPlace}): the one that holds the disk, or the arm alone when each
+ *                host of it can. Null when nobody said it
  * @param why     why the build is on a disk although a build store was selected, as a word for a screen to explain;
  *                null when no store was selected, and in a store
  */
@@ -40,5 +41,9 @@ public record HeldIn(Kind kind, UUID storeId, String host, String why) {
 
     public static HeldIn store(UUID storeId) {
         return new HeldIn(Kind.STORE, storeId, null, null);
+    }
+
+    public HeldIn at(String place) {
+        return new HeldIn(kind, storeId, place, why);
     }
 }
