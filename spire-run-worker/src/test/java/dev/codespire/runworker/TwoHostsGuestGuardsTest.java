@@ -1,16 +1,20 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /** What the removal of a guest may cost the others, and when a host that is silent is not lost. */
@@ -21,23 +25,34 @@ class TwoHostsGuestGuardsTest extends TwoHostsCase {
         new GuestUnits(b.worker.builds, b.arm).remove();
     }
 
-    /** A daemon that says nothing would keep the lock, and every other host waits for it. */
+    /** The hosts of a case start by hand here. Another class would find them as known hosts. */
+    @AfterEach
+    void hostBNeverStarted() throws SQLException {
+        execute("DELETE FROM runworker.run_host WHERE host=?", HOST_B);
+    }
+
+    /** A daemon that says nothing would keep the lock, and every user on its host waits for it. The other hosts never do. */
     @Test
     void theDaemonIsAskedOnceBeforeTheLock() throws SQLException {
         RunCommand.ExecuteWorkRun build = stored();
         leftOnB(build);
         List<String> asked = new ArrayList<>();
-        b.arm.beforeTheHold = () -> asked.add("question, lock free: " + isLockFree(build.runId()));
-        b.arm.duringDestroy = () -> asked.add("removal, lock free: " + isLockFree(build.runId()));
+        b.arm.beforeTheHold = () -> asked.add("question: " + whoMayGoOn(build.runId()));
+        b.arm.duringDestroy = () -> asked.add("removal: " + whoMayGoOn(build.runId()));
 
         removeGuestsOfB();
 
-        assertEquals(List.of("question, lock free: true", "removal, lock free: false"), asked);
+        assertEquals(List.of("question: host A true, host B true", "removal: host A true, host B false"), asked);
     }
 
-    private boolean isLockFree(String runId) {
+    private String whoMayGoOn(String runId) {
+        return "host A " + isFree(c -> HeldBuildRows.lockForUse(c, a.stores.runs.host, runId))
+                + ", host B " + isFree(c -> HeldBuildRows.lockForUse(c, b.stores.runs.host, runId));
+    }
+
+    private boolean isFree(BuildTransaction.Lock lock) {
         try {
-            return BuildTransaction.underTheLock(dataSource, runId, c -> true);
+            return BuildTransaction.under(dataSource, lock, c -> true);
         } catch (SQLException failure) {
             throw new IllegalStateException(failure);
         }
@@ -101,13 +116,53 @@ class TwoHostsGuestGuardsTest extends TwoHostsCase {
         assertEquals(List.of(), hostsOfGuests(build.runId()));
     }
 
+    private RunCommand.ExecuteWorkRun silentPublicationOfB() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        assertTrue(b.stores.publications.claim(permitOf(build)));
+        execute("UPDATE runworker.work_run SET updated_at=now()-interval '3 hours' WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '3 hours' WHERE run_id=?", build.runId());
+        return build;
+    }
+
+    private boolean isListedOnA(RunCommand.ExecuteWorkRun build) {
+        return a.stores.runs.unfinished(Instant.now().minusSeconds(60)).stream()
+                .anyMatch(held -> held.execution().runId().equals(build.runId()));
+    }
+
+    /** It has just started again, and has not looked at its publications yet. It can read what its publisher did. */
+    @Test
+    void aHostThatIsBackKeepsItsSilentPublication() throws SQLException {
+        RunCommand.ExecuteWorkRun build = silentPublicationOfB();
+        assertTrue(isListedOnA(build), "the case this test is for");
+        WorkRunStore.Held listed = rowOf(build);
+
+        KnownHosts.add(dataSource, b.stores.runs.host);
+
+        assertFalse(isListedOnA(build));
+        new LostPublication(fixture.builds).end(listed, Instant.now().minusSeconds(60));
+        assertEquals("publishing", rowOf(build).state(), "it came back after the list");
+
+        execute("UPDATE runworker.run_host SET seen_at=now()-interval '2 minutes' WHERE host=?", HOST_B);
+        fixture.builds.recover();
+        assertInstanceOf(RunResult.RunFailed.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void aStartAndAHeartbeatAreSignsOfLifeOfTheirHost() throws SQLException {
+        for (Runnable sign : List.<Runnable>of(() -> KnownHosts.add(dataSource, b.stores.runs.host), b.stores.leases::heartbeat)) {
+            KnownHosts.add(dataSource, b.stores.runs.host);
+            execute("UPDATE runworker.run_host SET seen_at=NULL WHERE host=?", HOST_B);
+
+            sign.run();
+
+            assertNotNull(texts("SELECT seen_at::text FROM runworker.run_host WHERE host=?", HOST_B).getFirst());
+        }
+    }
+
     /** The database was away for long, so every host looks silent. The one that has the publisher gets time to come back. */
     @Test
     void aWorkerThatJustCameBackCallsNoOtherHostLost() throws SQLException {
-        RunCommand.ExecuteWorkRun build = stored();
-        b.stores.publications.claim(permitOf(build));
-        execute("UPDATE runworker.work_run SET updated_at=now()-interval '3 hours' WHERE run_id=?", build.runId());
-        execute("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '3 hours' WHERE run_id=?", build.runId());
+        RunCommand.ExecuteWorkRun build = silentPublicationOfB();
         HeartbeatLiveness back = HeartbeatLivenessTest.started();
         back.written();
         back.clock = HeartbeatLivenessTest.at(Duration.ofSeconds(59)); // One stale time is a minute here.

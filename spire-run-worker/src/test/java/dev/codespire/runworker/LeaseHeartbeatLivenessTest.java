@@ -35,6 +35,7 @@ class LeaseHeartbeatLivenessTest {
         leases.liveness = liveness;
         leases.checks = new CheckHeartbeat();
         leases.checks.dataSource = ofTheChecks;
+        leases.checks.host = TestHosts.of(new RunLauncherTest.FakeRuntime(), TestHosts.APPLICATION);
         return leases;
     }
 
