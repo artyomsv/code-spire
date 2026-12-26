@@ -36,6 +36,8 @@ class OtherHostsPublicationTest extends HeldBuildCase {
     EncryptionService encryption;
 
     private HostWorker b;
+    /** A new worker on host A. The lease of the publication names the one before it, or that alone would let it settle the row. */
+    private HostWorker newOnA;
     private RunCommand.ExecuteWorkRun build;
     private RunCommand.PublishWorkRun permit;
 
@@ -49,6 +51,8 @@ class OtherHostsPublicationTest extends HeldBuildCase {
         empty.isWhole = false;
         empty.isPublisherGone = true;
         b = new HostWorker(HostWorker.tables(dataSource, mapper, encryption), empty, TestHosts.of(empty, "TEST-host-b"));
+        newOnA = new HostWorker(HostWorker.tables(dataSource, mapper, encryption), fixture.runtime,
+                TestHosts.of(fixture.runtime, TestHosts.APPLICATION));
         build = fixture.waiting();
         permit = permitOf(build);
         assertTrue(publications.claim(permit));
@@ -95,7 +99,7 @@ class OtherHostsPublicationTest extends HeldBuildCase {
         b.worker.builds.recover();
         assertEquals("publishing", rowOf(build).state());
 
-        fixture.builds.recover();
+        newOnA.worker.builds.recover();
         assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
     }
 
@@ -120,7 +124,7 @@ class OtherHostsPublicationTest extends HeldBuildCase {
         isStartedFrom(Place.DISK);
 
         assertFalse(isSettledBy(b.stores.runs));
-        assertTrue(isSettledBy(runs));
+        assertTrue(isSettledBy(newOnA.stores.runs));
     }
 
     /** An older worker claimed its permit, also after a rollback. The disk still says where its publisher is. */
@@ -132,12 +136,12 @@ class OtherHostsPublicationTest extends HeldBuildCase {
         for (int[] minutes : new int[][] {{0, 0}, {11, 11}, {13, 11}, {11, 13}}) {
             isSilentFor(minutes[0], minutes[1]);
             assertFalse(isSettledBy(b.stores.runs), minutes[0] + " and " + minutes[1] + " minutes");
-            assertTrue(isSettledBy(runs));
+            assertTrue(isSettledBy(newOnA.stores.runs));
         }
         b.worker.builds.recover();
         assertEquals("publishing", rowOf(build).state());
 
-        fixture.builds.recover();
+        newOnA.worker.builds.recover();
 
         assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
     }
@@ -158,7 +162,7 @@ class OtherHostsPublicationTest extends HeldBuildCase {
         namesNoHostOfThePermit();
 
         assertFalse(isSettledBy(b.stores.runs));
-        assertTrue(isSettledBy(runs));
+        assertTrue(isSettledBy(newOnA.stores.runs));
     }
 
     /** Its item must not wait for ever. */
