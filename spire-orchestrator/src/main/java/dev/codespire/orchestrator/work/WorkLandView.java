@@ -55,9 +55,8 @@ public class WorkLandView {
         List<WorkItemEvent> facts=WorkItemTransitions.facts(events);
         int attempt=(int)facts.stream().filter(event->event.generation()==item.generation() && "LAND_FIX_REQUESTED".equals(event.milestone())
                 && WorkItemLifecycle.LAND_FIX_COUNTED.contains(event.reason())).count();
-        long runsLeft=Math.max(0,item.policy().limits().maxRunsPerItem()-item.progress().runs());
         LandSettings.Settings saved=settings.get(item.repositoryId());
-        return new LandBudget(saved,attempt,(int)Math.min(saved.fixAttempts(),runsLeft),WorkItemLifecycle.landFixInProgress(facts));
+        return new LandBudget(saved,attempt,(int)Math.min(saved.fixAttempts(),item.repairsLeft()),WorkItemLifecycle.landFixInProgress(facts));
     }
     /** The land row {@code rs} stands on, as the operator reads it. */
     private WorkItemResource.LandView attemptedLand(ResultSet rs,WorkItemEvent item,LandBudget budget,List<Listed> threads) throws SQLException {

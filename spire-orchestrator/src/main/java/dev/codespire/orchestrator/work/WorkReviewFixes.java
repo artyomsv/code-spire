@@ -139,7 +139,7 @@ public class WorkReviewFixes {
         UUID fixId = item.progress().attemptId();
         String head = item.progress().execution().head();
         // Checked before the fix is requested, so the operator hears which limit, not policy_cap_reached deeper in build.
-        String limit = item.progress().limitReachedKeepingExecution(item.policy().limits());
+        String limit = item.repairLimitReached();
         String overLimit = batch.base() == null ? "review_fix_item_limit_reached" : "review_fix_conflict_limit_reached";
         WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
         // In the batch's transaction, and only when its build begins: a /fix that no batch replaces keeps its place.

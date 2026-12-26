@@ -79,7 +79,7 @@ public class WorkItemTransitions {
                 if(refused!=null)return refused;
                 if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
                 var p=item.progress();
-                var fresh=new WorkProgress(null,null,null,false,null,p.runs(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),null);
+                var fresh=new WorkProgress(null,null,null,false,null,p.runs(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),null,p.repairs());
                 var recorded=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
                 var next=item.decision(observed.policy().revision(),authority(observed.source()),select(observed,item),"intake",
                         "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,fresh).readmit()

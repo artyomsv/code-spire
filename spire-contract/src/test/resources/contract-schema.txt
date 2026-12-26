@@ -118,7 +118,7 @@ WorkRunBinding(workItemId: java.lang.String, generation: long, buildAttemptId: j
 WorkPublicationPermit(work: dev.codespire.contract.work.WorkRunBinding, deliveryAttemptId: java.util.UUID, head: java.lang.String, issuedAt: java.time.Instant, expiresAt: java.time.Instant, protectedPaths: java.util.List<java.lang.String>, expectedRemoteHead: java.lang.String, mergedBaseTip: java.lang.String)
 
 # WorkProgress
-WorkProgress(attemptId: java.util.UUID, attemptPhase: java.lang.String, attemptState: java.lang.String, reserved: boolean, startedAt: java.time.Instant, runs: long, steps: long, wallSeconds: long, costMillicents: long, calls: long, usageUnknown: boolean, execution: dev.codespire.contract.work.WorkExecution)
+WorkProgress(attemptId: java.util.UUID, attemptPhase: java.lang.String, attemptState: java.lang.String, reserved: boolean, startedAt: java.time.Instant, runs: long, steps: long, wallSeconds: long, costMillicents: long, calls: long, usageUnknown: boolean, execution: dev.codespire.contract.work.WorkExecution, repairs: long)
 
 # WorkExecution
 WorkExecution(runId: java.lang.String, build: dev.codespire.contract.work.WorkRunBinding, head: java.lang.String, verificationAttempt: java.util.UUID, verification: dev.codespire.contract.work.WorkVerification, pullRequest: dev.codespire.contract.scm.PullRequestRef, reviewId: java.lang.String, landing: dev.codespire.contract.work.WorkLanding, acceptance: dev.codespire.contract.work.WorkAcceptance)
@@ -166,13 +166,13 @@ WorkSteps(total: int, index: int, completed: java.util.List<dev.codespire.contra
 StepResult(index: int, execution: dev.codespire.contract.work.WorkExecution, empty: boolean, holdsBundle: boolean)
 
 # WorkLimitRaise
-WorkLimitRaise(extraRuns: long, adopted: boolean, from: dev.codespire.contract.work.WorkLimitRaise$Numbers, to: dev.codespire.contract.work.WorkLimitRaise$Numbers, operator: java.lang.String, note: java.lang.String, profiles: java.util.List<dev.codespire.contract.work.WorkLimitRaise$ProfileRef>)
+WorkLimitRaise(extraRuns: long, adopted: boolean, from: dev.codespire.contract.work.WorkLimitRaise$Numbers, to: dev.codespire.contract.work.WorkLimitRaise$Numbers, operator: java.lang.String, note: java.lang.String, profiles: java.util.List<dev.codespire.contract.work.WorkLimitRaise$ProfileRef>, extraRepairs: long)
 
 # ProfileRef
 ProfileRef(name: java.lang.String, version: long)
 
 # Numbers
-Numbers(gateTtlSeconds: long, maxRunsPerItem: long, maxStepsPerPlan: long, maxWallClockSeconds: long, maxCostMillicents: long, maxCallsPerItem: long)
+Numbers(gateTtlSeconds: long, maxRunsPerItem: long, maxStepsPerPlan: long, maxWallClockSeconds: long, maxCostMillicents: long, maxCallsPerItem: long, maxRepairsPerItem: long)
 
 # ReviewRunBinding
 ReviewRunBinding(reviewId: java.lang.String, kind: dev.codespire.contract.review.ReviewRunBinding$Kind, prId: long, commit: java.lang.String, callSlot: java.lang.String, round: int)

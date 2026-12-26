@@ -71,7 +71,7 @@ class WorkReviewRecheck {
                 transitions.select(observed, item), item.phase(), item.workflowStatus(), item.reason(),
                 "POLICY_CHECKED", item.gate(), item.progress());
         if (!WorkReview.reviewAuto(checked)) return new Outcome(409, "review_fix_not_auto", item);
-        String limit = item.progress().limitReachedKeepingExecution(checked.policy().limits());
+        String limit = checked.repairLimitReached();
         if (limit != null) return new Outcome(409, "review_fix_item_limit_reached", limit, item);
         WorkItemEvent next = transitions.enterPrepared(c, history, checked, false, clock.now(),
                 WorkItemTransitions.entryMode(history), observed.artifacts());
@@ -133,7 +133,7 @@ class WorkReviewRecheck {
                 || status.runToken() == null || !event.correlationId().equals(correlation(revision, status))
                 || !repair.reviewId().equals(status.review()) || !"review_skipped".equals(status.reason()) || !status.open()
                 || !repair.checksLocated()
-                || current.progress().limitReachedKeepingExecution(current.policy().limits()) != null) return false;
+                || current.repairLimitReached() != null) return false;
         UUID fix = proof(c, place, repair.reviewId());
         return fix != null && supersede(c, fix);
     }

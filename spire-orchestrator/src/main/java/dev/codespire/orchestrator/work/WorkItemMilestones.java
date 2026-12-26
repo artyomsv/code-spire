@@ -53,7 +53,7 @@ final class WorkItemMilestones {
         if (!raised(state)) return null;
         WorkLimitRaise raise = state.raise();
         return new WorkItemResource.Raise(raise.from(), raise.to(), raise.adopted(), raise.extraRuns(),
-                raise.profiles(), WorkLimitRaise.ProfileRef.of(state.policy().ceiling()));
+                raise.profiles(), WorkLimitRaise.ProfileRef.of(state.policy().ceiling()), raise.extraRepairs());
     }
 
     private static String operator(WorkItemEvent state) {
