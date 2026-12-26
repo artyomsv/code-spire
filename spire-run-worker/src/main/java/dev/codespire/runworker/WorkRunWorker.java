@@ -65,7 +65,7 @@ public class WorkRunWorker {
         if(!claim.isClaimed())LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
         Optional<RunResult.RunWorkReady> built=claim.isClaimed()?build(command,claim):Optional.empty();
         if(registry.isStopping())return RunExecution.DONE; // A stored result waits for the next worker, and so does its disk.
-        try {flushResults();} finally {answers.keep(id);}
+        answers.sendOf(id); // By its name: behind a broker that was away a pass over any run may not read it.
         built.ifPresent(new StoredWork(this)::dropNow); // Only now: a removal may take minutes, and the ready must not wait for it.
         return RunExecution.DONE;
     }
@@ -95,7 +95,7 @@ public class WorkRunWorker {
         } finally {
             // A build that a stop leaves keeps its ageing lease, and this process's own recovery passes it by.
             if(isStored || !registry.isAbandoned(id)) {
-                registry.forget(id);leases.preserve(id);
+                handBacks.letGo(id);
                 active.leave(id); // Last: from here any slot may send the result, and a check may use the build.
             }
         }
@@ -123,17 +123,20 @@ public class WorkRunWorker {
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
         HeldPublication held=new HeldPublication(this,publication);
+        PermitTries tries=new PermitTries(this,request); // None once a publisher may push.
         handBacks.begins(held); // Before the look at the stop, so one that comes later waits for this permit.
         try {
-            if(answered(request,held))held.cleanUp(request.runId());
-            else if(registry.isStopping())handBack(request);
-        } finally {handBacks.ends(held);}
+            if(tries.untilAnswered(()->tries.mayClaim() && answered(request,held),()->!held.isAsked()))held.cleanUp(request.runId());
+            else if(tries.isTooLate() || registry.isStopping())handBacks.handBack(request,tries);
+        } finally { // Once, on every way out: after a failure nobody knows what its publisher did.
+            answers.keep(request.runId());handBacks.ends(held);
+        }
     }
 
-    /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until the arm was asked. */
+    /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until a publisher may push. */
     private boolean answered(RunCommand.PublishWorkRun request,HeldPublication held) {
         try {
-            if(registry.isStopping())return false;
+            if(registry.isStopping())return false; // Before any question: a decline by one of them would not wait for a sibling.
             Optional<RunHandle> unit=units().publishable(request.runId());
             return unit.isPresent() && active.enterAlone(request.runId()) && published(request,held,unit.orElseThrow());
         } catch(RuntimeException failure) {
@@ -149,16 +152,13 @@ public class WorkRunWorker {
         try {
             stored.learn(request.runId(),request.store());
             isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,held,unit);
-        } finally {
-            active.leave(request.runId());
-            answers.keep(request.runId()); // Here too: after a failure nobody knows what its publisher did.
-        }
+        } finally {active.leave(request.runId());}
         if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
         answers.sendOf(request.runId()); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         return isClaimed;
     }
 
-    /** For a permit that comes when this worker is drained or stops. Nothing changes when another worker claims it. */
+    /** For a permit that comes when this worker is drained. Nothing changes when another worker claims it. */
     void handBack(RunCommand.PublishWorkRun request) {handBacks.handBack(request);}
 
     /** After the runs, whose stop has the same end ({@link ReadOnlyRunShutdown}). */
@@ -166,16 +166,15 @@ public class WorkRunWorker {
 
     private boolean claimed(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
         if(!held.clearsTheLastPermit(request,unit) || registry.isStopping())return false; // That may have taken half a minute.
-        if(!publications.claim(request)) {
-            LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
-            return false;
-        }
         try {
-            if(handBacks.gaveBack(request))return false; // The claim may have waited minutes for a check.
+            if(!publications.claim(request)) {publications.logRefusal(request);return false;}
+            if(handBacks.gaveBack(request))return false; // The claim may have waited minutes, and a link to the build can take the time of the stop.
             held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
         } catch(RuntimeException failure) {
-            if(!handBacks.mayGoBack(held))throw failure;
-            LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its claimed permit",request.runId());
+            if(!handBacks.mayGoBack(held)) {if(!held.isAsked())handBacks.letGo(request.runId());throw failure;} // Here, where no other thread of this worker has the run.
+            LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its permit",request.runId());
+            handBacks.givesUp(request); // Also when only the answer of the claim was lost.
+            return false; // A build that waits still is declined next, and one of another worker is left alone.
         }
         return !handBacks.mayGoBack(held) || !handBacks.gaveBack(request);
     }
@@ -239,7 +238,7 @@ public class WorkRunWorker {
      * Another worker may send it before: the rows of a check and a permit protect them, whoever has the build in its registry.
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
-    public void flushResults() {answers.send(id->true);}
+    public void flushResults() {answers.send(UnsentRows.SOME);}
 
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}

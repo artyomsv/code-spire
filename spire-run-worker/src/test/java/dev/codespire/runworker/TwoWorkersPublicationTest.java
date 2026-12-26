@@ -94,6 +94,26 @@ class TwoWorkersPublicationTest extends TwoWorkersPublicationCase {
         assertEquals("publishing", rowOf(held).state());
     }
 
+    private String loggedOf(RunCommand.PublishWorkRun permit) {
+        return LoggedText.of(WorkPublicationClaims.class, () -> controlOf(fixture).onControl(permit));
+    }
+
+    /** Both get each permit, so every delivery has one worker that comes second. */
+    @Test
+    void theWorkerThatComesSecondWarnsOnlyOfAPermitThatNobodyUses() {
+        RunCommand.ExecuteWorkRun held = waiting();
+        RunCommand.PublishWorkRun permit = permitOf(held);
+        assertTrue(other.worker.builds.publications.claim(permit));
+
+        String second = loggedOf(permit);
+        String unused = loggedOf(later(permit));
+
+        assertTrue(second.contains("is already claimed"), second);
+        assertFalse(second.contains("did not permit it"), second);
+        assertTrue(unused.contains("did not permit it"), unused);
+        assertFalse(unused.contains("is already claimed"), unused);
+    }
+
     /** It cannot know whether its own arm is the one that has the build, so it says nothing about it. */
     @Test
     void aDrainedWorkerSaysNothingAboutABuildThatItsArmDoesNotHave() {

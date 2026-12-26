@@ -24,6 +24,17 @@ public record WorkPolicyLimits(long gateTtlSeconds, long maxRunsPerItem, long ma
             throw new IllegalArgumentException("Protected paths cannot be blank");
     }
 
+    /** The larger of each number, so a pin never falls (artyomsv/code-spire#755). The protected paths stay this record's own. */
+    public WorkPolicyLimits atLeast(WorkPolicyLimits other) {
+        return new WorkPolicyLimits(Math.max(gateTtlSeconds, other.gateTtlSeconds), Math.max(maxRunsPerItem, other.maxRunsPerItem),
+                Math.max(maxStepsPerPlan, other.maxStepsPerPlan), Math.max(maxWallClockSeconds, other.maxWallClockSeconds),
+                Math.max(maxCostMillicents, other.maxCostMillicents), Math.max(maxCallsPerItem, other.maxCallsPerItem), protectedPaths);
+    }
+
+    WorkPolicyLimits withRuns(long value) {
+        return new WorkPolicyLimits(gateTtlSeconds, value, maxStepsPerPlan, maxWallClockSeconds, maxCostMillicents, maxCallsPerItem, protectedPaths);
+    }
+
     /** Includes every eligible profile, the admission bound and the current ceiling. */
     public static WorkPolicyLimits meet(Collection<WorkPolicyLimits> bounds, Set<String> mandatoryPaths) {
         if (bounds.isEmpty()) throw new IllegalArgumentException("At least one policy bound is required");

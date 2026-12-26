@@ -55,31 +55,82 @@ On Docker another host may check and publish a build that a build store has. Eac
 
 **The claim.** `runWorker.replicas` run workers work side by side in one run namespace. They share the work of one item, and when one dies another one reports its builds and ends its publication.
 
-**What tests show.** `render.sh` holds the chart: the number, the quota for each run worker, the spread and the guide's numbers. `TwoWorkersPublicationTest`, `PermitHandBackTest` and `PermitDuringTheStopTest` have two workers on
+**What tests show.** `render.sh` holds the chart: the number, the quota for each run worker, the spread and the guide's numbers. `TwoWorkersPublicationTest`, `PermitHandBackTest`, `PermitDuringTheStopTest` and `StopDuringRecoveryTest` have two workers on
 one real database with a stand-in runtime. `UnfinishedWorkTest` has one worker there, and the living ones are rows that the test writes. `TwoWorkersJourneyOnKindIT` takes one item through two workers on a real cluster, with real stores and a stand-in agent, and lets one end the publication of the other. The test hands out the
 commands there: no broker and no orchestrator. `ClusterSelfCheckIT` runs two startup checks at once.
 
+**What ran live** (2026-12-25, docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md, commit `6ca52e9d2`, a stand-in agent, local kind with two worker nodes): the two deploys from v0.6.0; seven tickets on two run workers; the kill of one in a build and in a delivery;
+a deploy with four builds at work; a drain by hand; a permit that both drained workers gave back; a pod that was deleted by force; the drain of both nodes; and the way back to one run worker.
+
 **What is open.**
-- **Nothing ran live.** No chart with two replicas was installed, no process was killed, and no model was in a run.
-- **A run worker that dies during a delivery stops the item, although its push may have landed.** Another worker ends the publication after about 10 minutes. The orchestrator has stopped waiting by then: a permit lasts 300 seconds. The run then
+- **The repairs after the live run did not run live:** `35afb258f`, `7f99decda`, `304d1db20`, `7242221a6`, `137866de2`, `1fe53879d` and the commits after it. They are the last step before a publisher, the lease of a takeover that a stop ends, the end of `spire-drain`,
+  the log line of a permit that a sibling uses, and the quota without a drain.
+- **Not run live with two run workers:** a model, a seat, a review, a specification or a plan, a `/fix`, a seat sign-in, a plan of several steps, a land fix, `runWorker.drainSeconds: 0`, a restart of the broker, an upgrade while work runs, the update from v0.6.1, and disks that can move between nodes.
+- **The item of a lost build.** With an API key it cannot go on: two were readmitted live and stopped at `run_usage_unknown`. The guide says to make a new ticket, and that was not tried. That Readmit works when a seat paid comes from reading the code.
+- **A run worker that dies during a delivery stops the item, although its push may have landed.** Seen live, with a push that had landed. Another worker ends the publication after about 10 minutes. The orchestrator has stopped waiting by then: a permit lasts 300 seconds. The run then
   says that it pushed, the item says `publication_permit_expired`, and no pull request opens. A person must look at the branch. Whether the orchestrator should wait longer is not decided.
-- **More than two workers,** 12 of them, an uneven spread of partitions, a scale-down under load and an autoscaler.
-- **The spread over nodes.** The cluster in CI has one node, so only the rendered text is tested. Two run workers can be on one node.
+- **More than two workers,** 12 of them, an uneven spread of partitions and an autoscaler. A scale-down from two to one with builds at work ran live.
+- **The spread over nodes.** Live, each deploy left one run worker on each of two nodes. After the drain of both nodes they were on one node, and they stay there until the next deploy. More nodes, and more run workers than nodes, were not tried.
 - **The second look of the watchdog.** `OrphanWatchdogSecondLookTest` has one watchdog, and its units and leases are fakes with no database.
-- **The disruption budget.** Only its text is tested; no node was drained, also not the wait when no other node has room. It holds for an eviction, not for a node that is lost or a pod that is deleted.
+- **The disruption budget.** The drain of two nodes ran live once, with the wait while no node had room. The second run worker was evicted while the first still finished its work, but it had no work itself. So two that finish their work side by side in a node drain were not seen. The budget holds for an eviction, not for a node that is lost or a pod that is deleted.
 - **The node of a publisher is lost.** Its pod is then unreadable or gone, and the publication ends as "may have pushed".
 - **Several startup checks at once** at a first install, or when `replicas` goes up by more than one. The quota counts one of them. A worker whose check is refused starts again.
 - **A publication that is stuck delays the next one.** One recovery pass ends the publications of dead workers one after the other, and the next pass waits for it. Builds of dead workers are reported before that, but not those that die meanwhile.
 - **A drained or stopping worker and a living one get the same permit.** The living one has 4 seconds to claim it. When its claim takes longer, for a check that must end first or a slow build store, the permit goes back and the delivery begins about a minute later.
-  The 4 seconds were chosen, not measured.
-- **A stop while the runtime starts or runs a publisher.** Until the runtime is asked for the publisher, a stopping worker gives its permit back. After that a push may exist, so the claim stays, and the item stops as after a worker that died.
-  The same holds when the database takes the claim and its answer does not come back.
+  The 4 seconds were chosen, not measured. Live, an idle living worker claimed in time, so no delivery had to wait. A drained worker waits twice as long after each permit of the same delivery that came back, at most half of
+  the rest of the permit. That is proven on a database with two workers and a fake runtime, not live. A sibling that needs more than half of the permit each time still never gets it while the drained worker stays up.
+- **A permit is tried again after a fault of a moment,** once a second until it ends or for 5 minutes, whichever is first. In a stop only as long as the stop has time. Proven with a fake runtime and a database whose answers
+  are made to fail, not live: no API server, Docker daemon or database was away while a permit was in hand. A fault that lasts longer than the permit still stops the item, and its finished build ends with it.
+  After a fault that took half of the permit's life the permit goes back. The half was chosen: how long a publisher needs was not measured. A first try that is only slow is still claimed, however late it is.
+- **A stop while the runtime starts or runs a publisher.** Until the runtime is about to mark or start the publisher, a stopping worker gives its permit back. On Docker that is also while the mark waits for a locked row. When the stop comes while that mark is committed, nothing is started and the claim stays with its lease given back: the next worker of the same host starts the publisher that was made, or gives the permit of a build in a store back. A worker of another Docker host cannot see that publisher, and the publication ends as unknown there. After that a push may exist, so the claim stays, and the item stops as after a worker that died.
+  When the database takes the claim and its answer does not come back, the stopping worker still gives the permit back, if the database answers then. When the give-back fails, its lease goes back, and a living worker goes on with the claim.
+  All this must fit in the time of the stop (`SPIRE_RUN_SHUTDOWN_BUDGET`). A wait of the runtime before its mark does not look at the stop, and two can be longer: up to 60 seconds for the pod of a check that does not go, on a lost node for example, and up to 10 minutes while the API server is away. Then the claim stays with a fresh lease, and the item stops although nothing was pushed.
 - **A permit with no worker to answer it.** When the drained or stopping worker is killed before it gives the permit back, or no worker is up when the next permit is sent, the item stops with `publication_permit_expired`, as before.
 - **A worker that is frozen and not dead,** or cut off from the broker only.
 - **A takeover on Docker, and one of a build that is in a build store.**
 - **Settings in a Secret or ConfigMap of `runWorker.extraEnvFrom`.** The render cannot read them, so another number of partitions there is not refused.
 
-**What would settle it.** Two run workers from the chart on a cluster with several nodes: one item through both, a kill of a worker in a build and in a delivery, a deploy under load, and the drain of a node.
+**What would settle it.** Two run workers from the chart on a cluster with several nodes: the kill of a worker while a stop, a takeover or a check is at work, with the repaired code; a real model; and three run workers on two nodes.
+
+---
+
+## Profile versions that move repositories (2026-12-25)
+
+**The claim.** A new version of a profile moves the named repositories to it in one transaction. A second operation moves repositories to the newest version. A policy that
+changed since the operator read it refuses everything.
+
+**What tests show.** `WorkProfileVersionsTest` uses a real database: ceilings, labels, mixed versions, one stale revision among two repositories, a target that is not the newest,
+and both endpoints.
+
+**What is open.**
+- **Nothing ran live.**
+- **Two requests at the same moment.** The locks (repositories in id order, their policies, then the profile) come from reading the code. The tests send one request after the other.
+- **Work in progress.** That an open approval is asked again and a waiting build is refused is shown by the tests of a policy change by hand, not after a move.
+
+**What would settle it.** A move on the dev stack with an open approval in one of the repositories, and a test with two connections.
+
+---
+
+## Raise the limits of a stopped work item (2026-12-25, artyomsv/code-spire#755)
+
+**The claim.** An admin raises the limits of an item that stopped at one, and the item goes on in the same generation: a plan at its next step, a review with
+the repair that could not start, or land with a new decision.
+
+**What tests show.** `WorkPolicyBoundsTest`, `WorkLimitRaiseTest`, `WorkItemEventTest` and `WorkLimitStopTest` hold the numbers, the event and the states in which it is offered. `WorkLimitRaiseReviewIT`,
+`WorkLimitRaiseStepsIT`, `WorkLimitRaiseKeptBuildIT`, `WorkReviewRecheckRaiseIT` and `WorkLimitRaiseLandIT` make the call against a real database. The forge, the tracker and the run worker are played by the tests.
+
+**What is open.**
+- **Nothing ran live.** No item was raised on a real pull request, no repair started after it, and no kept build was used by a real run worker.
+- **A protected-path refusal with no builds left** has no Retry build and no Raise limits: only **Deliver accepted steps** or Stop, and after Stop only a readmission. This gap is known and stays.
+- **A hold that arrives while the next step starts.** The hold of a kept build is written when the approval lifetime ends. An admin can raise the limits in the same moment. The item lock puts the two decisions in
+  one order, but the run worker reads the hold and the new command on two topics. No test plays that moment against a real run worker.
+- **A checkpoint that the run worker removed.** The run worker removes a held build after `SPIRE_RUN_HELD_RETENTION` and tells nobody. So the orchestrator refuses a raise only when it knows that the build is gone:
+  the time of a stop at verify or deliver has passed, or an admin deleted the store that has the checkpoint. A raise of a plan whose checkpoint the run worker removed is recorded, and the next step then opens the verify
+  gate as a lost checkpoint. After the hold an admin can delete a store that a stopped plan could still start from; that item then needs a readmission.
+- **Two versions of the orchestrator at once.** An older one loses the grant with its next event. This comes from reading the code, and the upgrade note says to update all of them first.
+
+**What would settle it.** On a test repository, let an item use up its runs with failed checks on its pull request, raise it by a few builds, and see one repair on the same branch and pull request. Then do it for a
+plan that stopped between two steps, and once after the approval lifetime.
 
 ---
 
@@ -92,12 +143,12 @@ the slots of each worker apart and sends a build, a check, a specification or a 
 `RunTopicsBrokerTest`, `RaisedPartitionsTest` and `WorkPartitionsInTheGroupTest` run on the broker version that the compose files and the chart ship.
 
 **What is open.**
-- **Nothing ran live.** No two workers shared work, no deploy moved partitions under a build, and no model was in a run. The chart runs one worker by default.
+- **Live with two run workers and builds and checks only** (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md): they shared the work, and a deploy moved partitions under four builds. No model, no `/fix`, no specification and no plan was in it. The chart runs one worker by default.
 - **Other brokers.** A broker of another vendor, one with access rules and one over TLS were not tried. The refusal of a broker is a fake in the tests.
 - **A broker that is away for more than 10 seconds when the first run worker starts.** The topics can then be made by the first client with one partition.
   The worker tries again each minute. A test does this with a stand-in for the broker that is away, not with a real outage.
 - **A list can be some seconds old during a rebalance.** A command may then wait for a slot of another worker. It runs once.
-- **In the first 45 seconds after a worker was killed,** work can still be sent to it. It waits for the next owner of the partition. A check that waits so behind a full worker
+- **In the first 45 seconds after a worker was killed,** work can still be sent to it. It waits for the next owner of the partition. Live, one check did, for 36 seconds. A check that waits so behind a full worker
   past its end opens the gate with `verify_could_not_run`, and a person must answer it.
 - **A command that goes by its key can wait behind a full worker:** beside a worker of an older version, or when no worker had a partition for about a minute.
 - **A topic that is made again with fewer partitions between the question and the send.** The broker is asked directly before each claim, so this is a moment. The send can then block that
@@ -125,8 +176,8 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
 past the time limit; a cancel; a stop by hand with the broker away, alone and with a specification run at work; a broker that went away and came back; the delete of a pod; a scale to 0; a heartbeat that could not be written; the end by hand; and `spire-drain` on Docker.
 
 **What is open.**
-- **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 100 minutes (the longest took about 9.5), `kubectl drain` of a
-  node, `docker compose`, and the full update of a release. No CI job runs the worker as a container or a pod.
+- **Not run live:** a real `/fix` (a manual run took its place), a review, a seat sign-in, a take over or a Stop in a drain, a drain near its 100 minutes (the longest took about 9.5),
+  `docker compose`, and the full update of a release. No CI job runs the worker as a container or a pod.
 - **Changed after the live run:** the 90 seconds of a stop (it was 60), and the token that lives at least 600 seconds. With the broker away a stop took 35.9 seconds, and 75.3 with a specification run at work: one measurement each, and
   no pod was killed in them, because their drains were not over. Stopped sign-ins share the deadline of the reviews, and no sign-in was stopped live. A run that pushes was cut 8 seconds after such a stop began, but the report of it by the next worker was not seen. By the sum of all limits a stop can still use more than 90, and the kill then comes while the connections close. A result that was being sent again, the result of a
   refused run and the end of a transcript can then be lost. A broker that answers after more than 2 seconds can lose the last lines of a transcript also without a kill.
@@ -876,14 +927,14 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 ## Two run workers and one held build (2026-12-24, artyomsv/code-spire#677)
 
 **The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work
-of its own when the topic has a partition for it (artyomsv/code-spire#679). Nobody ran two of them live. What the chart adds is above, "Several run workers on Kubernetes".
+of its own when the topic has a partition for it (artyomsv/code-spire#679). Two of them ran live on Kubernetes on 2026-12-25 (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md). What the chart adds is above, "Several run workers on Kubernetes".
 
 **What tests show.** Two workers that are made by hand, on one real database with a stand-in runtime: `TwoWorkersCheckTest`,
 `TwoWorkersBuildTest` and `TwoWorkersWatchdogTest`. On a real cluster `TwoWorkersOnKindIT` sweeps beside a check that has just made its Secret. There the
 answer of the database is a stand-in.
 
 **What is open.**
-- **Two workers never ran live,** not on Kubernetes and not on Docker, and not with two real processes. A worker that drains beside a new one is such a case too.
+- **Two workers never ran live on Docker.** On Kubernetes they did, and one checked and delivered what the other one had built. No worker was killed there while it had a check.
 - **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it makes anything, before each start and at each look
   at a pod, and it removes only what is its own. When it freezes between an answer and the next call, it can still make objects of a check that another
   worker has ended by then: a claim, a policy, a Secret with the forge credential and a pod that cannot start, or a volume and a container that is not
@@ -900,13 +951,12 @@ answer of the database is a stand-in.
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still
   creating its unit, the wrong worker remembers the cancel. The unit then runs until its own time limit.
-- **Two Docker hosts on one deployment leave volumes behind.** Every run worker cleans up, also with the build lane off. One that does not find a finished build of its arm records it
-  as removed (`WorkRunStore.releasedWhenGone`, `WorkRunWorker.releasePublished`), and the volumes stay on the other host. The row names the arm and not the host
-  (artyomsv/code-spire#680). That comes from reading the code.
+- **Two Docker hosts on v0.6.1 or older left volumes behind.** Every run worker cleaned up, also with the build lane off, and one that did not find a finished build recorded it
+  as removed. The volumes stayed on the other host, and nothing removes them later. That comes from reading the code. Since artyomsv/code-spire#680 a row names its host ("The host of a finished build", above).
 - **A secret stays in memory.** When one worker releases a held build, another one that worked on it keeps the credentials for its log filter until it stops.
 
-**What would settle it.** Two run workers on one cluster and on one Docker host with several partitions (artyomsv/code-spire#679), a check in one of them
-while the other one sweeps, and a kill of the one that checks.
+**What would settle it.** The kill of a run worker that checks, beside a living one, on a cluster and on a Docker host with several partitions; and a check in one of them
+while the other one sweeps on that Docker host.
 
 ---
 

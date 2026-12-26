@@ -127,7 +127,7 @@ public class WorkReviewCheckRepairs {
     private boolean still(Connection c, List<EventEnvelope> history, Decision decision) throws SQLException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         WorkReviewStatusReader.Observation observed = decision.skip().observed();
-        if (WorkReviewRecheck.start(history) >= 0 && (!decision.skip().item().equals(item)
+        if (WorkReviewRecheckHistory.start(history) >= 0 && (!decision.skip().item().equals(item)
                 || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(decision.measured().authority().source()))))
             return false;
         if (!WorkReview.sameAttempt(decision.skip().item(), item) || !WorkReview.reviewAuto(item)

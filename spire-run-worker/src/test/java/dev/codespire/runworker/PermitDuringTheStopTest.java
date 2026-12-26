@@ -1,9 +1,12 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
 import io.quarkus.test.junit.QuarkusTest;
@@ -13,6 +16,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -123,6 +127,170 @@ class PermitDuringTheStopTest extends PermitCase {
         controlOf(fixture).onControl(permit);
 
         assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+
+    /** The last moment: every look before it said that this worker goes on. */
+    @Test
+    void aStopJustBeforeTheArmIsAskedStillGivesThePermitBack() {
+        fixture.builds.registry = stopsJustBeforeTheArmIsAsked();
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+
+    /** An arm can wait long before it makes a publisher, for an old network policy to go for example. */
+    @Test
+    void aStopWhileTheArmHasNoPublisherYetGivesThePermitBack() {
+        fixture.runtime.beforeTheMark = this::stops;
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertEquals(List.of(), owners, "no publisher may start in a stop");
+        assertGivenBack();
+    }
+
+    @Test
+    void anArmThatFailsInTheStopBeforeThereIsAPublisherGivesThePermitBack() {
+        fixture.runtime.beforeTheMark = () -> {
+            fixture.runtime.beforeTheMark = () -> { }; // The sibling has the same arm.
+            stops();
+            throw new IllegalStateException("TEST the arm was interrupted");
+        };
+
+        controlOf(fixture).onControl(permit);
+
+        assertGivenBack();
+    }
+
+    @Test
+    void aStopBeforeTheMarkInTheRowGivesThePermitBack() {
+        theMarkIsInTheRow();
+        fixture.runtime.beforeTheMark = this::stops;
+
+        controlOf(fixture).onControl(permit);
+
+        assertEquals(List.of(false), fixture.runtime.marks);
+        assertGivenBack();
+    }
+
+    /** Nothing was started, because the arm starts a publisher only after its mark. */
+    @Test
+    void aMarkThatFailsInTheStopGivesThePermitBack() {
+        theMarkIsInTheRow();
+        fixture.builds.places = new PublicationPlaces() {
+            @Override
+            boolean starts(RunCommand.PublishWorkRun request, BooleanSupplier mayStart) {
+                stops();
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+        fixture.builds.places.dataSource = dataSource;
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+
+    /** The permit stays claimed then, and its lease must not keep the living workers away. */
+    @Test
+    void aGiveBackThatFailsLeavesTheClaimToALivingWorker() {
+        fixture.builds.declined = new DeclinedPermits() {
+            @Override
+            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+        fixture.builds.declined.dataSource = dataSource;
+        fixture.builds.declined.runtime = fixture.runtime;
+        theClaimFailsInTheStop(true);
+
+        controlOf(fixture).onControl(permit);
+
+        assertEquals(List.of(held.runId() + " (its answer is not sent)"), fixture.builds.hand.names());
+        assertTheSiblingRecovers();
+    }
+
+    private void theClaimFailsInTheStop(boolean isCommitted) {
+        theClaimFails(isCommitted, this::stops);
+    }
+
+    /** Once: a living worker makes the claim again. */
+    private void theClaimFails(boolean isCommitted, Runnable then) {
+        fixture.builds.publications = new WorkPublicationClaims() {
+            @Override
+            public boolean claim(RunCommand.PublishWorkRun request) {
+                fixture.builds.publications = publications;
+                assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
+                then.run();
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+    }
+
+    /** The row says "publishing", and nobody else would look at it before the lease is stale. */
+    @Test
+    void aClaimWhoseAnswerWasLostInTheStopGoesBackToo() {
+        theClaimFailsInTheStop(true);
+
+        controlOf(fixture).onControl(permit);
+
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+        assertGivenBack();
+    }
+
+    /** Its row says "publishing", so only a recovery goes on, and no worker may wait for the stale time before that. */
+    private void assertTheSiblingRecovers() {
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(declined.isDeclined(permit));
+        assertTrue(leases.find(held.runId()).orElseThrow().preserved(), "it would keep a living worker away");
+
+        other.worker.builds.recover();
+
+        assertEquals(List.of(other.leases.ownerId()), owners);
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+    }
+
+    @Test
+    void aClaimWhoseAnswerWasLostWithNoStopGivesItsLeaseBack() {
+        theClaimFails(true, () -> { });
+
+        fixture.builds.publish(permit);
+
+        assertTheSiblingRecovers();
+    }
+
+    /**
+     * The run is not entered as active any more, so a recovery of this worker may have asked the arm already, under the same
+     * owner. The permit must not go back, or the next one could make a second publisher.
+     */
+    @Test
+    void aStopAfterAClaimWasLetGoGivesNoPermitBack() {
+        theClaimFails(true, () -> { });
+        fixture.builds.registry = new RunRegistry() {
+            @Override
+            public void forget(String runId) {
+                super.forget(runId);
+                stop();
+            }
+        };
+
+        fixture.builds.publish(permit);
+
+        assertTrue(fixture.builds.registry.isStopping(), "the case this test is for");
+        assertTheSiblingRecovers();
+    }
+
+    @Test
+    void aClaimThatFailedInTheStopLeavesNoPermitWithoutAnAnswer() {
+        theClaimFailsInTheStop(false);
+
+        controlOf(fixture).onControl(permit);
+
         assertGivenBack();
     }
 }

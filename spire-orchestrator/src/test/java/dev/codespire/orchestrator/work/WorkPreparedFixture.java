@@ -124,6 +124,12 @@ abstract class WorkPreparedFixture extends WorkFixture {
         assertNull(evidence.failure());store.reconcile(sourceRow,policies.get(repository).revision(),evidence,"TEST-prepared-intake-"+number);
         return id;
     }
+    /** The next intake pass reads the item's ticket again, as after a saved policy. */
+    void observedAgain(String id) {
+        WorkIssueLocation ticket=store.load(id).issue();var sourceRow=sources.get(source).orElseThrow();
+        var evidence=WorkEvidence.collect(()->sources.client(sourceRow),ticket,null);assertNull(evidence.failure());
+        assertEquals(id,store.reconcile(sourceRow,policies.get(repository).revision(),evidence,"TEST-observed-again-"+UUID.randomUUID()));
+    }
     WorkPreparation preparation(String actor) {
         var row=sources.get(source).orElseThrow();
         return new WorkPreparation(artifacts.resolve(row,"71").artifact(),artifacts.resolve(row,"72").artifact(),"main",BASE,"codex",model,actor,

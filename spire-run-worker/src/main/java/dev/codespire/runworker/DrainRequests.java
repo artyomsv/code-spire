@@ -36,7 +36,8 @@ import org.jboss.logging.Logger;
  *   <li>The worker renames it to {@link #TAKEN}, or the caller, who waits no longer, to {@code withdrawn}. One of the two
  *       renames wins.</li>
  *   <li>The worker moves {@link #ANSWER} into place, whole, and never takes it back.</li>
- *   <li>The caller deletes the directory.</li>
+ *   <li>The caller renames the directory to one with {@link #WITHDRAWN}, so that its question is not taken and no answer
+ *       comes into it any more. It looks for an answer once more, and deletes it.</li>
  * </ol>
  *
  * <p>Not safe for threads: {@link WorkerDrain} has one lock around every call.
@@ -47,6 +48,9 @@ class DrainRequests {
     static final Path DIRECTORY = Path.of("/tmp/spire-drain");
 
     static final String PREFIX = "spire-drain.";
+
+    /** Before the name of a directory whose call is over. It must not begin as {@link #PREFIX} does. */
+    static final String WITHDRAWN = ".withdrawn-";
 
     static final String ASK = "ask";
 
@@ -78,7 +82,7 @@ class DrainRequests {
     void open() {
         try {
             UserPrincipal user = made();
-            for (Path request : all()) {
+            for (Path request : named("{" + PREFIX + "," + WITHDRAWN + "}*")) {
                 delete(request);
             }
             self = user;
@@ -147,7 +151,7 @@ class DrainRequests {
         }
         try {
             requireOwn();
-            return all().stream().filter(request -> !old.contains(request)).filter(this::isTakenNow).toList();
+            return named(PREFIX + "*").stream().filter(request -> !old.contains(request)).filter(this::isTakenNow).toList();
         } catch (IOException unread) {
             complain(directory, unread);
             return List.of();
@@ -171,17 +175,26 @@ class DrainRequests {
         }
     }
 
-    /** @return false when the caller still waits for it, so it must be written again */
-    boolean answer(Path request, String text) {
+    /** What became of one answer. */
+    enum Answer {
+        /** The caller finds it. Whether it still reads it nobody can say. */
+        WRITTEN,
+        /** The caller waits no longer, so nobody was told. */
+        NOBODY_WAITS,
+        /** The caller still waits for it, so it must be written again. */
+        NOT_WRITTEN
+    }
+
+    Answer answer(Path request, String text) {
         try {
             write(request, text);
-            return true;
+            return Answer.WRITTEN;
         } catch (IOException refused) {
             if (Files.notExists(request)) {
-                return true; // The caller waits no longer.
+                return Answer.NOBODY_WAITS;
             }
             complain(request, refused);
-            return false;
+            return Answer.NOT_WRITTEN;
         }
     }
 
@@ -203,9 +216,9 @@ class DrainRequests {
         }
     }
 
-    private List<Path> all() throws IOException {
+    private List<Path> named(String pattern) throws IOException {
         List<Path> requests = new ArrayList<>();
-        try (DirectoryStream<Path> found = Files.newDirectoryStream(directory, PREFIX + "*")) {
+        try (DirectoryStream<Path> found = Files.newDirectoryStream(directory, pattern)) {
             found.forEach(requests::add);
         } catch (DirectoryIteratorException broken) {
             throw broken.getCause();

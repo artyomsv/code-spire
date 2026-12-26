@@ -120,8 +120,8 @@ class WorkerDrainTest extends WorkerDrainCase {
         boolean[] isRefused = {true};
         uses(new DrainRequests(directory) {
             @Override
-            boolean answer(Path request, String text) {
-                return !isRefused[0] && super.answer(request, text);
+            Answer answer(Path request, String text) {
+                return isRefused[0] ? Answer.NOT_WRITTEN : super.answer(request, text);
             }
         });
         ask();

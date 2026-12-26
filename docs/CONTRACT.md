@@ -26,7 +26,8 @@ once. Work ingress failures use `cs.work-dlq`. Review history does not consume w
 
 Profiles have immutable versions and an operator-defined unique precedence. Every eligible
 current label contributes a component-wise restriction; the repository ceiling and the full
-mode vector retained at admission also bound later decisions. The selected profile name is a
+mode vector retained at admission also bound later decisions. Only "Raise limits" (below) widens an admitted
+item, and only its six numbers. The selected profile name is a
 display choice, not the whole effective policy. Events retain applied/ignored evidence and the
 source, account, repository and policy revisions. Humans register fetched specification and plan
 references; their versions bind later decisions. Dashboard answers, explicit tracker commands
@@ -107,7 +108,7 @@ disk although a store was asked for: a cause of the upload such as `unreachable`
 run worker asked the store before it claimed the permit and got no answer, or it claimed the permit and the publisher could not read the
 store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). `cause` is then null, as in every message of an older run worker. Or the
 run worker could not make the publisher ready, and `cause` is `publisher_not_ready` (artyomsv/code-spire#676): on Kubernetes an old network policy did not go in
-time, or the API server did not make the policy in time; on both arms the publisher of the last permit could not be removed, or one was made and never started. A cause, also one that the
+time, or the API server did not make the policy in time; on both arms the publisher of the last permit could not be removed, or one was made and never started. It is `fault_before_the_claim` when the runtime or the database was away and too little of the permit was left for a publisher; the orchestrator treats both the same. A cause, also one that the
 orchestrator does not know, says nothing about the store: it does not count as silent, and the next permit goes out after a minute
 without a question to the store. The orchestrator takes back that one permit, found by its
 `issuedAt`, and the delivery is `pending` again, with the reason `build_store_unavailable` when there is no cause and `publisher_not_ready` when there is one. It never cancels the run. The first permit of
@@ -555,6 +556,69 @@ REVIEWER account may hold when the FACTORY account is unavailable and which neve
 `GET/PUT /api/repositories/{repository}/factory/land` (`expectedRevision` on PUT, as for build defaults)
 and the methods GitHub allows at `GET …/land/options`.
 
+## Raise limits (artyomsv/code-spire#755, ADR-045 amended 2026-12-25)
+
+An admin raises the numeric limits of an item that stopped at one, and the item goes on in the same generation. Built, not live-proven.
+
+**The event.** `WorkItemEvent.raise` is a nullable `WorkLimitRaise(extraRuns, adopted, from, to, operator, note, profiles)`. `extraRuns` is
+the total of all grants of the item: it is state, and every later event carries it. The other components describe the latest
+raise and are read from the milestone `LIMITS_RAISED` only. That event changes no phase, status, reason, gate or progress; the events that
+continue the item follow in the same transaction. An event without the component reads as null. `profiles` (`name`, `version`) are
+all profiles that the ticket's labels selected then, because each of them can lower the limits.
+
+**The limits.** `base` is the meet of the eligible profiles, the ceiling and `admittedLimits`. The effective `maxRunsPerItem` is
+`base + extraRuns`, or 0 when the base is 0; the other numbers are the base. `WorkPolicy.Selection.extraRuns` is the grant inside
+`limits`, and `baseLimits()` takes it out. `policy_clamped` is decided on the base. To adopt pins the larger of the old pin and the current
+number, for each of the six. A grant of N leaves N builds, also when a lowered ceiling put the limit below the used runs.
+A readmission keeps the grant, once, because the used runs survive too. A sum that is larger than a 64-bit number stops at the largest one, and only
+the part that fits counts as the grant, so `baseLimits()` stays exact.
+
+**The numbers.** `from`, `to`, `now`, `adopted` and `newLimits` are `WorkLimitRaise.Numbers`. Each number is at most 9007199254740991 (2^53 - 1), the largest
+one that a browser reads exactly from JSON. A larger limit is shown, compared and recorded as that number; the effective limit itself does not change.
+
+**Where it applies.** `WorkLimitStop.of(history, checksRecheck)` is the one answer for the view and the command:
+
+| Kind | The item | What goes on |
+|---|---|---|
+| `PHASE` | `stopped / policy_cap_reached` | the same phase; a plan at its next step |
+| `REVIEW` | `review_fix_item_limit_reached`, `review_fix_conflict_limit_reached`, or `review_fix_stopped` when the fix stopped at a limit that is still reached | a new review attempt |
+| `CHECKS` | a hand-off that Recheck may retry, with a limit reached | the Recheck of the checks that were left, with its proof |
+| `LAND` | `land_item_limit_reached`, or `land_fix_stopped` when the fix stopped at a limit that is still reached | a new land decision on the verified head |
+
+Unknown usage and an open gate are no limit stop.
+
+**The API.** `/api/work-items/{id}/limit-raise`, both methods `spire-admin`. `GET` reads the ticket's labels once, decides nothing, and
+returns `revision`, `phase`, `limit`, `extraRuns`, `stepsLeft`, `profiles`, `ceiling`, `admitted`, `used`, `now` (the numbers without the
+act) and `adopted` (the numbers after an adopt). `POST` takes `{expectedRevision, adoptLimits, extraRuns, note, newLimits}`: `extraRuns` from
+0 to 50, a note of at most 1000 characters, and at least one of the two parts. `newLimits` is what the admin confirmed; the server computes the numbers under
+the lock and compares. A refusal records nothing.
+
+| Status | `reason` | When |
+|---|---|---|
+| 200 | the item's new reason | recorded and continued; not that a build started |
+| 400 / 403 / 404 | none | a bad request / no admin or no verified operator / no such item |
+| 409 | `work_item_changed`, `limits_changed` | another revision / other numbers than `newLimits` |
+| 409 | `limit_raise_unavailable` | the item is not stopped at a limit (`GET` too) |
+| 409 | `limit_still_reached` | the new numbers do not free the item; `detail` names the limit |
+| 409 | `limit_build_ended` | the finished build that the item needs is gone (`GET` too): it stopped at verify or deliver and the build was ended or its time has passed, or its next plan step starts from a checkpoint in a deleted build store |
+| 409 | `no_eligible_label`, `ceiling_missing` | no policy selects the item now |
+| 409 | `review_fix_not_auto`, `review_fix_already_made` | from the Recheck of `CHECKS` |
+| 409 | the new reason | the item would be `stopped`, `failed` or `not_eligible` again |
+| 409 / 503 | `land_head_moved`, `retry_land_unavailable` / `retry_land_head_unavailable` | from Retry land; `retry_land_unavailable` also when the pull request is closed or merged |
+| 503 | `authority_changed_during_read`, `artifacts_changed_during_read`, or the read failure | the tracker or an artifact could not be read, or changed meanwhile |
+
+The item view has `limitStop` (`limit`, `buildKeptUntil`), null when the item is not stopped at a limit. `limit` is null when the limits
+allow the item to go on again. `buildKeptUntil` is set only for a `PHASE` stop at verify or deliver. It is the latest
+time, and does not say whether the build was ended already: `GET` of the raise does, with `limit_build_ended`. A history milestone has `raise`
+(`from`, `to`, `adopted`, `extraRuns`, `profiles`, `ceiling`); `profiles` is a list of `name` and `version`, and may be empty.
+
+**The builds.** `stopped / policy_cap_reached` sends no `HoldWorkRun` at once. `WorkLimitStopExpiry` sends it when the
+`gateTtlSeconds` of the stop have passed since the stop. That sweep runs once a minute, so `GET` and `POST` of the raise compare the time too,
+`POST` under the item lock. `READMITTED` sends it for the builds of the older generation. Until the hold, a build store
+that has such a build cannot be deleted. After the hold it can: the run worker removes the build later (`SPIRE_RUN_HELD_RETENTION`) and reports nothing, so the orchestrator
+does not know how long a checkpoint can still be used. A raise of an item at `build` whose next step must start from a checkpoint in a deleted store is refused
+`limit_build_ended` before anything is recorded.
+
 ## The `/fix` switch (artyomsv/code-spire#625)
 
 `GET/PUT /api/repositories/{repository}/factory/fix` (`spire-admin`; `{expectedRevision, enabled}` on PUT) answers
@@ -792,7 +856,7 @@ on a completed `review_fix_checks_left` build. If a log was cut short, raise **C
 Settings → General first. The command needs the current item revision, unchanged authority, the open
 pull request on the reviewed head and enough remaining item allowance. A completed review on that
 head resumes normal review without releasing the held build. A replacement requires a skipped review. Unknown
-usage or an exhausted limit leaves the hand-off intact. A manual fix in progress prevents admission.
+usage or an exhausted limit leaves the hand-off intact; for a limit, "Raise limits" makes the same Recheck with higher limits. A manual fix in progress prevents admission.
 
 The recorded dispatch, preparation, completed build, encrypted ready report, unresolved numbers,
 worker checkpoint and hold must agree. The worker may still be waiting for delivery or have acknowledged

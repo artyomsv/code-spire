@@ -96,6 +96,22 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(2,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id),"the limit's row is asked again, not added");
     }
 
+    /** A policy save refuses the last allowed fix while it waits, and its run is counted; the head is fixed again after a raise. */
+    @Test void aFixRefusedByAPolicySaveIsMadeAgain() throws Exception {
+        String id=delivered(61,"autonomous-two-runs");
+        reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));observer.advance(id);
+        assertEquals("build",store.load(id).phase(),store.load(id).reason());
+        saveCeiling("autonomous");dispatcher.drain();
+        handedAtReview(id,"review_fix_stopped",HEAD);
+        assertEquals("policy_changed_before_dispatch",batchColumn(id,1,"note"));
+        assertEquals(2,store.load(id).progress().runs());
+        LimitRaiseCalls.post(id,store.history(id).size(),LimitRaiseCalls.Raise.moreBuilds(1,new WorkLimitRaise.Numbers(3600,3,20,7200,2_000_000,40))).statusCode(200);
+        observer.advance(id);
+        assertEquals(HEAD,dispatchedFix().execution().baseCommit());
+        assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded AND reason='review_fix_stopped'",id));
+        assertEquals("fixing",batchColumn(id,2,"state"));
+    }
+
     /** Option A: a blocking finding the fixer leaves hands the item over; nothing is verified or pushed. */
     @Test void aLeftFindingHandsTheItemOverAndPublishesNothing() throws Exception {
         String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);

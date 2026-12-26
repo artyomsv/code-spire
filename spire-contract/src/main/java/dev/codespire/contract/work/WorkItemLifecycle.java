@@ -41,8 +41,8 @@ public final class WorkItemLifecycle {
                 policyRevision, previous != null && previous.admittedProfile() != null ? previous.admittedProfile()
                         : policy.selected(), previous != null && previous.admittedProfile() != null ? previous.admittedModes()
                         : policy.effective(), authority, policy, phase, status, reason,
-                previous != null && previous.admittedProfile() != null ? previous.admittedLimits() : policy.limits(), "POLICY_OBSERVED")
-                .controlled(previous==null?null:previous.control());
+                previous != null && previous.admittedProfile() != null ? previous.admittedLimits() : policy.limits(), "POLICY_OBSERVED",
+                null, WorkProgress.empty(), null, previous == null ? null : previous.control(), null, null, previous == null ? null : previous.raise());
         // A draft with nothing written is rebuilt as a composed item is, and keeps its draft (review of slice 5).
         if (previous == null || previous.draft() == null) return rebuilt;
         return WorkDraftLifecycle.awaitSpecification(rebuilt.drafted(previous.draft()), "POLICY_OBSERVED");
