@@ -12,10 +12,13 @@ Every eligible label, the pinned admission policy and the current ceiling restri
 
 One act widens an admitted item, and only its numbers (artyomsv/code-spire#755, ADR-045). A verified operator with
 `spire-admin` may raise the limits of an item that stopped at one: to the current numbers of the profiles and the ceiling, or
-by at most 50 builds in one act for this item only. Those builds may exceed the ceiling, so an admin can spend more on one item than the
+by at most 50 builds of the plan and 50 repairs in one act for this item only. Those builds may exceed the ceiling, so an admin can spend more on one item than the
 ceiling allows. Several acts add up. Modes, gates and pinned protected paths never change. Each act needs a note and is a
 durable event with the operator and both sets of numbers, encrypted in the database. On `cs.work-events` it is plain JSON, as every operator note is (ADR-014). No tracker command can do it. Deployment caps, key
 budgets and vendor limits still apply.
+
+The ceiling's `maxRunsPerItem` limits the builds of the plan only. Each item can start 15 repairs of its pull request beside them
+(artyomsv/code-spire#767). The ceiling's time, cost and calls cover both, and a `maxRunsPerItem` of 0 stops both.
 
 Dashboard gate answers use the verified operator subject. Tracker answers require authenticated
 delivery, this source's membership and an explicit command binding gate, generation and artifact.

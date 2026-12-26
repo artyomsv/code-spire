@@ -21,7 +21,7 @@ abstract class WorkLimitRaiseFixture extends WorkStepsFixture {
     static final long MORE_WALL = 14400;
 
     static WorkLimitRaise.Numbers runs(long value) {
-        return new WorkLimitRaise.Numbers(3600, value, 20, WALL, 2_000_000, 40);
+        return new WorkLimitRaise.Numbers(3600, value, 20, WALL, 2_000_000, 40, 15);
     }
 
     static WorkPolicyLimits limits(long runs, long wall) {

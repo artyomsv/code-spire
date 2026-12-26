@@ -178,7 +178,7 @@ class WorkItemSearchIT extends WorkItemListFixture {
                 .body("items[0].issueKey", equalTo("TEST-2")).body("items[0].title", equalTo("TEST needle"))
                 .body("items[0].repository", equalTo(sources.get(source).orElseThrow().repository().full()))
                 .body("items[0].workflowStatus", equalTo("suspended")).body("items[0].revision", equalTo(1))
-                .body("items[0].events", equalTo(List.of())).body("items[0].gate", nullValue());
+                .body("items[0].events", equalTo(List.of())).body("items[0].gate", nullValue()).body("items[0].maxRepairs", nullValue());
     }
 
     /** Such an event can be read, and only the view needs what it lacks. */

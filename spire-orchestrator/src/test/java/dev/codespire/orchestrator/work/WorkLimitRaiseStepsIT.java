@@ -73,7 +73,7 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
         extraProfiles.add(LimitRaiseCalls.newCeiling(policies, repository, limits(3, MORE_WALL)).id());
 
         LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.adoptedLimits(
-                new WorkLimitRaise.Numbers(3600, 3, 20, MORE_WALL, 2_000_000, 40))).statusCode(200);
+                new WorkLimitRaise.Numbers(3600, 3, 20, MORE_WALL, 2_000_000, 40, 15))).statusCode(200);
 
         assertEquals("active", store.load(id).workflowStatus(), store.load(id).reason());
         assertEquals(5, store.load(id).admittedLimits().maxRunsPerItem());
@@ -105,6 +105,9 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
         int before = store.history(id).size();
 
         LimitRaiseCalls.post(id, before, LimitRaiseCalls.Raise.adoptedLimits(runs(2))).statusCode(409)
+                .body("reason", equalTo("limit_still_reached")).body("detail", equalTo("maxRunsPerItem"));
+        // The next build is one of the plan, so more repairs free nothing.
+        LimitRaiseCalls.post(id, before, LimitRaiseCalls.Raise.moreRepairs(5, runs(2))).statusCode(409)
                 .body("reason", equalTo("limit_still_reached")).body("detail", equalTo("maxRunsPerItem"));
 
         assertEquals(before, store.history(id).size());
@@ -138,16 +141,21 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
         badRequest(body("T".repeat(1001), oneBuild));
         badRequest(body(LimitRaiseCalls.NOTE, LimitRaiseCalls.Raise.moreBuilds(0, runs(3))));
         badRequest(body(LimitRaiseCalls.NOTE, LimitRaiseCalls.Raise.moreBuilds(51, runs(3))));
-        badRequest(body(LimitRaiseCalls.NOTE, new LimitRaiseCalls.Raise(true, -1, runs(3))));
+        badRequest(body(LimitRaiseCalls.NOTE, new LimitRaiseCalls.Raise(true, -1, 0, runs(3))));
+        badRequest(body(LimitRaiseCalls.NOTE, new LimitRaiseCalls.Raise(true, 0, -1, runs(3))));
+        badRequest(body(LimitRaiseCalls.NOTE, LimitRaiseCalls.Raise.moreRepairs(51, runs(3))));
         Map<String, Object> unconfirmed = body(LimitRaiseCalls.NOTE, oneBuild);
         unconfirmed.remove("newLimits");
         badRequest(unconfirmed);
         given().contentType("application/json").body(body(LimitRaiseCalls.NOTE, oneBuild)).post(NO_ITEM).then().statusCode(404);
+        Map<String, Object> withoutRepairs = body(LimitRaiseCalls.NOTE, oneBuild);
+        withoutRepairs.remove("extraRepairs");
+        given().contentType("application/json").body(withoutRepairs).post(NO_ITEM).then().statusCode(404);
     }
 
     private static Map<String, Object> body(String note, LimitRaiseCalls.Raise raise) {
         return new HashMap<>(Map.of("expectedRevision", 1, "adoptLimits", raise.adoptLimits(), "extraRuns", raise.extraRuns(),
-                "note", note, "newLimits", raise.numbers()));
+                "extraRepairs", raise.extraRepairs(), "note", note, "newLimits", raise.numbers()));
     }
 
     private static void badRequest(Map<String, Object> body) {
@@ -166,7 +174,9 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
                 .body("ceiling.name", equalTo(profiles.get("autonomous").name())).body("ceiling.version", equalTo(1))
                 .body("admitted.name", equalTo(raised.name())).body("admitted.version", equalTo(1))
                 .body("used.runs", equalTo(2)).body("used.steps", equalTo(1))
-                .body("now.maxRunsPerItem", equalTo(2)).body("adopted.maxRunsPerItem", equalTo(5));
+                .body("repairs", equalTo(false)).body("extraRepairs", equalTo(0)).body("used.repairs", equalTo(0))
+                .body("now.maxRunsPerItem", equalTo(2)).body("adopted.maxRunsPerItem", equalTo(5))
+                .body("now.maxRepairsPerItem", equalTo(15)).body("adopted.maxRepairsPerItem", equalTo(15));
 
         assertEquals(before, store.history(id).size());
     }
@@ -191,6 +201,7 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
         assertEquals(runs(3), entry.raise().to());
         assertFalse(entry.raise().adopted());
         assertEquals(1, entry.raise().extraRuns());
+        assertEquals(0, entry.raise().extraRepairs());
         assertEquals(List.of(WorkLimitRaise.ProfileRef.of(policies.get(repository).mappings().get(TWO_RUNS))), entry.raise().profiles());
         assertEquals(profiles.get("autonomous").name(), entry.raise().ceiling().name());
         assertTrue(WorkItemMilestones.operatorSubjects(store.history(id)).contains("TEST-raise-admin"));

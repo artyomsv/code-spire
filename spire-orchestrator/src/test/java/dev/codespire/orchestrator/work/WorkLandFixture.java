@@ -157,6 +157,24 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
             catch(Exception failure){throw new IllegalStateException(failure);}
         });
     }
+    /** The item has used this many repairs (artyomsv/code-spire#767). Their maximum is a fixed number, so no profile can lower it. */
+    void repairsUsed(String id,long repairs) {
+        WorkProgress p=store.load(id).progress();used(id,new Usage(p.runs(),repairs,p.wallSeconds()));
+    }
+    /** The plan has used every build that the item's policy allows. */
+    void buildsUsed(String id) {
+        WorkItemEvent item=store.load(id);WorkProgress p=item.progress();used(id,new Usage(item.policy().limits().maxRunsPerItem(),p.repairs(),p.wallSeconds()));
+    }
+    void wallUsed(String id,long seconds) {
+        WorkProgress p=store.load(id).progress();used(id,new Usage(p.runs(),p.repairs(),seconds));
+    }
+    private record Usage(long runs,long repairs,long wallSeconds) {}
+    /** A fact of its own, so do not write it on an item that was handed over: only the hand-off says that the item waits in it. */
+    private void used(String id,Usage usage) {
+        WorkItemEvent item=store.load(id);WorkProgress p=item.progress();
+        append(id,WorkItemLifecycle.state(item,item.workflowStatus(),item.reason(),"TEST_USED",item.gate(),new WorkProgress(p.attemptId(),p.attemptPhase(),
+                p.attemptState(),p.reserved(),p.startedAt(),usage.runs(),p.steps(),usage.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),p.execution(),usage.repairs())));
+    }
 
     // --- the effect row ---
     String effect(String id,String column) throws SQLException {

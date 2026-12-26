@@ -180,9 +180,9 @@ class WorkAutomaticRetryIT extends WorkAutomaticRetryFixture {
         theWatchStartsNothing(id);
     }
 
-    @ParameterizedTest @ValueSource(strings = {"maxRunsPerItem", "maxCostMillicents"})
+    @ParameterizedTest @ValueSource(strings = {"maxRepairsPerItem", "maxCostMillicents"})
     void aUsedUpLimitIsNamedOnce(String limit) throws Exception {
-        String id = checksLeft("maxRunsPerItem".equals(limit) ? "autonomous-two-runs" : "autonomous-land");
+        String id = "maxRepairsPerItem".equals(limit) ? checksLeftWithNoRepair() : checksLeft();
         if ("maxCostMillicents".equals(limit)) costUsedUp(id);
         conflictsNow(TIP);
         int tickets = ticketReads();

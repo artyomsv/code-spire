@@ -227,7 +227,8 @@ Tags: **[M0]**–**[M6]** map to the build order in [ROADMAP.md](./ROADMAP.md).
   **every phase transition**, not once at intake. The profile **version** is pinned at admission, so
   an edited definition does not retroactively change an in-flight item; moving it is an explicit
   re-admission. One exception, for numbers only: when an item stopped at a limit, an admin may raise its
-  limits with a recorded decision, and it goes on in the same generation (ADR-045, amended 2026-12-25).
+  limits, or give it more builds or repairs, with a recorded decision, and it goes on in the same
+  generation (ADR-045, amended 2026-12-25 and 2026-12-26).
   A work item whose tracker issue is transferred to another repository — which changes
   the identity it is derived from — is retired, not silently continued.
 - **FR-F31 — Step continuity [M4].** Each plan step's run ends by writing a structured summary —

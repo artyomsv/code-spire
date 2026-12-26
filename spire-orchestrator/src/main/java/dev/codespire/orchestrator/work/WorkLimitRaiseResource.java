@@ -24,13 +24,16 @@ import jakarta.ws.rs.core.Response;
 @RolesAllowed("spire-admin")
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkLimitRaiseResource {
+    /** For builds and for repairs. */
     static final int MAX_EXTRA_RUNS = 50;
     static final int NOTE_LENGTH = 1000;
 
     @Inject WorkLimitRaises raises;
     @Inject SecurityIdentity identity;
 
-    public record Input(long expectedRevision, boolean adoptLimits, long extraRuns, String note, WorkLimitRaise.Numbers newLimits) {}
+    /** @param extraRepairs more repairs of the pull request; 0 when a client does not send it */
+    public record Input(long expectedRevision, boolean adoptLimits, long extraRuns, String note, WorkLimitRaise.Numbers newLimits,
+                        long extraRepairs) {}
 
     @GET
     public Response preview(@PathParam("id") String id) {
@@ -45,7 +48,7 @@ public class WorkLimitRaiseResource {
         String subject = OidcSubjects.of(identity);
         if (subject == null || subject.isBlank()) throw new ForbiddenException("A verified operator identity is required");
         return answer(raises.raise(new WorkLimitRaises.Command(id, input.expectedRevision(), input.adoptLimits(), input.extraRuns(),
-                input.note(), input.newLimits(), subject)));
+                input.extraRepairs(), input.note(), input.newLimits(), subject)));
     }
 
     private static void validate(Input input) {
@@ -54,7 +57,10 @@ public class WorkLimitRaiseResource {
         if (input.note().length() > NOTE_LENGTH) throw new BadRequestException("The note may have at most " + NOTE_LENGTH + " characters");
         if (input.extraRuns() < 0 || input.extraRuns() > MAX_EXTRA_RUNS)
             throw new BadRequestException("The number of more builds is from 0 to " + MAX_EXTRA_RUNS);
-        if (!input.adoptLimits() && input.extraRuns() == 0) throw new BadRequestException("Adopt the current limits, or add builds");
+        if (input.extraRepairs() < 0 || input.extraRepairs() > MAX_EXTRA_RUNS)
+            throw new BadRequestException("The number of more repairs is from 0 to " + MAX_EXTRA_RUNS);
+        if (!input.adoptLimits() && input.extraRuns() == 0 && input.extraRepairs() == 0)
+            throw new BadRequestException("Adopt the current limits, or add builds or repairs");
         if (input.newLimits() == null) throw new BadRequestException("The confirmed new limits are required");
     }
 

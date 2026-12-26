@@ -10,8 +10,8 @@ import { SIGNED_IN } from '../../test/workItemsList';
 import WorkItemDetail from './WorkItemDetail';
 import type { WorkItemRaise } from './workItemDetailTypes';
 
-const granted: WorkItemRaise = { from: numbers, to: { ...numbers, maxRunsPerItem: 20 }, adopted: false, extraRuns: 5, profiles: [], ceiling: null };
-const adopted: WorkItemRaise = { from: numbers, to: { ...numbers, maxCostMillicents: 2_000_001 }, adopted: true, extraRuns: 0,
+const granted: WorkItemRaise = { from: numbers, to: { ...numbers, maxRepairsPerItem: 20 }, adopted: false, extraRuns: 0, extraRepairs: 5, profiles: [], ceiling: null };
+const adopted: WorkItemRaise = { from: numbers, to: { ...numbers, maxCostMillicents: 2_000_001 }, adopted: true, extraRuns: 0, extraRepairs: 0,
   profiles: [{ name: 'TEST-large', version: 4 }], ceiling: { name: 'TEST-team', version: 2 } };
 
 beforeEach(() => {
@@ -34,7 +34,7 @@ function showHistory(...raises: WorkItemRaise[]) {
 
 it('names the operator, both numbers and the source of adopted limits', async () => {
   showHistory(granted, adopted);
-  expect(await screen.findByText('Limits raised by TEST-Ada: runs per item 15 to 20. TEST-why')).toBeInTheDocument();
+  expect(await screen.findByText('Limits raised by TEST-Ada: repairs per item 15 to 20. TEST-why')).toBeInTheDocument();
   expect(screen.getByText('Limits raised by TEST-Ada: cost $20.00000 to $20.00001, with the limits of profile TEST-large v4 and ceiling TEST-team v2. TEST-why')).toBeInTheDocument();
   expect(await screen.findByRole('button', { name: 'Raise limits' })).toBeInTheDocument();
 });

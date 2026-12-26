@@ -9,6 +9,7 @@ import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkAutomaticRetry;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkProgress;
 import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +38,17 @@ abstract class WorkAutomaticRetryFixture extends WorkReviewRecheckFixture {
     }
 
     String checksLeft(String profile) throws Exception {
-        String id = delivered(61, profile);
+        return checksLeftOf(delivered(61, profile));
+    }
+
+    /** The repair that left the checks was the item's last one. */
+    String checksLeftWithNoRepair() throws Exception {
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
+        return checksLeftOf(id);
+    }
+
+    private String checksLeftOf(String id) throws Exception {
         saga.on(failure(mixed(id).runId(), "CANCELLED"));
         handedAtReview(id, "review_fix_checks_left", HEAD);
         return id;

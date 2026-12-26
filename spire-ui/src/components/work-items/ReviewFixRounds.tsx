@@ -4,7 +4,8 @@ import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { workReviewFixes, type ReviewFixTarget, type ReviewFixView } from './workPreparationApi';
 import { workKeys } from './workQueries';
-import { roundReason } from './workReasons';
+import { LIMITS, landNote } from './workJourney';
+import { roundReason, workReason } from './workReasons';
 import CheckLogWarning from './CheckLogWarning';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events'>;
@@ -16,6 +17,11 @@ const STATE_WORDS: Record<ReviewFixView['state'], string> = { fixing: 'fixing', 
   ended: 'ended with the item', ci_failed: 'CI failed on the push', conflicted: 'pushed, then the pull request conflicted again' };
 
 const isConflict = (target: ReviewFixTarget) => target.key === 'conflict';
+
+/** Why the round ended. A hand-off at a limit has the name of the limit as its note. */
+function reasonOf(reason: string, note: string | null): string {
+  return note && LIMITS[note] ? `${workReason(reason)} ${landNote(note)}` : roundReason(reason, note);
+}
 
 /** What the round counts: a round that repairs failed checks and a conflict in one run counts both. */
 function nounOf({ targetKind, targets }: ReviewFixView): string {
@@ -59,7 +65,7 @@ function RoundDetails({ round, isReplaced }: { round: ReviewFixView; isReplaced:
     {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
     {round.verification && <> · verify {round.verification.toLowerCase()}</>}
     <Remaining round={round} />
-    {round.reason && <p className="factory-note">{roundReason(round.reason, round.note)}</p>}
+    {round.reason && <p className="factory-note">{reasonOf(round.reason, round.note)}</p>}
     {isReplaced && <p className="factory-note">A later round replaced this one.</p>}
     {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
     <details><summary>{count} {noun}{count !== 1 && 's'} to fix</summary>

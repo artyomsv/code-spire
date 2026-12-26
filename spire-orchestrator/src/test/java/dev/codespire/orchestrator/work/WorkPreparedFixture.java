@@ -92,7 +92,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
             // Review approve: the only Review mode but auto that observes a review, and in which a blocking review waits for a
             // person, as every mode did before the review fix loop (artyomsv/code-spire#623).
             if(name.equals("autonomous-review-approve"))modes.put(WorkPolicy.Phase.REVIEW,"approve");
-            // Two runs: the first build and one review fix; the next blocking review meets the run limit.
+            // Two builds: the first one and one retry of it. A repair of the pull request does not count here.
             if(name.equals("autonomous-two-runs"))modes.put(WorkPolicy.Phase.LAND,"approve");
             if(name.equals("autonomous-land-review-approve")){modes.put(WorkPolicy.Phase.LAND,"approve");modes.put(WorkPolicy.Phase.REVIEW,"approve");}
             if(name.equals("assisted")){modes.put(WorkPolicy.Phase.PLAN,"approve");modes.put(WorkPolicy.Phase.DELIVER,"draft_pr");modes.put(WorkPolicy.Phase.LAND,"approve");}

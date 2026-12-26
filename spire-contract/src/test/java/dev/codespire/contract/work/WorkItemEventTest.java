@@ -69,9 +69,13 @@ class WorkItemEventTest {
     }
 
     static WorkLimitRaise raise(long extraRuns) {
-        return new WorkLimitRaise(extraRuns, false, new WorkLimitRaise.Numbers(60, 15, 20, 7200, 2_000_000, 40),
-                new WorkLimitRaise.Numbers(60, 15 + extraRuns, 20, 7200, 2_000_000, 40), "TEST-operator", "TEST-note",
-                List.of(new WorkLimitRaise.ProfileRef("TEST-profile", 2)));
+        return raise(extraRuns, 0);
+    }
+
+    static WorkLimitRaise raise(long extraRuns, long extraRepairs) {
+        return new WorkLimitRaise(extraRuns, false, new WorkLimitRaise.Numbers(60, 15, 20, 7200, 2_000_000, 40, 15),
+                new WorkLimitRaise.Numbers(60, 15 + extraRuns, 20, 7200, 2_000_000, 40, WorkLimitRaise.maxRepairs(extraRepairs)),
+                "TEST-operator", "TEST-note", List.of(new WorkLimitRaise.ProfileRef("TEST-profile", 2)), extraRepairs);
     }
 
     @Test
@@ -127,14 +131,17 @@ class WorkItemEventTest {
     @Test
     void aRaiseSurvivesTheStoredEventRoundTrip() throws Exception {
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-        WorkItemEvent raised = item().raised(raise(5), item().admittedLimits()).readmit();
+        WorkItemEvent raised = WorkItemRepairsTest.counted(item().raised(raise(5, 4), item().admittedLimits()), 3, 1, 2).readmit();
         assertEquals(5, raised.policy().extraRuns());
+        assertEquals(19, raised.maxRepairs());
+        assertEquals(2, raised.progress().repairs());
         assertEquals(raised, mapper.readValue(mapper.writeValueAsBytes(raised), WorkItemEvent.class));
     }
 
     @Test
     void aGrantCannotBeNegative() {
         assertThrows(IllegalArgumentException.class, () -> raise(-1));
+        assertThrows(IllegalArgumentException.class, () -> raise(0, -1));
     }
 
     static final WorkPolicyLimits FIFTEEN_RUNS = new WorkPolicyLimits(60, 15, 20, 7200, 2_000_000, 40, Set.of());
@@ -168,7 +175,7 @@ class WorkItemEventTest {
         WorkSteps two = WorkSteps.of(3).completedWith(WorkStepsTest.step(0, "TEST-run-1", "b".repeat(40)))
                 .completedWith(WorkStepsTest.step(1, "TEST-run-2", "c".repeat(40)));
         WorkItemEvent built = item();
-        WorkProgress used = new WorkProgress(null, null, null, false, null, 4, 2, 30, 500, 6);
+        WorkProgress used = new WorkProgress(null, null, null, false, null, 4, 2, 30, 500, 6, false, null, 3);
         built = built.decision(1, built.authority(), built.policy(), "build", "stopped", "TEST-stopped", "TEST", null, used).stepped(two);
 
         WorkItemEvent readmitted = built.readmit();
@@ -176,6 +183,7 @@ class WorkItemEventTest {
         assertEquals(new WorkSteps(3, 0, List.of(), Set.of()), readmitted.steps());
         assertEquals(0, readmitted.progress().steps());
         assertEquals(4, readmitted.progress().runs(), "runs survive a generation change");
+        assertEquals(3, readmitted.progress().repairs(), "repairs survive a generation change");
         assertEquals(500, readmitted.progress().costMillicents(), "spend survives a generation change");
     }
 

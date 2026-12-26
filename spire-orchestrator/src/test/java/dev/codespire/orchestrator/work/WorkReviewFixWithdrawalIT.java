@@ -8,6 +8,7 @@ import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.BlockingRule;
 import io.quarkus.test.junit.QuarkusMock;
@@ -49,7 +50,8 @@ class WorkReviewFixWithdrawalIT extends WorkReviewChecksFixture {
 
     @Test
     void anItemAtItsLimitKeepsIt() throws Exception {
-        String id = delivered(61, "autonomous-two-runs");
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         var first = firstBatch(id);
         pushed(id, first, built(id, first, FIXED));
         reviewedAt(id, FIXED, BLOCKER);

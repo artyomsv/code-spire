@@ -9,7 +9,6 @@ import dev.codespire.contract.work.WorkLimitStop;
 import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.contract.work.WorkProgress;
-import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.contract.work.WorkSteps;
 import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -44,20 +43,24 @@ public class WorkLimitRaises {
     @Inject WorkClock clock;
 
     /** @param newLimits what the admin saw and confirmed; compared with the numbers computed under the lock */
-    record Command(String id, long expectedRevision, boolean adoptLimits, long extraRuns, String note,
+    record Command(String id, long expectedRevision, boolean adoptLimits, long extraRuns, long extraRepairs, String note,
                    WorkLimitRaise.Numbers newLimits, String subject) {}
 
-    public record Used(long runs, long steps, long wallSeconds, long costMillicents, long calls) {}
+    public record Used(long runs, long steps, long wallSeconds, long costMillicents, long calls, long repairs) {}
 
     /**
      * @param limit the limit reached, null when the current limits allow the item to go on
+     * @param extraRuns the builds of the plan granted before
      * @param stepsLeft the steps of an unfinished plan that are not built yet
      * @param profiles every profile the ticket's labels select now
      * @param now the numbers without the raise
+     * @param repairs whether a repair of the pull request comes next, so more builds are more repairs
+     * @param extraRepairs the repairs granted before
      * @param adopted the numbers of the profiles and the ceiling, with the builds granted before
      */
     public record Preview(long revision, String phase, String limit, long extraRuns, int stepsLeft, List<ProfileRef> profiles, ProfileRef ceiling,
-                          ProfileRef admitted, Used used, WorkLimitRaise.Numbers now, WorkLimitRaise.Numbers adopted) {}
+                          ProfileRef admitted, Used used, WorkLimitRaise.Numbers now, WorkLimitRaise.Numbers adopted,
+                          boolean repairs, long extraRepairs) {}
 
     /** One of the two is null. */
     record Read(Outcome refused, Preview preview) {}
@@ -100,10 +103,12 @@ public class WorkLimitRaises {
         WorkPolicy.Selection now = transitions.select(observed, item);
         if (now.selected() == null) return new Read(new Outcome(409, now.reason(), item), null);
         WorkPolicyLimits adopted = transitions.select(observed, item.raised(item.raise(), pinned(observed, item))).limits();
-        return new Read(null, new Preview(history.size(), item.phase(), stop.reachedWith(item, now.limits(), pullRequestHeld(history)),
+        boolean repairs = beforeRepair(stop, history);
+        return new Read(null, new Preview(history.size(), item.phase(), WorkLimitStop.reached(under(item, now), repairs),
                 item.extraRuns(), stepsLeft(stop, item), profiles(observed, now), ProfileRef.of(now.ceiling()),
                 ProfileRef.of(item.admittedProfile()), used(item.progress()),
-                WorkLimitRaise.Numbers.of(now.limits()), WorkLimitRaise.Numbers.of(adopted)));
+                WorkLimitRaise.Numbers.of(now.limits(), item.maxRepairs()), WorkLimitRaise.Numbers.of(adopted, item.maxRepairs()), repairs,
+                item.maxRepairs() - WorkProgress.REPAIRS_PER_ITEM));
     }
 
     Outcome raise(Command command) {
@@ -162,17 +167,21 @@ public class WorkLimitRaises {
     private WorkItemEvent raised(Command command, WorkItemTransitions.Observation observed, WorkItemEvent item) {
         WorkPolicyLimits pin = command.adoptLimits() ? pinned(observed, item) : item.admittedLimits();
         long allowed = transitions.select(observed, item.raised(item.raise(), pin)).limits().maxRunsPerItem();
-        long total = item.extraRuns();
-        // N more builds are N free builds, also when a lowered ceiling put the maximum below the used ones.
-        if (command.extraRuns() > 0)
-            total = saturated(total, saturated(command.extraRuns(), Math.max(0, item.progress().runs() - allowed)));
-        WorkLimitRaise.Numbers from = WorkLimitRaise.Numbers.of(transitions.select(observed, item).limits());
-        WorkLimitRaise granted = new WorkLimitRaise(total, command.adoptLimits(), from, null, command.subject(), command.note(), List.of());
+        long runs = granted(item.extraRuns(), command.extraRuns(), item.progress().runs() - allowed);
+        long repairs = granted(item.maxRepairs() - WorkProgress.REPAIRS_PER_ITEM, command.extraRepairs(), item.progress().repairs() - item.maxRepairs());
+        WorkLimitRaise.Numbers from = WorkLimitRaise.Numbers.of(transitions.select(observed, item).limits(), item.maxRepairs());
+        WorkLimitRaise granted = new WorkLimitRaise(runs, command.adoptLimits(), from, null, command.subject(), command.note(), List.of(), repairs);
         WorkPolicy.Selection selection = transitions.select(observed, item.raised(granted, pin));
-        WorkLimitRaise raise = new WorkLimitRaise(total, command.adoptLimits(), from, WorkLimitRaise.Numbers.of(selection.limits()),
-                command.subject(), command.note(), profiles(observed, selection));
+        WorkLimitRaise raise = new WorkLimitRaise(runs, command.adoptLimits(), from,
+                WorkLimitRaise.Numbers.of(selection.limits(), WorkLimitRaise.maxRepairs(repairs)), command.subject(), command.note(),
+                profiles(observed, selection), repairs);
         return item.raised(raise, pin).decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()), selection,
                 item.phase(), item.workflowStatus(), item.reason(), "LIMITS_RAISED", item.gate(), item.progress());
+    }
+
+    /** The total after {@code more}: N more are N free ones, also when a lowered ceiling put the maximum below the used ones. */
+    private static long granted(long before, long more, long usedBeyond) {
+        return more == 0 ? before : saturated(before, saturated(more, Math.max(0, usedBeyond)));
     }
 
     /** The sum of two numbers that are not negative, or the largest number when it does not fit. */
@@ -194,7 +203,7 @@ public class WorkLimitRaises {
         WorkItemEvent item = locked.item();
         if (raised.policy().selected() == null) return new Outcome(409, raised.policy().reason(), item);
         if (builds.ended(locked.c(), locked.stop(), locked.history())) return new Outcome(409, "limit_build_ended", item);
-        String limit = locked.stop().reachedWith(item, raised.policy().limits(), pullRequestHeld(locked.history()));
+        String limit = WorkLimitStop.reached(raised, beforeRepair(locked.stop(), locked.history()));
         if (limit != null) return new Outcome(409, "limit_still_reached", limit, item);
         return raised.raise().to().equals(command.newLimits()) ? null : new Outcome(409, "limits_changed", item);
     }
@@ -237,15 +246,21 @@ public class WorkLimitRaises {
     }
 
     private static Used used(WorkProgress progress) {
-        return new Used(progress.runs(), progress.steps(), progress.wallSeconds(), progress.costMillicents(), progress.calls());
+        return new Used(progress.runs(), progress.steps(), progress.wallSeconds(), progress.costMillicents(), progress.calls(), progress.repairs());
     }
 
     private static WorkLimitStop stopOf(List<EventEnvelope> history) {
         return WorkLimitStop.of(WorkItemTransitions.facts(history), WorkReviewRecheckHistory.retry(history));
     }
 
-    private static boolean pullRequestHeld(List<EventEnvelope> history) {
-        return WorkReviewFixLifecycle.holdsPullRequest(WorkItemTransitions.facts(history));
+    private static boolean beforeRepair(WorkLimitStop stop, List<EventEnvelope> history) {
+        return stop.beforeRepair(WorkItemTransitions.facts(history));
+    }
+
+    /** The item as {@code selection} would limit it. */
+    private static WorkItemEvent under(WorkItemEvent item, WorkPolicy.Selection selection) {
+        return item.decision(item.policyRevision(), item.authority(), selection, item.phase(), item.workflowStatus(), item.reason(),
+                item.milestone(), item.gate(), item.progress());
     }
 
     private static WorkItemEvent last(List<EventEnvelope> history) {

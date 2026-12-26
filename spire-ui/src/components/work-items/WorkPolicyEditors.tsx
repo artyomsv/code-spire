@@ -8,7 +8,7 @@ import { pickable } from './profileVersions';
 import type { ProfileUsage } from './useProfileUsers';
 import { useVersionSave } from './useVersionSave';
 
-const bounds = { gateTtlSeconds: 'Approval lifetime (seconds)', maxRunsPerItem: 'Maximum runs per item', maxStepsPerPlan: 'Maximum steps per plan',
+const bounds = { gateTtlSeconds: 'Approval lifetime (seconds)', maxRunsPerItem: 'Maximum builds of the plan', maxStepsPerPlan: 'Maximum steps per plan',
   maxWallClockSeconds: 'Maximum wall time (seconds)', maxCostMillicents: 'Maximum cost (millicents)', maxCallsPerItem: 'Maximum calls per item' };
 const phaseHelp: Record<api.Phase, string> = {
   INTAKE: 'Accept a ticket into the workflow.', SPEC: 'Accept an existing specification reference.', PLAN: 'Accept an existing plan reference.',
@@ -17,8 +17,8 @@ const phaseHelp: Record<api.Phase, string> = {
 };
 const limitHelp: Record<keyof typeof bounds, string> = {
   gateTtlSeconds: 'How long an unanswered approval remains valid; at least one second.',
-  maxRunsPerItem: 'Total run attempts allowed for one item. Zero prevents runs.',
-  maxStepsPerPlan: 'Maximum plan steps, at most 50. Each step needs at least one run, so a plan is also held to the runs left. Zero prevents execution.',
+  maxRunsPerItem: 'Builds of the plan for one item, retries included. Repairs of its pull request do not count here: each item has 15 of them. Zero stops every build, repairs too.',
+  maxStepsPerPlan: 'Maximum plan steps, at most 50. Each step needs at least one build, so a plan is also held to the builds of the plan that are left. Zero prevents the builds of a plan.',
   maxWallClockSeconds: 'Time budget in seconds. Zero prevents execution.',
   maxCostMillicents: 'Spend budget: 100,000 millicents = $1. Zero prevents execution.',
   maxCallsPerItem: 'Maximum model calls for one item. Zero prevents execution.',

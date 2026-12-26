@@ -71,20 +71,26 @@ class WorkReviewRecheck {
                 transitions.select(observed, item), item.phase(), item.workflowStatus(), item.reason(),
                 "POLICY_CHECKED", item.gate(), item.progress());
         if (!WorkReview.reviewAuto(checked)) return new Outcome(409, "review_fix_not_auto", item);
-        String limit = item.progress().limitReachedKeepingExecution(checked.policy().limits());
+        String limit = checked.progress().limitReached(checked.policy().limits(), "review");
         if (limit != null) return new Outcome(409, "review_fix_item_limit_reached", limit, item);
         WorkItemEvent next = transitions.enterPrepared(c, history, checked, false, clock.now(),
                 WorkItemTransitions.entryMode(history), observed.artifacts());
-        String cause = authorize(c, history, new Command(observed, next));
-        if (cause == null) return new Outcome(409, "review_fix_already_made", item);
-        WorkItemEvent started = transitions.decide(c, new WorkItemTransitions.Decision(history, next, cause));
+        Authorized start = authorize(c, history, new Command(observed, next));
+        if (start == null) return new Outcome(409, "review_fix_already_made", item);
+        // Asked only now: a review that passed since the hand-off needs no repair, so a used-up count must not hold it.
+        if (start.needsRepair() && checked.repairLimitReached() != null)
+            return new Outcome(409, "review_fix_item_limit_reached", checked.repairLimitReached(), item);
+        WorkItemEvent started = transitions.decide(c, new WorkItemTransitions.Decision(history, next, start.cause()));
         return new Outcome(200, started.reason(), started);
     }
 
     private record Command(WorkItemTransitions.Observation observed, WorkItemEvent next) {}
 
+    /** @param needsRepair the review of the head cannot pass as it stands, so a build comes next */
+    private record Authorized(String cause, boolean needsRepair) {}
+
     /** Correlate only this explicit review start with the revision it consumed and the skipped review it saw. */
-    private String authorize(Connection c, List<EventEnvelope> history, Command command) throws SQLException {
+    private Authorized authorize(Connection c, List<EventEnvelope> history, Command command) throws SQLException {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemTransitions.Observation observed = command.observed();
         WorkItemEvent next = command.next();
@@ -100,11 +106,11 @@ class WorkReviewRecheck {
         if (!review.equals(status.review()) || !status.open()) return null;
         // A review that waits on a conflict is no second build for the same checks: the sweep decides the conflict.
         if (status.reason() == null || WorkReviewStatusReader.CONFLICT.equals(status.reason()))
-            return "review-resume:" + next.progress().attemptId();
+            return new Authorized("review-resume:" + next.progress().attemptId(), status.reason() != null);
         if (!"review_skipped".equals(status.reason())
                 || status.runToken() == null || status.round() < 1 || WorkReviewFixRows.manualFixHolds(c, review)
                 || proof(c, history, review) == null) return null;
-        return correlation(facts.size(), status);
+        return new Authorized(correlation(facts.size(), status), true);
     }
 
     private static String correlation(int revision, WorkReviewStatusReader.Observation status) {
@@ -133,7 +139,7 @@ class WorkReviewRecheck {
                 || status.runToken() == null || !event.correlationId().equals(correlation(revision, status))
                 || !repair.reviewId().equals(status.review()) || !"review_skipped".equals(status.reason()) || !status.open()
                 || !repair.checksLocated()
-                || current.progress().limitReachedKeepingExecution(current.policy().limits()) != null) return false;
+                || current.repairLimitReached() != null) return false;
         UUID fix = proof(c, place, repair.reviewId());
         return fix != null && supersede(c, fix);
     }

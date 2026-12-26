@@ -161,11 +161,11 @@ it.each([
   ['review_fix_merge_missing', 'did not finish the merge'],
   ['review_fix_protected_paths', 'changed protected files'],
   ['review_fix_stopped', 'repair stopped'],
-  ['review_fix_item_limit_reached', 'maxRunsPerItem'],
+  ['review_fix_item_limit_reached', 'Limit reached: repairs per item.'],
 ])('explains %s in the check round', async (reason, message) => {
   const limit = reason === 'review_fix_item_limit_reached';
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
-    round({ targetKind: 'checks', state: 'handed', reason, note: limit ? 'maxRunsPerItem' : null, runId: limit ? null : 'TEST-run' }),
+    round({ targetKind: 'checks', state: 'handed', reason, note: limit ? 'maxRepairsPerItem' : null, runId: limit ? null : 'TEST-run' }),
   ));
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
   const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });

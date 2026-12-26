@@ -74,7 +74,8 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
         assertEquals(2, runCount(id));
-        assertEquals(2, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().repairs());
         assertEquals(1, store.load(id).progress().calls());
         assertEquals(1, publications.size());
         forge.verify(0, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
@@ -104,6 +105,7 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         assertTrue(fixResource.get(id).rounds().isEmpty());
         assertEquals(1, heldCommands.size());
         assertEquals(1, store.load(id).progress().runs());
+        assertEquals(0, store.load(id).progress().repairs());
     }
 
     enum ChangeDuringRead { POLICY, WAIT_FOR, ATTEMPT, GENERATION, MOVED_HEAD, CLOSED, REVIVING, NEW_REQUEST, NEW_SKIP }

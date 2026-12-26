@@ -7,7 +7,6 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkLimitRaise;
 import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.contract.work.WorkProgress;
@@ -15,6 +14,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -22,6 +22,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Raise limits on an item whose review fix loop, or whose review, stopped at a limit (artyomsv/code-spire#755). */
 @QuarkusTest
@@ -31,16 +33,21 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
     private static final long WALL = 7200;
     private static final long MORE_WALL = 14400;
 
-    private static WorkLimitRaise.Numbers runs(long value) {
-        return new WorkLimitRaise.Numbers(3600, value, 20, WALL, 2_000_000, 40);
+    private static WorkLimitRaise.Numbers numbers(long runs, long wall, long repairs) {
+        return new WorkLimitRaise.Numbers(3600, runs, 20, wall, 2_000_000, 40, repairs);
+    }
+
+    private static WorkLimitRaise.Numbers repairs(long value) {
+        return numbers(2, WALL, value);
     }
 
     private static WorkPolicyLimits limits(long runs, long wall) {
         return new WorkPolicyLimits(3600, runs, 20, wall, 2_000_000, 40, Set.of("TEST-sensitive/**"));
     }
 
-    /** The first check repair was pushed and failed its checks too, at the limit of two runs. @return the first repair */
-    private RunCommand.ExecuteWorkRun checksFailedAtTheRunLimit(String id) throws Exception {
+    /** The item's last repair was pushed and failed its checks too. @return that repair */
+    private RunCommand.ExecuteWorkRun checksFailedAtTheRepairLimit(String id) throws Exception {
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         failedChecks(id);
         observer.advance(id);
         RunCommand.ExecuteWorkRun first = dispatchedFix();
@@ -60,16 +67,16 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         new LimitRaiseCalls.MappedLabel(policies, repository, "TEST-autonomous-land").limitedTo(limits(5, MORE_WALL));
         extraProfiles.add(LimitRaiseCalls.newCeiling(policies, repository, limits(5, MORE_WALL)).id());
         LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.adoptedLimits(
-                new WorkLimitRaise.Numbers(3600, 5, 20, MORE_WALL, 2_000_000, 40))).statusCode(200);
+                numbers(5, MORE_WALL, 15))).statusCode(200);
     }
 
-    @Test void moreBuildsStartThePendingCheckRepairOnTheSameHead() throws Exception {
+    @Test void moreRepairsStartThePendingCheckRepairOnTheSameHead() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
-        RunCommand.ExecuteWorkRun first = checksFailedAtTheRunLimit(id);
-        assertEquals("maxRunsPerItem", resource.get(id).limitStop().limit());
+        RunCommand.ExecuteWorkRun first = checksFailedAtTheRepairLimit(id);
+        assertEquals("maxRepairsPerItem", resource.get(id).limitStop().limit());
         assertNull(resource.get(id).limitStop().buildKeptUntil(), "nothing of a delivered build is given up");
 
-        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(5, runs(7))).statusCode(200);
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreRepairs(5, repairs(20))).statusCode(200);
         observer.advance(id);
         RunCommand.ExecuteWorkRun next = dispatchedFix();
 
@@ -78,17 +85,65 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         assertTrue(next.execution().prompt().contains("TS9999"), next.execution().prompt());
         WorkItemEvent item = store.load(id);
         assertEquals(901, item.progress().execution().pullRequest().number());
-        assertEquals(3, item.progress().runs());
-        assertEquals(7, item.policy().limits().maxRunsPerItem());
-        assertEquals(5, item.extraRuns());
+        assertEquals(1, item.progress().runs());
+        assertEquals(16, item.progress().repairs());
+        assertEquals(2, item.policy().limits().maxRunsPerItem());
+        assertEquals(20, item.maxRepairs());
+        assertEquals(0, item.extraRuns());
         assertEquals(2, item.admittedLimits().maxRunsPerItem());
         assertEquals(1, policies.get(repository).mappings().get(TWO_RUNS).version());
         assertEquals(2, policies.get(repository).mappings().get(TWO_RUNS).limits().maxRunsPerItem());
-        assertNull(resource.get(id).limitStop());
+        WorkItemResource.View view = resource.get(id);
+        assertNull(view.limitStop());
+        assertEquals(20, view.maxRepairs());
+        WorkItemResource.Raise told = view.events().stream().map(WorkItemResource.Milestone::raise).filter(Objects::nonNull).findFirst().orElseThrow();
+        assertEquals(5, told.extraRepairs());
+        assertEquals(0, told.extraRuns());
+        assertEquals(repairs(15), told.from());
+        assertEquals(repairs(20), told.to());
+    }
+
+    /** A repair comes next here, so builds of the plan free nothing. */
+    @Test void moreBuildsFreeNoRepair() throws Exception {
+        String id = delivered(61, "autonomous-two-runs");
+        checksFailedAtTheRepairLimit(id);
+        int before = store.history(id).size();
+
+        LimitRaiseCalls.post(id, before, LimitRaiseCalls.Raise.moreBuilds(5, numbers(7, WALL, 15))).statusCode(409)
+                .body("reason", equalTo("limit_still_reached")).body("detail", equalTo("maxRepairsPerItem"));
+
+        assertEquals(before, store.history(id).size());
+    }
+
+    /** Both totals are state: a later raise that adopts more time, alone or with builds, keeps the repairs granted before. */
+    @ParameterizedTest @ValueSource(longs = {0, 2})
+    void aLaterRaiseKeepsBothTotals(long builds) throws Exception {
+        String id = delivered(61, "autonomous-two-runs");
+        checksFailedAtTheRepairLimit(id);
+        LimitRaiseCalls.post(id, store.history(id).size(), new LimitRaiseCalls.Raise(false, 1, 1, numbers(3, WALL, 16))).statusCode(200);
+        wallUsed(id, WALL);
+        observer.advance(id);
+        handedAtReview(id, "review_fix_item_limit_reached", FIXED);
+        new LimitRaiseCalls.MappedLabel(policies, repository, TWO_RUNS).limitedTo(limits(5, MORE_WALL));
+        extraProfiles.add(LimitRaiseCalls.newCeiling(policies, repository, limits(5, MORE_WALL)).id());
+        LimitRaiseCalls.preview(id).statusCode(200).body("limit", equalTo("maxWallClockSeconds"))
+                .body("repairs", equalTo(true)).body("extraRuns", equalTo(1)).body("extraRepairs", equalTo(1))
+                .body("now.maxRunsPerItem", equalTo(3)).body("now.maxRepairsPerItem", equalTo(16))
+                .body("adopted.maxRunsPerItem", equalTo(6)).body("adopted.maxRepairsPerItem", equalTo(16));
+
+        LimitRaiseCalls.post(id, store.history(id).size(), new LimitRaiseCalls.Raise(true, builds, 0, numbers(6 + builds, MORE_WALL, 16)))
+                .statusCode(200);
+
+        WorkItemEvent item = store.load(id);
+        assertEquals("active", item.workflowStatus(), item.reason());
+        assertEquals(1 + builds, item.extraRuns());
+        assertEquals(1, item.raise().extraRepairs());
+        assertEquals(16, item.maxRepairs());
     }
 
     @Test void aConflictRepairStarts() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         RunCommand.ExecuteWorkRun first = firstBatch(id);
         pushed(id, first, built(id, first, FIXED));
         waitingOnConflict(id);
@@ -96,7 +151,7 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         observer.advance(id);
         handedAtReview(id, "review_fix_conflict_limit_reached", FIXED);
 
-        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(1, runs(3))).statusCode(200);
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreRepairs(1, repairs(16))).statusCode(200);
         observer.advance(id);
         RunCommand.ExecuteWorkRun next = dispatchedFix();
 
@@ -121,9 +176,10 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         assertEquals(HEAD, again.execution().baseCommit());
     }
 
-    /** The runs are used up too, so only the cancel itself keeps the raise away. */
+    /** The repairs are used up too, so only the cancel itself keeps the raise away. */
     @Test void aCancelledFixIsNotOffered() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         failedChecks(id);
         observer.advance(id);
         RunCommand.ExecuteWorkRun fix = dispatchedFix();
@@ -133,7 +189,7 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         LimitRaiseCalls.preview(id).statusCode(409).body("reason", equalTo("limit_raise_unavailable"));
         assertNull(resource.get(id).limitStop());
         int before = store.history(id).size();
-        LimitRaiseCalls.post(id, before, LimitRaiseCalls.Raise.moreBuilds(1, runs(6))).statusCode(409)
+        LimitRaiseCalls.post(id, before, LimitRaiseCalls.Raise.moreRepairs(1, repairs(16))).statusCode(409)
                 .body("reason", equalTo("limit_raise_unavailable"));
         assertEquals(before, store.history(id).size());
     }
@@ -149,7 +205,7 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         delivery.advance(attempt);
         saga.on(new RunResult.RunFinished(build.runId(), "refs/heads/" + build.execution().branch(), List.of("TEST-file"), List.of(),
                 Map.of("INPUT", 7L), false, List.of()));
-        wallUsed(id);
+        wallUsed(id, WALL);
         delivery.advance(attempt);
         WorkItemEvent stopped = store.load(id);
         assertEquals("review", stopped.phase());
@@ -167,17 +223,9 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         assertEquals(1, heldCommands.size(), "nothing is built again");
     }
 
-    private void wallUsed(String id) {
-        WorkItemEvent item = store.load(id);
-        WorkProgress p = item.progress();
-        append(id, WorkItemLifecycle.state(item, item.workflowStatus(), item.reason(), "TEST_WALL_USED", item.gate(),
-                new WorkProgress(p.attemptId(), p.attemptPhase(), p.attemptState(), p.reserved(), p.startedAt(), p.runs(), p.steps(),
-                        WALL, p.costMillicents(), p.calls(), p.usageUnknown(), p.execution())));
-    }
-
-    @Test void twoClicksGrantOnceAndStartOneBuild() throws Exception {
+    @Test void twoClicksGrantOnceAndStartOneRepair() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
-        checksFailedAtTheRunLimit(id);
+        checksFailedAtTheRepairLimit(id);
         int revision = store.history(id).size();
 
         try (ExecutorService clicks = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -187,21 +235,22 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         }
 
         assertEquals(1, raises(id));
-        assertEquals(1, store.load(id).extraRuns());
+        assertEquals(1, store.load(id).raise().extraRepairs());
         observer.advance(id);
         dispatchedFix();
         assertEquals(3, heldCommands.size());
-        assertEquals(3, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(16, store.load(id).progress().repairs());
     }
 
     private static int click(String id, int revision) {
-        return LimitRaiseCalls.post(id, revision, LimitRaiseCalls.Raise.moreBuilds(1, runs(3))).extract().statusCode();
+        return LimitRaiseCalls.post(id, revision, LimitRaiseCalls.Raise.moreRepairs(1, repairs(16))).extract().statusCode();
     }
 
     /** The admission pins the limits; only the admin's act takes the raised profile over. */
     @Test void aRaisedProfileAloneChangesNothing() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
-        checksFailedAtTheRunLimit(id);
+        checksFailedAtTheRepairLimit(id);
         new LimitRaiseCalls.MappedLabel(policies, repository, TWO_RUNS).limitedTo(limits(5, WALL));
         observedAgain(id);
         observer.advance(id);
@@ -213,7 +262,9 @@ class WorkLimitRaiseReviewIT extends WorkReviewChecksFixture {
         assertEquals(2, item.policy().limits().maxRunsPerItem());
         assertEquals(2, heldCommands.size());
         assertEquals(0, raises(id));
-        LimitRaiseCalls.preview(id).statusCode(200).body("limit", equalTo("maxRunsPerItem"))
-                .body("now.maxRunsPerItem", equalTo(2)).body("adopted.maxRunsPerItem", equalTo(5));
+        LimitRaiseCalls.preview(id).statusCode(200).body("limit", equalTo("maxRepairsPerItem"))
+                .body("repairs", equalTo(true)).body("extraRepairs", equalTo(0)).body("used.runs", equalTo(1)).body("used.repairs", equalTo(15))
+                .body("now.maxRunsPerItem", equalTo(2)).body("adopted.maxRunsPerItem", equalTo(5))
+                .body("now.maxRepairsPerItem", equalTo(15)).body("adopted.maxRepairsPerItem", equalTo(15));
     }
 }

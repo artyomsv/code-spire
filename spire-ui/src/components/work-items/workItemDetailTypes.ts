@@ -22,7 +22,10 @@ export interface WorkItemDetail extends WorkItemSummary {
   automaticRetry?: AutomaticRetryView | null;
   /** Null when the item does not wait for a build slot; absent from an older server. */
   queue?: import('./factoryQueueApi').QueuePlace | null;
-  progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
+  /** `runs` counts the builds of the plan, `repairs` those that change its open pull request. `repairs` is absent from an older server. */
+  progress?: { execution?: WorkExecution | null; runs?: number; repairs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
+  /** The repairs this item may have, granted ones included; null when its history cannot be read, absent from an older server. */
+  maxRepairs?: number | null;
   effectiveLimits?: import('./workPolicyApi').Limits;
   admittedLimits?: import('./workPolicyApi').Limits;
   gate?: import('./approvalsApi').Gate | null;
@@ -62,9 +65,9 @@ export interface WorkItemMilestone {
   raise?: WorkItemRaise | null;
 }
 
-/** `extraRuns` is the total of all builds granted to the item. `profiles` are all that the labels selected then; it may be empty. */
+/** `extraRuns` is the total of all builds of the plan granted to the item, `extraRepairs` of all repairs. `profiles` are all that the labels selected then; it may be empty. */
 export interface WorkItemRaise {
-  from: LimitNumbers; to: LimitNumbers; adopted: boolean; extraRuns: number; profiles: LimitRef[]; ceiling: LimitRef | null;
+  from: LimitNumbers; to: LimitNumbers; adopted: boolean; extraRuns: number; extraRepairs: number; profiles: LimitRef[]; ceiling: LimitRef | null;
 }
 
 /** A signed-in operator: the stable OIDC subject and the names they last signed in with. */
@@ -102,7 +105,7 @@ export interface LandView {
   note: string | null;
   /** Counted fix attempts of this generation (a branch behind its base is not counted). */
   attempt: number;
-  /** The smaller of the repository's fix attempts and the runs this item has left. */
+  /** The counted fixes and those that may still start: the repository's fix attempts, held to the repairs this item has left. */
   attemptsAllowed: number;
   /** A land fix is building, verifying, delivering or being reviewed; readmit would open a second pull request. */
   fixInProgress: boolean;

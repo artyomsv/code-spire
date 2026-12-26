@@ -148,4 +148,16 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
     public long extraRuns() {
         return raise == null ? 0 : raise.extraRuns();
     }
+    /** The repairs this item may have: the fixed number and all that were granted to it. */
+    public long maxRepairs() {
+        return WorkLimitRaise.maxRepairs(raise == null ? 0 : raise.extraRepairs());
+    }
+    /** The repairs that may still start; none when a maximum of 0 builds stops every build. */
+    public long repairsLeft() {
+        return policy.limits().maxRunsPerItem() == 0 ? 0 : Math.max(0, maxRepairs() - progress.repairs());
+    }
+    /** The first limit that refuses the next repair of the item's pull request; null while it may start. */
+    public String repairLimitReached() {
+        return progress.repairLimitReached(policy.limits(), maxRepairs());
+    }
 }

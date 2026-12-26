@@ -27,7 +27,7 @@ once. Work ingress failures use `cs.work-dlq`. Review history does not consume w
 Profiles have immutable versions and an operator-defined unique precedence. Every eligible
 current label contributes a component-wise restriction; the repository ceiling and the full
 mode vector retained at admission also bound later decisions. Only "Raise limits" (below) widens an admitted
-item, and only its six numbers. The selected profile name is a
+item, and only its six numbers and its repairs. The selected profile name is a
 display choice, not the whole effective policy. Events retain applied/ignored evidence and the
 source, account, repository and policy revisions. Humans register fetched specification and plan
 references; their versions bind later decisions. Dashboard answers, explicit tracker commands
@@ -466,9 +466,9 @@ completed step's `StepResult(index, execution, empty, holdsBundle)` and the runs
 cursor is not done and no land fix is in progress, a passed step appends `STEP_COMPLETED`: phase `build` again for
 the next step, or `deliver` after the last, with the newest step run that holds a bundle and the last changed step's
 head and verification (decision 9). `WorkProgress.steps` counts completed steps, not build starts (A11): an item
-without a cursor completes its one step when verify passes, a land fix completes none and is not checked against
-`maxStepsPerPlan`, and its prompt says every step of the plan is already built and lists them, with the specification
-quoted as data, never the single-step task of a composed item; readmission resets the count and the cursor. `EntryMode.STEP` (between steps, never step 1 or a
+without a cursor completes its one step when verify passes. A review fix or a land fix completes none, counts in `WorkProgress.repairs` and not in `runs`, and is not checked against
+`maxStepsPerPlan`; a land fix's prompt says every step of the plan is already built and lists them, with the specification
+quoted as data, never the single-step task of a composed item; readmission resets the count of steps and the cursor. `EntryMode.STEP` (between steps, never step 1 or a
 land fix) skips the build and verify permission gates. A later step builds from the previous step's checkpoint, required;
 a retry starts from its own failed checkpoint, or from the chain run while no run of the step reached ready, and never
 from the base once a chain run exists (decision 11). A later step's `RunFailed` with commits behind it appends
@@ -575,14 +575,14 @@ REVIEWER account may hold when the FACTORY account is unavailable and which neve
 `GET/PUT /api/repositories/{repository}/factory/land` (`expectedRevision` on PUT, as for build defaults)
 and the methods GitHub allows at `GET …/land/options`.
 
-## Raise limits (artyomsv/code-spire#755, ADR-045 amended 2026-12-25)
+## Raise limits (artyomsv/code-spire#755, ADR-045 amended 2026-12-25 and 2026-12-26)
 
 An admin raises the numeric limits of an item that stopped at one, and the item goes on in the same generation. Live-tried only for a stop at build (docs/UNVERIFIED.md).
 
-**The event.** `WorkItemEvent.raise` is a nullable `WorkLimitRaise(extraRuns, adopted, from, to, operator, note, profiles)`. `extraRuns` is
-the total of all grants of the item: it is state, and every later event carries it. The other components describe the latest
+**The event.** `WorkItemEvent.raise` is a nullable `WorkLimitRaise(extraRuns, adopted, from, to, operator, note, profiles, extraRepairs)`. `extraRuns` (builds of the plan) and
+`extraRepairs` are the totals of all grants of the item: they are state, and every later event carries them. The other components describe the latest
 raise and are read from the milestone `LIMITS_RAISED` only. That event changes no phase, status, reason, gate or progress; the events that
-continue the item follow in the same transaction. An event without the component reads as null. `profiles` (`name`, `version`) are
+continue the item follow in the same transaction. An event without the component reads as null, and a raise without `extraRepairs` as 0. `profiles` (`name`, `version`) are
 all profiles that the ticket's labels selected then, because each of them can lower the limits.
 
 **The limits.** `base` is the meet of the eligible profiles, the ceiling and `admittedLimits`. The effective `maxRunsPerItem` is
@@ -592,7 +592,16 @@ number, for each of the six. A grant of N leaves N builds, also when a lowered c
 A readmission keeps the grant, once, because the used runs survive too. A sum that is larger than a 64-bit number stops at the largest one, and only
 the part that fits counts as the grant, so `baseLimits()` stays exact.
 
-**The numbers.** `from`, `to`, `now`, `adopted` and `newLimits` are `WorkLimitRaise.Numbers`. Each number is at most 9007199254740991 (2^53 - 1), the largest
+**Repairs (artyomsv/code-spire#767).** A repair is a build that keeps the pull request it changes: a review fix, a land fix, and each Retry build inside one
+(`REVIEW_FIX`, `LAND_FIX`). Its start adds 1 to `WorkProgress.repairs` and nothing to `runs`; every other build does the opposite. An item may have
+`WorkItemEvent.maxRepairs()` repairs: 15 (`WorkProgress.REPAIRS_PER_ITEM`) and `extraRepairs`. This number is in no profile and no ceiling. A grant of N
+repairs leaves N free ones. `repairs` survives a readmission and a resume, as `runs` does, and an event from before reads as 0.
+`WorkItemEvent.repairLimitReached()` is the one answer to "may a repair start". It names the first of `usage_unknown`, `maxRunsPerItem` (only when that limit is 0,
+which stops every build), `maxRepairsPerItem`, `maxWallClockSeconds`, `maxCostMillicents` and `maxCallsPerItem`. Time, cost and calls are one limit for the plan and
+its repairs. The later phases of a fix (verify, deliver, review) ask only unknown usage, time, cost and calls. `repairsLeft()` is the number for the Land step; it is 0 when
+`maxRunsPerItem` is 0.
+
+**The numbers.** `from`, `to`, `now`, `adopted` and `newLimits` are `WorkLimitRaise.Numbers`: the six limits and `maxRepairsPerItem`, which is 0 in a raise recorded before it. Each number is at most 9007199254740991 (2^53 - 1), the largest
 one that a browser reads exactly from JSON. A larger limit is shown, compared and recorded as that number; the effective limit itself does not change.
 
 **Where it applies.** `WorkLimitStop.of(history, checksRecheck)` is the one answer for the view and the command:
@@ -606,10 +615,16 @@ one that a browser reads exactly from JSON. A larger limit is shown, compared an
 
 Unknown usage and an open gate are no limit stop.
 
+`WorkLimitStop.beforeRepair(history)` says whether a repair comes next: at `REVIEW`, `CHECKS` and `LAND`, and at `PHASE` while a review fix holds the
+pull request (`WorkReviewFixLifecycle.holdsPullRequest`; a stopped land fix is handed over at once, so it is a `LAND` stop). The granted builds are then repairs. At any other stop they are builds of the plan. `WorkLimitStop.reached(item, isRepair)` names the first limit that
+still refuses the item under its own policy and grants. To test other numbers, give it the item with those numbers on it, as the raise does with its own event.
+
 **The API.** `/api/work-items/{id}/limit-raise`, both methods `spire-admin`. `GET` reads the ticket's labels once, decides nothing, and
-returns `revision`, `phase`, `limit`, `extraRuns`, `stepsLeft`, `profiles`, `ceiling`, `admitted`, `used`, `now` (the numbers without the
-act) and `adopted` (the numbers after an adopt). `POST` takes `{expectedRevision, adoptLimits, extraRuns, note, newLimits}`: `extraRuns` from
-0 to 50, a note of at most 1000 characters, and at least one of the two parts. `newLimits` is what the admin confirmed; the server computes the numbers under
+returns `revision`, `phase`, `limit`, `repairs` (true when a repair comes next), `extraRuns` and `extraRepairs` (granted before), `stepsLeft`, `profiles`, `ceiling`,
+`admitted`, `used` (with `runs` and `repairs`), `now` (the numbers without the act) and `adopted` (the numbers after an adopt). `POST` takes
+`{expectedRevision, adoptLimits, extraRuns, extraRepairs, note, newLimits}`: `extraRuns` and `extraRepairs` each from 0 to 50 (absent is 0), a note of at most 1000
+characters, and at least one of the three parts. Builds alone do not free an item that waits for a repair, and repairs alone do not free one that stopped in its plan:
+the answer is `limit_still_reached`, or the item goes on for another reason and the grant waits. `newLimits` is what the admin confirmed; the server computes the numbers under
 the lock and compares. A refusal records nothing.
 
 | Status | `reason` | When |
@@ -629,7 +644,8 @@ the lock and compares. A refusal records nothing.
 The item view has `limitStop` (`limit`, `buildKeptUntil`), null when the item is not stopped at a limit. `limit` is null when the limits
 allow the item to go on again. `buildKeptUntil` is set only for a `PHASE` stop at verify or deliver. It is the latest
 time, and does not say whether the build was ended already: `GET` of the raise does, with `limit_build_ended`. A history milestone has `raise`
-(`from`, `to`, `adopted`, `extraRuns`, `profiles`, `ceiling`); `profiles` is a list of `name` and `version`, and may be empty.
+(`from`, `to`, `adopted`, `extraRuns`, `extraRepairs`, `profiles`, `ceiling`); `profiles` is a list of `name` and `version`, and may be empty. The item view has
+`progress.repairs`, the repairs used, and `maxRepairs`, the repairs allowed (null when the history of the item cannot be read).
 
 **The builds.** `stopped / policy_cap_reached` sends no `HoldWorkRun` at once. `WorkLimitStopExpiry` sends it when the
 `gateTtlSeconds` of the stop have passed since the stop. That sweep runs once a minute, so `GET` and `POST` of the raise compare the time too,
@@ -777,7 +793,7 @@ next batch or hands over. Findings and checks share one attempt per generation a
 A skip on a head already attempted hands over with `review_fix_already_made`. A check repair
 uses the bound build settings and verify policy, pushes to the original branch with the
 failed head as the lease and returns to review with a new attempt and reviewer request.
-Each new head remains subject to the cumulative item limits.
+Each new head remains subject to the cumulative item limits: its repairs, and the time, cost and calls of the whole item.
 
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
 (`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate selects the counted
@@ -873,7 +889,7 @@ provider exceptions stay out of events, notes, logs and hand-off reasons.
 the matching failed push before handing over or starting a new batch. Insufficient evidence
 produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient`, or `review_fix_checks_unlocated` for `UNLOCATED`, and no batch. Recheck can
 read fresh evidence. With targets, the same cumulative limits apply as for findings. The
-handed round names the exhausted policy limit in `note`. Only a limit hand-off can be removed
+handed round names the used-up limit in `note` (`maxRepairsPerItem` when the repairs are used up). Only a limit hand-off can be removed
 on recheck. Neither outcome dispatches a run or charges the skipped review.
 
 Every check blocks publication. A check repair that ends without a step summary, or with
@@ -890,7 +906,7 @@ on a completed `review_fix_checks_left` build. If a log was cut short, raise **C
 Settings → General first. The command needs the current item revision, unchanged authority, the open
 pull request on the reviewed head and enough remaining item allowance. A completed review on that
 head resumes normal review without releasing the held build. A replacement requires a skipped review. Unknown
-usage or an exhausted limit leaves the hand-off intact; for a limit, "Raise limits" makes the same Recheck with higher limits. A manual fix in progress prevents admission.
+usage or an exhausted limit leaves the hand-off intact. Used-up repairs refuse it only when the head needs a repair: a review that completed since then goes on; for a limit, "Raise limits" makes the same Recheck with higher limits. A manual fix in progress prevents admission.
 
 The recorded dispatch, preparation, completed build, encrypted ready report, unresolved numbers,
 worker checkpoint and hold must agree. The worker may still be waiting for delivery or have acknowledged
@@ -906,7 +922,7 @@ If diagnostics are insufficient or unlocated and no batch starts, a fresh explic
 try again subject to the same proof and limits. Other check repair hand-offs with a batch remain ineligible for this retry.
 This proof guards a second build for the same checks. When the pull request conflicts with a base commit that no round merged into
 this head, the rule per base commit (above) decides instead, and the Recheck repairs the conflict together with the failed checks that are located. A
-review that waits on a conflict takes the ordinary Recheck and is not refused.
+review that waits on a conflict takes the ordinary Recheck and is refused only when no repair is left.
 
 **Automatic try (artyomsv/code-spire#754; built, not live-proven).** An item that a review fix or a land fix handed over goes on by itself, once,
 when something that matters has changed. `WorkPullRequestWatch` reads the pull requests of a batch of at most 20 items every 2 minutes, so with more items one waits for a later pass, and

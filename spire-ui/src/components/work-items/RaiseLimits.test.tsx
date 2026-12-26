@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
 import { queryWrapper } from '../../test/queryWrapper';
-import { numbers, preview, stopped, used } from '../../test/raiseLimitsFixture';
+import { numbers, planPreview, preview, stopped, used } from '../../test/raiseLimitsFixture';
+import { builds, cells, confirm, noteField, writeNote } from '../../test/raiseLimitsPanel';
 import { SIGNED_IN } from '../../test/workItemsList';
 import RaiseLimits from './RaiseLimits';
 import type { LimitRaisePreview } from './raiseLimitsApi';
@@ -35,39 +36,40 @@ async function open(value?: api.WorkItemDetail) {
   await screen.findByRole('table', { name: 'Limits' });
   return page;
 }
-const confirm = () => screen.getByRole('button', { name: 'Raise limits and continue' });
-const builds = () => screen.getByRole('spinbutton', { name: 'More builds for this item only' });
-const noteField = () => screen.getByRole('textbox', { name: 'Note' });
-const writeNote = () => fireEvent.change(noteField(), { target: { value: 'TEST-note' } });
-const cells = (limit: RegExp) => within(screen.getByRole('row', { name: limit })).getAllByRole('cell').map(cell => cell.textContent);
 
 it('shows used, now and after before confirming', async () => {
   await open();
-  expect(screen.getByText('This item stopped: runs per item, 15 of 15 used.')).toBeInTheDocument();
+  expect(screen.getByText('This item stopped: repairs per item, 15 of 15 used.')).toBeInTheDocument();
+  expect(screen.getByRole('spinbutton', { name: 'More repairs for this item only' })).toBeInTheDocument();
   expect(builds()).toHaveValue(5);
-  expect(cells(/^Runs per item/)).toEqual(['15', '15', '20 changed']);
+  expect(cells(/^Repairs per item/)).toEqual(['15', '15', '20 changed']);
+  expect(cells(/^Builds of the plan/)).toEqual(['15', '15', '15']);
+  // The used-up builds of the plan do not hold a repair, and no profile has a number for the repairs.
+  expect(screen.queryByText(/used up/)).toBeNull();
+  expect(screen.queryByText(/^The current profile and ceiling would not change/)).toBeNull();
   expect(cells(/^Cost/)).toEqual(['$1.00000', '$20.00000', '$20.00000']);
   expect(cells(/^Approval lifetime/)).toEqual(['—', '3600 seconds', '3600 seconds']);
   expect(sent).toEqual([]);
   writeNote();
   fireEvent.click(confirm());
   await waitFor(() => expect(changed).toHaveBeenCalledWith('Limits raised. The review is read again, and a repair starts if it is still needed.', 7));
-  expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: false, extraRuns: 5, note: 'TEST-note', newLimits: { ...numbers, maxRunsPerItem: 20 } }]);
+  expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: false, extraRuns: 0, extraRepairs: 5, note: 'TEST-note', newLimits: { ...numbers, maxRepairsPerItem: 20 } }]);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('counts more builds from the used runs when a lower ceiling left fewer', async () => {
-  reads = [preview({ now: { ...numbers, maxRunsPerItem: 10 }, adopted: { ...numbers, maxRunsPerItem: 10 } })];
+it('counts more builds from the used ones when a lower ceiling left fewer', async () => {
+  reads = [planPreview({ now: { ...numbers, maxRunsPerItem: 10 }, adopted: { ...numbers, maxRunsPerItem: 10 } })];
   await open();
-  expect(cells(/^Runs per item/)).toEqual(['15', '10', '20 changed']);
+  expect(cells(/^Builds of the plan/)).toEqual(['15', '10', '20 changed']);
 });
 
 it('keeps a maximum of 0 at 0', async () => {
-  reads = [preview({ now: { ...numbers, maxRunsPerItem: 0 }, adopted: { ...numbers, maxRunsPerItem: 0 } })];
+  reads = [preview({ limit: 'maxRunsPerItem', now: { ...numbers, maxRunsPerItem: 0 }, adopted: { ...numbers, maxRunsPerItem: 0 } })];
   await open();
   writeNote();
-  expect(cells(/^Runs per item/)).toEqual(['15', '0', '0']);
-  expect(screen.getByText(/^Runs per item is used up\. A profile, the ceiling or the limits at admission can hold it\./)).toBeInTheDocument();
+  expect(builds()).toHaveValue(0);
+  expect(cells(/^Builds of the plan/)).toEqual(['15', '0', '0']);
+  expect(screen.getByText(/^The limit for builds of the plan is 0, which stops every build, repairs too\. A profile, the ceiling or the limits at admission can hold it\./)).toBeInTheDocument();
   expect(confirm()).toBeDisabled();
 });
 
@@ -102,7 +104,7 @@ it('says which limit still blocks', async () => {
 
 it('takes the limits of the profile when more builds cannot help', async () => {
   const adopted = { ...numbers, maxCostMillicents: 4_000_000 };
-  reads = [preview({ phase: 'land', limit: 'maxCostMillicents', used: { ...used, runs: 3, costMillicents: 2_000_000 }, adopted })];
+  reads = [preview({ phase: 'land', limit: 'maxCostMillicents', used: { ...used, repairs: 3, costMillicents: 2_000_000 }, adopted })];
   await open();
   writeNote();
   expect(builds()).toHaveValue(0);
@@ -114,7 +116,7 @@ it('takes the limits of the profile when more builds cannot help', async () => {
   fireEvent.click(adopt);
   fireEvent.click(confirm());
   await waitFor(() => expect(changed).toHaveBeenCalledWith('Limits raised. Land waits for your decision.', 7));
-  expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: true, extraRuns: 0, note: 'TEST-note', newLimits: adopted }]);
+  expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: true, extraRuns: 0, extraRepairs: 0, note: 'TEST-note', newLimits: adopted }]);
 });
 
 it('tells two costs apart that differ by one millicent', async () => {
@@ -124,24 +126,24 @@ it('tells two costs apart that differ by one millicent', async () => {
 });
 
 it('goes on without a choice when the limits already allow it', async () => {
-  reads = [preview({ phase: 'build', limit: null, used: { ...used, runs: 3 } })];
+  reads = [planPreview({ limit: null, used: { ...used, runs: 3, repairs: 0 } })];
   await open({ ...stopped, limitStop: { limit: null, buildKeptUntil: null } });
   expect(screen.getByText('The limits already allow this item to go on.')).toBeInTheDocument();
   expect(screen.queryByRole('checkbox')).toBeNull();
   writeNote();
   fireEvent.click(confirm());
   await waitFor(() => expect(changed).toHaveBeenCalledWith('Limits raised. The item goes on.', 7));
-  expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: true, extraRuns: 0, note: 'TEST-note', newLimits: numbers }]);
+  expect(sent).toEqual([{ expectedRevision: 141, adoptLimits: true, extraRuns: 0, extraRepairs: 0, note: 'TEST-note', newLimits: numbers }]);
 });
 
-it('leaves the limits of the profile off while more builds can help', async () => {
-  reads = [preview({ adopted: { ...numbers, maxRunsPerItem: 30 } })];
+it.each([['builds', planPreview], ['repairs', preview]])('leaves the limits of the profile off while more %s can help', async (_, stop) => {
+  reads = [stop({ adopted: { ...numbers, maxRunsPerItem: 30 } })];
   await open();
   expect(screen.getByRole('checkbox', { name: /^Use the limits of profile TEST-large v4 and ceiling TEST-team v2\./ })).not.toBeChecked();
 });
 
 it('starts at the steps left and warns below them', async () => {
-  reads = [preview({ phase: 'build', stepsLeft: 7 })];
+  reads = [planPreview({ stepsLeft: 7 })];
   await open();
   expect(builds()).toHaveValue(7);
   expect(screen.getByText('The plan has 7 steps left; each needs at least one build.')).toBeInTheDocument();
@@ -153,7 +155,7 @@ it('starts at the steps left and warns below them', async () => {
 });
 
 async function sendsTheNewNumbersAfter(reason: string) {
-  reads = [preview(), preview({ revision: 142, used: { ...used, runs: 16 } })];
+  reads = [preview(), preview({ revision: 142, used: { ...used, repairs: 16 } })];
   answers = [refusal(reason), () => Response.json({ reason: 'phase_started' })];
   await open();
   writeNote();
@@ -162,10 +164,10 @@ async function sendsTheNewNumbersAfter(reason: string) {
   expect(readCount).toBe(2);
   expect(changed).not.toHaveBeenCalled();
   expect(noteField()).toHaveValue('TEST-note');
-  expect(cells(/^Runs per item/)).toEqual(['16', '15', '21 changed']);
+  expect(cells(/^Repairs per item/)).toEqual(['16', '15', '21 changed']);
   fireEvent.click(confirm());
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  expect(sent[1]).toEqual({ expectedRevision: 142, adoptLimits: false, extraRuns: 5, note: 'TEST-note', newLimits: { ...numbers, maxRunsPerItem: 21 } });
+  expect(sent[1]).toEqual({ expectedRevision: 142, adoptLimits: false, extraRuns: 0, extraRepairs: 5, note: 'TEST-note', newLimits: { ...numbers, maxRepairsPerItem: 21 } });
 }
 
 it('reads again after limits_changed and keeps the note', () => sendsTheNewNumbersAfter('limits_changed'));

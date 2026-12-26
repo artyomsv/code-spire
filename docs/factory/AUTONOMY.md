@@ -145,7 +145,7 @@ factory:
     "spire:assisted":  assisted
     "spire:auto":      autonomous
   caps:
-    maxRunsPerItem: 5
+    maxRunsPerItem: 5                     # builds of the plan; repairs of the pull request have 15 of their own
     maxStepsPerPlan: 20
     maxWallClock: 2h
     maxCostUsd: 20
@@ -245,11 +245,13 @@ all. The same is true here, and the read is cheap.
 
 **One exception, for numbers only: Raise limits** (artyomsv/code-spire#755, ADR-045; live-tried only for a stop at build). When an item
 stopped at a limit, an admin can choose **Raise limits** on its page and enter a note. The item then takes the current limits of
-its profile and the ceiling, or gets more builds for itself only, or both, and goes on where it stopped. The generation, the
+its profile and the ceiling, or gets more builds or repairs for itself only, or both, and goes on where it stopped. The generation, the
 branch, the pull request and the completed plan steps stay.
 
 - More builds may go over the profile and the ceiling. They are added on top, so a ceiling that you lower later still lowers the
   sum: 15 and 5 more becomes 10 and 5 more. A maximum of 0 still stops the item.
+- An item that waits for a repair gets more repairs, and any other gets more builds of its plan. The page shows the right field. Each item has 15 repairs
+  of its own (artyomsv/code-spire#767), and no profile and no ceiling changes that number.
 - Modes, gates and the protected paths pinned at admission do not change.
 - A higher limit in the profile alone still changes no admitted item.
 - The history of the item names the person, the note, and the old and the new numbers.
@@ -561,7 +563,8 @@ the blocking ones first, on the same pull request, verifies it, pushes it and le
 the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land. The severity ladder
 lowers what blocks from round to round, so the loop does not chase every nit for ever. The loop exists to save people
 work: no finding is left for a person on purpose.
-It has no round limit of its own: the item's limits (runs, wall time, cost, calls) end it, and an item limit hands the
+Each item has 15 repairs, separate from the builds of its plan (artyomsv/code-spire#767; built, not live-proven). A land fix and a Retry build inside a
+repair use them too. The item's wall time, cost and calls end the loop as well, and a `maxRunsPerItem` of 0 stops every build. Each of these limits hands the
 item over. A failed run, a stop and a blocking finding the fixer judged wrong hand it over too. A judged-wrong blocking finding
 pushes nothing (option A): a fix that skips one would only meet it again in the next review. A judged-wrong lesser
 finding is skipped and the rest is pushed. When the fix and
@@ -582,7 +585,7 @@ Every 2 minutes the factory looks at the pull requests of at most 20 items, so w
 | The review of the commit passed after the hand-off | It asks for the land approval, without a build |
 | A failed land fix, and nothing blocks the merge any more | It asks for a new land approval, without a build |
 
-- At most one repair starts by itself for one commit, also when the base branch moves again. It counts against the limits of the item.
+- At most one repair starts by itself for one commit, also when the base branch moves again. It counts as one of the item's 15 repairs.
 - A person decides when a person stopped or cancelled the work, rejected a gate or let it expire, set the pull request back to draft, or pushed to the branch. The same holds for
   a finding that the fixer left, protected files, and a land that was handed over without a fix.
 - The other ways stay: Recheck, Raise limits, Retry land and Stop. A Recheck also repairs a conflict that appeared after a repair of checks.

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -62,11 +63,13 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         observer.advance(id);
         observer.advance(id);
         forge.verify(1, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
-        assertEquals(3, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(2, store.load(id).progress().repairs());
     }
 
     @Test void exhaustedLimitClosesThePushWithoutStartingAnotherRun() throws Exception {
-        String id = delivered(61, "autonomous-two-runs");
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         var first = firstBatch(id);
         pushed(id, first, built(id, first, FIXED));
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
@@ -74,7 +77,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         observer.advance(id);
         handedAtReview(id, "review_fix_item_limit_reached", FIXED);
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
-        assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
+        assertEquals("maxRepairsPerItem", batchColumn(id, 2, "note"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
     }
@@ -188,6 +191,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals("active", item.workflowStatus());
         assertTrue(fixResource.get(id).rounds().isEmpty());
         assertEquals(1, item.progress().runs());
+        assertEquals(0, item.progress().repairs());
         assertEquals(1, heldCommands.size());
     }
 

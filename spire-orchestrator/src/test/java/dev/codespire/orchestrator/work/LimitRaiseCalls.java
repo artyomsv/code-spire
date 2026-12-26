@@ -22,13 +22,17 @@ final class LimitRaiseCalls {
      *
      * @param numbers what the admin saw and confirmed
      */
-    record Raise(boolean adoptLimits, long extraRuns, WorkLimitRaise.Numbers numbers) {
+    record Raise(boolean adoptLimits, long extraRuns, long extraRepairs, WorkLimitRaise.Numbers numbers) {
         static Raise moreBuilds(long builds, WorkLimitRaise.Numbers numbers) {
-            return new Raise(false, builds, numbers);
+            return new Raise(false, builds, 0, numbers);
+        }
+
+        static Raise moreRepairs(long repairs, WorkLimitRaise.Numbers numbers) {
+            return new Raise(false, 0, repairs, numbers);
         }
 
         static Raise adoptedLimits(WorkLimitRaise.Numbers numbers) {
-            return new Raise(true, 0, numbers);
+            return new Raise(true, 0, 0, numbers);
         }
     }
 
@@ -37,6 +41,7 @@ final class LimitRaiseCalls {
         body.put("expectedRevision", revision);
         body.put("adoptLimits", raise.adoptLimits());
         body.put("extraRuns", raise.extraRuns());
+        body.put("extraRepairs", raise.extraRepairs());
         body.put("note", NOTE);
         body.put("newLimits", raise.numbers());
         return given().contentType("application/json").body(body).post(path(id)).then();

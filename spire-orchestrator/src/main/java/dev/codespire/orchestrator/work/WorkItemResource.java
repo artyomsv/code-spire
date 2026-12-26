@@ -83,11 +83,12 @@ public class WorkItemResource {
                             UUID attemptId,UUID gateId,String gateState,String resolver,long generation,
                             String gateArtifact,String gateChannel,String operator,String note,Raise raise) {}
     /**
-     * @param extraRuns all builds granted to the item so far
+     * @param extraRuns all builds of the plan granted to the item so far
+     * @param extraRepairs all repairs granted to the item so far
      * @param profiles every profile that the ticket's labels selected then, as the preview names them
      */
     public record Raise(WorkLimitRaise.Numbers from,WorkLimitRaise.Numbers to,boolean adopted,long extraRuns,
-                        List<WorkLimitRaise.ProfileRef> profiles,WorkLimitRaise.ProfileRef ceiling) {}
+                        List<WorkLimitRaise.ProfileRef> profiles,WorkLimitRaise.ProfileRef ceiling,long extraRepairs) {}
     /**
      * @param limit the limit reached, null when the limits allow the item to go on again
      * @param buildKeptUntil when the finished build of an item that stopped at verify or deliver is given up at the latest,
@@ -137,14 +138,16 @@ public class WorkItemResource {
                        /** Set while the item is stopped at a limit that an admin can raise (artyomsv/code-spire#755). */
                        LimitStop limitStop,
                        /** What Spire still starts by itself while the item waits for a person (artyomsv/code-spire#754); null in the list. */
-                       WorkAutomaticRetryView.AutomaticRetry automaticRetry) {}
+                       WorkAutomaticRetryView.AutomaticRetry automaticRetry,
+                       /** The repairs this item may have, granted ones included; null when its history cannot be read. */
+                       Long maxRepairs) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
      * @param checks the check summary last read, for "n of m done" and the failed names
      * @param branchDeleted true once the branch is gone, false when deleting it gave up, null before
      * @param attempt the counted land fixes of this generation; a branch behind its base is fixed without counting
-     * @param attemptsAllowed the smaller of the repository's fix attempts and the build runs the item has left (§7.5)
+     * @param attemptsAllowed the counted fixes and those that may still start: the repository's fix attempts, held to the repairs the item has left (§7.5)
      * @param fixInProgress a land fix is running; readmit is refused then, and the screen cannot see the history that says so
      * @param handedOver land handed the item to the operator: Retry land and Stop land are the ways on
      * @param stoppable Stop land may end the item now
@@ -240,7 +243,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry);
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs());
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {

@@ -85,7 +85,7 @@ class WorkAutomaticRetryFacts {
 
     /** The limit of the item's policy that stops this kind of try, or null. */
     static String limitReached(WorkItemEvent item, Kind kind) {
-        return kind == Kind.REPAIR ? item.progress().limitReachedKeepingExecution(item.policy().limits())
+        return kind == Kind.REPAIR ? item.repairLimitReached()
                 : item.progress().limitReached(item.policy().limits(), "review");
     }
 

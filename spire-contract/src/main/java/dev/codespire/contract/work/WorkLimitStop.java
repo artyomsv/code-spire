@@ -44,20 +44,24 @@ public record WorkLimitStop(Kind kind, String limit) {
     }
 
     /**
-     * The first limit that would still refuse the item under {@code limits}, or null when it may go on. After every stop
-     * but a phase's own, a build of a fix comes next: it counts as a run and is no plan step.
+     * The first limit that would still refuse {@code item} under its own policy and grants, or null when it may go on.
      *
-     * @param pullRequestHeld {@link WorkReviewFixLifecycle#holdsPullRequest}
+     * @param isRepair {@link #beforeRepair}
      */
-    public String reachedWith(WorkItemEvent item, WorkPolicyLimits limits, boolean pullRequestHeld) {
-        return kind == Kind.PHASE && !pullRequestHeld ? item.progress().limitReached(limits, item.phase())
-                : item.progress().limitReachedKeepingExecution(limits);
+    public static String reached(WorkItemEvent item, boolean isRepair) {
+        return isRepair ? item.repairLimitReached() : item.progress().limitReached(item.policy().limits(), item.phase());
+    }
+
+    /**
+     * Whether a repair of the pull request comes next, and so whether granted builds are repairs: after every stop but a
+     * phase's own, and after that one while a review fix holds the pull request.
+     */
+    public boolean beforeRepair(List<WorkItemEvent> history) {
+        return kind != Kind.PHASE || WorkReviewFixLifecycle.holdsPullRequest(history);
     }
 
     private static WorkLimitStop stop(Kind kind, List<WorkItemEvent> history) {
-        WorkItemEvent item = history.getLast();
-        return new WorkLimitStop(kind, new WorkLimitStop(kind, null).reachedWith(item, item.policy().limits(),
-                WorkReviewFixLifecycle.holdsPullRequest(history)));
+        return new WorkLimitStop(kind, reached(history.getLast(), new WorkLimitStop(kind, null).beforeRepair(history)));
     }
 
     private static WorkLimitStop whenReached(Kind kind, List<WorkItemEvent> history) {

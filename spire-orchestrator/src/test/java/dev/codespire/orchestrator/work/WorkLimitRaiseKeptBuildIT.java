@@ -67,7 +67,7 @@ class WorkLimitRaiseKeptBuildIT extends WorkLimitRaiseFixture {
         extraProfiles.add(LimitRaiseCalls.newCeiling(policies, repository, limits(5, MORE_WALL)).id());
 
         LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.adoptedLimits(
-                new WorkLimitRaise.Numbers(3600, 5, 20, MORE_WALL, 2_000_000, 40))).statusCode(200);
+                new WorkLimitRaise.Numbers(3600, 5, 20, MORE_WALL, 2_000_000, 40, 15))).statusCode(200);
 
         WorkItemEvent item = store.load(id);
         assertState(item, "deliver", "active", "phase_started");

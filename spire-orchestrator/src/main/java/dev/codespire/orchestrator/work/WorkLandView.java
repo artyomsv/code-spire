@@ -49,15 +49,14 @@ public class WorkLandView {
             try(ResultSet rs=ps.executeQuery()){return rs.next()?effects.listedThreads(item.workItemId(),rs.getBytes(1)):null;}
         }
     }
-    /** The saved land settings, the counted fix attempts of this generation, the attempts it may still spend, and whether a fix runs. */
+    /** The saved land settings, the counted fix attempts of this generation, the attempts it may have in all, and whether a fix runs. */
     private record LandBudget(LandSettings.Settings saved,int attempt,int allowed,boolean fixing) {}
     private LandBudget landBudget(WorkItemEvent item,List<EventEnvelope> events) {
         List<WorkItemEvent> facts=WorkItemTransitions.facts(events);
         int attempt=(int)facts.stream().filter(event->event.generation()==item.generation() && "LAND_FIX_REQUESTED".equals(event.milestone())
                 && WorkItemLifecycle.LAND_FIX_COUNTED.contains(event.reason())).count();
-        long runsLeft=Math.max(0,item.policy().limits().maxRunsPerItem()-item.progress().runs());
         LandSettings.Settings saved=settings.get(item.repositoryId());
-        return new LandBudget(saved,attempt,(int)Math.min(saved.fixAttempts(),runsLeft),WorkItemLifecycle.landFixInProgress(facts));
+        return new LandBudget(saved,attempt,attempt+(int)Math.min(Math.max(0,saved.fixAttempts()-attempt),item.repairsLeft()),WorkItemLifecycle.landFixInProgress(facts));
     }
     /** The land row {@code rs} stands on, as the operator reads it. */
     private WorkItemResource.LandView attemptedLand(ResultSet rs,WorkItemEvent item,LandBudget budget,List<Listed> threads) throws SQLException {
