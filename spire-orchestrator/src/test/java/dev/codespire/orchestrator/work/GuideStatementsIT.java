@@ -120,7 +120,6 @@ class GuideStatementsIT {
         assertEquals(List.of(onDisk, stored), rows(lostHost.get(0)).stream().sorted().toList());
 
         assertEquals(List.of(1, 1, 1, 2), psql(lostHost.get(1)));
-
         assertEquals(List.of(stored), rows(lostHost.get(0)));
         assertEquals("true false", text("SELECT (handoff_dropped_at IS NOT NULL) || ' ' || (released_at IS NOT NULL)"
                 + " FROM runworker.work_run WHERE run_id=?", stored));
@@ -160,7 +159,6 @@ class GuideStatementsIT {
         Matcher found = Pattern.compile("`([^`]*UPDATE work_item SET left_out[^`]*)`")
                 .matcher(textOf(repositoryRoot().resolve("docs/HISTORY.md")));
         assertTrue(found.find(), "docs/HISTORY.md does not say how the hidden items come back");
-
         assertEquals(1, psql(found.group(1)).size());
     }
 
