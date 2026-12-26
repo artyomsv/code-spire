@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -164,7 +165,9 @@ class TwoHostsRemovalTest extends TwoHostsCase {
         fixture.runtime.passes.add(ended.attemptId());
         renamed.worker.check(ended);
         fixture.runtime.isCheckpointHere = false;
-        fixture.runtime.beforeTheCheckpoint = () -> checkUnderTheOldName(build);
+        // With a limit: a removal that kept out this claim would wait for it for ever.
+        fixture.runtime.beforeTheCheckpoint = () -> assertDoesNotThrow(
+                () -> threads.submit(() -> checkUnderTheOldName(build)).get(SHORT.toSeconds(), TimeUnit.SECONDS));
 
         new GuestUnits(renamed.worker.builds, renamed.arm).remove();
         assertEquals(1, fixture.runtime.checksHere.size(), "the case this test is for");
