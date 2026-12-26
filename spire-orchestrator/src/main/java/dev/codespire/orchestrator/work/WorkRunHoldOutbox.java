@@ -12,9 +12,11 @@ import java.util.Set;
  * {@link WorkRunHolds} sends the row as {@code HoldWorkRun}: a build that runs is cancelled, and a build that waits at
  * its checkpoint is ended, so the run worker's retention can release its workspace.
  *
- * <p>The rule is by status, not by milestone: one milestone can leave an item able to go on. From {@code stopped},
- * {@code failed} and {@code not_eligible} only a readmit moves the item, and a readmit starts a new generation whose
- * builds have new run ids and never start from an older generation's run. An item that waits for an answer
+ * <p>The rule is by status: one milestone can leave an item able to go on. From {@code stopped}, {@code failed} and
+ * {@code not_eligible} only a readmit moves the item, and a readmit starts a new generation whose builds have new run ids
+ * and never start from an older generation's run. The exception is an item that stopped at a limit: an admin may raise its
+ * limits, and it goes on with the builds it has (artyomsv/code-spire#755). {@link WorkLimitStopExpiry} ends them when
+ * nobody did, and a readmit ends them at once, because nothing else would. An item that waits for an answer
  * ({@code waiting_approval}, {@code awaiting_input}, {@code capability_unavailable}) is never held: Retry build starts
  * from the build that waits.
  */
@@ -32,9 +34,15 @@ final class WorkRunHoldOutbox {
      * dropped whatever status stopped it; two of those statuses are not in {@link #OVER}. A review fix handed over is too.
      */
     static boolean dropsItsBuilds(WorkItemEvent item) {
-        return OVER.contains(item.workflowStatus())
+        return OVER.contains(item.workflowStatus()) && !stoppedAtLimit(item)
+                || "READMITTED".equals(item.milestone())
                 || "LAND_HANDED".equals(item.milestone()) && "land_fix_stopped".equals(item.reason())
                 || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone()) && UNPUBLISHED_HAND_OFFS.contains(item.reason());
+    }
+
+    /** Whether the item waits for higher limits, so its builds are kept for a while. */
+    static boolean stoppedAtLimit(WorkItemEvent item) {
+        return "stopped".equals(item.workflowStatus()) && "policy_cap_reached".equals(item.reason());
     }
 
     private static final String HOLD_EACH_RUN = """

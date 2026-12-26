@@ -493,6 +493,8 @@ runWorker:
 `runWorker.runs.disk.size` for each of them, on top of the two for each build slot, or the four
 with a drain (`runWorker.drainSeconds` above 0). This is for one run worker. With more, count the four once for each of them, also without a drain ("Several run workers"). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
 `quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
+A build of an item that stopped at a limit of its profile waits too, because an admin can raise the limits. It waits for the approval
+lifetime of the item's profile, counted from the stop. Then it is ended, and the 7 days begin.
 
 **Let the run worker finish before you update or restart it.** A restart loses every running build, `/fix` and check, and with
 more slots that is more of them. A person must then ask again for each `/fix`, and start each work item again. With an API key that needs a new ticket ("When a build is lost", below). So the worker can

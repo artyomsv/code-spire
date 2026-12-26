@@ -11,6 +11,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.sql.Connection;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,30 @@ class WorkBuildStoreUseIT extends WorkBuildStoreCase {
 
         given().get(SETTING).then().body("earlier[0].waitingBuilds", equalTo(0)).body("earlier[0].newestKeptAt", notNullValue());
         given().delete(SETTING + "/" + store).then().statusCode(200);
+    }
+
+    /** Raise limits goes on from the finished build, until the build is held. */
+    @Test
+    void aStoreIsKeptForAnItemStoppedAtALimit() throws Exception {
+        UUID store = select("a");
+        RunCommand.ExecuteWorkRun command = dispatch(55);
+        ready(command, HeldIn.store(store));
+        selectDisk();
+        stopped(command, "policy_cap_reached");
+        refusesToDelete(store);
+
+        stopped(command, "gate_rejected");
+        given().get(SETTING).then().body("earlier[0].waitingBuilds", equalTo(0));
+
+        stopped(command, "policy_cap_reached");
+        try (Connection c = dataSource.getConnection()) {
+            WorkRunHoldOutbox.holdRunsOf(c, itemOf(command));
+        }
+        given().delete(SETTING + "/" + store).then().statusCode(200);
+    }
+
+    private void stopped(RunCommand.ExecuteWorkRun command, String reason) throws Exception {
+        executeWith("UPDATE work_item SET workflow_status = 'stopped', reason = ? WHERE id = ?", reason, itemOf(command));
     }
 
     @Test

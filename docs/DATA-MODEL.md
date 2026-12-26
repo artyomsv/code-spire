@@ -224,6 +224,14 @@ The draft itself is a fact on the item event, `WorkItemEvent.draft` (`WorkDraft`
 and plan references, the revision counts, the two approvals, the base commit the specification read and the setup
 revision. It holds references only; the text is stored encrypted, as a composed task's is.
 
+Raised limits are a fact on the item event too, `WorkItemEvent.raise` (`WorkLimitRaise`, artyomsv/code-spire#755): the total of the builds
+granted to this item, whether the latest raise adopted the current limits, the six numbers before and after it, the operator,
+the note, and the name and version of each profile that took part. `policy.extraRuns` is the grant inside the effective limits. In the
+database both are in the encrypted event only: no table, no column and no migration. The event also goes to `cs.work-events` as JSON that
+the application does not encrypt, with the operator and the note, as every other operator note does. There the short retention and the
+disk encryption of the broker protect it (ADR-014). An event from before reads as no raise and 0. An older orchestrator ignores both, and its next event
+of the item loses the grant.
+
 ## M3 repository ownership (ADR-042, slices 1–2)
 
 V60 adds `repository` (UUID, kind, canonical forge origin, workspace, slug, enabled, revision)

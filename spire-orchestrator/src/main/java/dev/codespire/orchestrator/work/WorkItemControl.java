@@ -19,6 +19,7 @@ public class WorkItemControl {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
     @Inject WorkLandTransitions landTransitions;
+    @Inject WorkLandRetry landRetry;
     @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts accounts;
     @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
@@ -58,7 +59,7 @@ public class WorkItemControl {
         if(observed.evidence().failure()!=null)return new WorkItemTransitions.Outcome(503,observed.evidence().failure(),reference);
         dev.codespire.contract.port.PullRequestLander.LandState pullRequest=landReads.readPullRequest(reference,execution.pullRequest().number());
         if(pullRequest==null || pullRequest.headSha()==null)return new WorkItemTransitions.Outcome(503,"retry_land_head_unavailable",reference);
-        return landTransitions.retryLandControlled(request,observed,pullRequest.headSha());
+        return landRetry.controlled(request,observed,pullRequest.headSha());
     }
     /**
      * Stop on an item waiting at land, or on a land that has sent no merge yet (spec §7.6, review of slice 9 and of the

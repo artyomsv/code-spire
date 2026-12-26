@@ -72,6 +72,29 @@ a deploy with four builds at work; a drain by hand; a permit that both drained w
 
 ---
 
+## Raise the limits of a stopped work item (2026-12-25, artyomsv/code-spire#755)
+
+**The claim.** An admin raises the limits of an item that stopped at one, and the item goes on in the same generation: a plan at its next step, a review with
+the repair that could not start, or land with a new decision.
+
+**What tests show.** `WorkPolicyBoundsTest`, `WorkLimitRaiseTest`, `WorkItemEventTest` and `WorkLimitStopTest` hold the numbers, the event and the states in which it is offered. `WorkLimitRaiseReviewIT`,
+`WorkLimitRaiseStepsIT`, `WorkLimitRaiseKeptBuildIT`, `WorkReviewRecheckRaiseIT` and `WorkLimitRaiseLandIT` make the call against a real database. The forge, the tracker and the run worker are played by the tests.
+
+**What is open.**
+- **Nothing ran live.** No item was raised on a real pull request, no repair started after it, and no kept build was used by a real run worker.
+- **A protected-path refusal with no builds left** has no Retry build and no Raise limits: only **Deliver accepted steps** or Stop, and after Stop only a readmission. This gap is known and stays.
+- **A hold that arrives while the next step starts.** The hold of a kept build is written when the approval lifetime ends. An admin can raise the limits in the same moment. The item lock puts the two decisions in
+  one order, but the run worker reads the hold and the new command on two topics. No test plays that moment against a real run worker.
+- **A checkpoint that the run worker removed.** The run worker removes a held build after `SPIRE_RUN_HELD_RETENTION` and tells nobody. So the orchestrator refuses a raise only when it knows that the build is gone:
+  the time of a stop at verify or deliver has passed, or an admin deleted the store that has the checkpoint. A raise of a plan whose checkpoint the run worker removed is recorded, and the next step then opens the verify
+  gate as a lost checkpoint. After the hold an admin can delete a store that a stopped plan could still start from; that item then needs a readmission.
+- **Two versions of the orchestrator at once.** An older one loses the grant with its next event. This comes from reading the code, and the upgrade note says to update all of them first.
+
+**What would settle it.** On a test repository, let an item use up its runs with failed checks on its pull request, raise it by a few builds, and see one repair on the same branch and pull request. Then do it for a
+plan that stopped between two steps, and once after the approval lifetime.
+
+---
+
 ## Work goes to a run worker with a free slot (2026-12-24, artyomsv/code-spire#679)
 
 **The claim.** The run worker gives the topics of the runs enough partitions. Each worker says which partitions it reads and what it holds. The orchestrator counts
