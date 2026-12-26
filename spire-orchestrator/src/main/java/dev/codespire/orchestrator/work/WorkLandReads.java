@@ -47,11 +47,14 @@ public class WorkLandReads {
             return null;
         }
     }
-    /** Whether the repository reports that it forbids the merge method of its land settings. A read that failed throws. */
+    /**
+     * Whether the repository reports that it forbids the merge method of its land settings. Asked with the FACTORY account,
+     * which is the one that merges: a forge tells the methods only to an account that may push. A read that failed throws.
+     */
     boolean mergeMethodRefused(WorkItemEvent item) {
-        ScmProvider account=readingAccount(item.repositoryId()).orElseThrow(()->new IllegalStateException(
-                "Work item "+item.workItemId()+": no enabled FACTORY or REVIEWER account can read the merge methods"));
-        PullRequestLander.AllowedMethods methods=clients.pullRequestReader(account)
+        ScmProvider account=accounts.resolve(item.repositoryId(),ProviderRole.FACTORY).orElseThrow(()->new IllegalStateException(
+                "Work item "+item.workItemId()+": no enabled FACTORY account can land it"));
+        PullRequestLander.AllowedMethods methods=clients.pullRequestLander(account)
                 .allowedMethods(sources.get(item.sourceId()).orElseThrow(NotFoundException::new).repository());
         return methods.checked() && !methods.allowed().contains(settings.get(item.repositoryId()).mergeMethod());
     }

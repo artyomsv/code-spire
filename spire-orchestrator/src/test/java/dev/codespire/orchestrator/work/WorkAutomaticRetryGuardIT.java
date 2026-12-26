@@ -178,5 +178,6 @@ class WorkAutomaticRetryGuardIT extends WorkAutomaticRetryFixture {
         reviewedAt(id, HEAD);
         openAt(HEAD, cause == NoLand.LAND_OFF ? "clean" : "unknown", "success");
         theWatchStartsNothing(id);
+        assertEquals(cause != NoLand.LAND_OFF, resource.get(id).automaticRetry().waitsFor().contains("review"), "the page promises what can happen");
     }
 }

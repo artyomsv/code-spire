@@ -592,7 +592,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
-- **A stuck item tries again by itself** (artyomsv/code-spire#754, ADR-047 and ADR-048 amended 2026-12-26; built, not live-proven). `WorkPullRequestWatch` gives the pull
+- **A stuck item tries again by itself** (artyomsv/code-spire#754, ADR-047 and ADR-048 amended 2026-12-26; live-tried up to the start of a repair, land not). `WorkPullRequestWatch` gives the pull
   request it read to `WorkAutomaticRetries`: a new conflict that matters starts one repair, and a review that passed or a land that is clear opens a land gate, without a build. The table of
   hand-offs is `WorkAutomaticRetry` (`spire-contract`): a new hand-off reason needs a row there. At most one repair for a generation and head: the mark `AUTOMATIC_RETRY` and what it starts are one
   transaction, so never write one without the other, and read "once" from the history under the item lock. A round answers a conflict only when it merged this base commit

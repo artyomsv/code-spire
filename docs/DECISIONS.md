@@ -386,7 +386,7 @@ this arm.
   its checkpoint is sent for one hour (`spire.work-hold-resend-seconds`), at least once, and again for an hour after a
   takeover or a closed ticket: a run that the worker retired by itself
   answers nothing, and its hold was sent every 5 seconds for ever after every merge of an item with a retry or a step.
-  *Amended 2026-12-25 (artyomsv/code-spire#755; built, not live-proven):* an item that stopped at a limit can go on now (ADR-045), so
+  *Amended 2026-12-25 (artyomsv/code-spire#755; live-tried in part):* an item that stopped at a limit can go on now (ADR-045), so
   `stopped / policy_cap_reached` keeps its builds for the item's own approval lifetime, counted from the stop. Then
   `WorkLimitStopExpiry` writes the hold. From then on the build store may be deleted, because the run worker does not report
   when it removes a held build; a raise that needs a checkpoint in a deleted store is refused (`limit_build_ended`). A readmit writes it at once for the builds of the older generation. All other
@@ -1155,7 +1155,7 @@ open, and a branch that requires every thread resolved then held an approved lan
 **Rejected.** Resolving the threads when the review is posted, because nobody has agreed to it then. Resolving every open thread, because a person's
 question would disappear.
 
-**Amended 2026-12-26 (artyomsv/code-spire#754; built, not live-proven;
+**Amended 2026-12-26 (artyomsv/code-spire#754; live-tried in part;
 [design](superpowers/specs/2026-12-26-retry-stuck-items-design.md)): an automatic try after a land fix always ends at a new gate.**
 A land fix whose run failed, or whose push did not succeed, no longer waits for Retry land alone.
 - When the pull request conflicts with a base commit that nobody merged into this head, one repair starts by itself. It is a review fix, so its push is reviewed
@@ -1379,7 +1379,7 @@ Major that a late round finds is not posted.
 reviews (ADR-016). Off, or unreadable, neither the sweep nor a check webhook revives a skipped head; a revival already
 claimed is still finished.
 
-**Amended 2026-12-26 (artyomsv/code-spire#754; built, not live-proven;
+**Amended 2026-12-26 (artyomsv/code-spire#754; live-tried in part;
 [design](superpowers/specs/2026-12-26-retry-stuck-items-design.md)): one automatic try, and one round for each base commit.**
 A review fix that failed handed its item to a person, and nothing looked at it again, also when the cause was gone. And Recheck refused a
 conflict that appeared after a repair of checks, with the false reason that it was already tried.
@@ -1522,7 +1522,7 @@ registry locks, and the commit compares source/account/repository and policy rev
 edit or unavailable observation cannot grant permission. This is a fresh check at a phase boundary,
 not instantaneous cancellation of an effect already accepted by a remote service.
 
-**Amended 2026-12-25 (artyomsv/code-spire#755; built, not live-proven).** An admin may raise the numeric limits of an item
+**Amended 2026-12-25 (artyomsv/code-spire#755; live-tried in part).** An admin may raise the numeric limits of an item
 that stopped at one, without a readmission. The act adopts the current numbers of the profiles and the ceiling, or grants
 builds to this item only, or both. A grant is added after the meet, so it may exceed every label and the ceiling for
 `maxRunsPerItem`; a ceiling lowered later still lowers the sum, and 0 still stops. The pin never falls. Modes, gates and
