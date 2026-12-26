@@ -9,10 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.runtime.RuntimeType;
 import io.quarkus.test.junit.QuarkusTest;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
@@ -152,7 +148,7 @@ class TwoWorkersGuardsTest extends TwoWorkersCase {
     void aRemovalThatCannotBeWrittenDownDoesNotBegin() {
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
         verifies.claim(check);
-        users.dataSource = refusingTheStatement("removal_began_at=now()");
+        users.dataSource = FailingDatabase.refusing(dataSource, "removal_began_at=now()");
 
         assertThrows(IllegalStateException.class,
                 () -> users.end(check.runId(), List.of(check.attemptId()), Duration.ofMillis(200)));
@@ -161,44 +157,11 @@ class TwoWorkersGuardsTest extends TwoWorkersCase {
     }
 
     private DataSource refusingAnInterruptedThread() {
-        return proxied(DataSource.class, (method, arguments) -> {
+        return FailingDatabase.proxied(DataSource.class, (method, arguments) -> {
             if (Thread.currentThread().isInterrupted()) {
                 throw new SQLException("TEST interrupted");
             }
-            return called(dataSource, method, arguments);
+            return FailingDatabase.called(dataSource, method, arguments);
         });
-    }
-
-    private DataSource refusingTheStatement(String part) {
-        return proxied(DataSource.class, (method, arguments) -> {
-            Object answer = called(dataSource, method, arguments);
-            return answer instanceof Connection connection ? refusingTheStatement(connection, part) : answer;
-        });
-    }
-
-    private static Connection refusingTheStatement(Connection connection, String part) {
-        return proxied(Connection.class, (method, arguments) -> {
-            if ("prepareStatement".equals(method.getName()) && arguments[0].toString().contains(part)) {
-                throw new SQLException("TEST statement refused");
-            }
-            return called(connection, method, arguments);
-        });
-    }
-
-    private interface Call {
-        Object of(Method method, Object[] arguments) throws Throwable;
-    }
-
-    private static <T> T proxied(Class<T> type, Call call) {
-        return type.cast(Proxy.newProxyInstance(TwoWorkersGuardsTest.class.getClassLoader(), new Class<?>[]{type},
-                (proxy, method, arguments) -> call.of(method, arguments)));
-    }
-
-    private static Object called(Object target, Method method, Object[] arguments) throws Throwable {
-        try {
-            return method.invoke(target, arguments);
-        } catch (InvocationTargetException failed) {
-            throw failed.getCause();
-        }
     }
 }
