@@ -65,21 +65,6 @@ final class HeldBuildRows {
     static final String MAY_BE_ABANDONED =
             NO_LIVE_OWNER + " AND (held_by IS NULL OR " + HeldHosts.IS_HERE + " OR " + LONG_SILENT + ")\n";
 
-    /**
-     * One build on one host: by the name of the host, and then by what its daemon calls itself. The second one is for two workers
-     * that have two names on one daemon, and the first one also counts when only one of two could ask the daemon. Always in this
-     * order. Without an answer of the daemon the second one is null, and locks nothing. Four parameters: the name and the run,
-     * {@link RunHost#daemon} and the run.
-     */
-    private static final String ON_ONE_HOST = """
-            SELECT %1$s(hashtextextended('held-build-on:' || ? || ' ' || ?, 0)),
-                %1$s(hashtextextended('held-build-in:' || ? || ' ' || ?, 0))
-            """;
-
-    private static final String SHARED_HERE = ON_ONE_HOST.formatted("pg_advisory_xact_lock_shared");
-
-    private static final String ALONE_HERE = ON_ONE_HOST.formatted("pg_advisory_xact_lock");
-
     private HeldBuildRows() {
     }
 
@@ -95,51 +80,18 @@ final class HeldBuildRows {
         }
     }
 
-    /**
-     * For a claim that begins to use the build on this host. Before {@link #lock}, never after it, or a user and a removal here
-     * could wait for each other. Users share it. Only a removal on this host has it alone.
-     */
-    static void lockHere(Connection claim, RunHost host, String heldRunId) throws SQLException {
-        if (hasOwnRemovals(host)) {
-            onHost(claim, SHARED_HERE, host, heldRunId);
-        }
-    }
-
-    /** {@link #lockHere} and {@link #lock}, for a claim that does not count the time of both together. */
+    /** {@link HeldBuildLocks#forUse}, for a claim that does not count the time of all of them together. */
     static void lockForUse(Connection claim, RunHost host, String heldRunId) throws SQLException {
-        lockHere(claim, host, heldRunId);
-        lock(claim, heldRunId);
+        HeldBuildLocks.take(claim, HeldBuildLocks.forUse(host, heldRunId));
     }
 
-    /**
-     * For a removal on this host, which holds it while the runtime works: that can take minutes, or for ever. So on an arm whose
-     * hosts share their builds it keeps out the users of this host only, and no other host waits for the runtime of this one.
-     */
+    /** {@link HeldBuildLocks#forRemoval}, for a removal that does not count the time of all of them together. */
     static void lockForRemoval(Connection removal, RunHost host, String heldRunId) throws SQLException {
-        if (hasOwnRemovals(host)) {
-            lockAlone(removal, host, heldRunId);
-        } else {
-            lock(removal, heldRunId);
-        }
+        HeldBuildLocks.take(removal, HeldBuildLocks.forRemoval(host, heldRunId));
     }
 
     static void lockAlone(Connection removal, RunHost host, String heldRunId) throws SQLException {
-        onHost(removal, ALONE_HERE, host, heldRunId);
-    }
-
-    /** Where each unit is known by its one host alone, one lock is enough. */
-    private static boolean hasOwnRemovals(RunHost host) {
-        return host.armOfDropped() != null;
-    }
-
-    private static void onHost(Connection c, String lock, RunHost host, String heldRunId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(lock)) {
-            ps.setString(1, host.id());
-            ps.setString(2, heldRunId);
-            ps.setString(3, host.daemon());
-            ps.setString(4, heldRunId);
-            ps.executeQuery().close();
-        }
+        HeldBuildLocks.take(removal, HeldBuildLocks.aloneOnHost(host, heldRunId));
     }
 
     /** Each lock that this transaction asks for from now on is waited for this long, then SQL state 55P03. */
