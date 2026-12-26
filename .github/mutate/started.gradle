@@ -1,0 +1,4 @@
+// Names each test when it starts, so a run that hangs shows where. After the build scripts, which set their own events.
+gradle.projectsEvaluated {
+    allprojects { tasks.withType(Test).configureEach { testLogging { events 'started', 'passed', 'failed', 'skipped' } } }
+}
