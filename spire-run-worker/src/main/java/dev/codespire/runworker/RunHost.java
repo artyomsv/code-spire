@@ -38,14 +38,21 @@ public class RunHost {
 
     private volatile String id;
 
+    private volatile String daemon;
+
     /** Before the messaging channels start: without a name every row of a build would be wrong. */
     void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
-        id = named();
+        Optional<String> measured = runtimes.hostId(runtime);
+        id = named(measured);
+        daemon = measured.orElse(null);
         LOG.infof("this worker makes its run units on the host %s", id);
+        if (daemon == null && armOfDropped() != null) {
+            LOG.warnf("the runtime of %s did not say who it is; never run a second worker on it with another name", id);
+        }
     }
 
-    private String named() {
-        String name = setting.map(String::strip).filter(text -> !text.isEmpty()).or(() -> runtimes.hostId(runtime))
+    private String named(Optional<String> measured) {
+        String name = setting.map(String::strip).filter(text -> !text.isEmpty()).or(() -> measured)
                 .orElseThrow(() -> new IllegalStateException("The runtime of this worker (" + arm() + ") did not name its host."
                         + " A log line before this one says why. If the runtime was down or slow, start the worker again when it"
                         + " answers. Only when it can never give a fixed id, set " + VARIABLE + " to a name of this host that no"
@@ -68,6 +75,19 @@ public class RunHost {
             throw new IllegalStateException("The host of this worker was asked for before the worker had started");
         }
         return id;
+    }
+
+    /**
+     * What the runtime calls itself, whatever the setting says: two workers with two names can be on one Docker daemon. Asked once,
+     * at the start. Null when it did not say it, and then only the name tells hosts apart.
+     */
+    String daemon() {
+        return daemon;
+    }
+
+    /** False until the start named it. */
+    boolean isNamed() {
+        return id != null;
     }
 
     boolean takesBuilds() {

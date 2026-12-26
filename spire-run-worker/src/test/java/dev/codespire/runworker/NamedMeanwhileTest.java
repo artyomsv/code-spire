@@ -29,7 +29,11 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 class NamedMeanwhileTest extends HeldBuildCase {
 
-    private static final String NAME = "UPDATE runworker.work_run SET held_on='docker:TEST-host-a' WHERE run_id=?";
+    /** As {@link HeldHosts} writes it. */
+    private static final String NAME = """
+            UPDATE runworker.work_run SET held_on='docker:TEST-host-a',
+                published_on=CASE WHEN state='publishing' THEN 'docker:TEST-host-a' ELSE published_on END WHERE run_id=?
+            """;
 
     @Inject
     ObjectMapper mapper;
@@ -58,7 +62,7 @@ class NamedMeanwhileTest extends HeldBuildCase {
         build = fixture.waiting();
         permit = permitOf(build);
         assertTrue(publications.claim(permit));
-        execute("UPDATE runworker.work_run SET held_on=NULL WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.work_run SET held_on=NULL,published_on=NULL WHERE run_id=?", build.runId());
     }
 
     /** Its worker is gone. */
@@ -103,6 +107,21 @@ class NamedMeanwhileTest extends HeldBuildCase {
         assertTrue(isClaimedBy(newOnA));
     }
 
+    /** Host B may end such a row after a long silence. It may not take it over: that could make a second publisher. */
+    @Test
+    void aLongSilenceDoesNotLetAnotherHostClaimIt() throws SQLException {
+        isStarted();
+        execute("UPDATE runworker.work_run SET updated_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        isListedByHostB();
+
+        getsItsHost();
+
+        assertFalse(isClaimedBy(b));
+        assertTrue(isListedBy(b), "only to end it");
+        assertTrue(isClaimedBy(newOnA));
+    }
+
     /** The name is written and not committed. A claim that did not wait for the row would read that it has none. */
     @Test
     void aClaimDoesNotPassANameThatIsBeingWritten() throws SQLException {
@@ -141,6 +160,39 @@ class NamedMeanwhileTest extends HeldBuildCase {
         assertEquals("publishing", rowOf(build).state());
         newOnA.worker.builds.recover();
         assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    /** Older than the time after which nobody waits any more. Such a row names nobody only until its host is back. */
+    private void isOld() throws SQLException {
+        execute("UPDATE runworker.work_run SET updated_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+        execute("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '13 minutes' WHERE run_id=?", build.runId());
+    }
+
+    /** Host A can still read that its publisher pushed. */
+    @Test
+    void aNameAfterTheClaimStopsTheEndOfAnOldRowToo() throws SQLException {
+        isStarted();
+        isOld();
+        b.arm.beforeThePublisherIsLookedFor = this::getsItsHost;
+
+        b.worker.builds.recover();
+
+        assertEquals("publishing", rowOf(build).state());
+        newOnA.worker.builds.recover();
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void anOldUnstartedPublicationIsNotEndedByAHostThatIsNotItsOwn() throws SQLException {
+        leases.preserve(build.runId());
+        isOld();
+        isListedByHostB();
+        getsItsHost();
+        byte[] end = runs.encode(build.runId(), "final", superseded(build));
+
+        assertFalse(b.worker.builds.places.endsUnstarted(permit, end, horizon()));
+
+        assertTrue(newOnA.worker.builds.places.endsUnstarted(permit, end, horizon()));
     }
 
     /** Else it takes the lease again in each pass, and its drain waits until host A comes. */

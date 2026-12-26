@@ -76,8 +76,10 @@ class HeldPublicationRowTest extends HeldBuildCase {
         assertFalse(declined.isDeclined(permit));
     }
 
+    /** The row names no host, as one of an older worker: then the arm of the build decides. */
     @Test
     void aPublicationOfAnotherArmIsNotRecoveredHere() throws SQLException {
+        execute("UPDATE runworker.work_run SET published_on=NULL WHERE run_id=?", held.runId());
         assertTrue(isUnfinished());
 
         execute("UPDATE runworker.work_run SET held_by='KUBERNETES' WHERE run_id=?", held.runId());

@@ -33,6 +33,8 @@ public class WorkRunWorker {
     @Inject WorkPublicationClaims publications;
     @Inject DeclinedPermits declined;
     @Inject PublicationPlaces places;
+    @Inject GuestRows guests;
+    @Inject HeartbeatLiveness liveness;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
@@ -185,10 +187,12 @@ public class WorkRunWorker {
         Optional<Instant> horizon=leases.staleBefore(Duration.ofSeconds(staleAfterSeconds));
         if(horizon.isEmpty())return;
         new UnfinishedWork(this,publication).settle(horizon.orElseThrow());
-        new HeldRemovals(this,publication).owed();
+        HeldRemovals removals=new HeldRemovals(this,publication);
+        removals.owed();
         flushResults();
         try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
         catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
+        removals.guests();
         new StoredWork(this).dropFromDisk(publication); // Last: a store that hangs must not hold up a removal or a report.
     }
 

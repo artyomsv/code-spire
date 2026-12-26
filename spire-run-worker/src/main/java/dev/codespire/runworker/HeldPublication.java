@@ -29,7 +29,6 @@ final class HeldPublication {
     private static final String NOT_READY = "PUBLISHER_NOT_READY";
     private static final String NOT_STARTED = "PUBLICATION_CANCELLED";
 
-    /** Why a publisher that needs a link to the build, or its disk, was not started. */
     private static final String NOT_MADE = "it could be given no way to the build, or its container was made and never started";
 
     private final WorkRunWorker worker;
@@ -77,7 +76,7 @@ final class HeldPublication {
     }
 
     /**
-     * Before a permit is claimed: an earlier one may have been given back while its publisher could not be removed. When it
+     * Before a permit is claimed: earlier ones may have been given back while their publisher could not be removed. When it
      * still cannot, this permit is not taken either, and the orchestrator sends another.
      *
      * @return whether this permit may be claimed
@@ -88,6 +87,9 @@ final class HeldPublication {
         }
         try {
             takeBackPublisher(request.runId(), handle);
+            if (!publication.unitOutlivesItsWork()) {
+                worker.declined.clearEarlier(request, (binding, permit) -> publication.takeBackPermit(handle, binding, permit));
+            }
             return true;
         } catch (RuntimeException left) {
             LOG.warnf(WithoutText.of(left), "run %s: the publisher of its last permit was not removed; its publication waits",

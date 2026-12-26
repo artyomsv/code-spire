@@ -191,6 +191,15 @@ public interface PublicationRuntime extends RunRuntime {
      */
     VerifyRun verifyHeld(RunHandle handle,PublicationKey binding,VerifyUnitSpec spec,java.util.function.BooleanSupplier mayContinue);
 
+    /**
+     * The verify attempts of which something is here, for a build that is about to be removed with all its parts. A host that got
+     * a new name has the checks of its old name too, and only this list shows them. The default is for an arm that has no
+     * such host.
+     */
+    default java.util.List<UUID> verifiesHere(RunHandle handle) {
+        return java.util.List.of();
+    }
+
     /** Removes one verify attempt's containers and volume. Idempotent: an absent resource is already removed. */
     void removeVerify(RunHandle handle,UUID attemptId);
 }

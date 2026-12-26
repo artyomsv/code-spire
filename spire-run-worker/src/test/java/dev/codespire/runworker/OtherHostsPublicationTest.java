@@ -103,10 +103,32 @@ class OtherHostsPublicationTest extends HeldBuildCase {
         assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
     }
 
+    /** The claim of an older worker. A newer one writes its host, and {@link TwoHostsPublicationTest} has that. */
+    private void namesNoHostOfThePermit() throws SQLException {
+        execute("UPDATE runworker.work_run SET published_on=NULL WHERE run_id=?", build.runId());
+    }
+
+    /** Its publisher can be on any host, and only the one that has it can say what it did. The host of the disk cannot. */
     @Test
-    void aPublicationFromAStoreIsSettledByAnyHost() throws SQLException {
+    void aPublicationFromAStoreThatNamesNoHostIsReadWhereItsPublisherIs() throws SQLException {
         isInAStore();
         isStartedFrom(Place.STORE);
+        namesNoHostOfThePermit();
+        execute("UPDATE runworker.work_run SET held_on='docker:TEST-host-b' WHERE run_id=?", build.runId());
+
+        b.worker.builds.recover();
+        assertEquals("publishing", rowOf(build).state());
+
+        newOnA.worker.builds.recover();
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void aLongSilenceEndsAPublicationFromAStoreThatNamesNoHost() throws SQLException {
+        isInAStore();
+        isStartedFrom(Place.STORE);
+        namesNoHostOfThePermit();
+        isSilentFor(13, 13);
 
         assertThatHostBCallsItUnknown();
     }
@@ -116,6 +138,44 @@ class OtherHostsPublicationTest extends HeldBuildCase {
     void aPublicationFromTheDiskOfAStoredBuildIsLeftToItsHost() throws SQLException {
         isInAStore();
         isStartedFrom(Place.DISK);
+
+        assertFalse(isSettledBy(b.stores.runs));
+        assertTrue(isSettledBy(newOnA.stores.runs));
+    }
+
+    /** An older worker claimed its permit, also after a rollback. The disk still says where its publisher is. */
+    @Test
+    void aPublicationFromTheDiskThatNamesNoHostIsLeftToTheHostOfTheBuild() throws SQLException {
+        isStartedFrom(Place.DISK);
+        namesNoHostOfThePermit();
+
+        for (int[] minutes : new int[][] {{0, 0}, {11, 11}, {13, 11}, {11, 13}}) {
+            isSilentFor(minutes[0], minutes[1]);
+            assertFalse(isSettledBy(b.stores.runs), minutes[0] + " and " + minutes[1] + " minutes");
+            assertTrue(isSettledBy(newOnA.stores.runs));
+        }
+        b.worker.builds.recover();
+        assertEquals("publishing", rowOf(build).state());
+
+        newOnA.worker.builds.recover();
+
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
+    @Test
+    void aLongSilenceEndsAPublicationThatNamesNoHost() throws SQLException {
+        isStartedFrom(Place.DISK);
+        namesNoHostOfThePermit();
+        isSilentFor(13, 13);
+
+        assertThatHostBCallsItUnknown();
+    }
+
+    @Test
+    void aStoredBuildThatIsPublishedFromTheDiskAndNamesNoHostIsLeftToItsHost() throws SQLException {
+        isInAStore();
+        isStartedFrom(Place.DISK);
+        namesNoHostOfThePermit();
 
         assertFalse(isSettledBy(b.stores.runs));
         assertTrue(isSettledBy(newOnA.stores.runs));
@@ -142,17 +202,22 @@ class OtherHostsPublicationTest extends HeldBuildCase {
     }
 
     @Test
-    void aBuildWithoutAHostIsSettledByItsArm() throws SQLException {
-        execute("UPDATE runworker.work_run SET held_on=NULL WHERE run_id=?", build.runId());
+    void aBuildWithoutAHostIsSettledByItsArmAfterALongSilence() throws SQLException {
+        execute("UPDATE runworker.work_run SET held_on=NULL,published_on=NULL WHERE run_id=?", build.runId());
         isStartedFrom(Place.DISK);
+        b.worker.builds.recover();
+        assertEquals("publishing", rowOf(build).state(), "it may be on a host that has not started yet");
+
+        isSilentFor(13, 13);
 
         assertThatHostBCallsItUnknown();
     }
 
-    /** Host B took it over after the long silence, and could not write its end. Its own lease is fresh now. */
+    /** Host B took it over, and could not write its end. Its own lease is fresh now. */
     @Test
     void aPublicationThatAWorkerTookOverStaysItsOwn() throws SQLException {
         isStartedFrom(Place.DISK);
+        namesNoHostOfThePermit();
         isSilentFor(13, 13);
 
         assertTrue(b.stores.runs.claimPublicationRecovery(build.runId(), horizon()));
@@ -181,10 +246,12 @@ class OtherHostsPublicationTest extends HeldBuildCase {
     }
 
     @Test
-    void aPermitOfAStoredBuildThatWasGivenBackIsClearedByAnyHost() throws SQLException {
+    void aPermitOfAStoredBuildThatWasGivenBackIsClearedOnTheHostThatHadIt() throws SQLException {
         isInAStore();
+        execute("UPDATE runworker.work_run SET published_on='docker:TEST-host-b' WHERE run_id=?", build.runId());
         assertTrue(declined.giveBack(permit, null));
 
         assertTrue(isLeftFor(b.worker.builds.declined));
+        assertFalse(isLeftFor(declined));
     }
 }

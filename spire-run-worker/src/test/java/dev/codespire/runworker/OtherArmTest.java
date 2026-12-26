@@ -20,8 +20,12 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 class OtherArmTest extends TwoWorkersCase {
 
-    /** The sibling is the host TEST-host-a of the arm DOCKER. A row of another arm names no host here, as an older worker wrote it. */
+    /**
+     * The sibling is the host TEST-host-a of the arm DOCKER. A row of another arm names no host here, as an older worker wrote
+     * it. No check names one, so the arm of its build decides.
+     */
     private void isHeldBy(String arm, String runId) {
+        change("UPDATE runworker.work_verify SET ran_on=NULL WHERE run_id=?", runId);
         String host = arm.equals("'DOCKER'") ? "'docker:" + TestHosts.APPLICATION + "'" : "NULL";
         change("UPDATE runworker.work_run SET held_on=" + host + ",held_by=" + arm + " WHERE run_id=?", runId);
     }

@@ -241,6 +241,7 @@ class HeldBuildPublicationTest extends HeldBuildCase {
         judgedBefore.dataSource = dataSource;
         judgedBefore.store = runs;
         judgedBefore.leases = leases;
+        judgedBefore.host = publications.host;
         RunCommand.PublishWorkRun permit = HeldBuildFixture.permitOf(held, HeldBuildFixture.HEAD, expires);
 
         assertEquals(HeldClaim.REFUSED, judgedBefore.attempt(permit, WaitLimit.of(LONG)));

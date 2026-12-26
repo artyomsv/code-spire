@@ -800,6 +800,11 @@ public final class DockerRunRuntime implements PublicationRuntime {
         new DockerVerifyUnits(this, client, networks).remove(handle, attemptId);
     }
 
+    @Override
+    public List<UUID> verifiesHere(RunHandle handle) {
+        return new DockerVerifyUnits(this, client, networks).attemptsHere(handle);
+    }
+
     /** The publication precondition, shared with verify: the hold matches and the build processes have stopped. */
     void requireHeldAndStopped(RunHandle handle, PublicationKey binding, String what) {
         requireHeld(handle, binding);

@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
@@ -44,6 +45,10 @@ public class HeldBuildUsers {
 
     private static final int STATEMENT_TIMEOUT_SECONDS = 5;
 
+    /** Two parameters: the attempts, and the seconds after which the owner of a check is silent. */
+    private static final String ONE_IS_ALIVE = "SELECT 1 FROM runworker.work_verify WHERE attempt_id=ANY(?) AND state='running'"
+            + " AND NOT (" + HeldBuildRows.OWNER_IS_SILENT + ")";
+
     @Inject
     DataSource dataSource;
 
@@ -52,6 +57,12 @@ public class HeldBuildUsers {
 
     @Inject
     RunRegistry registry;
+
+    @Inject
+    RunHost host;
+
+    @ConfigProperty(name = "spire.run.orphan-stale-after-seconds")
+    long staleAfterSeconds;
 
     /** Between two looks at a check that is being ended. */
     Duration pause = Duration.ofSeconds(1);
@@ -72,7 +83,7 @@ public class HeldBuildUsers {
         WaitLimit wait = WaitLimit.of(limit);
         List<UUID> attempts;
         try (Connection c = dataSource.getConnection()) {
-            attempts = HeldBuildRows.owedChecks(c, heldRunId);
+            attempts = HeldBuildRows.owedChecks(c, host, heldRunId);
         } catch (SQLException failure) {
             throw unreadable(failure);
         }
@@ -99,6 +110,27 @@ public class HeldBuildUsers {
             }
         }
         return true;
+    }
+
+    /**
+     * Whether a living worker runs a check of this unit on this host, whatever name of the host its row has. Asked before all of
+     * a unit is removed: a worker that replaces one under a new name does not find that check by its rows.
+     */
+    boolean isCheckedHere(PublicationRuntime publication, RunHandle unit) {
+        List<UUID> here = publication.verifiesHere(unit);
+        if (here.isEmpty()) {
+            return false;
+        }
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(ONE_IS_ALIVE)) {
+            ps.setQueryTimeout(STATEMENT_TIMEOUT_SECONDS);
+            ps.setArray(1, c.createArrayOf("uuid", here.toArray()));
+            ps.setDouble(2, staleAfterSeconds);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException failure) {
+            throw unreadable(failure);
+        }
     }
 
     private record Check(String runId, UUID attempt) {}
@@ -186,17 +218,20 @@ public class HeldBuildUsers {
     /**
      * Records that nothing of a finished check is left. Called only after a removal that succeeded, or for a check that
      * made nothing. A failed write leaves the removal owed, and the next user of the build removes nothing once more. So
-     * does a build that another runtime arm holds: this worker cannot see its objects, and finding none proves nothing.
+     * does a check of another host, or one that names no host of a build that another runtime arm holds: this worker cannot
+     * see its objects, and finding none proves nothing.
      */
     void cleaned(UUID attempt) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_verify v SET cleaned_at=now()
                 WHERE v.attempt_id=? AND v.state='finished' AND v.cleaned_at IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM runworker.work_run r WHERE r.run_id=v.run_id AND r.held_by<>?)
+                    AND COALESCE(v.ran_on=?,NOT EXISTS (
+                        SELECT 1 FROM runworker.work_run r WHERE r.run_id=v.run_id AND r.held_by<>?))
                 """)) {
             ps.setQueryTimeout(STATEMENT_TIMEOUT_SECONDS);
             ps.setObject(1, attempt);
-            ps.setString(2, runtime.type().name());
+            ps.setString(2, host.id());
+            ps.setString(3, runtime.type().name());
             ps.executeUpdate();
         } catch (SQLException unrecorded) {
             LOG.warnf("the check %s was removed and that was not recorded (%s); its removal stays owed", attempt,

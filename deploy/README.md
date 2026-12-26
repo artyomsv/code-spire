@@ -632,17 +632,24 @@ Each finished build is kept on the host that made it, and its row in the databas
 - **for cloned machines.** A copy of a machine has the same Docker id as the first one. The run worker cannot see that, and one of the two would record the builds of the other one as removed.
 - **for two clusters on one database whose run namespaces have the same name.** The run worker cannot see that either.
 
+**Never run two run workers with two names on one Podman, or behind such a proxy,** also not for a moment while you change the name. Nothing shows them that they share it, and one can remove what the other one has just started. Stop the old one first.
+
 **When the name of a host changes,** nothing cleans up the builds that it made before. The name changes when you set or change `SPIRE_RUN_HOST_ID`, and when Docker loses its id
-(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the statement to run. You can also run it yourself, with the two names from the log
-("this worker makes its run units on the host ..."):
+(the file `engine-id` in its data folder). When the run worker starts and finds only builds of other hosts, its log has one warning with the first six statements. You can also run them yourself, with the two names from the log
+("this worker makes its run units on the host ..."). The log has one group for each other host with open work. Run only the group with the old name of this host, and run all of that group:
 
 ```sql
 UPDATE runworker.work_run SET held_on='<new>' WHERE held_on='<old>';
+UPDATE runworker.work_run SET published_on='<new>' WHERE published_on='<old>';
+UPDATE runworker.work_run SET given_back_on='<new>' WHERE given_back_on='<old>';
+UPDATE runworker.work_verify SET ran_on='<new>' WHERE ran_on='<old>';
+INSERT INTO runworker.work_guest(host,run_id) SELECT '<new>',run_id FROM runworker.work_guest WHERE host='<old>' ON CONFLICT DO NOTHING;
+DELETE FROM runworker.work_guest WHERE host='<old>';
 UPDATE orchestrator.factory_run SET held_host='<new>' WHERE held_host='<old>';
 ```
 
-The second one changes nothing yet: no version writes that column. Do not run them for a host that is new.
-**Run only a statement with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
+The last one changes nothing yet: no version writes that column. Do not run them for a host that is new. Run them soon: on Docker a delivery that was open under the old name ends after two hours. When its publisher was started, it ends with "may have pushed", although the publisher may still be on this host. When none was started, it ends with "nothing was pushed". On Kubernetes it stays open, and its build and what is left of its publisher are kept, until the statements ran. Then the run worker looks for the publisher and records what it finds.
+**Run only statements with a name that this host had before.** Never use the name of another host: its builds would be recorded as removed while they are still there.
 
 **Builds without a host.** A run worker of v0.6.1 or older wrote no host. A run worker names such a build when its own runtime lists it. It names all of them when its build lane is on and no other host of
 its runtime has ever started on this database. So with one host you do nothing. With more than one host, a build can stay without a name, for example when only its volume is left. No run worker removes it then,

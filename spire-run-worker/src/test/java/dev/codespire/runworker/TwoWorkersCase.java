@@ -65,6 +65,7 @@ abstract class TwoWorkersCase extends HeldBuildCase {
             watchdog.heartbeatEvery = Duration.ofSeconds(30);
             watchdog.stops = new HeldStops();
             watchdog.stops.dataSource = dataSource;
+            watchdog.stops.host = stores.runs.host;
         }
     }
 
@@ -100,14 +101,17 @@ abstract class TwoWorkersCase extends HeldBuildCase {
         return worker.checked.get(check.attemptId());
     }
 
-    /** How many transactions wait for the lock of this held build, whoever has it. */
+    /** How many transactions wait for a lock of this held build, whoever has it: for all hosts, or for this one. */
     int waitingFor(String heldRunId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT count(*) FROM pg_locks l CROSS JOIN (SELECT hashtextextended('held-build:' || ?, 0) AS id) k
+                SELECT count(*) FROM pg_locks l CROSS JOIN (SELECT hashtextextended('held-build:' || ?, 0) AS id
+                    UNION ALL SELECT hashtextextended('held-build-on:' || ? || ' ' || ?, 0)) k
                 WHERE l.locktype='advisory' AND NOT l.granted
                     AND l.classid::bigint = ((k.id >> 32) & 4294967295) AND l.objid::bigint = (k.id & 4294967295)
                 """)) {
             ps.setString(1, heldRunId);
+            ps.setString(2, users.host.id());
+            ps.setString(3, heldRunId);
             try (ResultSet row = ps.executeQuery()) {
                 row.next();
                 return row.getInt(1);

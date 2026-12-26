@@ -44,6 +44,10 @@ class FakeDeclinedPermits extends DeclinedPermits {
         }
     }
 
+    /** One host has them all here. TwoHostsGiveBackTest has the others. */
+    @Override void clearEarlier(RunCommand.PublishWorkRun request, BiConsumer<PublicationKey, UUID> takeBack) {
+    }
+
     /** Each pass on Docker asks this, and there are no tables here. */
     @Override List<Left> leftHere() {
         return uncleared.values().stream().map(left -> new Left(left.runId(), left.permit().deliveryAttemptId())).toList();

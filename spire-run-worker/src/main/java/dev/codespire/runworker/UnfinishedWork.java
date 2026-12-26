@@ -4,6 +4,7 @@ import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.secrets.WithoutText;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -69,6 +70,13 @@ final class UnfinishedWork {
     private void settle(WorkRunStore.Held held, Instant horizon) {
         String id = held.execution().runId();
         try {
+            LostPublication lost = new LostPublication(worker);
+            if (lost.isOf(held)) {
+                if (worker.liveness.isSteadyFor(Duration.ofSeconds(worker.staleAfterSeconds))) {
+                    lost.end(held, horizon);
+                }
+                return; // Before any look for a unit: this host has none, and finding none says nothing.
+            }
             Optional<RunHandle> unit = worker.units().recoverable(held, worker.places);
             if (isPublishing(held)) {
                 observe(held, unit, horizon);

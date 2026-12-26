@@ -69,8 +69,8 @@ final class HeldBuildRows {
     }
 
     /**
-     * Taken before a claim reads or writes a row, and its only advisory lock: two of them could wait for each other. The
-     * prefix keeps it apart from the orchestrator's own locks in the same database.
+     * Taken before a claim reads or writes a row. Nothing else is asked for while it is held but the locks of rows. The prefix
+     * keeps it apart from the orchestrator's own locks in the same database.
      */
     static void lock(Connection claim, String heldRunId) throws SQLException {
         try (PreparedStatement ps = claim.prepareStatement(
@@ -78,6 +78,20 @@ final class HeldBuildRows {
             ps.setString(1, heldRunId);
             ps.executeQuery().close();
         }
+    }
+
+    /** {@link HeldBuildLocks#forUse}, for a claim that does not count the time of all of them together. */
+    static void lockForUse(Connection claim, RunHost host, String heldRunId) throws SQLException {
+        HeldBuildLocks.take(claim, HeldBuildLocks.forUse(host, heldRunId));
+    }
+
+    /** {@link HeldBuildLocks#forRemoval}, for a removal that does not count the time of all of them together. */
+    static void lockForRemoval(Connection removal, RunHost host, String heldRunId) throws SQLException {
+        HeldBuildLocks.take(removal, HeldBuildLocks.forRemoval(host, heldRunId));
+    }
+
+    static void lockAlone(Connection removal, RunHost host, String heldRunId) throws SQLException {
+        HeldBuildLocks.take(removal, HeldBuildLocks.aloneOnHost(host, heldRunId));
     }
 
     /** Each lock that this transaction asks for from now on is waited for this long, then SQL state 55P03. */
@@ -88,12 +102,34 @@ final class HeldBuildRows {
         }
     }
 
-    /** The checks of this held build that run, or that may have left something in the runtime. */
-    static List<UUID> owedChecks(Connection c, String heldRunId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL ORDER BY created_at")) {
+    /**
+     * The checks of this held build that run, or that may have left something in the runtime. One on another host is not among
+     * them: it reads the build from its store, so it is in nobody's way, and this host could not end it. A check of an older
+     * worker names no host.
+     */
+    static List<UUID> owedChecks(Connection c, RunHost host, String heldRunId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL
+                    AND (ran_on IS NULL OR ran_on=?) ORDER BY created_at
+                """)) {
             ps.setString(1, heldRunId);
+            ps.setString(2, host.id());
             return attempts(ps);
+        }
+    }
+
+    /**
+     * Whether a living worker runs a check of this build, under whatever name of its host. {@link #owedChecks} leaves out one of
+     * another name, and that one can be on this daemon too, with no container yet that would show it.
+     */
+    static boolean isBeingChecked(Connection c, String heldRunId, long staleAfterSeconds) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_verify WHERE run_id=? AND state='running' AND NOT (" + OWNER_IS_SILENT + ")")) {
+            ps.setString(1, heldRunId);
+            ps.setDouble(2, staleAfterSeconds);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
         }
     }
 

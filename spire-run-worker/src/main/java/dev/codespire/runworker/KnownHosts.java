@@ -22,6 +22,15 @@ final class KnownHosts {
             """;
 
     /**
+     * No run worker of the host that claimed the last permit gave a sign of life since the time of its one parameter. One that
+     * has just started counts at once: it can need minutes until it looks at its publications. For an update of
+     * {@code runworker.work_run}.
+     */
+    static final String PUBLISHING_HOST_IS_SILENT = """
+            NOT EXISTS (SELECT 1 FROM runworker.run_host h WHERE h.host=work_run.published_on AND h.seen_at >= ?)
+            """;
+
+    /**
      * One that is still being made gets its name in a later sweep, and one that never had a unit left nothing. One whose disk
      * was dropped needs no name where any host closes it ({@link RunHost#armOfDropped}, the second parameter).
      */
@@ -39,7 +48,7 @@ final class KnownHosts {
     /** A failure stops the start: a host that nobody knows would lose its unnamed builds to another one. */
     static void add(DataSource database, RunHost host) {
         try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO runworker.run_host(host,arm) VALUES (?,?) ON CONFLICT DO NOTHING")) {
+                "INSERT INTO runworker.run_host(host,arm,seen_at) VALUES (?,?,now()) ON CONFLICT (host) DO UPDATE SET seen_at=now()")) {
             ps.setString(1, host.id());
             ps.setString(2, host.arm());
             ps.executeUpdate();
