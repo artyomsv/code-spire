@@ -40,6 +40,28 @@ class TwoHostsGiveBackTest extends TwoHostsCase {
         host.worker.builds.declined.clearGivenBack(runId, (binding, attempt) -> host.arm.takesBack.accept(attempt));
     }
 
+    /**
+     * Host B, with a worker of v0.6.1, claimed the permit after host A gave one back. It pushed, and was stopped before it
+     * recorded that. With the name of host A in the row, that host would find no publisher and end the delivery at once.
+     */
+    @Test
+    void aClaimOfAnOlderWorkerAfterAGiveBackNamesNoHost() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        givenBackOnA(build);
+        assertEquals(HOST_A, text("given_back_on", build.runId()));
+        execute("UPDATE runworker.work_run SET state='publishing',publish_from='STORE',publisher_started_at=now() WHERE run_id=?",
+                build.runId());
+        a.stores.leases.preserve(build.runId());
+        fixture.runtime.isPublisherGone = true;
+
+        a.worker.builds.recover();
+        assertEquals("publishing", rowOf(build).state());
+
+        b.arm.isPublisherHere = true;
+        b.worker.builds.recover();
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(build).terminal());
+    }
+
     /** The next permit has the same id. With the publisher still there it would start that one, whose time is over. */
     @Test
     void onlyTheHostOfThePublisherForgetsItsPermit() throws SQLException {

@@ -27,10 +27,17 @@ final class UnseenPublication {
      * lets go of it: the host that has the publisher settles it. Else each pass looks again until the long time is over. The time
      * comes from the database, as for the list: {@link HeldBuildRows#LONG_AGO} makes an error of this worker's clock 12 times
      * as large. When the database does not answer, the next pass asks again.
+     *
+     * <p>After a time without any worker the long time is over at once. So a row that names no host is let go of until this worker
+     * has been steady for one stale time: the host that has the publisher may start later than this one.
      */
     void end(RunCommand.PublishWorkRun permit, RunResult result) {
         Optional<Instant> stale = worker.leases.staleBefore(Duration.ofSeconds(worker.staleAfterSeconds));
         if (stale.isEmpty()) {
+            return;
+        }
+        if (!isSteady() && namesNoHost(result.runId())) {
+            worker.leases.disown(result.runId());
             return;
         }
         byte[] sealed = worker.store.encode(result.runId(), "final", result);
@@ -38,5 +45,13 @@ final class UnseenPublication {
             worker.leases.disown(result.runId());
             LOG.debugf("run %s: its publisher is not here, and its row does not say that it was", result.runId());
         }
+    }
+
+    private boolean isSteady() {
+        return worker.liveness.isSteadyFor(Duration.ofSeconds(worker.staleAfterSeconds));
+    }
+
+    private boolean namesNoHost(String runId) {
+        return worker.store.find(runId).filter(held -> held.publishedOn() == null).isPresent();
     }
 }

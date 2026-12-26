@@ -124,8 +124,21 @@ class TwoHostsGuestGuardsTest extends TwoHostsCase {
         return build;
     }
 
+    /** One stale time is a minute here, and it wrote its heartbeat for one second less. */
+    private HeartbeatLiveness hostAJustCameBack() {
+        HeartbeatLiveness back = HeartbeatLivenessTest.started();
+        back.written();
+        back.clock = HeartbeatLivenessTest.at(Duration.ofSeconds(59));
+        fixture.builds.liveness = back;
+        return back;
+    }
+
     private boolean isListedOnA(RunCommand.ExecuteWorkRun build) {
-        return a.stores.runs.unfinished(Instant.now().minusSeconds(60)).stream()
+        return isListedOn(a, build);
+    }
+
+    private static boolean isListedOn(HostWorker host, RunCommand.ExecuteWorkRun build) {
+        return host.stores.runs.unfinished(Instant.now().minusSeconds(60)).stream()
                 .anyMatch(held -> held.execution().runId().equals(build.runId()));
     }
 
@@ -163,10 +176,7 @@ class TwoHostsGuestGuardsTest extends TwoHostsCase {
     @Test
     void aWorkerThatJustCameBackCallsNoOtherHostLost() throws SQLException {
         RunCommand.ExecuteWorkRun build = silentPublicationOfB();
-        HeartbeatLiveness back = HeartbeatLivenessTest.started();
-        back.written();
-        back.clock = HeartbeatLivenessTest.at(Duration.ofSeconds(59)); // One stale time is a minute here.
-        fixture.builds.liveness = back;
+        HeartbeatLiveness back = hostAJustCameBack();
 
         fixture.builds.recover();
         assertEquals("publishing", rowOf(build).state());
@@ -174,5 +184,23 @@ class TwoHostsGuestGuardsTest extends TwoHostsCase {
         back.clock = HeartbeatLivenessTest.at(Duration.ofSeconds(60));
         fixture.builds.recover();
         assertInstanceOf(RunResult.RunFailed.class, rowOf(build).terminal());
+    }
+
+    /** No host had a worker for hours, and an older one had claimed the permit. Host B, which has the publisher, starts last. */
+    @Test
+    void aWorkerThatJustCameBackLeavesAPublisherThatCanBeOnAnyHost() throws SQLException {
+        RunCommand.ExecuteWorkRun build = silentPublicationOfB();
+        execute("UPDATE runworker.work_run SET published_on=NULL,publish_from='STORE',publisher_started_at=now() WHERE run_id=?",
+                build.runId());
+        fixture.runtime.isPublisherGone = true;
+        HeartbeatLiveness back = hostAJustCameBack();
+
+        fixture.builds.recover();
+        assertEquals("publishing", rowOf(build).state());
+        assertTrue(isListedOn(b, build), "host B can take it at once");
+
+        back.clock = HeartbeatLivenessTest.at(Duration.ofSeconds(60));
+        fixture.builds.recover();
+        assertTrue(failureOf(build).detail().contains("PUBLICATION_UNKNOWN"), failureOf(build).detail());
     }
 }

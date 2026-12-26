@@ -646,6 +646,7 @@ Each finished build is kept on the host that made it, and its row in the databas
 ```sql
 UPDATE runworker.work_run SET held_on='<new>' WHERE held_on='<old>';
 UPDATE runworker.work_run SET published_on='<new>' WHERE published_on='<old>';
+UPDATE runworker.work_run SET given_back_on='<new>' WHERE given_back_on='<old>';
 UPDATE runworker.work_verify SET ran_on='<new>' WHERE ran_on='<old>';
 INSERT INTO runworker.work_guest(host,run_id) SELECT '<new>',run_id FROM runworker.work_guest WHERE host='<old>' ON CONFLICT DO NOTHING;
 DELETE FROM runworker.work_guest WHERE host='<old>';

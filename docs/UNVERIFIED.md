@@ -77,12 +77,13 @@ On Docker another host may check and publish a build that a build store has. Eac
 - **That Podman gives a new id for each question, and that Docker makes a new one when `engine-id` is gone,** were read in documents and code, not measured here.
 - **The warning about a changed name** comes only when all open builds are on other hosts. After the first new build on the renamed host it does not come any more, and the older builds stay until a person runs the statements. On Docker a delivery that was open under the old name ends after two hours: as `PUBLICATION_UNKNOWN` when its publisher was started, although that one may be on this host, and else with "nothing was pushed". On Kubernetes it stays open, and its build and what is left of its publisher are kept, until a person runs the statements. Then the run worker looks for the publisher and records what it finds.
 - **A Docker daemon that stops to answer in the middle of a removal** keeps that build locked for its own host. A check or a delivery of the build waits there until the daemon answers or the run worker ends. The other hosts go on. The question before the lock finds only a daemon that is silent already. The Docker client has no response timeout. The tests have a stand-in runtime that hangs, not a real daemon.
+- **An old and a new run worker on one Docker daemon.** A removal of this version takes a lock that v0.6.1 does not know, so it can remove what the old worker has just started. docs/HISTORY.md, "Upgrading from v0.6.1", says to stop the old one first. Nothing checks it.
 - **Two names for one Docker daemon.** Each name has a lock of its own. A removal looks for a check that runs on the daemon right before it, whatever name the check has. A check that begins between that look and the removal can still lose its containers.
 - **A host that is gone for ever.** Its finished builds stay in the table without a release, unless their disk was dropped. Nothing removes them until a person runs the statements of deploy/README.md, "When a host is off". Its rows in `work_guest` stay too, and so do its containers until it is back.
   A check that it ran stays `running` in the run worker's table. The item does not wait for it: the orchestrator ends the check at its deadline.
 - **A delivery of a lost host that had pushed.** It ends as `PUBLICATION_UNKNOWN`, and a person must look at the branch. When that host comes back after that, the result that its own thread has is dropped. When it comes back before, it keeps its delivery and reads what was pushed.
 
-- **A delivery of an older worker whose publisher was started from a build store.** Its row does not say on which host, and the start does not guess it. The host that has the publisher reads what it did. When none has it, the delivery ends as `PUBLICATION_UNKNOWN` after two hours, also with one host. No row says that its container must be removed. Tests have this with stand-in runtimes, and it did not run live.
+- **A delivery of an older worker whose publisher was started from a build store.** Its row does not say on which host, and the start does not guess it. The host that has the publisher reads what it did. When none has it, the delivery ends as `PUBLICATION_UNKNOWN` after two hours, also with one host. A run worker that has just started waits ten minutes before it says so, because the other host may start later. One that starts later than that loses its result. No row says that its container must be removed. Tests have this with stand-in runtimes, and it did not run live.
 - **A publisher that was made and never started** stays on its host when the permit goes back. When another host had a permit of the same delivery after it, the first host removes that old container before it takes a third one. This holds also after a host got a new name.
   When the container cannot be removed, that permit goes back too. A test has this with stand-in runtimes, and it did not run live.
 
@@ -277,7 +278,7 @@ past the time limit; a cancel; a stop by hand with the broker away, alone and wi
   the stop cannot give it back, a worker with the build lane on ends it after 10 minutes, and one with the lane off after 2 hours. A run of a dead worker can lose its
   report when the process ends between the claim of that report and the answer of the broker. All of this comes from reading the code.
 - **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
-  a worker topic must allow it. No test holds this rule.
+  a worker topic must allow it. No test holds this rule. On one Docker daemon this version and v0.6.1 must not run side by side ("Upgrading from v0.6.1" in docs/HISTORY.md).
 
 **What would settle it.** The update of a real release with a review, a `/fix` and a seat sign-in at work, a stop with the broker away on this version, and a drain of more than an hour.
 
@@ -963,7 +964,7 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 
 ## Two run workers and one held build (2026-12-24, artyomsv/code-spire#677)
 
-**The claim.** Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work
+**The claim.** Two run workers of one version on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work
 of its own when the topic has a partition for it (artyomsv/code-spire#679). Two of them ran live on Kubernetes on 2026-12-25 (docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md). What the chart adds is above, "Several run workers on Kubernetes".
 
 **What tests show.** Two workers that are made by hand, on one real database with a stand-in runtime: `TwoWorkersCheckTest`,

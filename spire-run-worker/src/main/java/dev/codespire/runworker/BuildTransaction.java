@@ -61,7 +61,7 @@ final class BuildTransaction {
         return under(source, c -> HeldBuildRows.lock(c, heldRunId), work);
     }
 
-    /** {@link #underTheLock} with another lock of the build. */
+    /** {@link #underTheLock} with another lock of the build, or with none: a row that somebody else has locked counts too. */
     static boolean under(DataSource source, Lock lock, Work work) throws SQLException {
         try {
             return committed(source, c -> {

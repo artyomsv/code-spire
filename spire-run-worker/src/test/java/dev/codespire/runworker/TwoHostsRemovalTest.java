@@ -73,6 +73,7 @@ class TwoHostsRemovalTest extends TwoHostsCase {
     void aUserOnTheSameHostWaitsForTheRemoval() throws Exception {
         RunCommand.ExecuteWorkRun build = stored();
         leftOnB(build);
+        b.arm.removalFails = false; // Else the claim waits for what is left of that check until its permit ends.
         CountDownLatch removing = new CountDownLatch(1);
         CountDownLatch answers = new CountDownLatch(1);
         b.arm.duringDestroy = () -> {
@@ -153,6 +154,7 @@ class TwoHostsRemovalTest extends TwoHostsCase {
         return check.attemptId();
     }
 
+    /** It begins after the rows were read, which alone would keep the guest. Then only the daemon knows of it. */
     @Test
     void aGuestStaysWhileACheckUnderAnotherNameRunsOnItsDaemon() throws SQLException {
         RunCommand.ExecuteWorkRun build = stored();
@@ -161,14 +163,36 @@ class TwoHostsRemovalTest extends TwoHostsCase {
         fixture.runtime.passes.add(ended.attemptId());
         renamed.worker.check(ended);
         fixture.runtime.isCheckpointHere = false;
-        checkUnderTheOldName(build);
+        fixture.runtime.beforeTheCheckpoint = () -> checkUnderTheOldName(build);
 
         new GuestUnits(renamed.worker.builds, renamed.arm).remove();
+        assertEquals(1, fixture.runtime.checksHere.size(), "the case this test is for");
         assertEquals(0, removalsOn(renamed));
+
+        fixture.runtime.beforeTheCheckpoint = () -> { };
 
         execute("UPDATE runworker.work_verify SET owner_seen_at=now()-interval '2 days' WHERE run_id=?", build.runId());
         new GuestUnits(renamed.worker.builds, renamed.arm).remove();
         assertEquals(1, removalsOn(renamed), "its worker is gone");
+    }
+
+    /** Its containers would go with the disk, and a check that is killed says that the code is bad. */
+    @Test
+    void aDiskStaysWhileACheckUnderAnotherNameRunsOnItsDaemon() throws SQLException {
+        RunCommand.ExecuteWorkRun build = stored();
+        HostWorker renamed = hostOn(fixture.runtime, "TEST-host-a2");
+        FakeStoredBuilds stored = (FakeStoredBuilds) renamed.worker.builds.stored;
+        stored.answer = StoreAnswer.THERE;
+        stored.owedDrops = List.of(build.runId());
+        fixture.runtime.freesDisks = true;
+        UUID check = checkUnderTheOldName(build);
+
+        new StoredWork(renamed.worker.builds).dropFromDisk(renamed.arm);
+        assertEquals(List.of(), stored.dropped);
+
+        fixture.runtime.checksHere.remove(check);
+        new StoredWork(renamed.worker.builds).dropFromDisk(renamed.arm);
+        assertEquals(List.of(build.runId()), stored.dropped);
     }
 
     @Test

@@ -129,12 +129,12 @@ class GuideStatementsIT {
     @Test
     void aHostGetsItsNewName() throws SQLException {
         String build = build("renamed", LOST);
-        execute("UPDATE runworker.work_run SET published_on=? WHERE run_id=?", LOST, build);
+        execute("UPDATE runworker.work_run SET published_on=?,given_back_on=? WHERE run_id=?", LOST, LOST, build);
         execute("INSERT INTO runworker.work_verify(attempt_id,run_id,command,state,ran_on) VALUES (?::uuid,?,'x','running',?)",
                 UUID.randomUUID().toString(), build, LOST);
         execute("INSERT INTO runworker.work_guest(host,run_id) VALUES (?,?)", LOST, build);
 
-        assertEquals(List.of(1, 1, 1, 1, 1, 1), psql(hostNames().getFirst().replace("<old>", LOST).replace("<new>", OTHER)));
+        assertEquals(List.of(1, 1, 1, 1, 1, 1, 1), psql(hostNames().getFirst().replace("<old>", LOST).replace("<new>", OTHER)));
 
         assertEquals(OTHER, text("SELECT held_host FROM factory_run WHERE run_id=?", build));
     }
