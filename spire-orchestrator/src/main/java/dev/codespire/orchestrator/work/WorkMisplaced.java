@@ -20,8 +20,9 @@ import org.jboss.logging.Logger;
 @ApplicationScoped
 public class WorkMisplaced {
 
-    /** On the page of the run until it is sent again. */
-    static final String DETAIL = "The run worker that got it cannot read the build it starts from. It is sent again.";
+    /** On the page of the run until it is sent again. It promises nothing, because its item can end before that. */
+    static final String DETAIL = "The run worker that got it cannot read the build it starts from, so it was not started there."
+            + " Its work item says what happens next.";
 
     /**
      * It waits for a host from now on. With no worker known the older start of that wait stays, because there the work goes back
