@@ -130,11 +130,29 @@ class PermitTriesTest extends PermitCase {
     @Test
     void aStopWhoseTimeIsOverMakesNoSecondTry() {
         fixture.builds.deadline.budget = Duration.ZERO;
-        fixture.runtime.listFails = true;
+
+        assertAsksTheArmOnce(this::stops);
+    }
+
+    @Test
+    void aStopWhoseTimeEndsInTheHandBackMakesNoSecondTry() {
         stops();
+
+        assertAsksTheArmOnce(() -> fixture.builds.deadline.nanoTime = () -> System.nanoTime() + TimeUnit.MINUTES.toNanos(1));
+    }
+
+    /** Each question to the arm fails. */
+    private void assertAsksTheArmOnce(Runnable meanwhile) {
+        int[] asked = {0};
+        fixture.runtime.duringTheList = () -> {
+            asked[0]++;
+            meanwhile.run();
+            throw new IllegalStateException("TEST daemon away");
+        };
 
         controlOf(fixture).onControl(permit);
 
+        assertEquals(1, asked[0]);
         assertEquals(List.of(), waits);
         assertFalse(declined.isDeclined(permit));
         assertEquals("ready", rowOf(held).state());
@@ -181,7 +199,7 @@ class PermitTriesTest extends PermitCase {
             private boolean isFirst = true;
 
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request) {
+            public boolean claim(RunCommand.PublishWorkRun request, Instant before) {
                 if (!isFirst) {
                     boolean isClaimed = publications.claim(request);
                     later.add(isClaimed);
@@ -250,7 +268,7 @@ class PermitTriesTest extends PermitCase {
         assertPublishedHere();
     }
 
-    /** On a thread of its own, as each control command has: it is done while the permit still waits. */
+    /** Done while the permit still waits. {@link PermitsOnTheControlChannelTest} proves that a thread is free for it. */
     @Test
     void aCancelDuringTheWaitIsDoneAtOnceAndEndsThePermit() {
         theFirstListFails();

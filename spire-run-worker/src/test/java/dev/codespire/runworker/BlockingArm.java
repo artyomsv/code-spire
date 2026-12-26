@@ -62,6 +62,9 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     /** Runs before a unit is there. */
     volatile Runnable duringCreate = () -> { };
 
+    /** Runs when the units are listed. */
+    volatile Runnable duringTheList = () -> { };
+
     /** Runs while the publisher of a permit works. */
     volatile Runnable duringPublication = () -> { };
 
@@ -84,6 +87,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
         List.of(started, interrupted, touched).forEach(List::clear);
         duringDestroy = () -> { };
         duringCreate = () -> { };
+        duringTheList = () -> { };
         duringPublication = () -> { };
         synchronized (this) {
             mostAtOnce = 0;
@@ -171,6 +175,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
 
     @Override
     public List<RunHandle> discoverUnits() {
+        duringTheList.run();
         return units.stream().map(id -> new RunHandle(id, "TEST-unit")).toList();
     }
 

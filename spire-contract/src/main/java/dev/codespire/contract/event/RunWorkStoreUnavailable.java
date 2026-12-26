@@ -24,7 +24,10 @@ public record RunWorkStoreUnavailable(String runId, UUID attemptId, Instant perm
     /** An old network policy did not go in time, for example, or the publisher of the last permit could not be removed. */
     public static final String PUBLISHER_NOT_READY = "publisher_not_ready";
 
-    /** The runtime or the database was away when the permit came, and what was left of it was too short for a publisher. */
+    /**
+     * The runtime or the database gave no answer before the claim. Either that left too little of the permit for a publisher,
+     * or a drained or stopping worker met the fault while it gave the permit back; then most of its life can be left.
+     */
     public static final String FAULT_BEFORE_THE_CLAIM = "fault_before_the_claim";
 
     public RunWorkStoreUnavailable {
