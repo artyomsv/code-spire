@@ -243,7 +243,7 @@ hold. Five concrete bypasses, all closed by a registry read per phase:
 ADR-024 had to enforce retirement at **six** separate paths because no single choke point saw them
 all. The same is true here, and the read is cheap.
 
-**One exception, for numbers only: Raise limits** (artyomsv/code-spire#755, ADR-045; built, not live-proven). When an item
+**One exception, for numbers only: Raise limits** (artyomsv/code-spire#755, ADR-045; live-tried only for a stop at build). When an item
 stopped at a limit, an admin can choose **Raise limits** on its page and enter a note. The item then takes the current limits of
 its profile and the ceiling, or gets more builds for itself only, or both, and goes on where it stopped. The generation, the
 branch, the pull request and the completed plan steps stay.
@@ -572,6 +572,23 @@ pushes, the item is handed over. An item handed over, or taken over, keeps its p
 re-admitted or resumed: the operator fixes the findings by hand, or stops it. An item handed over at one of its limits has
 one more way: an admin raises its limits ([Rule 4](#rule-4--policy-is-re-resolved-at-every-phase-transition)). The review is then
 read again, and a repair starts if it is still needed.
+
+**What starts by itself after a hand-off, and what waits for a person** (artyomsv/code-spire#754, ADR-047 and ADR-048; built, not live-proven).
+The factory looks at the pull request of a handed-over item about every 2 minutes. It goes on when a fact has changed, not after a time:
+
+| What changed | What the factory does |
+|---|---|
+| The pull request has a new conflict with its base branch | One repair: it merges the base, is verified, is pushed and is reviewed |
+| The review of the commit passed after the hand-off | It asks for the land approval, without a build |
+| A failed land fix, and nothing blocks the merge any more | It asks for a new land approval, without a build |
+
+- At most one repair starts by itself for one commit, also when the base branch moves again. It counts against the limits of the item.
+- A person decides when a person stopped or cancelled the work, rejected a gate or let it expire, set the pull request back to draft, or pushed to the branch. The same holds for
+  a finding that the fixer left, protected files, and a land that was handed over without a fix.
+- The other ways stay: Recheck, Raise limits, Retry land and Stop. A Recheck also repairs a conflict that appeared after a repair of checks.
+- A merge always needs a new approval.
+- The page of the item says what the factory waits for, what it tried, and when a person must decide.
+- Not noticed: checks that are red in another way than before, and a run that failed for a cause that passed by itself, such as a rate limit. Use Recheck where it is offered.
 
 ## 8. The measurement loop
 

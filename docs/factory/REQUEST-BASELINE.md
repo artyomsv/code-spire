@@ -38,6 +38,22 @@ its rules for idle items describe the pinned revisions, where a ticket without a
 
 **Live comparison pending.** No account window was measured with this version.
 
+## What the pull request watch costs (artyomsv/code-spire#754)
+
+**Not measured:** these numbers come from reading the code. The watch (`WorkPullRequestWatch`) reads the pull request of delivered items at
+deliver, review or land, at most 20 every 2 minutes, unless a land in progress reads it already. It did this before artyomsv/code-spire#754 too.
+
+| Step | GitHub requests | When |
+|---|---:|---|
+| Read one pull request with its checks | at least 3 | each pass, for each item in the batch. More when the checks need more than one page |
+| The commit of the base branch now | 1 | with the read, when the pull request conflicts or is behind |
+| Notice that a stuck item can go on | 0 | it uses the read above |
+| Compare the changed files | at most 2 for each older base commit that was merged | once for each head and base commit of now; a read that failed is asked again after 15 minutes |
+| Read the ticket before a try starts | about 4 | when a try can start. When it then cannot, again after 15 minutes: about 16 an hour for such an item and each orchestrator |
+
+One waiting item therefore costs at least 90 requests an hour, or 120 with a conflict. With more than 20 such items each one is read less often, every `ceil(N/20) x 2` minutes, so a full batch costs at
+least 1800 requests an hour. The watch has no budget and does not look at the low mark of the bell.
+
 ## Pull request summary
 
 Idle ineligible items no longer occupy tracker comment slots. GitHub already bypasses

@@ -1155,6 +1155,17 @@ open, and a branch that requires every thread resolved then held an approved lan
 **Rejected.** Resolving the threads when the review is posted, because nobody has agreed to it then. Resolving every open thread, because a person's
 question would disappear.
 
+**Amended 2026-12-26 (artyomsv/code-spire#754; built, not live-proven;
+[design](superpowers/specs/2026-12-26-retry-stuck-items-design.md)): an automatic try after a land fix always ends at a new gate.**
+A land fix whose run failed, or whose push did not succeed, no longer waits for Retry land alone.
+- When the pull request conflicts with a base commit that nobody merged into this head, one repair starts by itself. It is a review fix, so its push is reviewed
+  and then a new land gate opens. It needs a fix attempt that is left. When it fails, the item waits at review, not at land.
+- When nothing blocks the merge any more, a new land gate opens by itself, as Retry land opens it.
+- **Nothing is merged without a new approval,** and no earlier approval is used again.
+- A land that was handed over without a fix (`land_blocked` and the others) still waits for Retry land. So does a fix that a person stopped.
+- **A gate that opened by itself can expire,** and the item then stops, as at every gate. An item that is handed over does not expire. This price was accepted, because it saves the person a step.
+- Retry land is refused for a pull request that is closed or merged. Before, it opened an approval that could lead to nothing.
+
 ---
 
 ## ADR-047 — The reviewer posts a forge-native review where the forge has one
@@ -1367,6 +1378,24 @@ Major that a late round finds is not posted.
 (24 hours) are now settings, with a switch (Settings → General, "Automatic restart"), shared with the restart of failed
 reviews (ADR-016). Off, or unreadable, neither the sweep nor a check webhook revives a skipped head; a revival already
 claimed is still finished.
+
+**Amended 2026-12-26 (artyomsv/code-spire#754; built, not live-proven;
+[design](superpowers/specs/2026-12-26-retry-stuck-items-design.md)): one automatic try, and one round for each base commit.**
+A review fix that failed handed its item to a person, and nothing looked at it again, also when the cause was gone. And Recheck refused a
+conflict that appeared after a repair of checks, with the false reason that it was already tried.
+- **One round for each base commit.** A round answers a conflict only when it merged this base commit. Without a conflict one round for each head stays the rule,
+  and a round that a conflict replaced still counts, so a conflict that goes away buys no second repair of the same checks.
+- **One automatic try.** The pull request watch continues a handed-over item when its pull request has a new conflict that matters, or when the review of its head
+  passed. At most one repair starts by itself for each generation and head, whatever changes later. The mark `AUTOMATIC_RETRY` and what it starts are one
+  transaction, so a restart or a second orchestrator starts nothing twice.
+- **A change is a fact, not a time.** A base that moved without touching a file of the pull request is no change after a merge that failed. Without that test a busy
+  repository would pay for each failed merge twice.
+- **A person's decision stays.** A cancel, a Stop, a gate that was rejected or expired, a takeover, a draft and a push by a person are never undone. The item's limits stay too.
+- **A finding that the fixer left stays with a person,** also with a new conflict: the merge would be a paid build that does not answer it.
+
+**Rejected.** Putting the item back in review and letting the review sweep decide: a conflict beside a posted review could never start, and the item could wait there with no
+button. A table with a due time, as for failed reviews: time changes nothing here, and it would be a second source beside the item's history (ADR-010). Pressing Recheck
+by timer: it repeats the same failure until a limit stops it. The `push` webhook of the base branch: it needs one more event in the webhook, and the pull request must be read anyway.
 ---
 
 ## ADR-046 — Verify runs the operator's checks on a clean copy of the checkpoint

@@ -50,6 +50,28 @@ and both endpoints.
 
 ---
 
+## A stuck work item tries again by itself (2026-12-26, artyomsv/code-spire#754)
+
+**The claim.** An item that a review fix or a land fix handed over goes on by itself, once for a commit, when its pull request has a new conflict that matters, when the review of the commit passed, or when nothing blocks its
+land any more. It never undoes what a person decided. A Recheck repairs a conflict that no round merged.
+
+**Why nothing catches it today.** Built, not live-proven. The tests run in CI against a real database, and they play the forge, the tracker and the run worker. No real pull request went through it.
+
+**What is open.**
+- **All of land is proven by such tests only:** a repair after a failed land fix, and a new gate because the land is clear.
+- **Two orchestrators** are two threads in one test. No two processes were run against each other.
+- **The number of requests** is computed from the code (docs/factory/REQUEST-BASELINE.md). A real account was not measured.
+- **Whether a repair succeeds** when many files conflict is not known. A failed one leaves the item to a person.
+- **What the design does not notice:** checks that are red in another way than before; red checks that a new base commit would repair, while there is no conflict; a run that failed for a cause that passed by itself,
+  such as a rate limit or a lost worker. After its one repair, a new conflict on the same commit waits for a person.
+- **A new land gate can expire,** and the item then stops. An item that is handed over does not.
+- **A repair can cost a second build,** when the checks are still red after the merge.
+
+**What would settle it.** On a test repository: a repair of checks that leaves one check, then a commit on the base branch that conflicts, and no click. One repair must start, and one only. Then, after a conflict that was
+left, a commit on the base branch that touches another file: nothing may start. Write down the rounds, the mark and the number of requests. Then the same once after a failed land fix.
+
+---
+
 ## Raise the limits of a stopped work item (2026-12-25, artyomsv/code-spire#755)
 
 **The claim.** An admin raises the limits of an item that stopped at one, and the item goes on in the same generation: a plan at its next step, a review with
@@ -59,7 +81,10 @@ the repair that could not start, or land with a new decision.
 `WorkLimitRaiseStepsIT`, `WorkLimitRaiseKeptBuildIT`, `WorkReviewRecheckRaiseIT` and `WorkLimitRaiseLandIT` make the call against a real database. The forge, the tracker and the run worker are played by the tests.
 
 **What is open.**
-- **Nothing ran live.** No item was raised on a real pull request, no repair started after it, and no kept build was used by a real run worker.
+- **Live only for items that stopped at build.** On 2026-12-26 it was tried on a copy of the dev database, with items stopped at build by the run limit. Adopting a higher limit of the profile, and more builds for one item
+  from the button, both started the build phase again. The wrong requests and a viewer were refused. Not tried live: a review that stopped at a limit, a real build after a raise, and Kubernetes. So no
+  repair started on a real pull request after a raise, and no real run worker used a kept build.
+- **Two limits above 2^53 - 1 compare as equal in the browser** and in the confirmation of the admin, because both are shown as that number. No real policy has such a limit, so this is only written down.
 - **A protected-path refusal with no builds left** has no Retry build and no Raise limits: only **Deliver accepted steps** or Stop, and after Stop only a readmission. This gap is known and stays.
 - **A hold that arrives while the next step starts.** The hold of a kept build is written when the approval lifetime ends. An admin can raise the limits in the same moment. The item lock puts the two decisions in
   one order, but the run worker reads the hold and the new command on two topics. No test plays that moment against a real run worker.
