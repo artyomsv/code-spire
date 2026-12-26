@@ -154,7 +154,7 @@ public class WorkRunStore {
     /** What a recovery may settle. Another arm can say nothing about a publication, and another host only that it is lost. */
     public List<Held> unfinished(java.time.Instant staleBefore) {
         List<Held> held = new ArrayList<>();
-        try (Connection c=dataSource.getConnection(); PreparedStatement ps=HeldBuildRows.unfinished(c, this, staleBefore)) {
+        try (Connection c=dataSource.getConnection(); PreparedStatement ps=UnfinishedRows.unfinished(c, this, staleBefore)) {
             try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         } catch(SQLException e){throw database(e);}
         return List.copyOf(held);
@@ -202,11 +202,11 @@ public class WorkRunStore {
 
     /**
      * Only a stale/preserved owner can be replaced; the claimed publisher itself is never recreated. Under the build's
-     * lock, like the claim of a permit, so it cannot begin while a watchdog stops the build.
+     * lock, like the claim of a permit, so it cannot begin while a watchdog stops the build. The rule of the list is asked again.
      */
     public boolean claimPublicationRecovery(String runId, java.time.Instant staleBefore) {
         try {
-            return BuildTransaction.underTheLock(dataSource, runId, c -> changed(c, """
+            return BuildTransaction.underTheLock(dataSource, runId, c -> UnfinishedRows.maySettle(c, this, runId, staleBefore) && changed(c, """
                     INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,unit_id)
                     SELECT run_id,?,now(),unit_id FROM runworker.work_run WHERE run_id=? AND state='publishing'
                     ON CONFLICT(run_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),

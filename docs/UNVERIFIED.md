@@ -36,9 +36,9 @@ evidence would settle it**.
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
 **The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
-On Docker another host may check and publish a build that a build store has. Each host removes its own containers, and a publication of a host that is gone ends after two hours of silence.
+On Docker another host may check and publish a build that a build store has. Each host removes its own containers, and a publication of a host that is gone ends after two hours of silence. A row can get its host while another host settles its delivery: the claim and the end of that delivery ask for the host again. When the name comes only after the end, the end stays.
 
-**What tests show.** `TwoHostsRowsTest`, `OtherHostsPublicationTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest`, `TwoHostsGuestGuardsTest`, `RenamedHostTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
+**What tests show.** `TwoHostsRowsTest`, `OtherHostsPublicationTest`, `NamedMeanwhileTest`, `TwoHostsGuestTest`, `TwoHostsPublicationTest`, `TwoHostsGuestGuardsTest`, `RenamedHostTest`, `HeldHostsTest` and `KnownHostsTest` have two hosts on one real database, with stand-in runtimes. `HeldHostsSilentRuntimeTest` has a runtime that does not answer. `DaemonIdIT` asks a real Docker daemon for its id two times. `DaemonIdTest` has a daemon that gives another id each time, one that refuses and one that is silent.
 
 **What is open.**
 - **Nothing ran live.** No two hosts shared a database, no real daemon had a container for a build of another host, and no database of v0.6.0 was updated to V13.
