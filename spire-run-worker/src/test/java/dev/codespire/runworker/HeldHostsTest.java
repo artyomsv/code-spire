@@ -261,8 +261,8 @@ class HeldHostsTest extends HeldBuildCase {
         String open = buildOn(ELSEWHERE);
 
         String said = warning(here);
-        for (String[] named : new String[][] {{"work_run", "held_on"}, {"work_run", "published_on"}, {"work_verify", "ran_on"}}) {
-            assertTrue(said.contains("UPDATE runworker." + named[0] + " SET " + named[1] + "='" + HERE + "' WHERE " + named[1]
+        for (String named : List.of("work_run SET held_on", "work_run SET published_on", "work_run SET given_back_on", "work_verify SET ran_on")) {
+            assertTrue(said.contains("UPDATE runworker." + named + "='" + HERE + "' WHERE " + named.split(" ")[2]
                     + "='" + ELSEWHERE + "';"), said);
         }
         assertEquals("", warning(worker("off")), "it takes no builds, so it has none of its own");

@@ -124,7 +124,9 @@ final class StoredWork {
             }
             PublicationKey key = new PublicationKey(held.orElseThrow().execution().work().publicationKey());
             RunHandle unit = worker.unitOf(id);
-            return worker.stored.drop(id, () -> publication.dropKeptWork(unit, key));
+            // The removal takes every container of the run, also a check of a worker that has the old name of this host.
+            return worker.stored.drop(id,
+                    () -> !worker.users.isCheckedHere(publication, unit) && publication.dropKeptWork(unit, key));
         } catch (RuntimeException failure) {
             LOG.warnf(WithoutText.of(failure), "run %s: its work is in the build store and still on the disk; the next"
                     + " pass tries again", id);

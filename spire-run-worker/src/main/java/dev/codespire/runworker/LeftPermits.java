@@ -19,11 +19,11 @@ final class LeftPermits {
     }
 
     /**
-     * The publisher of a permit is on the host that claimed it. A row of an older worker names none: then the host of the build
-     * decides, and without that one the arm. Three parameters: the arm, and this host two times.
+     * The publisher of a permit is on the host that claimed it. When an older worker claimed it, the row names none: then the host
+     * of the build decides, and without that one the arm. Three parameters: the arm, and this host two times.
      */
     private static final String IS_LEFT_HERE =
-            "state='ready' AND permit_id IS NOT NULL AND held_by=? AND COALESCE(published_on,held_on,?)=?";
+            "state='ready' AND permit_id IS NOT NULL AND held_by=? AND COALESCE(given_back_on,held_on,?)=?";
 
     /**
      * The last permit was given back, and {@link #IS_LEFT_HERE} says that it was another host's, or this one's under an older
@@ -31,7 +31,7 @@ final class LeftPermits {
      */
     private static final String WAS_LAST_ELSEWHERE = """
             SELECT binding FROM runworker.work_run WHERE run_id=? AND state='ready' AND permit_issued_at IS NOT NULL
-                AND held_by=? AND COALESCE(published_on,held_on,?)<>?
+                AND held_by=? AND COALESCE(given_back_on,held_on,?)<>?
             """;
 
     private LeftPermits() {
