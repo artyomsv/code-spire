@@ -12,7 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class RefusedBeforeTheChannelsTest {
 
     @ParameterizedTest
-    @ValueSource(classes = {HeartbeatLiveness.class, ReadOnlyRunShutdown.class})
+    @ValueSource(classes = {HeartbeatLiveness.class, ReadOnlyRunShutdown.class, RunHost.class})
     void theRefusalComesBeforeTheChannelsStart(Class<?> check) throws NoSuchMethodException {
         Priority priority = check.getDeclaredMethod("check", StartupEvent.class).getParameters()[0]
                 .getAnnotation(Priority.class);

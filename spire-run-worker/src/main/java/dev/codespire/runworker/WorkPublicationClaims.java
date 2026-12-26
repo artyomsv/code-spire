@@ -14,6 +14,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -52,6 +54,13 @@ public class WorkPublicationClaims {
     @Inject
     HeldBuildUsers users;
 
+    /** The database did not answer the commit of a claim, so the claim may be in the row. It found the build ready under its lock. */
+    static final class Unanswered extends IllegalStateException {
+        Unanswered(SQLException lost) {
+            super("Whether a publication was claimed is not known", lost);
+        }
+    }
+
     /**
      * Ends the checks that are the only thing in the way and claims again, as long as the permit lives and for at most
      * {@link HeldBuildUsers#LIMIT}. The caller has already found the workspace on its daemon. Another daemon must never
@@ -60,14 +69,37 @@ public class WorkPublicationClaims {
      * @return false when this permit publishes nothing
      */
     public boolean claim(RunCommand.PublishWorkRun request) {
-        Duration life = Duration.between(Instant.now(), request.permit().expiresAt());
+        return claim(request, request.permit().expiresAt(), BooleanSupplier::getAsBoolean);
+    }
+
+    /**
+     * The same for a permit that may be good for less than its life. It has no turn while a check ends.
+     *
+     * @param tries no claim is committed after {@link PermitTries#claimableUntil}, whatever it waited for
+     */
+    boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
+        boolean isOwn = false;
+        try {
+            isOwn = claim(request, tries.claimableUntil(), tries::withoutTurn);
+            return isOwn;
+        } catch (Unanswered lost) {
+            isOwn = true;
+            throw lost;
+        } finally {
+            tries.ownsTheClaim(isOwn);
+        }
+    }
+
+    /** @param ends makes the wait for the checks, and says whether the claim goes on */
+    private boolean claim(RunCommand.PublishWorkRun request, Instant before, Predicate<BooleanSupplier> ends) {
+        Duration life = Duration.between(Instant.now(), before);
         WaitLimit wait = WaitLimit.of(life.compareTo(HeldBuildUsers.LIMIT) < 0 ? life : HeldBuildUsers.LIMIT);
         while (true) {
             HeldClaim claim = attempt(request, wait);
             if (claim.answer() != HeldClaim.Answer.BUSY) {
                 return claim.isClaimed();
             }
-            if (!users.end(request.runId(), claim.checks(), wait.left())) {
+            if (!ends.test(() -> users.end(request.runId(), claim.checks(), wait.left()))) {
                 return false;
             }
         }
@@ -107,6 +139,7 @@ public class WorkPublicationClaims {
      * @param wait the time of the whole claim, every lock included; when it is over the permit is refused
      */
     HeldClaim attempt(RunCommand.PublishWorkRun request, WaitLimit wait) {
+        boolean isCommitting = false;
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             HeldClaim claim = decidedOrRolledBack(c, request, wait);
@@ -118,9 +151,13 @@ public class WorkPublicationClaims {
                 c.rollback();
                 return HeldClaim.REFUSED;
             }
+            isCommitting = true;
             c.commit();
             return claim;
         } catch (SQLException failure) {
+            if (isCommitting) {
+                throw new Unanswered(failure);
+            }
             if (LOCK_NOT_AVAILABLE.equals(failure.getSQLState())) {
                 return HeldClaim.REFUSED;
             }

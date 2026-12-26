@@ -219,6 +219,8 @@ services:
       # find its build. Switch the build lane of one on another host off (SPIRE_RUN_BUILD_LANE).
       SPIRE_RUN_TOPIC_PARTITIONS: ${SPIRE_RUN_TOPIC_PARTITIONS:-1}
       SPIRE_RUN_BUILD_LANE: ${SPIRE_RUN_BUILD_LANE:-on}
+      # What the rows call this host. Empty: the id of its Docker daemon. Podman needs a name here.
+      SPIRE_RUN_HOST_ID: ${SPIRE_RUN_HOST_ID:-}
       # The most memory (MiB) and CPU (millicores) one agent, or one check command, may use.
       SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
       SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}

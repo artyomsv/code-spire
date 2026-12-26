@@ -4828,6 +4828,18 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: see "Upgrading from v0.6.1".
 
+- **A permit survives a fault of a moment (2026-12-26, artyomsv/code-spire#679).** Built, not live-proven. Two remarks of the last review of the change above. The first fault is older than several run workers.
+  - **One failed question ended a finished build.** The orchestrator sends a permit once. When the list of the units or the database failed at that moment, the run worker dropped the permit and wrote nothing. The item stopped with
+    `publication_permit_expired` and its finished build was ended. Now the worker tries again each second until the permit ends, for 5 minutes at most (`PermitTries`), also when it is drained, and in a stop as long as that has time. It never tries again
+    once a publisher may push. A cancel does not wait for it.
+    When the fault took half of the permit's life (of 5 minutes for a longer permit), the permit goes back and the orchestrator sends another about a minute later: a publisher that starts late would not be done in time.
+  - **A drained worker could send the same delivery back again and again** beside a living worker that needed more than four seconds for its claim. It waits twice as long now after each permit that came back as `publisher_not_ready`, at most half of
+    what is left of the permit. Only such a return makes the wait longer.
+  - **Permits that wait hold no thread that a cancel needs.** Each permit runs on a thread of its own now. Before, enough of them could fill the pool of the control channel, and a cancel waited behind them.
+    At most 20 of them ask the runtime and the database at once (`PermitTurns`), so they do not use up the connections that a cancel needs either.
+
+  Upgrading: nothing to do.
+
 - **The limits of a stopped work item can be raised (2026-12-25, artyomsv/code-spire#755).** Part 1 of 3. Built, not live-proven.
   Seen in production: 9 plan steps and 6 repairs used 15 of 15 runs, and the repair of the failed checks could not start. A higher limit in the profile changed nothing,
   because the limits are pinned at admission, and the screen said "Raise it and recheck". Now an admin has **Raise limits**: the item takes the current limits of its
@@ -5233,6 +5245,16 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 - **A worker that is drained or stops makes no new delivery,** on Kubernetes and on Docker. It gives the permit back, and the delivery is made after the next start. Before, it began one, and the stop could cut it.
   Until the drain ends (on Docker, until `spire-drain` ends with 0), a delivery is still made.
 - **The chart makes a `PodDisruptionBudget`** (`policy/v1`) in the release namespace when the run worker is on. If the user of your deploy has only chosen rights, give it the right to create, read, change and delete `poddisruptionbudgets`.
+
+**A build has the name of its host** (artyomsv/code-spire#680). Only the host that made a build now removes its disk and says that it is gone. Once the disk was dropped, any Docker host can close the build. Before, a run worker on another host could record a build as removed that was still there. You still need one host for all builds (deploy/README.md, "Several builds at a time").
+- **With Podman, set `SPIRE_RUN_HOST_ID` before this update,** also with one host. Podman gives no fixed id, and without a name the run worker refuses to start. A proxy in front of the Docker socket that refuses `/info` needs the setting too.
+  deploy/README.md, "The name of the host", has the two other cases: cloned machines, and two clusters with one namespace name.
+- **V12 of the run worker only adds** one column (`work_run.held_on`) and one table (`run_host`, each host whose run worker has started). The first start gives the builds that are there the name of its host, when its build lane is on and no other host is known. With one host you do nothing.
+- **When you already have two hosts of one runtime,** the order counts. Set `SPIRE_RUN_BUILD_LANE=off` on all but one, and update and start those first: each names the builds that it has, and the last one then knows that it is not alone. Update the host that builds last.
+  If it starts first, it takes all builds, and those of the other hosts are recorded as removed while their volumes stay. Nothing in the database can tell it that another host exists. After the last start some builds can still have no host. Nobody removes them, and the log says so:
+  deploy/README.md, "The name of the host", has what to do.
+- **All run workers of the present host must be on this version before a second host exists.** An older one writes no host. At each cleanup (each 10 minutes) a host names the builds that its runtime lists. One of which only a volume is left is not listed, so with two hosts it can need a name by hand.
+- **To go back** needs nothing here: an older run worker ignores the column. It then cleans up as before, so do not have a second host at that time.
 
 **A stuck work item tries again by itself** (artyomsv/code-spire#754). No migration, and nothing changes for the run worker.
 - **Stop every old orchestrator before the new one starts.** An older one still refuses a new conflict with the false reason "already tried", and can write it on an item that the new one would repair.

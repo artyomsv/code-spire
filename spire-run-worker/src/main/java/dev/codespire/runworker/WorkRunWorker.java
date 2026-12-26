@@ -118,63 +118,64 @@ public class WorkRunWorker {
         return result;
     }
 
-    public void publish(RunCommand.PublishWorkRun request) {
-        if(!(runtime instanceof PublicationRuntime publication))return;
-        HeldPublication held=new HeldPublication(this,publication);
-        handBacks.begins(held); // Before the look at the stop, so one that comes later waits for this permit.
+    TakenPermit taken(RunCommand.PublishWorkRun request) {return handBacks.taken(request);} // From the control channel.
+    public void publish(RunCommand.PublishWorkRun request) {handBacks.publication(new PermitTries(this,request)).run();}
+
+    /** No try is made once a publisher may push. */
+    void publish(PermitTries tries,HeldPublication held) {
         try {
-            if(answered(request,held))held.cleanUp(request.runId());
-            else if(registry.isStopping())handBack(request);
-        } finally {handBacks.ends(held);}
+            if(tries.untilAnswered(()->tries.mayClaim() && answered(tries,held),()->!held.isAsked()))held.cleanUp(tries.request().runId());
+            else if(tries.mustGoBack())handBacks.handBack(tries);
+        } finally {tries.keepAnswer();handBacks.ends(held);} // After a failure nobody knows what its publisher did.
     }
 
     /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until a publisher may push. */
-    private boolean answered(RunCommand.PublishWorkRun request,HeldPublication held) {
+    private boolean answered(PermitTries tries,HeldPublication held) {
+        String id=tries.request().runId();
         try {
             if(registry.isStopping())return false; // Before any question: a decline by one of them would not wait for a sibling.
-            Optional<RunHandle> unit=units().publishable(request.runId());
-            return unit.isPresent() && active.enterAlone(request.runId()) && published(request,held,unit.orElseThrow());
+            Optional<RunHandle> unit=units().publishable(id);
+            return unit.isPresent() && active.enterAlone(id) && published(tries,held,unit.orElseThrow());
         } catch(RuntimeException failure) {
             if(!handBacks.mayGoBack(held))throw failure;
-            LOG.warnf(WithoutText.of(failure),"run %s: its publication failed in the stop, before a publisher was asked for",request.runId());
+            LOG.warnf(WithoutText.of(failure),"run %s: its publication failed in the stop, before a publisher was asked for",id);
+            tries.failed();
             return false;
         }
     }
 
     /** The caller entered the run as active, and this leaves it. The answer is as in {@link #answered}. */
-    private boolean published(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
+    private boolean published(PermitTries tries,HeldPublication held,RunHandle unit) {
+        RunCommand.PublishWorkRun request=tries.request();
         boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
-            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,held,unit);
-        } finally {
-            active.leave(request.runId());
-            answers.keep(request.runId()); // Here too: after a failure nobody knows what its publisher did.
-        }
+            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(tries,held,unit);
+        } finally {active.leave(request.runId());}
         if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
-        answers.sendOf(request.runId()); // Before any removal: the orchestrator waits for the answer only while the permit lives.
+        tries.sendAnswer(); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         return isClaimed;
     }
-
-    /** For a permit that comes when this worker is drained or stops. Nothing changes when another worker claims it. */
-    void handBack(RunCommand.PublishWorkRun request) {handBacks.handBack(request);}
 
     /** After the runs, whose stop has the same end ({@link ReadOnlyRunShutdown}). */
     void awaitHandBacks(@Observes @Priority(Interceptor.Priority.LIBRARY_AFTER) ShutdownEvent event) {handBacks.awaitAll(deadline);}
 
-    private boolean claimed(RunCommand.PublishWorkRun request,HeldPublication held,RunHandle unit) {
+    private boolean claimed(PermitTries tries,HeldPublication held,RunHandle unit) {
+        RunCommand.PublishWorkRun request=tries.request();
         if(!held.clearsTheLastPermit(request,unit) || registry.isStopping())return false; // That may have taken half a minute.
         try {
-            if(!publications.claim(request)) {publications.logRefusal(request);return false;}
-            if(handBacks.gaveBack(request))return false; // The claim may have waited minutes, and a link to the build can take the time of the stop.
-            held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
+            if(!publications.claim(request,tries)) {publications.logRefusal(request);return false;}
+            WorkRunStore.Held run=store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row"));
+            if(handBacks.endsAfterTheClaim(tries))return false; // Last: the claim and the read may have taken long, and a link to the build can take the time of the stop.
+            held.publish(run,unit);
         } catch(RuntimeException failure) {
-            if(!handBacks.mayGoBack(held)) {if(!held.isAsked())handBacks.letGo(request.runId());throw failure;} // Here, where no other thread of this worker has the run.
+            if(!handBacks.mayGoBack(held)) {if(!held.isAsked()){tries.failed();handBacks.givesUp(tries);}throw failure;} // Here, where no other thread of this worker has the run.
             LOG.warnf(WithoutText.of(failure),"run %s: no publisher was asked for with its permit",request.runId());
-            handBacks.givesUp(request); // Also when only the answer of the claim was lost.
+            handBacks.givesUp(tries); // Also when only the answer of the claim was lost.
+            tries.failed();
             return false; // A build that waits still is declined next, and one of another worker is left alone.
         }
-        return !handBacks.mayGoBack(held) || !handBacks.gaveBack(request);
+        return !handBacks.mayGoBack(held) || !handBacks.gaveBack(tries);
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -184,15 +185,7 @@ public class WorkRunWorker {
         Optional<Instant> horizon=leases.staleBefore(Duration.ofSeconds(staleAfterSeconds));
         if(horizon.isEmpty())return;
         new UnfinishedWork(this,publication).settle(horizon.orElseThrow());
-        for(var held:store.awaitingRelease()) {
-            // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
-            try {
-                if(held.terminal() instanceof RunResult.RunFailed)
-                    releaseRetired(held.execution().runId(),held.execution().work().publicationKey(),publication);
-                else releasePublished(held,publication);
-            }
-            catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
-        }
+        new HeldRemovals(this,publication).owed();
         flushResults();
         try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
         catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
@@ -210,7 +203,7 @@ public class WorkRunWorker {
             var old=store.find(previous);
             if(old.isEmpty() || !store.retire(previous,failures.of(old.orElseThrow().execution().execution(),"CANCELLED",
                     "Superseded by the retried build "+command.runId())))return;
-            releaseRetired(previous,old.orElseThrow().execution().work().publicationKey(),publication);
+            new HeldRemovals(this,publication).retired(previous,old.orElseThrow().execution().work().publicationKey());
         } catch(RuntimeException failure) {
             LOG.warnf("run %s: the superseded held build %s was not released (%s)",command.runId(),previous,failure.getClass().getSimpleName());
         }
@@ -225,7 +218,7 @@ public class WorkRunWorker {
         if(!(runtime instanceof PublicationRuntime publication))return;
         try {
             if(store.retire(command.runId(),failures.of(command.execution(),"CANCELLED","An empty plan step holds no bundle to publish")))
-                releaseRetired(command.runId(),command.work().publicationKey(),publication);
+                new HeldRemovals(this,publication).retired(command.runId(),command.work().publicationKey());
         } catch(RuntimeException failure) {
             LOG.warnf("run %s: the empty held build was not released (%s)",command.runId(),failure.getClass().getSimpleName());
         }
@@ -243,34 +236,6 @@ public class WorkRunWorker {
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
     public void flushResults() {answers.send(UnsentRows.SOME);}
-
-    /**
-     * Removes a retired build's workspace, then records it removed: a failure leaves the removal owed. The daemon
-     * lists units by their containers, so a teardown that stopped after removing them leaves volumes no unit names;
-     * the hold is asked by run id, as {@link #releasePublished} does (second review of PR #184, M-3).
-     */
-    private void releaseRetired(String id,String publicationKey,PublicationRuntime publication) {
-        if(!users.endChecks(id,HeldBuildUsers.LIMIT) || registry.isStopping())return; // The removal stays owed.
-        RunHandle handle=unitOf(id);
-        if(publication.publicationHeld(handle)){publication.destroyHeld(handle,new PublicationKey(publicationKey));store.released(id);}
-        // No unit here: gone when this worker's arm held it. Another arm's worker cannot see it, and records nothing.
-        else if(!store.releasedWhenGone(id))return;
-        leases.release(id);
-        LiveSecrets.forget(id);
-    }
-
-    void releasePublished(WorkRunStore.Held held,PublicationRuntime publication) {
-        if(!(held.terminal() instanceof RunResult.RunFinished finished) || finished.pushedRef()==null
-                || finished.agentUnobserved())return;
-        String id=held.execution().runId();
-        RunHandle handle=unitOf(id);
-        if(publication.publicationHeld(handle))publication.destroyHeld(handle,new PublicationKey(held.execution().work().publicationKey()));
-        else if(units().local(id).isPresent())throw new IllegalStateException("Published resources no longer carry their expected hold");
-        store.released(id);
-        leases.release(id);
-        LiveSecrets.forget(id);
-        LiveSecrets.forget(id+PUBLICATION_SECRETS);
-    }
 
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}

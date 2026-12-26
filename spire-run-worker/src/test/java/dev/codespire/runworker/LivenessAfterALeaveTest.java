@@ -53,7 +53,7 @@ class LivenessAfterALeaveTest {
                 .anyMatch(channel -> RunAckBudget.WORK_CHANNEL.equals(channel.getChannel()) && !channel.isOk()),
                 "only the liveness restarts a worker, so the readiness still tells of the failure");
 
-        library.reportApplicationFailure(RunControlListener.class.getName() + "#onControl", BROKEN);
+        library.reportApplicationFailure(RunControlListener.class.getName() + "#onMessage", BROKEN);
         assertFalse(isLive(), "a drain needs its control channel: a cancel and a permit come there");
     }
 

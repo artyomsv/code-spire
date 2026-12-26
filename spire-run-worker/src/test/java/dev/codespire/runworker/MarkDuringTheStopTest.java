@@ -166,6 +166,7 @@ class MarkDuringTheStopTest extends PermitCase {
 
     private void commitsTheMark(Commit commit) {
         fixture.builds.places = new PublicationPlaces();
+        fixture.builds.places.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
         fixture.builds.places.dataSource = (DataSource) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {DataSource.class}, (proxy, method, arguments) -> committing(dataSource.getConnection(), commit));
     }

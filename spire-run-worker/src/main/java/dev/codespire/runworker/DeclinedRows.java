@@ -17,6 +17,31 @@ final class DeclinedRows {
     private DeclinedRows() {
     }
 
+    /**
+     * What the rows say when a permit comes.
+     *
+     * @param notReadyBefore earlier permits of the same delivery that went back because no publisher was ready, by any worker
+     */
+    record Standing(boolean isDeclined, int notReadyBefore) {
+    }
+
+    static Standing standing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+        Timestamp issuedAt = Timestamp.from(request.permit().issuedAt());
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT count(*) FILTER (WHERE issued_at=?), count(*) FILTER (WHERE issued_at<? AND cause=?)
+                FROM runworker.work_publication_declined WHERE attempt_id=?
+                """)) {
+            ps.setTimestamp(1, issuedAt);
+            ps.setTimestamp(2, issuedAt);
+            ps.setString(3, RunWorkStoreUnavailable.PUBLISHER_NOT_READY);
+            ps.setObject(4, request.permit().deliveryAttemptId());
+            try (ResultSet row = ps.executeQuery()) {
+                row.next(); // A count always has a row.
+                return new Standing(row.getInt(1) > 0, row.getInt(2));
+            }
+        }
+    }
+
     /** @param cause of the report, or null when the build store gave no answer. A report that is sent again says the same */
     static void insert(Connection c, RunCommand.PublishWorkRun request, String cause) throws SQLException {
         deleteOld(c);

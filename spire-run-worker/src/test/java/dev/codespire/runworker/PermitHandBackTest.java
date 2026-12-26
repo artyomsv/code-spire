@@ -91,9 +91,9 @@ class PermitHandBackTest extends PermitCase {
             }
         };
         fixture.builds.publications = new WorkPublicationClaims() {
-            @Override public boolean claim(RunCommand.PublishWorkRun request) {
+            @Override public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
                 claimed.add(request.runId());
-                return publications.claim(request);
+                return publications.claim(request, tries);
             }
         };
 
@@ -109,8 +109,8 @@ class PermitHandBackTest extends PermitCase {
         List<String> prepared = new CopyOnWriteArrayList<>();
         whileThePublisherIsPrepared(() -> prepared.add(held.runId()));
         fixture.builds.publications = new WorkPublicationClaims() {
-            @Override public boolean claim(RunCommand.PublishWorkRun request) {
-                boolean isClaimed = publications.claim(request);
+            @Override public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
+                boolean isClaimed = publications.claim(request, tries);
                 stops();
                 return isClaimed;
             }

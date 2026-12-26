@@ -53,7 +53,8 @@ class WorkRunWorkerTest {
         @Override List<RunResult> pendingResults(UnsentRows chosen){return FakeDeclinedPermits.ofChosen(pending,chosen);}
         @Override boolean isUnsent(String id){return pending.stream().anyMatch(result->result.runId().equals(id));}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
-        @Override public void released(String id){events.add("released");}
+        @Override void nameBeforeRemoval(UnnamedBuild build) { }
+        @Override public boolean released(String id){events.add("released");return true;}
         @Override public List<Held> unfinished(Instant stale){return List.of(find(command.runId()).orElseThrow());}
         @Override public List<Held> awaitingRelease(){return awaiting;}
         @Override public boolean claimPublicationRecovery(String id,Instant stale){return permitAllowed;}
@@ -79,7 +80,7 @@ class WorkRunWorkerTest {
     @BeforeEach void wire(){
         // No check runs in these cases; HeldBuildUsersTest and HeldBuildClaimsTest prove the rule on a real database.
         worker.users=new HeldBuildUsers(){@Override boolean endChecks(String id,Duration limit){return true;}};
-        worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed)state="publishing";return permitAllowed;}
+        worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries){publicationClaims++;tries.ownsTheClaim(permitAllowed);if(permitAllowed)state="publishing";return permitAllowed;}
                 @Override void logRefusal(RunCommand.PublishWorkRun request){/* It reads the row, and there is no database here. */}};
         worker.hand=new WorkInHand();worker.declined=declined;worker.stored=builds;worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.claims=new RunClaimStore(){@Override public boolean taken(String id,String slot){return cancelled;}};

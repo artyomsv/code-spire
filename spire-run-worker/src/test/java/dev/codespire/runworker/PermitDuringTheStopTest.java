@@ -109,7 +109,7 @@ class PermitDuringTheStopTest extends PermitCase {
 
         controlOf(fixture).onControl(permit);
 
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 
     /** The claim is committed, and the arm was not asked. */
@@ -189,6 +189,7 @@ class PermitDuringTheStopTest extends PermitCase {
             }
         };
         fixture.builds.places.dataSource = dataSource;
+        fixture.builds.places.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
 
         controlOf(fixture).onControl(permit);
 
@@ -201,16 +202,17 @@ class PermitDuringTheStopTest extends PermitCase {
     void aGiveBackThatFailsLeavesTheClaimToALivingWorker() {
         fixture.builds.declined = new DeclinedPermits() {
             @Override
-            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
+            boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
                 throw new IllegalStateException("TEST database away");
             }
         };
         fixture.builds.declined.dataSource = dataSource;
-        fixture.builds.declined.runtime = fixture.runtime;
+        fixture.builds.declined.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
         theClaimFailsInTheStop(true);
 
         controlOf(fixture).onControl(permit);
 
+        assertEquals(List.of(held.runId() + " (its answer is not sent)"), fixture.builds.hand.names());
         assertTheSiblingRecovers();
     }
 
@@ -218,11 +220,13 @@ class PermitDuringTheStopTest extends PermitCase {
         theClaimFails(isCommitted, this::stops);
     }
 
+    /** Once: a living worker makes the claim again. */
     private void theClaimFails(boolean isCommitted, Runnable then) {
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
-            public boolean claim(RunCommand.PublishWorkRun request) {
-                assertTrue(!isCommitted || publications.claim(request), "the case this test is for");
+            public boolean claim(RunCommand.PublishWorkRun request, PermitTries tries) {
+                fixture.builds.publications = publications;
+                assertTrue(!isCommitted || publications.claim(request, tries), "the case this test is for");
                 then.run();
                 throw new IllegalStateException("TEST database away");
             }
@@ -256,7 +260,7 @@ class PermitDuringTheStopTest extends PermitCase {
     void aClaimWhoseAnswerWasLostWithNoStopGivesItsLeaseBack() {
         theClaimFails(true, () -> { });
 
-        assertThrows(IllegalStateException.class, () -> fixture.builds.publish(permit));
+        fixture.builds.publish(permit);
 
         assertTheSiblingRecovers();
     }
@@ -288,6 +292,6 @@ class PermitDuringTheStopTest extends PermitCase {
 
         controlOf(fixture).onControl(permit);
 
-        assertGivenBack();
+        assertGivenBackAfterAFault();
     }
 }

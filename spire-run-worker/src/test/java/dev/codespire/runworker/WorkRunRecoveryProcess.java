@@ -60,7 +60,7 @@ public final class WorkRunRecoveryProcess {
                         return result;
                     }catch(InvocationTargetException failure){throw failure.getCause();}
                 });
-        store.runtime=runtime; // a row names the arm that holds its unit
+        store.host=TestHosts.of(runtime,TestHosts.APPLICATION); // a row names the host that holds its unit
         List<RunResult> reports=new ArrayList<>();
         RunResultReporter reporter=new RunResultReporter(){@Override public boolean report(RunResult result){reports.add(result);return !mode.equals("build");}@Override public void post(RunResult result){report(result);}};
         RunLauncher launcher=new RunLauncher();launcher.runtime=runtime;launcher.builder=builder;launcher.failures=failures;
@@ -105,7 +105,7 @@ public final class WorkRunRecoveryProcess {
         HeldBuildUsers users=new HeldBuildUsers();users.dataSource=stores.source();users.runtime=runtime;users.registry=new RunRegistry();
         WorkPublicationClaims publications=new WorkPublicationClaims();
         publications.dataSource=stores.source();publications.store=stores.runs();publications.leases=stores.leases();publications.users=users;
-        WorkRunWorker worker=new WorkRunWorker();worker.hand=new WorkInHand();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.places=new PublicationPlaces();worker.places.dataSource=stores.source();worker.users=users;worker.publications=publications;
+        WorkRunWorker worker=new WorkRunWorker();worker.hand=new WorkInHand();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.places=new PublicationPlaces();worker.places.dataSource=stores.source();worker.places.host=stores.runs().host;worker.users=users;worker.publications=publications;
         worker.store=stores.runs();worker.claims=stores.claims();worker.leases=stores.leases();
         worker.registry=users.registry;worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.transcript=new RunTranscript(){@Override public void emit(RunEventRecord event,java.util.function.BiConsumer<Void,Throwable> done){done.accept(null,null);}};

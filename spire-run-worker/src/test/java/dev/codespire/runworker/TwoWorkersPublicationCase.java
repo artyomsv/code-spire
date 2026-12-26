@@ -24,7 +24,6 @@ abstract class TwoWorkersPublicationCase extends TwoWorkersCase {
 
     static RunControlListener controlOf(HeldBuildFixture worker) {
         RunControlListener listener = new RunControlListener();
-        listener.hand = worker.builds.hand;
         listener.workRuns = worker.builds;
         return listener;
     }

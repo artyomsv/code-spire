@@ -4,9 +4,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -45,35 +43,27 @@ final class HeldBuildRows {
     static final String CHECKED_BUILD_HELD_BY =
             "(SELECT r.held_by FROM runworker.work_run r WHERE r.run_id=work_verify.run_id)";
 
-    /**
-     * Whether a worker may call a build abandoned that is still being made. Only a worker of its arm can stop what is left of
-     * it, so one of another arm waits for {@link #NOBODY_ENDS_IT} stale times. After that nobody comes any more, and its item
-     * waits for an answer. Four parameters: the time before which a worker is silent, the asking worker's arm, and that time
-     * twice. For an update of {@code runworker.work_run}.
-     */
-    static final String MAY_BE_ABANDONED = NO_LIVE_OWNER + """
-            AND (held_by IS NULL OR held_by=? OR (updated_at < %1$s
-                AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.heartbeat_at >= %1$s)))
-            """.formatted("now() - (now() - CAST(? AS timestamptz)) * " + NOBODY_ENDS_IT);
+    /** The time of its one parameter, moved back to {@link #NOBODY_ENDS_IT} stale times ago. */
+    static final String LONG_AGO = "now() - (now() - CAST(? AS timestamptz)) * " + NOBODY_ENDS_IT;
 
     /**
-     * What a recovery may settle: 20 builds and 20 others, so that neither hides the other. Work that a living worker has in
-     * hand is not in it, or more than 20 of those would hide what a dead one left. A publication that is this worker's own is
-     * in it whatever its lease says, because a failure can leave it so. {@link #unfinished} knows the parameters.
+     * Nothing of this row changed for {@link #NOBODY_ENDS_IT} stale times, and no worker kept its lease alive in that time.
+     * Then a worker of another host may write its end: its own host does not come any more. Two parameters, both the time
+     * before which a worker is silent. For an update of {@code runworker.work_run}.
      */
-    private static final String UNFINISHED = """
-            (SELECT * FROM runworker.work_run WHERE state='building' AND updated_at < ? AND
-            """ + MAY_BE_ABANDONED + """
-             ORDER BY updated_at LIMIT 20) UNION ALL
-            (SELECT * FROM runworker.work_run WHERE (state='publishing' AND held_by=? AND (
-            """ + NO_LIVE_OWNER + """
-                    OR EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.owner_id=?)))
-                OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
-                    WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
-                OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
-                    WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
-             ORDER BY updated_at LIMIT 20)
-            """;
+    static final String LONG_SILENT = """
+            (updated_at < %1$s
+                AND NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.heartbeat_at >= %1$s))
+            """.formatted(LONG_AGO);
+
+    /**
+     * Whether a worker may call a build abandoned that is still being made. Only a worker of its host can stop what is left of
+     * it, so one of another host waits until it is {@link #LONG_SILENT}. After that nobody comes any more, and its item waits
+     * for an answer. Four parameters: the time before which a worker is silent, that of {@link HeldHosts#IS_HERE}, and that
+     * time twice. For an update of {@code runworker.work_run}.
+     */
+    static final String MAY_BE_ABANDONED =
+            NO_LIVE_OWNER + " AND (held_by IS NULL OR " + HeldHosts.IS_HERE + " OR " + LONG_SILENT + ")\n";
 
     private HeldBuildRows() {
     }
@@ -96,17 +86,6 @@ final class HeldBuildRows {
             ps.setString(1, Math.max(1, wait.toMillis()) + "ms"); // Zero would mean: no limit.
             ps.executeQuery().close();
         }
-    }
-
-    /** @param staleBefore a sign of life from before it is of a worker that is gone */
-    static PreparedStatement unfinished(Connection c, WorkRunStore asking, Instant staleBefore) throws SQLException {
-        Timestamp stale = Timestamp.from(staleBefore);
-        Object[] parameters = {stale, stale, asking.arm(), stale, stale, asking.arm(), stale, asking.leases.ownerId()};
-        PreparedStatement query = c.prepareStatement(UNFINISHED);
-        for (int i = 0; i < parameters.length; i++) {
-            query.setObject(i + 1, parameters[i]);
-        }
-        return query;
     }
 
     /** The checks of this held build that run, or that may have left something in the runtime. */
@@ -206,15 +185,6 @@ final class HeldBuildRows {
             try (ResultSet row = ps.executeQuery()) {
                 return row.next();
             }
-        }
-    }
-
-    /** After a give-back, once the arm has nothing more of that permit. The caller holds {@link #lock}. */
-    static void forgetPermit(Connection c, String heldRunId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE runworker.work_run SET permit_id=NULL WHERE run_id=? AND state='ready'")) {
-            ps.setString(1, heldRunId);
-            ps.executeUpdate();
         }
     }
 

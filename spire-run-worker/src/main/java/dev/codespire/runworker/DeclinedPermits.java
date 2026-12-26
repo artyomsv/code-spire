@@ -3,7 +3,6 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.PublicationKey;
-import dev.codespire.runtime.RunRuntime;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -65,7 +64,7 @@ public class DeclinedPermits {
     DataSource dataSource;
 
     @Inject
-    RunRuntime runtime;
+    RunHost host;
 
     /**
      * How long {@link #clearGivenBack} waits for the build. A permit that finds a longer removal at work is not taken, and
@@ -133,8 +132,8 @@ public class DeclinedPermits {
     }
 
     /** The same for the worker that claimed the permit and asked for no publisher: not once another one took it over. */
-    boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId) {
-        return isGivenBack(request, new Return(WAIT_AGAIN_OWN, RunWorkStoreUnavailable.PUBLISHER_NOT_READY, ownerId));
+    boolean giveBackOwn(RunCommand.PublishWorkRun request, String ownerId, String cause) {
+        return isGivenBack(request, new Return(WAIT_AGAIN_OWN, cause, ownerId));
     }
 
     private boolean isGivenBack(RunCommand.PublishWorkRun request, Return back) {
@@ -170,7 +169,8 @@ public class DeclinedPermits {
      * end again. {@link #waitsAgain} alone leaves a build that waits and has a permit, so the row proves that this permit
      * pushed nothing. The build's lock is held meanwhile: a claim takes it too and moves the row on, so the publisher of a
      * permit that may have pushed is never taken away here. Once the arm has nothing more, the row forgets the permit. A
-     * build of another arm is left alone: this one would find nothing, and the row would forget what that one still has.
+     * build of another arm, or on the disk of another host, is left alone: this worker would find nothing, and the row would
+     * forget what is still there.
      *
      * @param takeBack may throw; then the next permit must not be claimed, and a later call tries again
      */
@@ -194,7 +194,7 @@ public class DeclinedPermits {
             Optional<GivenBack> left = givenBackOf(c, runId);
             if (left.isPresent()) {
                 takeBack.accept(left.orElseThrow().binding(), left.orElseThrow().permit());
-                HeldBuildRows.forgetPermit(c, runId);
+                UnfinishedRows.forgetPermit(c, host, runId);
                 c.commit();
             }
         } finally {
@@ -203,16 +203,17 @@ public class DeclinedPermits {
     }
 
     /**
-     * The builds of an arm that wait after a give-back and were not cleared. In a new order each time, so that a publisher
-     * whose removal fails holds up no other one.
+     * The builds that wait after a give-back, whose publisher may be here, and that were not cleared. In a new order each
+     * time, so that a publisher whose removal fails holds up no other one.
      */
-    List<Left> leftOn(String arm) {
+    List<Left> leftHere() {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 SELECT run_id,permit_id FROM runworker.work_run
-                WHERE state='ready' AND permit_id IS NOT NULL AND held_by=? ORDER BY random() LIMIT ?
-                """)) {
-            ps.setString(1, arm);
-            ps.setInt(2, BATCH);
+                WHERE state='ready' AND permit_id IS NOT NULL AND held_by=? AND
+                """ + UnfinishedRows.PUBLISHER_MAY_BE_HERE + " ORDER BY random() LIMIT ?")) {
+            ps.setString(1, host.arm());
+            ps.setString(2, host.id());
+            ps.setInt(3, BATCH);
             List<Left> left = new ArrayList<>();
             try (ResultSet rows = ps.executeQuery()) {
                 while (rows.next()) {
@@ -228,10 +229,11 @@ public class DeclinedPermits {
     private Optional<GivenBack> givenBackOf(Connection c, String runId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT binding,permit_id FROM runworker.work_run
-                WHERE run_id=? AND state='ready' AND permit_id IS NOT NULL AND held_by=?
-                """)) {
+                WHERE run_id=? AND state='ready' AND permit_id IS NOT NULL AND held_by=? AND
+                """ + UnfinishedRows.PUBLISHER_MAY_BE_HERE)) {
             ps.setString(1, runId);
-            ps.setString(2, runtime.type().name());
+            ps.setString(2, host.arm());
+            ps.setString(3, host.id());
             try (ResultSet row = ps.executeQuery()) {
                 return row.next()
                         ? Optional.of(new GivenBack(new PublicationKey(row.getString(1)), row.getObject(2, UUID.class)))
@@ -254,13 +256,12 @@ public class DeclinedPermits {
     }
 
     boolean isDeclined(RunCommand.PublishWorkRun request) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM runworker.work_publication_declined WHERE attempt_id=? AND issued_at=?")) {
-            ps.setObject(1, request.permit().deliveryAttemptId());
-            ps.setTimestamp(2, Timestamp.from(request.permit().issuedAt()));
-            try (ResultSet row = ps.executeQuery()) {
-                return row.next();
-            }
+        return standing(request).isDeclined();
+    }
+
+    DeclinedRows.Standing standing(RunCommand.PublishWorkRun request) {
+        try (Connection c = dataSource.getConnection()) {
+            return DeclinedRows.standing(c, request);
         } catch (SQLException failure) {
             throw failed(failure);
         }
