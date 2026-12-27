@@ -50,13 +50,15 @@ public final class GitHubWorkIngress implements WorkSourceIngress {
             WorkIssueLocation location = new WorkIssueLocation(ref, number, link);
             String action = root.path("action").asText();
             if("issues".equals(kind) && Set.of("deleted","transferred").contains(action))
-                return List.of(new WorkSourceSignal(scope,location,null,new WorkSourceActivity("retired:"+ref.issueId(),root.path("sender").path("id").asText(null),null,null,true)));
+                return List.of(new WorkSourceSignal(scope,location,null,new WorkSourceActivity("retired:"+ref.issueId(),root.path("sender").path("id").asText(null),null,null,true,
+                        "deleted".equals(action) ? WorkSourceActivity.Retirement.DELETED : WorkSourceActivity.Retirement.TRANSFERRED)));
             if("issue_comment".equals(kind)) {
                 if(!"created".equals(action))return List.of();
                 JsonNode comment=root.path("comment"),user=comment.path("user");
                 String actor=user.path("id").isIntegralNumber()?id(user.path("id")):null;
+                // GitHub has no comment that only some readers of the issue can read.
                 return List.of(new WorkSourceSignal(scope,location,null,WorkSourceActivity.comment(
-                        id(comment.path("id")),actor,comment.path("body").asText(""))));
+                        id(comment.path("id")),actor,comment.path("body").asText("")).at(time(comment.path("created_at"))).withoutRestriction()));
             }
             LabelEvent hint = null;
             if ("labeled".equals(action) || "unlabeled".equals(action)) {
@@ -72,6 +74,11 @@ public final class GitHubWorkIngress implements WorkSourceIngress {
         } catch (Exception malformed) {
             throw new WorkSourceException("Malformed GitHub work-source control facts.");
         }
+    }
+    /** Null when GitHub sent no readable time: the comment still counts, but a command that needs its time is refused. */
+    private static Instant time(JsonNode value) {
+        try { return value.isTextual() ? Instant.parse(value.textValue()) : null; }
+        catch (java.time.format.DateTimeParseException unreadable) { return null; }
     }
     private static String id(JsonNode value) {
         if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 1)

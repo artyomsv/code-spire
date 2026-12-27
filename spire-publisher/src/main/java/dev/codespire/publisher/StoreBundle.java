@@ -5,6 +5,7 @@ import dev.codespire.workspace.PublishRepo;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Optional;
 
 /**
  * Names the one bundle of a held build that may go to the build store, for whoever uploads it. The gate does this, because
@@ -16,7 +17,7 @@ final class StoreBundle implements AutoCloseable {
     static final String NOT_PROVED = "bundle_not_proved";
 
     /** Short beside the time that the run worker waits for a gate, which also reads every bundle in it. */
-    private static final Duration LIMIT = Duration.ofMinutes(1);
+    static final Duration LIMIT = Duration.ofMinutes(1);
 
     private final PublisherConfig config;
 
@@ -31,10 +32,15 @@ final class StoreBundle implements AutoCloseable {
         this.proof = proof;
     }
 
+    /** Names nothing: the build does not go to a store. */
+    static StoreBundle none(PublisherConfig config) {
+        return new StoreBundle(config, false, null);
+    }
+
     /** @param clone fresh from the forge: no bundle was read into it yet */
     static StoreBundle of(PublisherConfig config, PublicationPolicy policy, PublishRepo clone) {
         if (!policy.forStore()) {
-            return new StoreBundle(config, false, null);
+            return none(config);
         }
         try {
             return new StoreBundle(config, true, BundleProof.beforeAnyBundle(clone, config.baseCommit()));
@@ -43,30 +49,42 @@ final class StoreBundle implements AutoCloseable {
         }
     }
 
-    /** Says which bundle holds the head, or why none may go to the store. Nothing is said about a build for the disk. */
+    /** Whether there is a build to name: one for the store that has work. Nothing is said about any other. */
+    boolean isAskedFor(String head) {
+        return isWanted && head != null;
+    }
+
+    /** Says which bundle holds the head, or why none may go to the store. */
     void report(String head, OutcomeWriter outcome) {
-        report(head, StoreBudget.of(LIMIT, System::nanoTime), outcome);
+        if (isAskedFor(head)) {
+            report(head, StoreBudget.of(LIMIT, System::nanoTime), outcome);
+        }
     }
 
-    void report(String head, StoreBudget budget, OutcomeWriter outcome) {
-        if (!isWanted || head == null) {
-            return;
-        }
-        if (proof == null) {
-            outcome.storeFailed(NOT_PROVED);
-            return;
-        }
+    /**
+     * The same within this budget, and only for a caller that knows that it is asked for.
+     *
+     * @return the SHA-256 of the bundle that it named
+     */
+    Optional<String> report(String head, StoreBudget budget, OutcomeWriter outcome) {
+        Optional<String> digest = Optional.empty();
+        String why = NOT_PROVED;
         try {
-            proof.digestOfOneThatRebuilds(new BundleProof.Question(config.handoffDir(), head, config.bundleMaxBytes(),
-                    budget::left)).ifPresentOrElse(digest -> outcome.storeBundle(head, digest),
-                    () -> outcome.storeFailed(NOT_PROVED));
+            if (proof != null) {
+                digest = proof.digestOfOneThatRebuilds(new BundleProof.Question(config.handoffDir(), head,
+                        config.bundleMaxBytes(), budget::left));
+            }
         } catch (StoreUnavailableException late) {
-            outcome.storeFailed(late.why());
+            why = late.why();
         } catch (IOException | RuntimeException unproved) {
-            outcome.storeFailed(NOT_PROVED);
+            // Said below: a proof that failed is no proof.
         }
+        String refusal = why;
+        digest.ifPresentOrElse(named -> outcome.storeBundle(head, named), () -> outcome.storeFailed(refusal));
+        return digest;
     }
 
+    /** Removes the files of the proof. It may be called again. */
     @Override
     public void close() {
         if (proof != null) {

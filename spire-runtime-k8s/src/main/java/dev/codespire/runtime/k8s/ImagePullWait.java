@@ -8,7 +8,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * How long one start waits for an image that does not come (M5-FR-21). One instance for each wait.
+ * How long one start waits for an image that does not come (M5-FR-21). One instance for each wait. A proxy
+ * pod that is made again keeps the instance of the first one: the registry is the same.
  *
  * <p>A registry that is away for a moment must not fail a run, so a pull problem counts only once it has lasted for
  * {@link #LIMIT}: about four attempts of the kubelet's back-off. The waiting reason changes between attempts, so the

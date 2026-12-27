@@ -40,6 +40,41 @@ class RunRegistryAbandonedTest {
     }
 
     @Test
+    void nothingBeginsOnceTheWorkerStops() {
+        boolean[] isMade = {false};
+        registry.stop();
+
+        assertFalse(registry.unlessStopping(() -> isMade[0] = true));
+
+        assertFalse(isMade[0]);
+    }
+
+    /** Else a stop could come after the look and before the step, and would take the step for one that is still to come. */
+    @Test
+    void aStopWaitsForAStepThatBegan() throws InterruptedException {
+        Thread stop = new Thread(registry::stop, "TEST-stop");
+        boolean[] isStoppingInTheStep = {true};
+
+        assertTrue(registry.unlessStopping(() -> {
+            stop.start();
+            waitFor(stop, 500);
+            isStoppingInTheStep[0] = registry.isStopping();
+        }));
+
+        assertFalse(isStoppingInTheStep[0]);
+        stop.join(30_000);
+        assertTrue(registry.isStopping());
+    }
+
+    private static void waitFor(Thread thread, long millis) {
+        try {
+            thread.join(millis);
+        } catch (InterruptedException interrupted) {
+            throw new IllegalStateException(interrupted);
+        }
+    }
+
+    @Test
     void aRunThatEndsWithTheWorkerIsNotLeft() {
         registry.begin(RUN);
         registry.stop();

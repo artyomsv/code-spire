@@ -26,6 +26,17 @@ class WorkItemStoreTest extends WorkFixture {
         assertEquals("TEST-remote-title-secret",resource.tracker(itemId).title(),"content comes from a distinct live fetch");
     }
 
+    @Test void trackerNeedsOnlyTheItemSourceAndComposer() throws Exception {
+        intake.accept(signed("900123"));
+        WorkItemResource tracker = new WorkItemResource();
+        tracker.store = store;
+        tracker.sources = sources;
+        tracker.composer = new WorkPreparationComposer();
+        tracker.composer.mapper = mapper;
+        assertEquals("TEST-remote-title-secret", tracker.tracker(itemId).title());
+        assertThrows(jakarta.ws.rs.NotFoundException.class, () -> tracker.tracker("invalid"));
+    }
+
     @Test void rollbackLeavesNoGateEventOrOutboxEffect() throws Exception {
         WorkSourceRegistry.Source selected=sources.get(source).orElseThrow();
         WorkEvidence evidence=WorkEvidence.collect(()->sources.client(selected),issue,null);

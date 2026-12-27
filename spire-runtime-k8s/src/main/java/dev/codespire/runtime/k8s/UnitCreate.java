@@ -4,7 +4,6 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.OwnerReference;
-import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -13,14 +12,16 @@ import io.fabric8.kubernetes.client.KubernetesClientException;
 /**
  * Creates a unit's objects, in the one order that is safe: the anchor, the claim of a unit that writes to one, the
  * Secrets, the policies, the proxy pod (and the web pod), and only once their proxies listen the unit pod, which needs
- * their IPs. It returns once the agent runs. Whatever fails, nothing of the unit stays ({@link #removeAfterFailedCreate}).
+ * their IPs ({@link PairStart}). It returns once the agent runs. Whatever fails, nothing of the unit stays
+ * ({@link #removeAfterFailedCreate}).
  */
 final class UnitCreate {
+    static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
     private final KubernetesClient client;
     private final KubernetesRuntimeConfig config;
     private final HandoffStore handoff;
     private final UnitAnchor anchors;
-    private final UnitStart start;
+    private final PairStart pair;
     private final UnitTeardown teardown;
 
     UnitCreate(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
@@ -28,7 +29,7 @@ final class UnitCreate {
         this.config = config;
         this.handoff = handoff;
         this.anchors = new UnitAnchor(client, config.namespace());
-        this.start = new UnitStart(client, config);
+        this.pair = new PairStart(client, config, handoff);
         this.teardown = new UnitTeardown(client, config.namespace());
     }
 
@@ -43,7 +44,7 @@ final class UnitCreate {
         }
         try {
             createObjects(spec, anchor);
-            startUnit(spec, anchor);
+            pair.start(new UnitContext(spec, config, anchor));
             teardown.dropFetchSecret(spec);
         } catch (RuntimeException thrown) {
             RuntimeException failed = thrown instanceof KubernetesClientException refused
@@ -94,40 +95,10 @@ final class UnitCreate {
                 .resource(UnitPolicies.unit(runId, config, anchor)).create();
         client.network().v1().networkPolicies().inNamespace(config.namespace())
                 .resource(UnitPolicies.proxy(runId, config, anchor)).create();
-        client.pods().inNamespace(config.namespace()).resource(proxyPod(spec, anchor)).create();
         if (spec.web() != null) {
-            createWebSide(new UnitContext(spec, config, anchor));
-        }
-    }
-
-    /** A unit that starts from a checkpoint has its proxy pod where that claim is ({@link CheckpointClaim}). */
-    private Pod proxyPod(RunUnitSpec spec, OwnerReference anchor) {
-        Pod proxy = ProxyPod.of(spec, config, anchor);
-        return CheckpointClaim.of(spec)
-                .map(start -> CheckpointClaim.onTheProxyPod(proxy, handoff.reader(start.run(), CheckpointClaim.VOLUME)))
-                .orElse(proxy);
-    }
-
-    private void createWebSide(UnitContext unit) {
-        for (NetworkPolicy policy : UnitPolicies.web(unit)) {
-            client.network().v1().networkPolicies().inNamespace(config.namespace()).resource(policy).create();
-        }
-        client.pods().inNamespace(config.namespace()).resource(WebPod.of(unit)).create();
-    }
-
-    private void startUnit(RunUnitSpec spec, OwnerReference anchor) {
-        String runId = spec.runId();
-        UnitStart.ProxyAddresses proxies = start.awaitProxies(spec);
-        if (teardown.isCancelled(runId)) {
-            throw UnitNotStartedException.runtime(KubernetesRunRuntime.CANCELLED_BEFORE_START);
-        }
-        Pod unitPod = UnitPod.of(new UnitContext(spec, config, anchor), proxies.proxy(), handoff);
-        client.pods().inNamespace(config.namespace())
-                .resource(proxies.web() == null ? unitPod : UnitPod.withWebProxy(unitPod, proxies.web())).create();
-        start.awaitAgent(runId);
-        // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
-        if (teardown.isCancelled(runId)) {
-            throw UnitNotStartedException.runtime(KubernetesRunRuntime.CANCELLED_BEFORE_START);
+            for (NetworkPolicy policy : UnitPolicies.web(new UnitContext(spec, config, anchor))) {
+                client.network().v1().networkPolicies().inNamespace(config.namespace()).resource(policy).create();
+            }
         }
     }
 }

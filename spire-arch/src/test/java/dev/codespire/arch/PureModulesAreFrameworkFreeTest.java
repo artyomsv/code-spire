@@ -161,19 +161,10 @@ class PureModulesAreFrameworkFreeTest {
         return message.toString();
     }
 
-    private static Path repoRoot() {
-        String root = System.getProperty("spire.repoRoot");
-        if (root == null || root.isBlank()) {
-            throw new IllegalStateException("spire.repoRoot is unset — the Gradle test task must pass it "
-                    + "(see spire-arch/build.gradle.kts)");
-        }
-        return Path.of(root);
-    }
-
     private static List<Path> pureSources() {
         List<Path> sources = new ArrayList<>();
         for (String module : PURE_MODULES) {
-            Path main = repoRoot().resolve(module).resolve("src/main/java");
+            Path main = RootBuild.repoRoot().resolve(module).resolve("src/main/java");
             if (!Files.isDirectory(main)) {
                 throw new IllegalStateException("Not a source directory: " + main
                         + " — has the module been renamed? Update PURE_MODULES.");
@@ -188,7 +179,7 @@ class PureModulesAreFrameworkFreeTest {
     }
 
     private static String relative(Path source) {
-        return repoRoot().relativize(source).toString().replace('\\', '/');
+        return RootBuild.repoRoot().relativize(source).toString().replace('\\', '/');
     }
 
     private static String read(Path source) {

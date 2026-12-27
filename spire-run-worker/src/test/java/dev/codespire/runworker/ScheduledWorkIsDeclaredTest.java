@@ -55,10 +55,30 @@ class ScheduledWorkIsDeclaredTest {
         assertEquals(Scheduled.ConcurrentExecution.SKIP, scheduled.concurrentExecution());
     }
 
+    /** Without it no permit goes out for the builds of a host that got a new name. */
+    @Test
+    void theBuildsOfAnotherNameAreLookedForOnATimer() {
+        Scheduled scheduled = annotationOn(HeldPlaces.class, "sweep");
+
+        assertNotNull(scheduled);
+        assertEquals("${spire.run.held-retention-sweep}", scheduled.every());
+        assertEquals(Scheduled.ConcurrentExecution.SKIP, scheduled.concurrentExecution());
+    }
+
+    /** Without it nobody sees that a drain is asked for, and every deploy ends the runs. */
+    @Test
+    void theDrainIsLookedForEverySecond() {
+        Scheduled scheduled = annotationOn(WorkerDrain.class, "look");
+
+        assertNotNull(scheduled);
+        assertEquals("1s", scheduled.every(), "the script gives up when it has no answer after 10 s");
+        assertEquals(Scheduled.ConcurrentExecution.SKIP, scheduled.concurrentExecution());
+    }
+
     /** The annotation on one method, or null. */
     private static Scheduled annotationOn(Class<?> type, String method) {
         try {
-            return type.getMethod(method).getAnnotation(Scheduled.class);
+            return type.getDeclaredMethod(method).getAnnotation(Scheduled.class);
         } catch (NoSuchMethodException e) {
             throw new IllegalStateException(type.getSimpleName() + "." + method + "() is gone", e);
         }

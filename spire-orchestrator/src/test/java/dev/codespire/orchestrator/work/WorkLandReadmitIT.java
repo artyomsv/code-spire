@@ -65,7 +65,7 @@ class WorkLandReadmitIT extends WorkPreparedFixture {
         append(id,landed);
         append(id,WorkItemLifecycle.state(landed,"suspended","human_takeover","HUMAN_TAKEOVER",null,landed.progress().reserve(false)));
         long revision=store.history(id).size();long generation=store.load(id).generation();
-        var outcome=transitions.resumeControlled(id,revision,transitions.observe(store.load(id)),"TEST-operator","TEST-note","b".repeat(40));
+        var outcome=control.resume(id,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,revision,"TEST-binding","TEST-note"));
         assertEquals(409,outcome.status());assertEquals("readmission_landed",outcome.reason());
         assertEquals(revision,store.history(id).size());assertEquals(generation,store.load(id).generation());
     }

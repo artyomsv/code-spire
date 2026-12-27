@@ -6,6 +6,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.runtime.ModelProxyReport;
 import org.jboss.logging.Logger;
 
@@ -72,12 +73,16 @@ final class ReadOnlyResults {
     }
 
     /**
-     * What the unit left behind: the publisher's report, and the harness's last final message, empty when it said
-     * none ({@code HarnessAdapter.finalMessage}).
+     * What the unit left behind: the publisher's report, the harness's last final message, empty when it said none
+     * ({@code HarnessAdapter.finalMessage}), and what it reported of a failure ({@code HarnessAdapter.reported}).
      */
-    record Left(PublisherOutcome outcome, Optional<String> finalMessage) {
+    record Left(PublisherOutcome outcome, Optional<String> finalMessage, ReportedFailure reported) {
         Left(PublisherOutcome outcome) {
             this(outcome, Optional.empty());
+        }
+
+        Left(PublisherOutcome outcome, Optional<String> finalMessage) {
+            this(outcome, finalMessage, ReportedFailure.NONE);
         }
     }
 
@@ -96,7 +101,7 @@ final class ReadOnlyResults {
         }
         Optional<String> handed = handed(left);
         if (finished.agentUnobserved() || handed.isEmpty()) {
-            return noAnswer(outcome, finished.tokenUsage());
+            return noAnswer(left, finished.tokenUsage());
         }
         String text = failures.scrubFor(execution()).clean(ControlCharacters.strip(handed.orElseThrow()));
         if (text.isBlank()) {
@@ -166,19 +171,20 @@ final class ReadOnlyResults {
      * A run that handed over no artifact. When its model proxy saw the vendor refuse the credential (401) or limit it
      * (429) on a model call, that is why there is no answer, even if the agent exited 0 (a limited Codex can), and the
      * pool must hear it: ARTIFACT_MISSING would leave the seat in use. A run that produced its answer after a 429
-     * never reaches here and stays a success.
+     * never reaches here and stays a success. What the harness reported goes with that refusal, which it explains; beside
+     * ARTIFACT_MISSING it would explain nothing, since the agent went on and ended well after it.
      */
-    private RunResult.RunFailed noAnswer(PublisherOutcome outcome, Map<String, Long> usage) {
+    private RunResult.RunFailed noAnswer(Left left, Map<String, Long> usage) {
         String why = "the run handed over no artifact";
         Optional<ModelProxyResults.Explained> explained = ModelProxyResults
                 .explain(proxy.report(), proxy.modelCallPaths(), why)
                 .filter(found -> found.cause() == RunFailureCause.CREDENTIAL_REJECTED
                         || found.cause() == RunFailureCause.CREDENTIAL_RATE_LIMITED);
-        if (explained.isEmpty()) {
-            return missing(why, outcome, usage);
-        }
-        return failures.of(execution(), explained.orElseThrow().cause().name(), explained.orElseThrow().detail())
-                .withUsage(usage);
+        RunResult.RunFailed failed = explained.isEmpty() ? missing(why, left.outcome(), usage)
+                : failures.of(execution(), explained.orElseThrow().cause().name(), explained.orElseThrow().detail())
+                        .withUsage(usage);
+        return failures.reported(execution(), failed, FailureReport.of(
+                explained.isEmpty() ? ReportedFailure.NONE : left.reported(), proxy.report(), proxy.modelCallPaths()));
     }
 
     private RunResult.RunFailed missing(String why, PublisherOutcome outcome, Map<String, Long> usage) {

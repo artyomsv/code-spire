@@ -13,11 +13,11 @@ const STANDING_WORDS: Record<StatusStanding, string> = {
  *
  * <p>The cells are decoration; the strip speaks the whole position once for assistive tech.
  */
-export default function JourneyStrip({ item }: { item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue'> }) {
+export default function JourneyStrip({ item }: { item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'> }) {
   const cells = journeyCells(item);
   const current = Math.min(cells.findIndex(cell => cell.startsWith('now-')), JOURNEY.length - 1);
   const place = queuePlace(item);
-  const how = place ? `. ${queueText(place)}` : `, ${STANDING_WORDS[standing(item.workflowStatus)]}`;
+  const how = place ? `. ${queueText(place)}` : `, ${item.preparing ? 'being prepared' : STANDING_WORDS[standing(item.workflowStatus)]}`;
   const spoken = current < 0 ? 'All phases done' : `Phase ${current + 1} of ${JOURNEY.length}: ${JOURNEY[current]}${how}`;
   return <span className="journey" role="img" aria-label={spoken}>
     {cells.map((cell, index) => <span key={JOURNEY[index]} className={`jc ${cell}`} aria-hidden="true" title={`${JOURNEY[index]}: ${cell.replace('-', ' ')}`}>

@@ -1,6 +1,7 @@
 import type { WorkItemDetail, WorkItemSummary } from '../../api';
 import { actorLabel } from '../actorsApi';
 import { queueHint, queuePlace } from './workQueue';
+import { FIX_STOP_CAUSES } from './reviewFixReasons';
 import { landReason, workReason } from './workReasons';
 
 /**
@@ -13,8 +14,13 @@ import { landReason, workReason } from './workReasons';
 export const JOURNEY = ['intake', 'spec', 'plan', 'build', 'verify', 'deliver', 'review', 'land'] as const;
 export type JourneyPhase = typeof JOURNEY[number];
 
+/** Stopping a deleted or transferred issue leaves its original identity retired. */
+export function retiredSource(item: WorkItemDetail): boolean {
+  return item.workflowStatus === 'retired' || item.events.some(event => event.type === 'WORK_ITEM_RETIRED');
+}
+
 /** What a list row carries: the summary, plus the parts of the detail view the list endpoint also returns. */
-export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds' | 'queue'>>;
+export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds' | 'queue' | 'preparing'>>;
 
 /** How the current phase stands by its status. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
 export type StatusStanding = 'waiting' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
@@ -31,11 +37,14 @@ export interface Filter {
   statuses: string[];
 }
 
-/** The groups a reader triages by. "Needs you" is every status that waits on a person. */
+/**
+ * The groups a reader triages by. "Needs you" is every status that waits on a person. The server files an item that waits
+ * for the factory's own next step under `preparing`, so it is never among them.
+ */
 export const FILTERS: Filter[] = [
   { id: 'all', label: 'All', statuses: [] },
   { id: 'needs-you', label: 'Needs you', statuses: ['waiting_approval', 'awaiting_input', 'suspended'] },
-  { id: 'running', label: 'Running', statuses: ['active'] },
+  { id: 'running', label: 'Running', statuses: ['active', 'preparing'] },
   { id: 'stopped', label: 'Stopped', statuses: ['stopped', 'failed', 'capability_unavailable'] },
   { id: 'ignored', label: 'Not eligible', statuses: ['not_eligible'] },
   { id: 'finished', label: 'Finished', statuses: ['completed', 'retired'] },
@@ -61,9 +70,26 @@ export function standing(status: string): StatusStanding {
   }
 }
 
+/** The status a person reads: `preparing` where the workflow says "awaiting input" and the factory itself gives that input. */
+export function shownStatus(item: Pick<WorkItemRow, 'workflowStatus' | 'preparing'>): string {
+  return item.preparing ? 'preparing' : item.workflowStatus;
+}
+
 /** How an item stands: its status, unless it waits for a build slot. Such an item is active and nothing of it runs. */
-export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue'>): Standing {
+export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'preparing'>): Standing {
+  if (item.preparing) return 'running';
   return queuePlace(item) ? 'queued' : standing(item.workflowStatus);
+}
+
+/** The hand-offs of a review fix at a limit. One on a commit that had its repair writes no round, so nothing else names the limit. */
+const REVIEW_LIMIT_REASONS = new Set(['review_fix_item_limit_reached', 'review_fix_conflict_limit_reached']);
+
+/** The workflow reason as a sentence. While the factory prepares the task from its ticket, that sentence asks a person for nothing. */
+export function itemReason(item: Pick<WorkItemRow, 'reason' | 'preparing'> & Pick<WorkItemDetail, 'limitStop'>): string {
+  if (item.preparing && item.reason === 'specification_required') return 'The factory is preparing this task from its ticket.';
+  const limit = REVIEW_LIMIT_REASONS.has(item.reason) ? item.limitStop?.limit : null;
+  if (limit) return `${workReason(item.reason)} ${landNote(limit)}`;
+  return workReason(item.reason);
 }
 
 /**
@@ -71,10 +97,10 @@ export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue'>
  * workflow reason it sits under: "a specification is required" is true of an empty ticket and of a repository with no
  * build setup alike.
  */
-export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth'>): string {
+export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth' | 'preparing'>): string {
   const place = queuePlace(item);
   if (place) return queueHint(place);
-  return workReason(item.preparationHealth?.reason ?? item.reason);
+  return itemReason({ ...item, reason: item.preparationHealth?.reason ?? item.reason });
 }
 
 /** The position of a phase in the journey; `complete` is past the last phase. */
@@ -91,7 +117,7 @@ function later(mode: string | undefined): Cell {
 }
 
 /** One cell per phase: done before the current one, the current one with its standing, then who decides the rest. */
-export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue'>): Cell[] {
+export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue' | 'preparing'>): Cell[] {
   const current = phaseIndex(item.phase);
   const state = itemStanding(item);
   return JOURNEY.map((phase, index): Cell => {
@@ -107,18 +133,24 @@ export interface NextAction {
   to: string;
 }
 
-// specification_to_write and plan_to_write are not here: the factory writes those drafts itself (M4 slice 3).
+/** The factory writes these drafts itself (M4 slice 3), so they ask a person for nothing until a try has failed. */
+const FACTORY_WRITES = new Set(['specification_to_write', 'plan_to_write']);
+
 const PREPARATION_REASONS = new Set(['specification_required', 'artifacts_changed', 'artifacts_unavailable', 'single_step_plan_required',
   'artifacts_changed_requires_new_decision']);
 
 /**
  * The one thing a person can do next, or null when the item waits on nobody. An open decision opens
- * in the side panel of the list itself, so approving never needs a second page.
+ * in the side panel of the list itself, so approving never needs a second page; the list behind it keeps `repo` and the
+ * search `q`.
  */
-export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
+export function nextAction(item: WorkItemRow, repo = '', q = ''): NextAction | null {
+  // A search found it by its row alone. Its page cannot be read either, so there is nothing to lead to.
+  if (item.preparing || item.reason === 'history_unreadable') return null;
   if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN') {
     const params = new URLSearchParams({ filter: 'needs-you', decide: item.id });
     if (repo) params.set('repo', repo);
+    if (q) params.set('q', q);
     return { label: `Review the ${item.gate.phase} decision`, to: `/work-items?${params}` };
   }
   // Unknown usage is a missing price or a missing measurement; the row cannot tell which, so it sends
@@ -135,6 +167,9 @@ export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
   if (item.workflowStatus === 'suspended') return { label: 'Resume', to: `/work-items/${encodeURIComponent(item.id)}` };
   // Every plan step finished empty (M4 slice 3, §6.7): the item offers Stop and Readmit.
   if (item.reason === 'plan_produced_no_change') return { label: 'Stop or readmit', to: `/work-items/${encodeURIComponent(item.id)}` };
+  // Every other wait for input is counted under "Needs you" too, so the row and the banner lead to its cause.
+  if (item.workflowStatus === 'awaiting_input' && (item.preparationHealth || !FACTORY_WRITES.has(item.reason)))
+    return { label: 'View item', to: `/work-items/${encodeURIComponent(item.id)}` };
   return null;
 }
 
@@ -146,21 +181,22 @@ const FIXING: Record<string, string> = {
   land_checks_failed: 'a failed check', land_conflict: 'a conflict with the base branch', land_branch_behind: 'the branch is behind its base',
 };
 
-/** The item limit a land fix would have crossed, as the backend names it (WorkProgress.limitReached). */
-const LIMITS: Record<string, string> = {
-  usage_unknown: 'the usage of an earlier run is unknown', maxRunsPerItem: 'runs per item', maxStepsPerPlan: 'steps per plan',
+/** The limits of an item in words, as the backend names them (WorkProgress.limitReached and repairLimitReached, WorkLimitRaise.Numbers). */
+export const LIMITS: Record<string, string> = {
+  usage_unknown: 'the usage of an earlier run is unknown', maxRunsPerItem: 'builds of the plan', maxRepairsPerItem: 'repairs per item', maxStepsPerPlan: 'steps per plan',
   maxWallClockSeconds: 'wall-clock time', maxCostMillicents: 'cost', maxCallsPerItem: 'calls per item',
+  gateTtlSeconds: 'approval lifetime',
 };
 
 /**
  * The land row's note in words: a Jira ticket left open, a branch that would not delete, the limit a fix would have
- * crossed, or what the spent fix attempts were fixing. Null when the row has none.
+ * crossed, what the spent fix attempts were fixing, or why the fix stopped. Null when the row has none.
  */
 export function landNote(note: string | null | undefined): string | null {
   if (!note) return null;
   if (LIMITS[note]) return `Limit reached: ${LIMITS[note]}.`;
   if (FIXING[note]) return `It was fixing ${FIXING[note]}.`;
-  return workReason(note);
+  return FIX_STOP_CAUSES.get(note) ?? workReason(note);
 }
 
 /** What became of the branch after the merge; null while the delete has not finished. */
@@ -183,8 +219,9 @@ function merger(item: LandItem, mergedBy: string): string {
 export function landProgress(item: LandItem): string | null {
   const land = item.land ?? null;
   const landing = item.progress?.execution?.landing;
-  if (item.workflowStatus === 'completed' && landing) {
-    return `Merged ${landing.mergeCommit.slice(0, 7)} by ${merger(item, landing.mergedBy)}${branchWords(land?.branchDeleted)}`;
+  if (landing) {
+    const branch = item.workflowStatus === 'stopped' ? ', branch kept' : branchWords(land?.branchDeleted);
+    return `Merged ${landing.mergeCommit.slice(0, 7)} by ${merger(item, landing.mergedBy)}${branch}`;
   }
   if (land?.fixInProgress) {
     const what = FIXING[land.reason ?? ''] ?? workReason(land.reason ?? '');

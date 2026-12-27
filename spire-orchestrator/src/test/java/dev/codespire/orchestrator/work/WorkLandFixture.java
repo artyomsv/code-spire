@@ -19,6 +19,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.sql.*;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -45,8 +46,12 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     @Inject WorkLandTransitions landTransitions;
     @Inject LandSettings landSettings;
     @Inject WorkItemControl control;
+    @Inject WorkResumePreview previews;
+    @Inject WorkReviewFixRows fixOwners;
     UUID reviewer;
     String review;
+    /** What the posted review of the delivered head holds open; none by default. */
+    List<Finding> reviewFindings=List.of();
     final AtomicReference<Instant> now=new AtomicReference<>();
 
     @BeforeEach void reviewerAndPullRequest() {
@@ -58,12 +63,16 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("[]")));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/git/ref/heads/main")).willReturn(okJson("{\"object\":{\"sha\":\""+BASE_NOW+"\"}}")));
         forge.stubFor(post(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":false}")));
-        forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{}")));
+        forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{\"requested_reviewers\":[{\"login\":\"TEST-reviewer\"}]}")));
     }
-    /** The sweep's clock, for the tests that move time. WorkClock has one method, so this fake covers every path. */
+    /**
+     * The sweep's clock, for the tests that move time. WorkClock has one method, so this fake covers every path. It tells
+     * whole microseconds, as the database keeps them: the PostgreSQL driver rounds the rest up or down, and a stored time
+     * that was rounded up is later than the time it came from, so a bound that is reached exactly reads as not reached.
+     */
     void clockAt(Instant instant) {
         now.set(instant);
-        QuarkusMock.installMockForType(new WorkClock(){@Override public Instant now(){return now.get();}},WorkClock.class);
+        QuarkusMock.installMockForType(new WorkClock(){@Override public Instant now(){return now.get().truncatedTo(ChronoUnit.MICROS);}},WorkClock.class);
     }
 
     // --- an item at an approved land gate, the way the review step reaches land ---
@@ -88,7 +97,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         reviews.registerHeader(review,repo,901,"TEST proposed work","TEST author","900123",run.branch(),run.baseBranch(),HEAD,
                 execution.pullRequest().url(),"github","reviewing",1);
         reviews.setPrState(review,"OPEN");
-        var result=new ReviewResult(List.<Finding>of(),"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
+        var result=new ReviewResult(reviewFindings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
         reviews.recordPosted(review,HEAD,"TEST-summary", null);
         domain.on(EventEnvelope.domain(review,0,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(HEAD,"TEST-summary")));
@@ -109,6 +118,13 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     String approved() throws Exception {String id=atLandGate();approve(id);return id;}
     String approved(String profile) throws Exception {String id=atLandGate(profile);approve(id);return id;}
 
+    RunCommand.ExecuteWorkRun dispatchedFix() {
+        int before=heldCommands.size();drainFix();
+        assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
+        return heldCommands.getLast();
+    }
+    long pullRequestsOpened() {return forge.countRequestsMatching(postRequestedFor(urlPathEqualTo("/repos/"+scope+"/pulls")).build()).getCount();}
+
     // --- GitHub ---
     String pulls() {return "/repos/"+scope+"/pulls/901";}
     String refs() {return "/repos/"+scope+"/git/refs/heads/.+";}
@@ -125,6 +141,12 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/commits/"+head+"/status"))
                 .willReturn(okJson("{\"total_count\":"+(statusState==null?0:1)+",\"statuses\":"+statuses+"}")));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/commits/"+head+"/check-runs")).willReturn(okJson("{\"total_count\":0,\"check_runs\":[]}")));
+    }
+    /** One check run that ended as skipped, and no status: nothing failed and nothing succeeded. */
+    void skippedCheck(String head) {
+        checks(head,null);
+        forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/commits/"+head+"/check-runs")).willReturn(okJson(
+                "{\"total_count\":1,\"check_runs\":[{\"id\":900100,\"name\":\"TEST-skipped\",\"status\":\"completed\",\"conclusion\":\"skipped\"}]}")));
     }
     void openAt(String head,String mergeableState,String statusState) {
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("open",false,head,mergeableState,null))));checks(head,statusState);
@@ -149,6 +171,24 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
             try(var c=dataSource.getConnection()){WorkItemTransitions.lockItem(c,id);store.appendDecision(c,store.history(id),next,"TEST-land-fixture:"+UUID.randomUUID());}
             catch(Exception failure){throw new IllegalStateException(failure);}
         });
+    }
+    /** The item has used this many repairs (artyomsv/code-spire#767). Their maximum is a fixed number, so no profile can lower it. */
+    void repairsUsed(String id,long repairs) {
+        WorkProgress p=store.load(id).progress();used(id,new Usage(p.runs(),repairs,p.wallSeconds()));
+    }
+    /** The plan has used every build that the item's policy allows. */
+    void buildsUsed(String id) {
+        WorkItemEvent item=store.load(id);WorkProgress p=item.progress();used(id,new Usage(item.policy().limits().maxRunsPerItem(),p.repairs(),p.wallSeconds()));
+    }
+    void wallUsed(String id,long seconds) {
+        WorkProgress p=store.load(id).progress();used(id,new Usage(p.runs(),p.repairs(),seconds));
+    }
+    private record Usage(long runs,long repairs,long wallSeconds) {}
+    /** A fact of its own, so do not write it on an item that was handed over: only the hand-off says that the item waits in it. */
+    private void used(String id,Usage usage) {
+        WorkItemEvent item=store.load(id);WorkProgress p=item.progress();
+        append(id,WorkItemLifecycle.state(item,item.workflowStatus(),item.reason(),"TEST_USED",item.gate(),new WorkProgress(p.attemptId(),p.attemptPhase(),
+                p.attemptState(),p.reserved(),p.startedAt(),usage.runs(),p.steps(),usage.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),p.execution(),usage.repairs())));
     }
 
     // --- the effect row ---
@@ -201,7 +241,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     }
 
     @Override @AfterEach void cleanWork() throws Exception {
-        if(review!=null){execute("DELETE FROM review_event WHERE review_id=?",review);execute("DELETE FROM review_status WHERE review_id=?",review);}
+        if(review!=null){execute("DELETE FROM review_thread WHERE review_id=?",review);execute("DELETE FROM review_event WHERE review_id=?",review);execute("DELETE FROM review_status WHERE review_id=?",review);}
         try{super.cleanWork();}finally{if(reviewer!=null)execute("DELETE FROM scm_provider WHERE id=?",reviewer);}
     }
 }

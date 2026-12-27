@@ -1,4 +1,4 @@
-import { workReason } from './workReasons';
+import { protectedPathRefusal } from './refusalApi';
 import type { WorkItemDetail } from '../../api';
 
 export default function RefusalEvidence({ item }: { item: WorkItemDetail }) {
@@ -19,7 +19,7 @@ export default function RefusalEvidence({ item }: { item: WorkItemDetail }) {
         ? 'The required checkpoint is unavailable. This step cannot restart from the base.'
         : decision.retryUnavailableReason === 'retry_exclusions_too_long'
           ? 'The blocked paths exceed the space available in the retry prompt.'
-          : workReason(decision.retryUnavailableReason)}</p>}
+          : protectedPathRefusal(decision.retryUnavailableReason, null)}</p>}
     {decision.actions.includes('deliver')
       ? <p>Delivery uses the accepted changes without another build. It omits this step and all later steps.</p>
       : decision.deliveryUnavailableReason && <p>Delivery is unavailable. {
@@ -27,7 +27,7 @@ export default function RefusalEvidence({ item }: { item: WorkItemDetail }) {
           ? 'No accepted step has made changes.'
           : decision.deliveryUnavailableReason === 'step_checkpoint_lost'
             ? 'The bundle containing the accepted changes is unavailable.'
-            : workReason(decision.deliveryUnavailableReason)}</p>}
+            : protectedPathRefusal(decision.deliveryUnavailableReason, null)}</p>}
     <p>This decision has no deadline. Stop ends the item and releases held work without publishing.</p>
   </section>;
 }

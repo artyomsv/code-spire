@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTimeout;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** What {@code spire-handoff-store} sends, and what it says when it cannot. */
 class HandoffStoreTest extends StoredHandoffCase {
@@ -92,7 +92,7 @@ class HandoffStoreTest extends StoredHandoffCase {
         Map<String, String> env = upload();
         env.put(StoreBudget.VARIABLE, "1");
 
-        assertTimeout(Duration.ofSeconds(20), () -> assertStoreFailed(env, StoreUnavailableException.NO_TIME));
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> assertStoreFailed(env, StoreUnavailableException.NO_TIME));
     }
 
     @Test

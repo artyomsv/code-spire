@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /**
  * A run unit's egress plumbing on Docker: the unit's internal network, which the agent joins and nothing routes out
@@ -148,8 +150,9 @@ final class DockerRunNetworks {
      *
      * @param name the start of the network's and the proxy's names. It names the attempt, never the run alone: the
      *             held build may still own the run's network and proxy
+     * @param mayContinue whether the attempt is still this worker's
      */
-    record ForChecks(String name, EgressPolicy egress, EnterpriseEnvironment enterprise) {
+    record ForChecks(String name, EgressPolicy egress, EnterpriseEnvironment enterprise, BooleanSupplier mayContinue) {
         String network() {
             return name + "-net";
         }
@@ -157,17 +160,26 @@ final class DockerRunNetworks {
 
     /**
      * One internal network and one egress proxy for the checks of a verify attempt, with the attempt's labels: its
-     * removal finds the proxy. @return the network the check containers join, and nothing else
+     * removal finds the proxy.
+     *
+     * @return the network the check containers join, and nothing else; empty when the attempt may not go on, and then
+     *         no proxy was started
      */
-    String openForChecks(ForChecks checks, Map<String, String> labels) {
+    Optional<String> openForChecks(ForChecks checks, Map<String, String> labels) {
         requireIsolatedGatewaySupport();
-        String network = createNetwork(checks.network(), labels);
-        startProxy(new EgressProxyContainer.Owner(checks.name() + "-proxy", checks.enterprise()),
-                new EgressOn(checks.egress(), network, EgressProxyContainer.Door.EGRESS), labels);
-        return checks.network();
+        if (!checks.mayContinue().getAsBoolean()) return Optional.empty(); // The proxy's image may have been pulled.
+        EgressOn on = new EgressOn(checks.egress(), createNetwork(checks.network(), labels), EgressProxyContainer.Door.EGRESS);
+        String proxy = createProxy(new EgressProxyContainer.Owner(checks.name() + "-proxy", checks.enterprise()), on, labels);
+        if (!checks.mayContinue().getAsBoolean()) return Optional.empty();
+        proxies.start(proxy, on.door());
+        return Optional.of(checks.network());
     }
 
     private void startProxy(EgressProxyContainer.Owner owner, EgressOn on, Map<String, String> labels) {
+        proxies.start(createProxy(owner, on, labels), on.door());
+    }
+
+    private String createProxy(EgressProxyContainer.Owner owner, EgressOn on, Map<String, String> labels) {
         String proxy = proxies.create(owner,
                 new EgressProxyContainer.Placement(on.egress(), subnetOf(on.network()), on.door()), labels);
         client.connectToNetworkCmd()
@@ -175,7 +187,7 @@ final class DockerRunNetworks {
                 .withContainerId(proxy)
                 .withContainerNetwork(new ContainerNetwork().withAliases(on.door().alias()))
                 .exec();
-        proxies.start(proxy, on.door());
+        return proxy;
     }
 
     private static Map<String, String> roleLabels(Map<String, String> labels, String role) {

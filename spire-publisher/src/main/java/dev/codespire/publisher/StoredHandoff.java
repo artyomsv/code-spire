@@ -43,8 +43,9 @@ final class StoredHandoff {
         StoreSettings settings = StoreSettings.toRead(env);
         StoreBudget budget = StoreBudget.startedNow(env);
         long maxBytes = HandoffDirectory.maxBundleBytes(env);
+        budget.left(); // Nothing left: the store is not even asked.
         Path directory = temporary();
-        try (StoreTransfer transfer = new StoreTransfer(settings.link())) {
+        try (StoreTransfer transfer = new StoreTransfer(settings.link(), StoreRoute.of(env))) {
             Path sealed = directory.resolve("object");
             boolean isThere = transfer.get(
                     new StoreTransfer.Target(sealed, KeptWorkCipher.sealedLimit(maxBytes)), budget);

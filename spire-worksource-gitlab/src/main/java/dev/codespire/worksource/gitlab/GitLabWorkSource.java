@@ -4,16 +4,21 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.gitlab.*;
 import dev.codespire.contract.scm.ForgeOrigin;
+import dev.codespire.http.AccessLost;
+import dev.codespire.http.HttpRateLimit;
 import dev.codespire.http.PinnedJsonResponse;
 import dev.codespire.http.PinnedJsonWriter;
 import dev.codespire.worksource.*;
 import java.net.URI;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
 /** Project-scoped GitLab issue evidence; label definitions and issue authors grant no authority. */
 public final class GitLabWorkSource implements WorkSource {
+    private static final String UNAVAILABLE = "Tracker evidence is unavailable; check the selected account and scope.";
     private final GitLabIssueClient read;
     private final PinnedJsonWriter write;
     private final ObjectMapper mapper;
@@ -50,17 +55,37 @@ public final class GitLabWorkSource implements WorkSource {
     @Override public String capabilityDetail() { return "Polling and authenticated issue webhooks are supported."; }
 
     @Override public WorkPage<WorkIssueLocation> candidates(String cursor) {
+        WorkPage<ListedIssue> page = listedIssues(cursor);
+        return new WorkPage<>(page.items().stream().map(ListedIssue::issue).toList(), page.nextCursor());
+    }
+
+    @Override public WorkPage<ListedIssue> listedIssues(String cursor) { return listedIssues(cursor, null); }
+
+    @Override public WorkPage<ListedIssue> listedIssues(String cursor, Instant since) {
+        String changed = since == null ? "" : "&updated_after=" + since.truncatedTo(ChronoUnit.SECONDS);
         int page = page(cursor);
         String path = projectPath() + "/issues";
-        PinnedJsonResponse response = evidence(read, path + "?state=all&scope=all&order_by=created_at&sort=asc&per_page=100&page=" + page);
+        PinnedJsonResponse response = ticketEvidence(read, path + "?state=all&scope=all&order_by=created_at&sort=asc&per_page=100&page=" + page + changed);
         requireArray(response.body());
-        List<WorkIssueLocation> result = new ArrayList<>();
-        for (JsonNode issue : response.body()) result.add(location(issue));
+        List<ListedIssue> result = new ArrayList<>();
+        for (JsonNode issue : response.body()) result.add(listed(location(issue), issue.path("labels")).titled(title(issue)));
         return new WorkPage<>(result, next(response, path, page));
+    }
+    private static TicketTitle title(JsonNode issue) {
+        JsonNode text = issue.path("title");
+        return text.isTextual() ? new TicketTitle(text.asText(), TrackerTime.parse(issue.path("updated_at").asText(""))) : null;
+    }
+    /** Labels the list does not state in full are unknown, so the ticket itself is read. */
+    private static ListedIssue listed(WorkIssueLocation issue, JsonNode labels) {
+        if (!labels.isArray()) return ListedIssue.unknown(issue);
+        Set<String> names = new HashSet<>();
+        for (JsonNode label : labels)
+            if (!label.isTextual() || label.asText().isBlank() || !names.add(label.asText())) return ListedIssue.unknown(issue);
+        return ListedIssue.known(issue, names);
     }
     @Override public WorkIssueLocation resolve(String issueKey) {
         if (issueKey == null || !issueKey.matches("[1-9][0-9]*")) throw failure("Enter an issue number in this source.");
-        WorkIssueLocation found = location(evidence(read, projectPath() + "/issues/" + issueKey).body());
+        WorkIssueLocation found = location(ticketEvidence(read, projectPath() + "/issues/" + issueKey).body());
         if (!issueKey.equals(found.issueKey())) throw failure("The resolved issue number changed.");
         return found;
     }
@@ -68,7 +93,7 @@ public final class GitLabWorkSource implements WorkSource {
     @Override public Fetch fetch(WorkIssueLocation issue) {
         try {
             requireIssue(issue);
-            JsonNode node = evidence(read, issuePath(issue)).body();
+            JsonNode node = ticketEvidence(read, issuePath(issue)).body();
             WorkIssueLocation found = location(node);
             if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity changed.");
             requireArray(node.path("labels"));
@@ -78,10 +103,11 @@ public final class GitLabWorkSource implements WorkSource {
                 labels.add(label.asText());
             }
             return new Fetch.Found(new WorkTicket(found, node.path("title").asText(""), node.path("description").asText(""),
-                    node.path("state").asText(""), labels));
+                    node.path("state").asText(""), labels, TrackerTime.parse(node.path("updated_at").asText(""))));
         } catch (RuntimeException unavailable) {
             // Private/confidential issues can be hidden by 404; token failures never prove deletion.
-            return new Fetch.Unavailable("GitLab ticket unavailable; check the account and project scope.");
+            return new Fetch.Unavailable("GitLab ticket unavailable; check the account and project scope.",
+                    unavailable instanceof WorkSourceException safe && safe.accessLost(), WorkSourceException.retryAtOf(unavailable));
         }
     }
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {
@@ -107,10 +133,15 @@ public final class GitLabWorkSource implements WorkSource {
     }
 
     @Override public String comment(WorkIssueLocation issue, String text, String effectId) {
-        requireFetched(issue);
-        String body = WorkEffectMarker.body(text, effectId);
-        String found = findComment(issue, text, effectId);
-        return found == null ? id(post(issuePath(issue) + "/notes", json(Map.of("body", body))).path("id")) : found;
+        return write(issue, new Reply(null, text, effectId), () -> true);
+    }
+    @Override public String reply(WorkIssueLocation issue, Reply reply) {
+        return write(issue, reply, () -> GitLabCommentReaders.unrestrictedNow(read, issuePath(issue), reply.commentId()));
+    }
+    private String write(WorkIssueLocation issue, Reply said, BooleanSupplier wanted) {
+        String body = WorkEffectMarker.body(said.text(), said.effectId());
+        return CommentWrite.once(() -> findComment(issue, said.text(), said.effectId()), wanted,
+                () -> id(post(issuePath(issue) + "/notes", json(Map.of("body", body))).path("id")));
     }
     @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {
         requireFetched(issue);
@@ -136,7 +167,7 @@ public final class GitLabWorkSource implements WorkSource {
     @Override public void transition(WorkIssueLocation issue, String transitionId, String effectId) {
         WorkEffectMarker.of(effectId);
         if (!Set.of("close", "reopen").contains(transitionId)) throw failure("GitLab transitions are close or reopen.");
-        WorkTicket ticket = requireFetched(issue);
+        WorkTicket ticket = WorkSourceException.beforeWrite(() -> requireFetched(issue));
         String target = transitionId.equals("close") ? "closed" : "opened";
         if (target.equals(ticket.trackerStatus())) return;
         JsonNode ack = put(issuePath(issue), json(Map.of("state_event", transitionId)));
@@ -144,8 +175,9 @@ public final class GitLabWorkSource implements WorkSource {
             throw failure("Transition acknowledgement did not match the issue and state.");
     }
     private WorkTicket requireFetched(WorkIssueLocation issue) {
-        if (fetch(issue) instanceof Fetch.Found found) return found.ticket();
-        throw failure("The issue identity could not be refreshed; no write was sent.");
+        Fetch current = fetch(issue);
+        if (current instanceof Fetch.Found found) return found.ticket();
+        throw new WorkSourceException("The issue identity could not be refreshed; no write was sent.", current.accessLost());
     }
     private String json(Object body) {
         try { return mapper.writeValueAsString(body); }
@@ -216,7 +248,15 @@ public final class GitLabWorkSource implements WorkSource {
     private static void requireArray(JsonNode node) { if (!node.isArray()) throw failure("Expected a complete array response."); }
     private static dev.codespire.http.PinnedJsonResponse evidence(GitLabIssueClient client, String path) {
         try { return client.getEvidence(path); }
-        catch (RuntimeException unavailable) { throw failure("Tracker evidence is unavailable; check the selected account and scope."); }
+        catch (RuntimeException unavailable) { throw unavailable(AccessLost.causedBy(unavailable), unavailable); }
+    }
+    /** A read of one ticket or of the ticket list, where a 410 is a refusal too. */
+    private static dev.codespire.http.PinnedJsonResponse ticketEvidence(GitLabIssueClient client, String path) {
+        try { return client.getEvidence(path); }
+        catch (RuntimeException unavailable) { throw unavailable(AccessLost.ofTickets(unavailable), unavailable); }
+    }
+    private static WorkSourceException unavailable(boolean accessLost, RuntimeException failure) {
+        return new WorkSourceException(UNAVAILABLE, accessLost, HttpRateLimit.until(failure).orElse(null));
     }
     private static WorkSourceException failure(String reason) { return new WorkSourceException(reason); }
 }

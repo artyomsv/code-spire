@@ -252,10 +252,10 @@ class GitHubReviewSinkTest {
     }
 
     @Test
-    void findReviewIsEmptyWhenTheBotLoginIsUnknown() {
+    void findReviewIsEmptyWhenTheTokenMayNotReadItsLogin() {
         GitHubCommentSink anonymous = new GitHubCommentSink(new GitHubClient(
                 new GitHubConfig(server.baseUrl(), "TEST-token-do-not-print", "unused"), new ObjectMapper()));
-        server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(503)));
+        server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(403)));
         assertTrue(anonymous.findReview(REPO, 42, HEAD, new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())).isEmpty(),
                 "an unknown login cannot identify the bot's review; the caller posts");
     }

@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.worksource.*;
 import org.junit.jupiter.api.Test;
 import java.net.URI;
@@ -13,8 +14,8 @@ class WorkRunTransportTest {
     @Test void productionSupportsTheDistinctHeldBuildCommand(){assertTrue(new WorkRunTransport().available());}
     @Test void anUnavailableTransportCannotReachTheLauncher(){
         List<RunCommand.ExecuteWorkRun> sent=new ArrayList<>();var transport=new WorkRunTransport(){@Override public boolean available(){return false;}};
-        transport.launch=new RunLaunch(){@Override public Outcome launch(RunCommand.ExecuteWorkRun command){sent.add(command);return new Dispatched();}};
-        assertThrows(IllegalStateException.class,()->transport.dispatch(null));assertTrue(sent.isEmpty());
+        transport.launch=new RunLaunch(){@Override public Outcome launch(RunCommand.ExecuteWorkRun command, RunTarget target){sent.add(command);return new Dispatched();}};
+        assertThrows(IllegalStateException.class,()->transport.dispatch(null,RunTarget.BY_KEY));assertTrue(sent.isEmpty());
     }
     WorkPhaseCapability capability(){var value=new WorkPhaseCapability();value.runs=new WorkRunTransport(){@Override public boolean available(){return true;}};return value;}
     WorkItemEvent item(boolean prepared){

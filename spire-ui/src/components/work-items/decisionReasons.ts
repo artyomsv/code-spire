@@ -14,4 +14,5 @@ export const DECISION_REASONS: Record<string, string> = {
   phase_changed_requires_new_decision: 'The item moved to a different phase after this decision opened.',
   labels_changed_requires_new_decision: 'The applied labels or the people who applied them changed after this decision opened.',
   verify_result_pending: 'The verify result is still being recorded. Try Retry build again in a moment.',
+  build_store_silent: 'The build store that has this build gives no answer. This decision stays open. Press Retry build again when the store answers.',
 };

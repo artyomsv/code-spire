@@ -30,8 +30,8 @@ export default function BuildStoreCard() {
       </div>
       <div style={{ padding: '4px 18px 18px' }}>
         <p className="prov-sub">
-          Where a finished build is kept while it waits. Today every build is still kept on disk, also with S3 chosen: a
-          later version starts to use the bucket. You can set and test it now.
+          Where a finished build is kept while it waits. With S3 chosen, the run worker sends each build to the bucket and
+          frees its disk when the bucket is known to have the whole build. The bucket has the only copy then, so do not empty it while builds wait. Test runs in the orchestrator, so it does not show that a build can reach the store.
         </p>
         {first ? (
           <BuildStoreEditor initial={first} />

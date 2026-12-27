@@ -7,6 +7,7 @@ import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.RunCommandEmitter;
 import dev.codespire.orchestrator.factory.RunFunding;
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
@@ -197,7 +198,7 @@ class ReviewRunDispatchRaceTest {
     private void installFakes(long prId) {
         QuarkusMock.installMockForType(new RunFunding() {
             @Override
-            public Funded fund(Choice choice) {
+            public Funded fund(Choice choice, String work) {
                 duringFunding.run();
                 return new Funded(new HarnessCredentialPool.PoolMember(null, "TEST-pool", "TEST-type",
                         "https://example.invalid", "TEST-key"), "TEST-key", "TEST-image");
@@ -220,7 +221,7 @@ class ReviewRunDispatchRaceTest {
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override public void dispatchReview(RunCommand command) { reviewLane.add(command); }
             @Override public void control(RunCommand command) { controlSent.add(command); }
-            @Override public void dispatch(RunCommand command) { throw new AssertionError("a review never rides the build lane"); }
+            @Override public void dispatch(RunCommand command, RunTarget target) { throw new AssertionError("a review never rides the build lane"); }
         }, RunCommandEmitter.class);
     }
 

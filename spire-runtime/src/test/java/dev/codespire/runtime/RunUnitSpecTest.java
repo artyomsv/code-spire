@@ -71,6 +71,7 @@ class RunUnitSpecTest {
         for (String name : List.of("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy")) {
             assertEquals(EgressPolicy.PROXY_ADDRESS, proxy.get(name), name + " of the model proxy");
         }
+        assertFalse(proxy.containsKey("JAVA_TOOL_OPTIONS"), "the model proxy reads its egress proxy from HTTPS_PROXY");
         assertEquals("", proxy.get("NO_PROXY"));
         assertEquals("", proxy.get("no_proxy"));
         assertEquals(BUNDLE, proxy.get("SSL_CERT_FILE"), "the model proxy builds its trust store from the bundle");
@@ -87,6 +88,9 @@ class RunUnitSpecTest {
         Map<String, String> agent = spec.environmentFor(spec.agent());
         assertEquals(EgressPolicy.PROXY_ADDRESS, agent.get("HTTPS_PROXY"), "behind the egress proxy, as before");
         assertEquals("", agent.get("NO_PROXY"));
+        assertEquals("-Dhttp.proxyHost=spire-egress -Dhttp.proxyPort=8888 -Dhttps.proxyHost=spire-egress -Dhttps.proxyPort=8888"
+                + " -Dhttp.nonProxyHosts=localhost|127.0.0.1", agent.get("JAVA_TOOL_OPTIONS"), "a JVM reads no proxy variable");
+        assertFalse(spec.environmentFor(spec.publisher()).containsKey("JAVA_TOOL_OPTIONS"));
         assertEquals("http://proxy.acme.example:3128", spec.environmentFor(spec.publisher()).get("HTTPS_PROXY"),
                 "the other containers still get the deployment's environment whole");
     }

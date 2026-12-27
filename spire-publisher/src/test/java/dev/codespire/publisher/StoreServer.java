@@ -34,6 +34,9 @@ final class StoreServer implements AutoCloseable {
     /** Whether an answer names no size. */
     volatile boolean sizeUnsaid;
 
+    /** Runs when a request arrives, before its answer. */
+    volatile Runnable onRequest = () -> { };
+
     volatile int requests;
 
     /** The name that the last request was for. */
@@ -59,6 +62,7 @@ final class StoreServer implements AutoCloseable {
 
     private void handle(HttpExchange exchange) throws IOException {
         requests++;
+        onRequest.run();
         host = exchange.getRequestHeaders().getFirst("Host");
         tlsNames = exchange instanceof HttpsExchange secured ? namesIn(secured) : List.of();
         if (silent) {

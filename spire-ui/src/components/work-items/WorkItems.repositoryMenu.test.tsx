@@ -77,14 +77,14 @@ const ROLES = ['spire-viewer', 'spire-admin'];
 
 it.each(ROLES)('lets %s switch repositories from a later page and return through history', async role => {
   const requests = await openLaterPage(role);
-  expect(requests).toEqual(['/api/work-items?offset=50&limit=50&status=active&repo=TEST-a']);
+  expect(requests).toEqual(['/api/work-items?offset=50&limit=50&status=active%2Cpreparing&repo=TEST-a']);
   expectCounts(53, 2);
   expect(screen.getByText('2 items need you')).toBeVisible();
 
   choose(APP_B);
   await screen.findByText('TEST-b-0-ticket');
   expect(address()).toBe('?repo=TEST-b&filter=running');
-  expect(requests[requests.length - 1]).toBe('/api/work-items?offset=0&limit=50&status=active&repo=TEST-b');
+  expect(requests[requests.length - 1]).toBe('/api/work-items?offset=0&limit=50&status=active%2Cpreparing&repo=TEST-b');
   expectCounts(54, 3);
   expect(screen.getByText('3 items need you')).toBeVisible();
 
@@ -105,7 +105,7 @@ it.each(ROLES)('lets %s clear the repository from a later page', async role => {
   choose('All repositories');
   await screen.findByText('global-0-ticket');
   expect(address()).toBe('?filter=running');
-  expect(requests[requests.length - 1]).toBe('/api/work-items?offset=0&limit=50&status=active');
+  expect(requests[requests.length - 1]).toBe('/api/work-items?offset=0&limit=50&status=active%2Cpreparing');
   expect(repository()).toHaveTextContent('All repositories');
   expectCounts(107, 5);
   expect(screen.getByText('5 items need you')).toBeVisible();

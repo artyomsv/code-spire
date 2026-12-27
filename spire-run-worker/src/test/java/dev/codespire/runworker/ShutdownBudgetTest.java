@@ -47,6 +47,7 @@ class ShutdownBudgetTest {
 
     private ReadOnlyRunShutdown shutdown() {
         ReadOnlyRunShutdown bean = new ReadOnlyRunShutdown();
+        bean.deadline = new StopDeadline();
         bean.registry = registry;
         bean.runtime = new WatchdogFixture.ListingRuntime();
         bean.results = reporter;
@@ -75,7 +76,7 @@ class ShutdownBudgetTest {
         running(RUN_A);
         running(RUN_B);
         reporter.acksAfter = Integer.MAX_VALUE;
-        shutdown.budget = SMALL;
+        shutdown.deadline.budget = SMALL;
 
         assertTrue(stopsWithin(SMALL.plus(MARGIN)), "a cluster kills a worker that outlives its grace period");
         assertEquals(Set.of(RUN_A, RUN_B), sentRuns(), "every report is sent, answered or not");
@@ -87,7 +88,7 @@ class ShutdownBudgetTest {
         running(RUN_A);
         running(RUN_B);
         reporter.acksAfter = 2;
-        shutdown.budget = BUDGET;
+        shutdown.deadline.budget = BUDGET;
 
         assertTrue(stopsWithin(BUDGET.plus(MARGIN)));
         assertTrue(claims.taken.contains(RUN_A + REAPED), "the first report waited alone and spent the whole budget");
@@ -100,7 +101,7 @@ class ShutdownBudgetTest {
         registry.answer(RUN_B);
         running(RUN_A);
         reporter.acksAfter = Integer.MAX_VALUE;
-        shutdown.budget = BUDGET;
+        shutdown.deadline.budget = BUDGET;
 
         assertTrue(stopsWithin(ONE_BUDGET_AND_A_HALF), "the wait for its own report started the budget over");
     }
@@ -109,7 +110,7 @@ class ShutdownBudgetTest {
     void aBrokerThatAnswersHasEveryRunRecorded() throws InterruptedException {
         running(RUN_A);
         running(RUN_B);
-        shutdown.budget = SMALL;
+        shutdown.deadline.budget = SMALL;
 
         assertTrue(stopsWithin(SMALL.plus(MARGIN)));
         assertEquals(Set.of(RUN_A, RUN_B), sentRuns());
@@ -118,7 +119,7 @@ class ShutdownBudgetTest {
 
     @Test
     void aZeroBudgetIsRefusedAtStartup() {
-        shutdown.budget = Duration.ZERO;
+        shutdown.deadline.budget = Duration.ZERO;
 
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> shutdown.check(null));
         assertTrue(refused.getMessage().contains("SPIRE_RUN_SHUTDOWN_BUDGET"), refused.getMessage());
@@ -126,7 +127,7 @@ class ShutdownBudgetTest {
 
     @Test
     void aNegativeBudgetIsRefusedAtStartup() {
-        shutdown.budget = SMALL.negated();
+        shutdown.deadline.budget = SMALL.negated();
 
         assertThrows(IllegalStateException.class, () -> shutdown.check(null));
     }
@@ -134,7 +135,7 @@ class ShutdownBudgetTest {
     /** The other half: without it the refusal could be unconditional. */
     @Test
     void aPositiveBudgetStarts() {
-        shutdown.budget = SMALL;
+        shutdown.deadline.budget = SMALL;
 
         shutdown.check(null);
     }

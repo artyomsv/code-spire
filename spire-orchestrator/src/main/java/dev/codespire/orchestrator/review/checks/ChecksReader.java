@@ -77,11 +77,19 @@ public class ChecksReader {
     }
 
     /** The forge's own reason when one is in the cause chain (an HTTP status, as a rule), else the failure's type. */
-    static String reasonOf(Throwable failure) {
+    public static String reasonOf(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof ScmApiException api) return api.reason();
         }
         return failure.getClass().getSimpleName();
+    }
+
+    /** Whether the forge refused the read because its account has made too many requests. */
+    public static boolean rateLimited(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ScmApiException api) return api.isRateLimited();
+        }
+        return false;
     }
 
     /** Whether the forge refused the read for good ({@link ScmApiException#isLastingRefusal}), not for a moment. */

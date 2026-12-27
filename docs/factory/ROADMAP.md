@@ -542,8 +542,15 @@ several factory runs in hand (artyomsv/code-spire#667, artyomsv/code-spire#668, 
 live-proven 2026-12-22 with three slots and a stand-in agent on Docker, on local kind and on the home cluster, where a
 build's volume moved to another node (PARALLEL-BUILDS-ACCEPTANCE.md, artyomsv/code-spire#670); (2) a fair and visible
 queue, merged and live-proven 2026-12-23 with a stand-in agent on local kind (QUEUE-ACCEPTANCE.md, artyomsv/code-spire#671,
-artyomsv/code-spire#672); (3) S3 as a second store for waiting builds, of which only the setting is built
-(artyomsv/code-spire#673); (4) several run workers, not built.
+artyomsv/code-spire#672); (3) S3 as a second store for waiting builds, of which the setting
+(artyomsv/code-spire#673), the messages and tables (artyomsv/code-spire#674), the copy on Kubernetes (artyomsv/code-spire#682), the
+readers with the freed disk there (artyomsv/code-spire#683) and the same on Docker (artyomsv/code-spire#675) are live-proven 2026-12-24 with a local MinIO and a
+stand-in agent on local kind and on Docker, not with a cloud store (S3-STORAGE-ACCEPTANCE.md, artyomsv/code-spire#676); (4) several
+run workers, all three tasks live-proven 2026-12-25 with a stand-in agent. In the first a check names its worker, so two of them do not harm each other's checks and
+publications (artyomsv/code-spire#677; two workers ran on local kind, and later on one Docker daemon). The second task is a worker that finishes its work before it stops, on local kind and
+on Docker (DRAIN-ACCEPTANCE.md, artyomsv/code-spire#678). In a deploy the new worker takes the new work while the old one
+finishes. The third task sends work to a worker with a free slot, so two of them side by side share it, and the chart can run several
+(`runWorker.replicas`). Two of them ran on local kind, before the last repairs of the review (SEVERAL-WORKERS-ACCEPTANCE.md, artyomsv/code-spire#679). The fourth task lets run workers on several Docker hosts build (artyomsv/code-spire#680): built with a guide, and live-proven 2026-12-26 with a stand-in agent and two Docker hosts on one PC (SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).
 
 **Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull
 requests; Codex on a key and on a seat; Claude Code on a key. No harness name in the Kubernetes arm, the chart or a

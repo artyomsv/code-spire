@@ -2,8 +2,12 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.factory.FixPermissionService;
 import dev.codespire.orchestrator.work.WorkItemTransitions.Decision;
+import dev.codespire.orchestrator.work.WorkItemTransitions.Measured;
 import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -14,19 +18,78 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import javax.sql.DataSource;
 
-/** Applies one answer under the registry and item locks held by WorkItemTransitions. */
+/** Reads remote evidence before locking the registry and item to apply one gate answer. */
 @ApplicationScoped
 public class WorkGateAnswers {
+    @Inject DataSource dataSource;
+    @Inject BuildDefaults defaults;
+    @Inject FixPermissionService permissions;
+    @Inject WorkRetryStores retryStores;
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemStore store;
     @Inject WorkClock clock;
+    @Inject WorkLandReads landReads;
+    @Inject WorkPhaseCapability capability;
     @Inject WorkDraftRegistration registration;
     @Inject WorkStepAssembly stepAssembly;
     @Inject WorkVerifyAcceptances acceptances;
     @Inject WorkVerifyHistory verifyHistory;
+    @Inject WorkPreparationSweep branches;
 
-    record Locked(List<EventEnvelope> history, ResolveGate command, WorkItemTransitions.Observation observed) {
+    Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
+        String id = transitions.gateItem(command.gateId());
+        // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
+        if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, transitions.require(id));
+        WorkItemEvent reference = transitions.require(id);
+        var observed = transitions.observe(reference);
+        var evidence = evidence(command, reference, observed);
+        if (measured != null && !WorkItemTransitions.authority(measured.source()).equals(WorkItemTransitions.authority(observed.source())))
+            return new Outcome(503, "authority_changed_during_read", transitions.require(id));
+        return QuarkusTransaction.requiringNew().call(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                if (!transitions.current(c, observed)) return new Outcome(503, "authority_changed_during_read", transitions.require(id));
+                // An override saved after the channel's read (a DENY) holds the repository row until it commits.
+                if (measured != null && permissions.overrideRevision(c, observed.source().repositoryId(), command.resolver())
+                        != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", transitions.require(id));
+                boolean setupChanged = evidence.restart() && defaults.get(c, reference.repositoryId(), true).revision()
+                        != reference.draft().setupRevision();
+                WorkItemTransitions.lockItem(c, id);
+                if (evidence.restart() && (setupChanged || evidence.baseFailure() != null))
+                    return new Outcome(409, setupChanged ? "build_defaults_changed" : evidence.baseFailure(), transitions.require(id));
+                if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", transitions.require(id));
+                return apply(c, new Locked(store.history(id), command, observed, evidence.landFailure()));
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+            catch (IOException failure) { throw new IllegalStateException("Cannot encode gate decision", failure); }
+        });
+    }
+
+    private record Evidence(boolean restart, String baseFailure, String landFailure) {}
+
+    /** Read remote evidence before taking the registry and item locks. */
+    private Evidence evidence(ResolveGate command, WorkItemEvent reference, WorkItemTransitions.Observation observed) {
+        boolean restart = command.approve() && "plan".equals(reference.phase()) && reference.gate() != null
+                && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
+                && reference.preparation() != null && reference.draft() != null && !reference.draft().planApproved();
+        String baseFailure = restart ? restartBaseFailure(reference) : null;
+        String landFailure = command.approve() && "land".equals(reference.phase()) && reference.gate() != null
+                && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
+                ? landReads.answerFailure(reference, observed.source()) : "land_read_failed";
+        return new Evidence(restart, baseFailure, landFailure);
+    }
+
+    private String restartBaseFailure(WorkItemEvent item) {
+        try {
+            String head = branches.head(item, item.preparation().baseBranch());
+            return item.preparation().baseCommit().equals(head) ? null : "prepared_base_changed";
+        } catch (RuntimeException unavailable) {
+            return "prepared_base_unavailable";
+        }
+    }
+
+    private record Locked(List<EventEnvelope> history, ResolveGate command, WorkItemTransitions.Observation observed,
+                  String landFailure) {
         WorkItemEvent current() {
             return (WorkItemEvent) history.getLast().payload();
         }
@@ -36,7 +99,7 @@ public class WorkGateAnswers {
         }
     }
 
-    Outcome apply(Connection c, Locked answer) throws SQLException, IOException {
+    private Outcome apply(Connection c, Locked answer) throws SQLException, IOException {
         WorkGate gate = WorkItemTransitions.gateFromHistory(answer.history(), answer.command().gateId());
         Outcome refused = checkCommand(answer, gate);
         if (refused != null) return refused;
@@ -50,7 +113,11 @@ public class WorkGateAnswers {
             return new Outcome(503, "artifacts_unavailable", current);
         WorkPolicy.Selection selection = transitions.select(observed, current);
         WorkGateEvidence evidence = new WorkGateEvidence(answer.history(), observed, selection);
-        String conflict = evidence.conflict();
+        boolean approve = answer.command().approve();
+        String conflict = evidence.conflict(approve ? WorkGateEvidence.Decision.CONTINUE : WorkGateEvidence.Decision.REJECT);
+        // Reject grants no new authority. Keep the bound snapshot even if it no longer selects a profile.
+        if (!approve && conflict == null)
+            return reject(c, answer);
         WorkItemEvent checked = current.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                 selection, current.phase(), current.workflowStatus(), current.reason(), current.milestone(), gate, current.progress());
         if (conflict != null) {
@@ -58,9 +125,29 @@ public class WorkGateAnswers {
                 return reopen(c, answer, new Reopen(new Checked(checked, now, observed.artifacts()), conflict));
             return supersede(c, answer, conflict);
         }
+        Outcome unlanded = approve && "land".equals(gate.phase()) ? landRefusal(c, answer, checked) : null;
+        if (unlanded != null) return unlanded;
         if (answer.command().acceptUnverified())
             return acceptances.apply(c, answer.history(), new WorkVerifyAcceptances.Answered(checked, answer.command(), now));
-        return resolve(c, answer, new Checked(checked, now, observed.artifacts()));
+        return approve(c, answer, new Checked(checked, now, observed.artifacts()));
+    }
+
+    /** Why the land gate cannot be approved. A continued land has more to prove than one the factory took there itself. */
+    private Outcome landRefusal(Connection c, Locked answer, WorkItemEvent checked) throws SQLException {
+        WorkItemEvent current = answer.current();
+        boolean continued = WorkContinuedLand.continued(answer.history());
+        if (!continued && WorkLandReads.verified(current)) return null;
+        // A delayed forge approval names a commit but cannot identify the new gate at that same commit.
+        if (continued && answer.command().channel() == ResolveGate.Channel.PR_REVIEW)
+            return new Outcome(409, "explicit_land_answer_required", current);
+        if (continued && !WorkLandReads.owned(current, answer.observed().source())) return new Outcome(409, "land_ownership_unconfirmed", current);
+        String failure = answer.landFailure();
+        if (failure != null) return new Outcome("land_read_failed".equals(failure) ? 503 : 409, failure, current);
+        if (!continued) return null;
+        if (WorkReadmission.mergeUnconfirmed(c, current) || WorkLandReads.pendingMerge(c, current))
+            return new Outcome(409, "readmission_merge_unconfirmed", current);
+        if (!landReads.reviewed(c, current)) return new Outcome(409, "land_review_required", current);
+        return capability.explicitLand(checked) ? null : new Outcome(409, "land_capability_unavailable", current);
     }
 
     private static Outcome checkCommand(Locked answer, WorkGate gate) {
@@ -126,29 +213,41 @@ public class WorkGateAnswers {
     /** The item checked against the gate, when, and the tickets read for it (an approved plan is reviewed against them). */
     private record Checked(WorkItemEvent waiting, Instant now, WorkArtifacts.Evidence artifacts) {}
 
-    private Outcome resolve(Connection c, Locked answer, Checked checked) throws SQLException, IOException {
+    private static boolean verifyResult(WorkItemEvent item) {
+        return "verify".equals(item.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(item.reason());
+    }
+
+    private Outcome reject(Connection c, Locked answer) throws SQLException, IOException {
+        WorkItemEvent item = answer.current();
+        ResolveGate command = answer.command();
+        WorkGate gate = item.gate().resolve("REJECTED", command.resolver(), command.channelName(), command.key(), command.note());
+        String reason = verifyResult(item) ? "verify_stopped_by_operator" : "gate_rejected";
+        WorkItemEvent stopped = WorkItemLifecycle.state(item, "stopped", reason, "GATE_RESOLVED", gate,
+                item.progress().reserve(false));
+        // Automatic refusal handling would hand an interrupted fix back to the operator.
+        WorkItemStops.stopLandFix(c, WorkItemTransitions.facts(answer.history()));
+        store.appendDecision(c, answer.history(), stopped, answer.cause());
+        return new Outcome(200, reason, stopped);
+    }
+
+    private Outcome approve(Connection c, Locked answer, Checked checked) throws SQLException, IOException {
         WorkItemEvent item = checked.waiting();
         ResolveGate command = answer.command();
-        boolean verifyResult = "verify".equals(item.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(item.reason());
+        boolean verifyResult = verifyResult(item);
         // Retry build starts from the applied result and the step's start, and grants permission to build again.
-        if (verifyResult && command.approve() && verifyHistory.resultPending(c, item.progress().execution().verification()))
+        if (verifyResult && verifyHistory.resultPending(c, item.progress().execution().verification()))
             return new Outcome(503, "verify_result_pending", item);
-        String lost = verifyResult && command.approve() ? stepAssembly.retryRefusal(c, answer.history()) : null;
+        String lost = verifyResult ? stepAssembly.retryRefusal(c, answer.history()) : null;
         if (lost != null) return new Outcome(409, lost, item);
-        WorkGate gate = item.gate().resolve(command.approve() ? "APPROVED" : "REJECTED", command.resolver(),
+        WorkGate gate = item.gate().resolve("APPROVED", command.resolver(),
                 command.channelName(), command.key(), command.note());
         WorkItemEvent next = item.decision(item.policyRevision(), item.authority(), item.policy(),
-                verifyResult && command.approve() ? "build" : item.phase(), item.workflowStatus(), item.reason(),
+                verifyResult ? "build" : item.phase(), item.workflowStatus(), item.reason(),
                 "GATE_RESOLVED", gate, item.progress().reserve(false));
         List<EventEnvelope> history = answer.history();
-        if (command.approve()) {
-            store.appendDecision(c, history, next, "gate-answer:" + command.gateId() + ":" + command.key());
-            next = approved(c, checked, new Decision(history, next, "draft-approved:" + command.gateId() + ":" + command.key()));
-            history = store.history(item.workItemId());
-        } else {
-            next = WorkItemLifecycle.state(next, "stopped", verifyResult ? "verify_stopped_by_operator" : "gate_rejected",
-                    "GATE_RESOLVED", gate, next.progress());
-        }
+        store.appendDecision(c, history, next, "gate-answer:" + command.gateId() + ":" + command.key());
+        next = approved(c, checked, new Decision(history, next, "draft-approved:" + command.gateId() + ":" + command.key()));
+        history = store.history(item.workItemId());
         WorkItemEvent applied = transitions.decide(c, new Decision(history, next, answer.cause()));
         return new Outcome(200, applied.reason(), applied);
     }
@@ -162,7 +261,10 @@ public class WorkGateAnswers {
             store.appendDecision(c, history, approved, decision.cause());
             return registration.afterApproval(c, store.history(item.workItemId()), approved);
         }
-        return transitions.enterPrepared(c, history, decision.next(), true, checked.now(),
+        WorkItemEvent approved = decision.next();
+        if ("plan".equals(item.phase()) && item.preparation() != null && item.draft() != null && !item.draft().planApproved())
+            approved = approved.drafted(item.draft().approved("plan"));
+        return transitions.enterPrepared(c, history, approved, true, checked.now(),
                 WorkItemTransitions.entryMode(decision.history()), checked.artifacts());
     }
 }

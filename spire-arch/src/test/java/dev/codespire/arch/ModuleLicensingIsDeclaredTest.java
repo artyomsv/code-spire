@@ -59,10 +59,10 @@ class ModuleLicensingIsDeclaredTest {
     @Test
     void everyModuleCarriesItsOwnCorrectlyNamedLicence() {
         List<String> problems = new ArrayList<>();
-        String licensing = read(repoRoot().resolve("LICENSING.md"));
+        String licensing = read(RootBuild.repoRoot().resolve("LICENSING.md"));
 
         for (String module : modules()) {
-            Path licence = repoRoot().resolve(module).resolve("LICENSE");
+            Path licence = RootBuild.repoRoot().resolve(module).resolve("LICENSE");
             if (!Files.isRegularFile(licence)) {
                 problems.add(module + ": no LICENSE file (ADR-021 licenses per module)");
                 continue;
@@ -167,7 +167,7 @@ class ModuleLicensingIsDeclaredTest {
     private static List<String> modules() {
         List<String> modules = new ArrayList<>();
         String prefix = "include(\"";
-        for (String line : read(repoRoot().resolve("settings.gradle.kts")).lines().toList()) {
+        for (String line : read(RootBuild.repoRoot().resolve("settings.gradle.kts")).lines().toList()) {
             String trimmed = line.strip();
             if (!trimmed.startsWith(prefix)) {
                 continue;
@@ -192,15 +192,6 @@ class ModuleLicensingIsDeclaredTest {
                 line, and check you did not inherit a closing paragraph that is true only of the
                 module you copied from.
                 """;
-    }
-
-    private static Path repoRoot() {
-        String root = System.getProperty("spire.repoRoot");
-        if (root == null || root.isBlank()) {
-            throw new IllegalStateException("spire.repoRoot is unset — the Gradle test task must pass it "
-                    + "(see spire-arch/build.gradle.kts)");
-        }
-        return Path.of(root);
     }
 
     private static String read(Path file) {

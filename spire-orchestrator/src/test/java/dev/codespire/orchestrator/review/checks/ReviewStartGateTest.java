@@ -149,6 +149,17 @@ class ReviewStartGateTest extends ChecksWaitFixture {
         assertTrue(waits.headersStarted.isEmpty(), "round r+1's header and token are never reset");
     }
 
+    @Test void recoveryRestoresTheAcceptedWaitOnlyOnce() {
+        waits.registerFailure = new IllegalStateException("TEST-database-unavailable");
+        assertThrows(IllegalStateException.class, () -> admitRun(NEXT_HEAD));
+        var run = gate().recoverHolding(admission(NEXT_HEAD), state);
+        assertTrue(run.waits());
+        assertEquals(round(), waits.admittedRound(REVIEW_ID));
+        gate().begin(fetch(NEXT_HEAD), run);
+        assertEquals(run, gate().recoverHolding(admission(NEXT_HEAD), state));
+        assertEquals(Stage.WAITING, waits.rowOf(REVIEW_ID).stage());
+    }
+
     /** A later run's record is never replaced by an earlier round, whatever order the writes arrive in. */
     @Test
     void anEarlierRunsLateRegistrationKeepsTheLaterRow() {

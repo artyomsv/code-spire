@@ -47,6 +47,9 @@ public class WorkItemRunBridge {
 
     public boolean accept(RunResult result) {
         if(!record(result))return false;
+        try (Connection c = dataSource.getConnection()) {
+            WorkRunHoldOutbox.holdLateRun(c, result.runId());
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         if(!(result instanceof RunResult.RunStarted))apply(result.runId());
         return true;
     }
@@ -95,7 +98,9 @@ public class WorkItemRunBridge {
             // replays both, and the summary's key makes the replay insert nothing. Recorded under the step the run built.
             try(Connection c=dataSource.getConnection()) {
                 c.setAutoCommit(false);
-                if(!offTheChain)summaries.recordBuilt(c,checkpoint,store.load(itemId));
+                // Obsolete runs can buy usage but cannot replace the successful retry's summary.
+                if(!offTheChain && WorkStepTransitions.completed(c,attempt))
+                    summaries.recordBuilt(c,checkpoint,store.load(itemId));
                 try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET ready_processed=true WHERE run_id=?")){ps.setString(1,runId);ps.executeUpdate();}
                 c.commit();
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}

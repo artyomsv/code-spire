@@ -23,6 +23,22 @@ final class StoreReport {
 
     private String bundle;
 
+    private boolean isLinkGiven;
+
+    /** The unit's own gate got a link, so it is the one that sends, and nobody else does it again. */
+    void linkGiven() {
+        isLinkGiven = true;
+    }
+
+    boolean isLinkGiven() {
+        return isLinkGiven;
+    }
+
+    /** The run worker gave nobody a link. */
+    void notSent(String why) {
+        failed(why);
+    }
+
     /** One line of a container's output; everything but the two events is passed over. */
     void accept(String line) {
         try {

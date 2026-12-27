@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LAND_HANDOFF_REASONS, LAND_REASONS, landReason, workReason, workRefusal } from './workReasons';
+import { LAND_HANDOFF_REASONS, LAND_REASONS } from './landReasons';
+import { landReason, workReason, workRefusal } from './workReasons';
 import { REVIEW_FIX_HANDOFF_REASONS } from './reviewFixReasons';
 
 /**
@@ -22,6 +23,16 @@ describe('workReason', () => {
 
   it('says something usable when the payload is empty', () => {
     expect(workReason('model_pricing_incomplete:')).toContain('cannot price what this harness reports');
+  });
+
+  it('says that a rate limit ends by itself', () => {
+    expect(workReason('tracker_rate_limited')).toContain('until its rate limit resets');
+    expect(workReason('tracker_unavailable')).toContain('asked again');
+  });
+
+  it('says what to do when waiting did not help', () => {
+    expect(workReason('tracker_rate_limit_persisted')).toContain('Readmit the item');
+    expect(workReason('label_audit_too_long')).toContain('Use a new ticket');
   });
 
   it('passes an unknown reason through rather than inventing one', () => {
@@ -78,6 +89,14 @@ describe('land setup reasons (M4 land)', () => {
   it.each(['land_settings_changed', 'merge_method_invalid', 'ticket_rule_invalid', 'fix_attempts_invalid'])('%s has a sentence', reason => {
     expect(workReason(reason)).not.toBe(reason);
   });
+});
+
+it.each(['fix_settings_changed', 'fix_settings_required', 'fix_setting_invalid', 'human_takeover'])('%s has a sentence', reason => {
+  expect(workReason(reason)).not.toBe(reason);
+});
+
+it('offers a reload after a stale /fix save', () => {
+  expect(workReason('fix_settings_changed')).toContain('Reload it');
 });
 
 describe('land reasons (M4)', () => {
@@ -188,7 +207,34 @@ describe('harness refusal reasons (harness reviews 3b)', () => {
     expect(workReason('subscription_not_allowed')).not.toBe('subscription_not_allowed');
     expect(workReason('harness_reviews_only')).not.toBe('harness_reviews_only');
   });
+  it('says that a stopped ticket whose agent image is no longer listed is re-admitted before anything else', () => {
+    const text = workReason('toolchain_unconfigured');
+    expect(text).toContain('List the name again in the deployment, then re-admit');
+    // The server refuses to prepare a ticket again in a generation that has a build attempt.
+    expect(text.indexOf('re-admit first')).toBeGreaterThan(-1);
+    expect(text.indexOf('re-admit first')).toBeLessThan(text.indexOf('prepare it again'));
+    expect(text).toContain('With no such approval, the name must be listed again');
+  });
   it('no longer names Codex when no seat is signed in', () => {
     expect(workReason('subscription_not_signed_in')).toContain('No subscription seat');
+  });
+});
+
+// Resume is offered only in some states (WorkItemActions), so the sentence must not send a reader to a button that is not there.
+it('human_takeover names no action', () => {
+  expect(workReason('human_takeover')).not.toMatch(/resume/i);
+});
+
+describe('raise limits (artyomsv/code-spire#755)', () => {
+  it.each(['policy_cap_reached', 'review_fix_item_limit_reached', 'review_fix_conflict_limit_reached', 'land_item_limit_reached'])(
+    'names Raise limits for every limit reason: %s', reason => {
+      expect(workReason(reason)).toContain('Raise limits');
+      expect(workReason(reason)).not.toMatch(/recheck|after raising/i);
+    });
+
+  it.each(['work_item_changed', 'limit_raise_unavailable', 'limit_still_reached', 'limits_changed', 'limit_build_ended', 'no_eligible_label', 'ceiling_missing',
+    'review_fix_not_auto', 'review_fix_already_made', 'deliver_off', 'land_head_moved', 'retry_land_unavailable', 'retry_land_head_unavailable',
+    'authority_changed_during_read', 'artifacts_changed_during_read'])('has a text for every refusal of the raise: %s', reason => {
+    expect(workReason(reason)).not.toBe(reason);
   });
 });

@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.review.run;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.review.ModelUsage;
@@ -238,7 +239,7 @@ public class HarnessReviewResults implements ReviewRunResults {
      */
     private static IntegrationEvent.ReviewFailed failure(RunResult.RunFailed failed, ReviewRunBinding binding) {
         String error = CANCELLED.equals(failed.cause()) ? CANCELLED_ERROR
-                : "Harness review run failed: " + failed.cause() + detailOf(failed);
+                : "Harness review run failed: " + RunFailureCause.describe(failed.cause()) + detailOf(failed);
         return new IntegrationEvent.ReviewFailed(binding.reviewId(), binding.commit(), ResultSaga.HARNESS_PHASE, error,
                 false, 1, false);
     }

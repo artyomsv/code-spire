@@ -1,6 +1,7 @@
 package dev.codespire.scm.bitbucket;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.port.PullRequestCloser;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.PullRequestRef;
@@ -28,7 +29,7 @@ import java.util.Optional;
  * the one place in these three adapters where a value is interpolated into a syntax instead of being
  * encoded as a parameter. See {@link #findByHead}.
  */
-public class BitbucketCloudPullRequestSink implements PullRequestSink {
+public class BitbucketCloudPullRequestSink implements PullRequestSink, PullRequestCloser {
 
     /**
      * Bitbucket's full wording, not its most generic sub-phrase.
@@ -92,6 +93,43 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink {
      * something this repository has verified, and a wrong escape is indistinguishable from none.
      */
     @Override
+    public Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
+        requireBranch(claim.headBranch(), "head");
+        requireBranch(claim.baseBranch(), "base");
+        String query = "source.branch.name=\"" + claim.headBranch() + "\" AND destination.branch.name=\""
+                + claim.baseBranch() + "\"";
+        String path = pullRequestsPath(repo) + "?state=OPEN&state=MERGED&state=DECLINED&state=SUPERSEDED&pagelen=50&q="
+                + URLEncoder.encode(query, StandardCharsets.UTF_8);
+        for (JsonNode row : client.getJson(path).path("values")) {
+            String source = row.at("/source/repository/uuid").asText("");
+            if (source.isBlank() || !source.equals(row.at("/destination/repository/uuid").textValue())) continue;
+            if (!claim.identifies(row.path("description").asText(null))) continue;
+            var match = proposal(read(row, "GET", path), row);
+            if (match.isPresent()) return match;
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<Proposal> readProposal(RepoRef repo, long number) {
+        String path = pullRequestsPath(repo) + "/" + number;
+        JsonNode row = client.getJson(path);
+        PullRequestRef ref = read(row, "GET", path);
+        if (ref.number() != number) return Optional.empty();
+        return proposal(ref, row);
+    }
+
+    private static Optional<Proposal> proposal(PullRequestRef ref, JsonNode row) {
+        String state = row.path("state").asText();
+        if ("OPEN".equals(state)) return Optional.of(Proposal.open(ref));
+        if ("DECLINED".equals(state) || "SUPERSEDED".equals(state))
+            return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        if (!"MERGED".equals(state)) return Optional.empty();
+        return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit").path("hash").asText(null),
+                row.path("closed_by").path("uuid").asText(null)));
+    }
+
+    @Override
     public Optional<PullRequestRef> findByHead(RepoRef repo, String headBranch, String baseBranch) {
         requireBranch(headBranch, "source");
         requireBranch(baseBranch, "destination");
@@ -149,5 +187,37 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink {
 
     private static String pullRequestsPath(RepoRef repo) {
         return "/repositories/" + repo.workspace() + "/" + repo.slug() + "/pullrequests";
+    }
+
+    @Override
+    public State inspect(Target target) {
+        String path = pullRequestsPath(target.repository()) + "/" + target.number();
+        JsonNode pr = client.getIdentityJson(path);
+        if (!pr.path("id").isIntegralNumber() || !pr.path("id").canConvertToLong())
+            throw new IllegalStateException("Invalid pull request number");
+        PullRequestRef actual = read(pr, "GET", path);
+        if (actual.number() != target.number() || !actual.url().equals(target.url()))
+            throw new IllegalStateException("Unexpected pull request");
+        String repo = target.repository().full();
+        if (!repo.equalsIgnoreCase(pr.at("/source/repository/full_name").asText(""))
+                || !repo.equalsIgnoreCase(pr.at("/destination/repository/full_name").asText(""))
+                || !target.author().equals(pr.at("/author/account_id").asText(""))
+                || !target.branch().equals(pr.at("/source/branch/name").textValue())
+                || !target.base().equals(pr.at("/destination/branch/name").textValue())
+                || !target.head().equals(pr.at("/source/commit/hash").textValue()))
+            throw new IllegalStateException("Pull request identity changed");
+        if ("MERGED".equals(pr.path("state").textValue())) return State.MERGED;
+        if (!pr.path("merge_commit").isNull()) throw new IllegalStateException("Merge state unknown");
+        return switch (pr.path("state").asText("")) {
+            case "OPEN" -> State.OPEN;
+            case "DECLINED" -> State.CLOSED;
+            default -> throw new IllegalStateException("Unknown pull request state");
+        };
+    }
+
+    @Override
+    public void close(Target target) {
+        if (inspect(target) != State.OPEN) throw new IllegalStateException("Pull request is not open");
+        client.postJson(pullRequestsPath(target.repository()) + "/" + target.number() + "/decline", Map.of());
     }
 }

@@ -87,6 +87,23 @@ class BundleProofTest {
         assertEquals(Optional.empty(), proved(head, TimeLimit.NONE));
     }
 
+    /** The pod's disk is counted for one of them, and a build has up to 500 bundles. */
+    @Test
+    void aBundleThatDoesNotRebuildLeavesNoRepository() throws Exception {
+        byte[] whole = Files.readAllBytes(bundle(1));
+        Files.write(bundle(1), Arrays.copyOf(whole, whole.length - 30));
+        try (PublishRepo clone = PublishRepo.cloneBranch(git.bare.toUri().toString(), "main", scratch(), null);
+             BundleProof proof = BundleProof.beforeAnyBundle(clone, git.base)) {
+            assertEquals(Optional.empty(), proof.digestOfOneThatRebuilds(new BundleProof.Question(git.handoff, git.agentHead(),
+                    MAX_BYTES, TimeLimit.NONE)));
+
+            assertTrue(Files.exists(proof.directory().resolve("incoming.bundle")), "no bundle was tried");
+            try (Stream<Path> left = Files.list(proof.directory())) {
+                assertEquals(0, left.filter(file -> file.getFileName().toString().startsWith("rebuilt-")).count());
+            }
+        }
+    }
+
     @Test
     void aHeadThatNoBundleHasIsNotProved() throws Exception {
         assertEquals(Optional.empty(), proved("c".repeat(40), TimeLimit.NONE));

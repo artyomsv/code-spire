@@ -74,13 +74,6 @@ abstract class IntegrationSagaFixture {
     IntegrationSaga sagaWith(ReviewPolicy policy, Optional<ScmProvider> provider,
                                      List<DomainEvent> lifecycleResult) {
         IntegrationSaga saga = new IntegrationSaga();
-        // The real one reads factory_run and sends on the run-control topic; this records which review a close named.
-        saga.reviewRunCancellation = new dev.codespire.orchestrator.review.run.ReviewRunCancellation() {
-            @Override public void close(String reviewId) { closedReviewRuns.add(reviewId); }
-            @Override public void supersede(String reviewId, int supersededRound) {
-                throw new AssertionError("a supersede is heard on cs.events, not here");
-            }
-        };
         saga.lifecycle = new ReviewLifecycleService() {
             @Override
             public List<DomainEvent> handle(String reviewId, RecordCommand command) {
@@ -255,7 +248,18 @@ abstract class IntegrationSagaFixture {
         };
         saga.replies = ReplyDispatchFakes.recording(saga.projection, saga.commands, answeringStarts);
         saga.roundState = roundState; // slice 4: the round count, in fields
+        saga.closes = TestPullRequestClose.of(saga.lifecycle, saga.projection, recordedRuns());
         return saga;
+    }
+
+    /** The real one reads factory_run and sends on the run-control topic; this records which review a close named. */
+    private dev.codespire.orchestrator.review.run.ReviewRunCancellation recordedRuns() {
+        return new dev.codespire.orchestrator.review.run.ReviewRunCancellation() {
+            @Override public void close(String reviewId) { closedReviewRuns.add(reviewId); }
+            @Override public void supersede(String reviewId, int supersededRound) {
+                throw new AssertionError("a supersede is heard on cs.events, not here");
+            }
+        };
     }
 
     static Optional<ScmProvider> provider(List<String> authors) {

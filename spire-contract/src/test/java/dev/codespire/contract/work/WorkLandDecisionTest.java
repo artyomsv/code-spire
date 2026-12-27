@@ -24,6 +24,23 @@ class WorkLandDecisionTest {
         var progress=WorkProgress.empty().start(UUID.randomUUID(),"land",Instant.EPOCH).withExecution(execution);
         return item.decision(1,item.authority(),selection,"land","active","phase_started","PHASE_STARTED",null,progress);
     }
+    @Test void continuedLandNeedsANewGateEvenUnderAutomaticPolicy() {
+        for (String mode : List.of("approve", "auto_if_green", "off")) {
+            var item = atLand(mode, 1);
+            UUID decision = UUID.randomUUID();
+            var next = WorkItemLifecycle.enter(item, item, 7, false, Instant.EPOCH, true, decision,
+                    WorkItemLifecycle.EntryMode.CONTINUED_LAND);
+            if ("off".equals(mode)) {
+                assertEquals("land_off", next.reason());
+                assertNull(next.gate());
+            } else {
+                assertEquals("waiting_approval", next.workflowStatus());
+                assertEquals(decision, next.gate().id());
+                assertEquals(item.progress().execution().head(), next.gate().artifact());
+            }
+        }
+    }
+
     @Test void landedCompletesTheItem(){
         var item=atLand("approve",1);var next=WorkItemLifecycle.landed(item,landing(42));
         assertEquals("complete",next.phase());assertEquals("completed",next.workflowStatus());assertEquals("landed",next.reason());
@@ -75,15 +92,29 @@ class WorkLandDecisionTest {
         assertEquals("LAND_STOPPED",next.milestone());assertNull(next.gate());assertFalse(next.progress().reserved());
         assertEquals(handed.progress().execution(),next.progress().execution());
     }
-    // Review of the branch: Stop on a land that sent no merge yet. The caller proves that from the effect row; the decider
-    // ends the item and finishes the land attempt, so a later land in this generation is not refused as already started.
-    @Test void landStoppedBeforeMergeEndsAnActiveLand(){
+    @Test void aLateMergeRecordsItsCommitWithoutReplacingTheStop() {
+        var stopped = WorkItemLifecycle.stopActiveLand(atLand("approve", 1));
+        var observed = WorkItemLifecycle.landed(stopped, landing(42));
+        assertEquals("stopped", observed.workflowStatus());
+        assertEquals(stopped.reason(), observed.reason());
+        assertTrue(WorkItemLifecycle.landedIn(List.of(stopped, observed), 1, 42));
+        assertFalse(observed.progress().reserved());
+    }
+
+    @Test void stopAtTheLandGateWithdrawsApproval() {
+        var stopped = WorkItemStop.land(atLandGate());
+        assertEquals("SUPERSEDED", stopped.gate().state());
+        assertEquals("LAND_STOPPED", stopped.milestone());
+        assertTrue(WorkItemStop.byOperator(stopped));
+    }
+
+    @Test void stopActiveLandEndsAnActiveLand(){
         WorkItemEvent item=atLand("approve",1);
-        WorkItemEvent next=WorkItemLifecycle.landStoppedBeforeMerge(item);
+        WorkItemEvent next=WorkItemLifecycle.stopActiveLand(item);
         assertEquals("land",next.phase());assertEquals("stopped",next.workflowStatus());assertEquals("land_stopped_by_operator",next.reason());
         assertEquals("LAND_STOPPED",next.milestone());assertEquals("completed",next.progress().attemptState());assertFalse(next.progress().reserved());
         assertEquals(item.progress().execution(),next.progress().execution());
-        assertThrows(IllegalStateException.class,()->WorkItemLifecycle.landStoppedBeforeMerge(WorkItemLifecycle.landHanded(item,"land_blocked")));
+        assertThrows(IllegalStateException.class,()->WorkItemLifecycle.stopActiveLand(WorkItemLifecycle.landHanded(item,"land_blocked")));
     }
     @Test void landStoppedFollowsOnlyAHandOff(){
         assertThrows(IllegalStateException.class,()->WorkItemLifecycle.landStopped(atLand("approve",1)));

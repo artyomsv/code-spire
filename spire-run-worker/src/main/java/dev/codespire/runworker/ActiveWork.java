@@ -1,6 +1,8 @@
 package dev.codespire.runworker;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -27,7 +29,20 @@ final class ActiveWork<K> {
         inHand.computeIfPresent(id, (same, count) -> count > 1 ? count - 1 : null);
     }
 
+    /** What is in hand at this moment. */
+    Set<K> ids() {
+        return Set.copyOf(inHand.keySet());
+    }
+
     boolean contains(K id) {
         return inHand.containsKey(id);
+    }
+
+    boolean isEmpty() {
+        return inHand.isEmpty();
+    }
+
+    List<K> names() {
+        return List.copyOf(inHand.keySet());
     }
 }

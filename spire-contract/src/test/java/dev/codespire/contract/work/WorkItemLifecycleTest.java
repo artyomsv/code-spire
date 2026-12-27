@@ -11,7 +11,7 @@ class WorkItemLifecycleTest {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
         var item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"auto")))
                 .controlled(new WorkControl("TEST-run",new WorkRunBinding("TEST-item",1,UUID.randomUUID(),"a".repeat(64)),
-                        "TEST-branch","900001","900002","TEST-operator","TEST-reviewed changes","b".repeat(40),"TEST-tracker-id"));
+                        "TEST-branch","900001","900002","TEST-operator","TEST-reviewed changes","b".repeat(40),"TEST-tracker-id").withBuildStart(1, "TEST-prior"));
         assertEquals(item,mapper.readValue(mapper.writeValueAsBytes(item),WorkItemEvent.class));
     }
     @Test void olderEventWithoutControlStillReplays()throws Exception {
@@ -32,8 +32,51 @@ class WorkItemLifecycleTest {
     WorkPolicy.Profile profile(Map<WorkPolicy.Phase,String> modes){return new WorkPolicy.Profile(UUID.randomUUID(),"TEST-profile",1,0,modes);}
     WorkItemEvent decide(WorkPolicy.Profile profile){return WorkItemLifecycle.reconcile("TEST-item",source,repository,issue,1,authority(),
             new WorkPolicy.Selection(profile,profile.modes(),List.of(),"policy_selected",List.of(),profile),null);}
+    private static final long REPAIRS=WorkProgress.REPAIRS_PER_ITEM;
+    /** Counts of a delivered item, for each of the two fixes: its fixtures allow 5 builds of the plan. */
+    private static WorkItemEvent delivered(WorkItemLifecycle.EntryMode fix,long repairs) {
+        WorkItemEvent item=fix==WorkItemLifecycle.EntryMode.LAND_FIX?new WorkLandFixDecisionTest().atLand("auto"):new WorkReviewFixDecisionTest().atReview("auto");
+        return WorkItemRepairsTest.counted(item,5,0,repairs);
+    }
+    private static WorkItemEvent entering(WorkItemEvent item,String phase,WorkItemLifecycle.EntryMode mode) {
+        WorkReviewFixDecisionTest fixture=new WorkReviewFixDecisionTest();
+        return fixture.enter(fixture.before(item,phase),mode);
+    }
+    private static final List<WorkItemLifecycle.EntryMode> FIXES=List.of(WorkItemLifecycle.EntryMode.REVIEW_FIX,WorkItemLifecycle.EntryMode.LAND_FIX);
+    /** The builds of the plan and the repairs have a count each (artyomsv/code-spire#767). */
+    @Test void aFixBuildsWhenThePlanUsedAllItsBuilds() {
+        for(WorkItemLifecycle.EntryMode fix:FIXES) {
+            WorkItemEvent item=delivered(fix,REPAIRS-1);
+            WorkItemEvent fixing=entering(item,"build",fix);
+            assertEquals("active",fixing.workflowStatus(),fix.name());assertEquals("phase_started",fixing.reason(),fix.name());
+            assertEquals(REPAIRS,fixing.progress().repairs(),fix.name());assertEquals(5,fixing.progress().runs(),fix.name());
+            assertEquals("policy_cap_reached",entering(item,"build",WorkItemLifecycle.EntryMode.ORDINARY).reason(),"a build of the plan is refused");
+        }
+    }
+    @Test void theSixteenthRepairIsRefused() {
+        for(WorkItemLifecycle.EntryMode fix:FIXES) {
+            WorkItemEvent refused=entering(delivered(fix,REPAIRS),"build",fix);
+            assertEquals("stopped",refused.workflowStatus(),fix.name());assertEquals("policy_cap_reached",refused.reason(),fix.name());
+            assertEquals(REPAIRS,refused.progress().repairs(),fix.name());
+        }
+    }
+    /** The last repair used the count up, and it must still be checked, pushed and reviewed. */
+    @Test void theLastRepairStillPassesTheLaterPhases() {
+        for(WorkItemLifecycle.EntryMode fix:FIXES)for(String phase:List.of("verify","deliver","review")) {
+            WorkItemEvent next=entering(delivered(fix,REPAIRS),phase,fix);
+            assertEquals("active",next.workflowStatus(),fix+" "+phase);assertEquals(phase,next.progress().attemptPhase());
+            assertEquals(REPAIRS,next.progress().repairs(),fix+" "+phase);
+        }
+    }
     @Test void offIntakeCannotAdvance(){WorkItemEvent item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"off",WorkPolicy.Phase.SPEC,"auto")));assertEquals("not_eligible",item.workflowStatus());assertEquals("intake_off",item.reason());assertEquals("intake",item.phase());}
     @Test void approveIntakeCannotAdvanceWithoutAnApprovalCapability(){WorkItemEvent item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"approve",WorkPolicy.Phase.SPEC,"auto")));assertEquals("capability_unavailable",item.workflowStatus());assertEquals("intake_approval_unavailable",item.reason());}
+    @Test void policyRedeliveryCannotRestartAnOperatorStopBeforePreparation() {
+        var waiting = decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"auto")));
+        var stopped = WorkItemStop.ordinary(waiting);
+        var next = WorkItemLifecycle.reconcile("TEST-item",source,repository,issue,2,authority(),waiting.policy(),stopped);
+        assertEquals("stopped", next.workflowStatus());
+        assertEquals(stopped.reason(), next.reason());
+    }
     @Test void offSpecificationStopsTheItem(){WorkItemEvent item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"off")));assertEquals("stopped",item.workflowStatus());assertEquals("spec_off",item.reason());}
     @Test void omittedSpecificationStopsTheItem(){assertEquals("stopped",decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto"))).workflowStatus());}
     @Test void approveSpecificationCannotPretendToHaveAGate(){WorkItemEvent item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"approve")));assertEquals("capability_unavailable",item.workflowStatus());assertEquals("spec_approval_unavailable",item.reason());}

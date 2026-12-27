@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -32,8 +33,11 @@ public class HeartbeatLiveness {
     /** Three liveness probes of 15 s (the chart's period and Kubernetes' default failure threshold), plus margin. */
     static final Duration PROBE_ALLOWANCE = Duration.ofSeconds(60);
 
-    /** The stop grace the process gets: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period. */
-    static final Duration STOP_GRACE = Duration.ofSeconds(60);
+    /**
+     * What the process gets for the stop itself: the chart's terminationGracePeriodSeconds less
+     * {@code runWorker.drainSeconds}, the terminationGracePeriodSeconds of its probes, and Compose's stop_grace_period.
+     */
+    static final Duration STOP_GRACE = Duration.ofSeconds(90);
 
     @ConfigProperty(name = "spire.run.heartbeat-liveness-limit")
     Duration limit;
@@ -50,12 +54,28 @@ public class HeartbeatLiveness {
 
     Clock clock = Clock.systemUTC();
 
-    /** The last successful heartbeat write, or the process start before the first one; null before startup. */
-    private final AtomicReference<Instant> lastWritten = new AtomicReference<>();
+    /**
+     * Both times in one value: a recovery that saw the last heartbeat after a gap and the row from before it would call other
+     * hosts lost at once.
+     *
+     * @param last        the last successful heartbeat write, or the process start before the first one
+     * @param steadySince the first heartbeat of the present row of them: no two of it were further apart than the limit. Null
+     *                    before one
+     */
+    private record Beats(Instant last, Instant steadySince) {
+    }
 
-    void check(@Observes StartupEvent event) {
+    /** Null before startup. */
+    private final AtomicReference<Beats> beats = new AtomicReference<>();
+
+    /** Before the messaging channels start, so a worker that is refused takes no run from the one that goes on. */
+    void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
         verify(new Timings(limit, heartbeatEvery, shutdownBudget), Duration.ofSeconds(staleAfterSeconds));
-        lastWritten.compareAndSet(null, clock.instant());
+    }
+
+    /** Not with the check: a self-check of the cluster may take minutes after it, and no heartbeat is written meanwhile. */
+    void started(@Observes StartupEvent event) {
+        beats.compareAndSet(null, new Beats(clock.instant(), null));
     }
 
     /**
@@ -98,14 +118,30 @@ public class HeartbeatLiveness {
 
     /** A heartbeat statement ran: the database answered a write. */
     public void written() {
-        lastWritten.set(clock.instant());
+        Instant now = clock.instant();
+        beats.updateAndGet(before -> new Beats(now, isSteady(before, now) ? before.steadySince() : now));
+    }
+
+    private boolean isSteady(Beats before, Instant now) {
+        return before != null && before.steadySince() != null && !overLimit(Duration.between(before.last(), now));
+    }
+
+    /**
+     * Whether this worker wrote its heartbeat for that long, and still does: after a gap the next write is what ends the row
+     * of them, and a pass can come before it. When the database was away, every other worker looks silent too.
+     * So nobody is called lost before the others had this time to come back.
+     */
+    public boolean isSteadyFor(Duration time) {
+        Instant now = clock.instant();
+        Beats seen = beats.get();
+        return isSteady(seen, now) && !seen.steadySince().plus(time).isAfter(now);
     }
 
     /** How long since the last heartbeat write, or since startup before the first; zero before startup. */
     public Duration age() {
         Instant now = clock.instant();
-        Instant last = lastWritten.get();
-        return last == null ? Duration.ZERO : Duration.between(last, now);
+        Beats seen = beats.get();
+        return seen == null ? Duration.ZERO : Duration.between(seen.last(), now);
     }
 
     /** Whether {@code age} is past the limit, so this worker must stop being live. */

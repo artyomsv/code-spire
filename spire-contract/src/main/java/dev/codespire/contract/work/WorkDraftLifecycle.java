@@ -171,6 +171,20 @@ public final class WorkDraftLifecycle {
     }
 
     /**
+     * Discard the drafts and start a generation under the original admission. Used runs and spend stay counted, so the
+     * builds and repairs an admin granted stay too.
+     */
+    public static WorkItemEvent startOver(WorkItemEvent item, WorkControl operator) {
+        if (!"suspended".equals(item.workflowStatus())) throw new IllegalStateException("resume_requires_suspended_item");
+        if (item.draft() == null) throw new IllegalStateException("regenerate_unavailable");
+        WorkProgress progress = item.progress().reserve(false).withSteps(0).supersedeAttempt().withExecution(null);
+        return new WorkItemEvent(item.workItemId(), item.sourceId(), item.repositoryId(), item.issue(),
+                item.generation() + 1, item.policyRevision(), item.admittedProfile(), item.admittedModes(), item.authority(),
+                item.policy(), "intake", "awaiting_input", "resume_start_over", item.admittedLimits(), "OPERATOR_RESUMED",
+                null, progress, null, operator, WorkDraft.admitted(), null, item.raise());
+    }
+
+    /**
      * Drops the preparation, as a resume that cannot trust the prepared base does, and the plan cursor that counted its
      * steps; a generated item's draft goes with it, so the item writes its specification again instead of entering spec
      * with an approved draft and no preparation (§6.11). The milestone is the caller's.

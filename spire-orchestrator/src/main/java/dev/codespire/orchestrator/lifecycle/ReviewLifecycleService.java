@@ -98,15 +98,35 @@ public class ReviewLifecycleService {
         }
         eventStore.append(reviewId, nextSequence, envelopes);
 
-        for (EventEnvelope envelope : envelopes) {
-            // keyed by streamId (= reviewId) for per-PR ordering on cs.events.
-            // Awaits the broker ack: a failed publish throws so the caller sees it
-            // (saga -> cs.dlq, REST -> 5xx) instead of the read model silently
-            // diverging from the appended event log.
-            KafkaSends.sendAndAwait(events, envelope.streamId(), envelope,
-                    envelope.eventType() + " for " + envelope.streamId());
-        }
+        envelopes.forEach(this::publish);
         return newEvents;
+    }
+
+    /**
+     * Keyed by streamId (= reviewId) for per-PR ordering on cs.events. Awaits the broker ack: a failed publish throws so
+     * the caller sees it (saga -> cs.dlq, REST -> 5xx) instead of the read model silently diverging from the appended
+     * event log.
+     */
+    private void publish(EventEnvelope envelope) {
+        KafkaSends.sendAndAwait(events, envelope.streamId(), envelope,
+                envelope.eventType() + " for " + envelope.streamId());
+    }
+
+    /**
+     * Publishes the stored cancel of the current round again when it carries {@code reason}. For a close that is repeated
+     * because its first try failed: the append may have been stored and its publish lost, and the aggregate then answers
+     * "nothing" to the same command (artyomsv/code-spire#777). A reply can be recorded after the cancel, so it is not
+     * always the last event; a round requested after it makes it an old one.
+     */
+    public void publishCancelAgain(String reviewId, String reason) {
+        List<EventEnvelope> history = eventStore.load(reviewId);
+        for (EventEnvelope envelope : history.reversed()) {
+            if (envelope.payload() instanceof DomainEvent.ReviewRequested) return;
+            if (envelope.payload() instanceof DomainEvent.ReviewCancelled cancelled) {
+                if (reason.equals(cancelled.reason())) publish(envelope);
+                return;
+            }
+        }
     }
 
     private ReviewState fold(List<EventEnvelope> history) {

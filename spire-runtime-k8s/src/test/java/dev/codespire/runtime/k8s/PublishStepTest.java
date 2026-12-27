@@ -13,6 +13,7 @@ import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,7 +75,7 @@ class PublishStepTest {
     }
 
     private CompletableFuture<PublishEnd> publishing() {
-        return CompletableFuture.supplyAsync(() -> step.publish(RUN, lines::add));
+        return CompletableFuture.supplyAsync(() -> step.publish(RUN, Map.of(), lines::add));
     }
 
     @Test
@@ -104,6 +105,43 @@ class PublishStepTest {
         assertEquals(List.of("TEST-one"), lines);
     }
 
+    /** Exit 3 says that the build store lost the build. It comes before the push, so it is an end like any other. */
+    @Test
+    void eachExitOfThePublisherItselfIsAnEndAndNoOther() {
+        for (int own = 0; own <= 3; own++) {
+            assertEquals(java.util.Optional.empty(), PublishStep.oddExit(ended(own)), "exit " + own);
+        }
+        for (int odd : new int[] {4, 137, 143, -1}) {
+            assertTrue(PublishStep.oddExit(ended(odd)).orElseThrow().contains("exit " + odd));
+        }
+    }
+
+    private static io.fabric8.kubernetes.api.model.Pod ended(int exit) {
+        return new io.fabric8.kubernetes.api.model.PodBuilder().withNewStatus()
+                .withContainerStatuses(MockUnits.ended(PublisherPod.PUBLISHER, exit)).endStatus().build();
+    }
+
+    /** It may have pushed, whatever is known of its end. Only the gate of a held build is made a second time. */
+    @Test
+    void aPublisherThatPushesIsNeverMadeAgain() throws Exception {
+        publisherPrints("TEST-one\n");
+        CompletableFuture<PublishEnd> publishing = publishing();
+        markPublisherEnded(137, "OOMKilled");
+        assertEquals(State.UNREAD, publishing.get(30, TimeUnit.SECONDS).state());
+
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.publish(RUN, Map.of(), lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.gateAgain(RUN, lines::add));
+    }
+
+    /** Also when it was not published yet, and so is still held here. */
+    @Test
+    void aRunThatPushesHasNoSecondGate() {
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.gateAgain(RUN, lines::add));
+
+        assertNull(pod());
+        assertNull(secret());
+    }
+
     @Test
     void aFailedSealNamesItselfAndLeavesNeitherPodNorSecret() throws Exception {
         CompletableFuture<PublishEnd> publishing = publishing();
@@ -118,22 +156,26 @@ class PublishStepTest {
         assertNull(secret());
     }
 
+    /**
+     * The pod never starts here, which ends the step without a read of a log. Before such a read the client opens a watch and
+     * closes it at once, and the mock server can block on that for a minute.
+     */
     @Test
     void aPodThatCannotBeRemovedMayStillPush() throws Exception {
         server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN))
                 .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
-        CompletableFuture<PublishEnd> publishing = publishing();
-        units.setStatus(UnitNames.publisherPod(RUN), new MockUnits.Status("Pending", null,
-                List.of(MockUnits.ended(PodSupport.SEAL, UnitStart.SEAL_NOT_SEALED)), List.of()));
 
-        assertEquals(State.UNREAD, publishing.get(30, TimeUnit.SECONDS).state());
+        PublishEnd end = publishing().get(30, TimeUnit.SECONDS);
+
+        assertEquals(State.UNREAD, end.state());
+        assertTrue(end.reason().contains("could not be removed"), end.reason());
     }
 
     @Test
     void aRunCancelledBeforeIsNeverPublished() {
         units.markAnchorCancelled(RUN);
 
-        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), step.publish(RUN, lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), step.publish(RUN, Map.of(), lines::add));
         assertNull(pod());
         assertNull(secret());
     }
@@ -152,7 +194,7 @@ class PublishStepTest {
         PublishStep racing = new PublishStep(client, config, cancelsMeanwhile);
         racing.hold(new UnitContext(TestUnits.pushing(RUN), config, MockUnits.owner(RUN)));
 
-        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), racing.publish(RUN, lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), racing.publish(RUN, Map.of(), lines::add));
         assertNull(pod());
         assertNull(secret());
     }
@@ -161,7 +203,7 @@ class PublishStepTest {
     void anAgentThatStillRunsIsNotPublished() {
         markUnit("Running");
 
-        assertEquals(PublishEnd.notStarted(PublishStep.AGENT_STILL_THERE), step.publish(RUN, lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.AGENT_STILL_THERE), step.publish(RUN, Map.of(), lines::add));
         assertNull(secret());
     }
 
@@ -169,7 +211,7 @@ class PublishStepTest {
     void aRunThisWorkerDoesNotHoldIsNotPublished() {
         step.forget(RUN);
 
-        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.publish(RUN, lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.publish(RUN, Map.of(), lines::add));
     }
 
     /** The read that asks for a late cancel may take a while; a publisher at work by then may have pushed. */
@@ -183,7 +225,7 @@ class PublishStepTest {
                 List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.started(PublisherPod.PUBLISHER))));
 
         // The pod is there already, so the create is refused although a pod of this run exists: a lost response.
-        PublishEnd end = step.publish(RUN, lines::add);
+        PublishEnd end = step.publish(RUN, Map.of(), lines::add);
 
         assertEquals(State.UNREAD, end.state(), end.reason());
         assertNull(secret());

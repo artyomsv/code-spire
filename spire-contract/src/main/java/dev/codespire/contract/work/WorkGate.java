@@ -36,6 +36,9 @@ public record WorkGate(UUID id, long version, String state, String phase, long g
     public static String artifactOf(WorkItemEvent item) {
         if ("land".equals(item.phase()))
             return item.progress().execution()==null?null:item.progress().execution().head();
+        // A reused plan awaiting fresh approval also binds the new base and execution settings.
+        if ("plan".equals(item.phase()) && item.preparation()!=null && item.draft()!=null && !item.draft().planApproved())
+            return item.preparation().binding();
         // A generated item's spec or plan gate asks about the written artifact (M4 slice 3, A6).
         if(item.draft()!=null && java.util.Set.of("spec","plan").contains(item.phase())) {
             WorkPreparation.Artifact written=item.draft().artifactFor(item.phase());

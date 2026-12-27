@@ -14,6 +14,8 @@ final class PublicationEnds {
     static final String CANCELLED = "PUBLICATION_CANCELLED";
     static final String UNKNOWN = "PUBLICATION_UNKNOWN";
     static final String HANDOFF_LOST = "HANDOFF_LOST";
+    /** No publisher was started, and the store is not to blame. The worker then gives the permit back and reports that. */
+    static final String PUBLISHER_NOT_READY = "PUBLISHER_NOT_READY";
     /** The exit of a publication that failed and whose publisher printed no exit of its own. */
     private static final int FAILED = 1;
 
@@ -30,6 +32,12 @@ final class PublicationEnds {
     static Finalization handoffLost(String reason, Consumer<String> lines) {
         lines.accept(failedLine(HANDOFF_LOST, "The build's kept work cannot be read: " + reason));
         return Finalization.salvaged(FAILED, "the kept work cannot be read");
+    }
+
+    /** No publisher was started, because its network could not be opened in time. The next permit tries again. */
+    static Finalization notReady(String reason, Consumer<String> lines) {
+        lines.accept(failedLine(PUBLISHER_NOT_READY, reason));
+        return Finalization.salvaged(FAILED, "the publisher was not started");
     }
 
     static Finalization of(PublishEnd end, Consumer<String> lines) {

@@ -80,9 +80,16 @@ public class RunRegistry {
      * finished, a duplicate, or one for a run another replica owns. All three are harmless and none
      * is an error — a control channel that failed on a late cancel would stop delivering the ones
      * that still matter.
+     *
+     * @return the run as it was before, so a caller can tell the first cancel from one that was sent again
      */
     public Optional<LiveRun> cancel(String runId) {
-        return Optional.ofNullable(live.computeIfPresent(runId, (id, run) -> run.asCancelled()));
+        AtomicReference<LiveRun> before = new AtomicReference<>();
+        live.computeIfPresent(runId, (id, run) -> {
+            before.set(run);
+            return run.asCancelled();
+        });
+        return Optional.ofNullable(before.get());
     }
 
     /**
@@ -181,9 +188,24 @@ public class RunRegistry {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    /** The process is stopping: no further run is taken. */
-    void stop() {
+    /** The process is stopping: no further run is taken. It waits for a step of {@link #unlessStopping}. */
+    synchronized void stop() {
         stopping = true;
+    }
+
+    /**
+     * For a step that a stop must see whole or not at all. A look at {@link #isStopping} before it is not enough: the stop
+     * can come between the two.
+     *
+     * @param step short, because a stop waits for it
+     * @return false when the worker stops; then the step was not made
+     */
+    synchronized boolean unlessStopping(Runnable step) {
+        if (stopping) {
+            return false;
+        }
+        step.run();
+        return true;
     }
 
     boolean isStopping() {

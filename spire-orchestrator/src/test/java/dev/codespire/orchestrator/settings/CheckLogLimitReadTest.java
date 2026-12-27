@@ -19,6 +19,6 @@ class CheckLogLimitReadTest {
                 throw new ReadFailed(key, new SQLException("TEST-unreachable"));
             }
         };
-        assertEquals(CheckLogLimit.DEFAULT_KIB, limit.current());
+        assertEquals(4096, limit.current());
     }
 }

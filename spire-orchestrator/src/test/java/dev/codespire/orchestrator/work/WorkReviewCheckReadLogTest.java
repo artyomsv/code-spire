@@ -1,0 +1,78 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.scm.CheckRun;
+import dev.codespire.contract.scm.LogTail;
+import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.orchestrator.work.WorkReviewChecksTest.Fake;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import org.jboss.logmanager.ExtLogRecord;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** A read that ends without an answer says which one it was, once, and quotes nothing. */
+class WorkReviewCheckReadLogTest {
+
+    private static List<String> warningsOf(Runnable action) {
+        List<String> warnings = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord line) {
+                if (line.getLevel().intValue() < Level.WARNING.intValue()) return;
+                String text = line instanceof ExtLogRecord formatted ? formatted.getFormattedMessage() : line.getMessage();
+                warnings.add(text + (line.getThrown() == null ? "" : " " + line.getThrown()));
+            }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        Logger logger = Logger.getLogger(CheckRead.class.getName());
+        logger.addHandler(handler);
+        try {
+            action.run();
+        } finally {
+            logger.removeHandler(handler);
+        }
+        return warnings.stream().map(line -> line.replaceAll("after \\d+ ms", "after N ms")).sorted().toList();
+    }
+
+    private static String ended(String read, Class<?> why) {
+        return "failed checks: the read of " + read + " ended without an answer after N ms (" + why.getName() + ")";
+    }
+
+    @Test void aStalledLogIsNamedAndNotTheSearchThatWaitedForIt() {
+        Fake source = new Fake() {
+            @Override public LogTail fetchCheckLogTail(RepoRef repo, CheckRun job, int bytes) {
+                try { Thread.sleep(30_000); }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+                return null;
+            }
+        };
+        assertEquals(List.of(ended("log 1", java.util.concurrent.TimeoutException.class)),
+                warningsOf(() -> source.read(Duration.ofMillis(200))));
+    }
+
+    /** With required checks the discovery of related jobs waits for the same log. */
+    @Test void aRefusedLogIsNamedOnceWithoutTheMessage() {
+        Fake source = new Fake();
+        source.scope = CheckScope.REQUIRED;
+        source.held = List.of(WorkReviewChecksTest.annotated("build", "denied", null));
+        assertEquals(List.of(ended("log denied", IllegalStateException.class)), warningsOf(source::read));
+    }
+
+    @Test void refusedAnnotationsAndCiFilesAreNamedToo() {
+        Fake source = new Fake();
+        source.files = null;
+        source.held = List.of(WorkReviewChecksTest.annotated("build", "1", "denied"));
+        assertEquals(List.of(ended("CI files " + WorkReviewChecksTest.HEAD, IllegalStateException.class),
+                ended("annotations denied", IllegalStateException.class)), warningsOf(source::read));
+    }
+
+    @Test void aReadThatAnsweredSaysNothing() {
+        assertEquals(List.of(), warningsOf(new Fake()::read));
+    }
+}

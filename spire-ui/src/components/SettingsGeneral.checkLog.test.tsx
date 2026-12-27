@@ -40,13 +40,15 @@ async function open(stored: checkLogApi.StoredCheckLogLimit) {
 it('shows the default as an empty field and saves a typed limit', async () => {
   const { input, put, save } = await open({ limitKib: null });
   expect(input.value).toBe('');
-  expect(input.placeholder).toBe('256');
-  save('1024');
-  await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: 1024 }));
+  expect(input.placeholder).toBe('4096');
+  expect(screen.getByText(/Empty means 4096 KiB/)).toBeInTheDocument();
+  save('4096');
+  await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: 4096 }));
 });
 
 it('sends null, never 0, when a stored limit is cleared', async () => {
-  const { put, save } = await open({ limitKib: 512 });
+  const { input, put, save } = await open({ limitKib: 256 });
+  expect(input.value).toBe('256');
   save('');
   await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: null }));
 });
@@ -60,6 +62,7 @@ it.each(['15', '4097', '300.5', '1e', '1e3'])('refuses %s and sends nothing', as
 
 it('clears an invalid stored value with a blank Save, and leaves a valid one alone', async () => {
   const { put, save } = await open({ limitKib: null, invalidStoredValue: true });
+  expect(screen.getByText(/Repairs use 4096 KiB/)).toBeInTheDocument();
   save();
   await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: null }));
   put.mockClear();

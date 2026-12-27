@@ -79,10 +79,16 @@ public class WorkSourceAdministration {
         if (input.enabled() || !source.accountId().equals(input.accountId())) selected(source.type(), source.origin(), input.accountId());
         return QuarkusTransaction.requiringNew().call(() -> {
             if (!before.equals(lockAuthority(source.repositoryId(), input.accountId()))) throw new IllegalArgumentException("Account changed; reload the source");
-            try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                    "UPDATE work_source SET name=?,account_id=?,enabled=?,revision=revision+1 WHERE id=? AND revision=?")) {
-                ps.setString(1, input.name().trim()); ps.setObject(2, input.accountId()); ps.setBoolean(3, input.enabled());
-                ps.setObject(4, id); ps.setLong(5, input.revision());
+            // The scan's wait and its spent budget belong to the account, so another account starts without them.
+            try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                    UPDATE work_source SET name=?,enabled=?,revision=revision+1,
+                        scan_resume_at=CASE WHEN account_id=? THEN scan_resume_at END,
+                        scan_spent=CASE WHEN account_id=? THEN scan_spent ELSE 0 END,account_id=?
+                     WHERE id=? AND revision=?
+                    """)) {
+                ps.setString(1, input.name().trim()); ps.setBoolean(2, input.enabled());
+                ps.setObject(3, input.accountId()); ps.setObject(4, input.accountId()); ps.setObject(5, input.accountId());
+                ps.setObject(6, id); ps.setLong(7, input.revision());
                 if (ps.executeUpdate() != 1) throw new IllegalArgumentException("Source changed; reload it");
                 return sources.get(id).orElseThrow();
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

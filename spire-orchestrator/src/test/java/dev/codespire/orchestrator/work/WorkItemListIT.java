@@ -1,15 +1,7 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.event.WorkItemIds;
-import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkPolicy;
-import dev.codespire.worksource.WorkIssueLocation;
-import dev.codespire.worksource.WorkIssueRef;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import io.restassured.response.ValidatableResponse;
-import java.net.URI;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -20,12 +12,11 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-list-viewer", roles = "spire-viewer")
-class WorkItemListIT extends WorkFixture {
+class WorkItemListIT extends WorkItemListFixture {
     private static final String LIST = "/api/work-items?status=active&limit=1";
     private static final Map<String, Integer> A_COUNTS = Map.of("all", 3, "active", 2, "awaiting_input", 1);
 
@@ -54,6 +45,34 @@ class WorkItemListIT extends WorkFixture {
         assertUnrestricted(all, List.of(other, newer, older));
     }
 
+    /** Where the projection says an item waits. */
+    private record Wait(String mode, String phase, String reason) {
+    }
+
+    /** What each row counts as is written out here, so a wrong rule in the list cannot also be the expectation. */
+    @Test
+    void theStepsTheFactoryTakesByItselfCountAsPreparing() throws Exception {
+        Map<String, Integer> all = baselineCounts();
+        awaiting(1, new Wait("composed", "spec", "specification_required"));
+        awaiting(2, new Wait("generated", "spec", "specification_to_write"));
+        awaiting(3, new Wait("generated", "plan", "plan_to_write"));
+        awaiting(4, new Wait("generated", "plan", "plan_invalid"));
+        awaiting(5, new Wait("generated", "spec", "specification_required"));
+
+        String items = "/api/work-items?repo=" + repository;
+        page(items, 5, Map.of("preparing", 3, "awaiting_input", 2));
+        page(items + "&status=preparing", 3, Map.of("preparing", 3, "awaiting_input", 2));
+        all.merge("preparing", 3, Integer::sum);
+        all.merge("awaiting_input", 2, Integer::sum);
+        page("/api/work-items?status=preparing&limit=1", all.get("preparing"), all);
+    }
+
+    private void awaiting(int number, Wait wait) throws SQLException {
+        String id = seed(source, number, "awaiting_input");
+        executeWith("UPDATE work_item SET preparation_mode = ?, phase = ?, reason = ? WHERE id = ?",
+                wait.mode(), wait.phase(), wait.reason(), id);
+    }
+
     /** {@code UUID.fromString} reads a key without its leading zeros; the API never issues that spelling. */
     @Test
     void aShortenedRepositoryKeyMatchesNothing() throws Exception {
@@ -79,21 +98,18 @@ class WorkItemListIT extends WorkFixture {
         }
     }
 
-    private ValidatableResponse page(String url, int total, Map<String, Integer> counts) {
-        return given().get(url).then().statusCode(200)
-                .body("total", equalTo(total)).body("counts", equalTo(counts));
-    }
-
+    /** Rows other tests left behind. What this class adds to them is always counted by hand. */
     private Map<String, Integer> baselineCounts() throws SQLException {
         Map<String, Integer> counts = new HashMap<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement query = connection.prepareStatement(
-                     "SELECT workflow_status, count(*) FROM work_item GROUP BY workflow_status");
+                     "SELECT " + WorkItemListQuery.LIST_STATUS + ", count(*) FROM work_item GROUP BY 1");
              ResultSet rows = query.executeQuery()) {
             while (rows.next()) counts.put(rows.getString(1), rows.getInt(2));
         }
         return counts;
     }
+<<<<<<< HEAD
 
     private UUID addRepository() throws SQLException {
         // The leading zeros let a test drop them from the key.
@@ -137,4 +153,6 @@ class WorkItemListIT extends WorkFixture {
             throw new IllegalStateException(failure);
         }
     }
+=======
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 }

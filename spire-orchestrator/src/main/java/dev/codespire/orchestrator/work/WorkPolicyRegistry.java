@@ -58,7 +58,7 @@ public class WorkPolicyRegistry {
 
     @Transactional
     public WorkPolicy.Profile createVersion(WorkPolicy.Profile profile) {
-        dev.codespire.workspace.PathGlob.compileAll(List.copyOf(profile.limits().protectedPaths()));
+        requireValidPaths(profile.limits());
         // A plan cursor holds at most this many steps (M4 slice 3), so a longer limit would ask for a plan no build can run.
         // Checked here, not in WorkPolicyLimits: stored events carry limits, and an older profile must still replay.
         if (profile.limits().maxStepsPerPlan() > dev.codespire.contract.work.WorkSteps.MAX_STEPS)
@@ -85,6 +85,14 @@ public class WorkPolicyRegistry {
         } catch (SQLException failure) {
             if("23505".equals(failure.getSQLState()))throw new IllegalArgumentException("Profile name, precedence or version already exists");
             throw WorkSourceRegistry.database(failure);
+        }
+    }
+
+    /** Says which field and what is allowed, never the value: the answer goes to a screen, and a pasted path may hold anything. */
+    private static void requireValidPaths(WorkPolicyLimits limits) {
+        try { dev.codespire.workspace.PathGlob.compileAll(List.copyOf(limits.protectedPaths())); }
+        catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException("A protected path is not valid: it must not be blank, only *, ** and ? are supported as patterns, and { } [ ] are refused");
         }
     }
 
@@ -123,7 +131,7 @@ public class WorkPolicyRegistry {
             return get(c, repository, false);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
-    private WorkPolicy.Profile profile(Connection c, Pin pin) throws SQLException {
+    WorkPolicy.Profile profile(Connection c, Pin pin) throws SQLException {
         if (pin == null) throw new IllegalArgumentException("A profile version is required");
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT v.definition FROM autonomy_profile_version v JOIN autonomy_profile p ON p.id=v.profile_id

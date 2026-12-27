@@ -98,6 +98,10 @@ public class OrphanWatchdog {
     @Inject
     RunResultReporter results;
 
+    /** Asks for the users of a held build in every worker. The registry knows only this one's. */
+    @Inject
+    HeldStops stops;
+
     /**
      * Whether the sweep runs at all.
      *
@@ -196,20 +200,10 @@ public class OrphanWatchdog {
     }
 
     private void reapIfOrphaned(RunHandle unit, Instant staleBefore) {
-        if (registry.isExecuting(unit.runId())) {
-            // This process is running it. No lease state can outrank that.
-            return;
-        }
+        if (registry.isExecuting(unit.runId())) return; // This process is running it. No lease state can outrank that.
         Optional<WorkspaceLeases.Lease> lease = leases.find(unit.runId());
-        if (lease.isPresent() && !isOrphaned(lease.orElseThrow(), staleBefore)) {
-            return;
-        }
-        if (runtime instanceof dev.codespire.runtime.PublicationRuntime publication && publication.publicationHeld(unit)) {
-            // An abandoned build may still be running, but its checkpoint remains held. No
-            // ordinary salvage, terminal failure or deletion can stand in for a delivery decision.
-            new HeldStop(publication, registry).stop(unit);
-            return;
-        }
+        if (lease.isPresent() ? !isOrphaned(lease.orElseThrow(), staleBefore) : isGone(unit)) return;
+        if (stops.keeps(runtime, unit, Duration.ofSeconds(staleAfterSeconds))) return;
         AbandonedPublication publication = AbandonedPublication.of(runtime, unit);
         if (publication.isRunning()) return; // it needs no worker, and its own deadline ends it
         boolean preserved = lease.map(WorkspaceLeases.Lease::preserved).orElse(false);
@@ -217,6 +211,11 @@ public class OrphanWatchdog {
                 ? "a lease marked preserved" : lease.isPresent()
                 ? "a lease nobody has heartbeated" : "no lease at all");
         reap(unit, preserved, publication);
+    }
+
+    /** A run that ended since the list was read: its worker removes the unit first and the lease then. A throw spares it. */
+    private boolean isGone(RunHandle unit) {
+        return runtime.discoverUnits().stream().noneMatch(listed -> listed.runId().equals(unit.runId()));
     }
 
     /**

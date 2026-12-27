@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * The four images the M0 walking-skeleton test needs, built once per JVM through the docker CLI.
@@ -56,19 +57,54 @@ final class TestImages {
         // proxy: the image a deployment builds with deploy/egress/build.sh, under the tag the worker names.
         docker("build", "-q", "-t", EGRESS_PROXY, root.resolve("deploy/egress").toString());
 
-        Path agentContext = Files.createTempDirectory("spire-m0-agent-");
-        Files.copy(testDocker.resolve("agent/Dockerfile"), agentContext.resolve("Dockerfile"));
-        copyAsLf(root.resolve("deploy/agent/spire-agent-entrypoint.sh"),
-                agentContext.resolve("spire-agent-entrypoint.sh"));
-        docker("build", "-q", "-t", AGENT, agentContext.toString());
+        try (BuildContext context = BuildContext.named("spire-m0-agent-")) {
+            Files.copy(testDocker.resolve("agent/Dockerfile"), context.file("Dockerfile"));
+            copyAsLf(root.resolve("deploy/agent/spire-agent-entrypoint.sh"),
+                    context.file("spire-agent-entrypoint.sh"));
+            context.build(AGENT);
+        }
 
-        Path originContext = Files.createTempDirectory("spire-m0-origin-");
-        Files.copy(testDocker.resolve("origin/Dockerfile"), originContext.resolve("Dockerfile"));
-        Files.copy(testDocker.resolve("origin/nginx.conf"), originContext.resolve("nginx.conf"));
-        copyAsLf(testDocker.resolve("origin/entrypoint.sh"), originContext.resolve("entrypoint.sh"));
-        docker("build", "-q", "-t", ORIGIN, originContext.toString());
+        buildOrigin();
 
         built = true;
+    }
+
+    /** The git remote alone, for a test that needs no other image from here. */
+    static void buildOrigin() throws IOException {
+        Path origin = repoRoot().resolve("spire-run-worker/src/test/docker/origin");
+        try (BuildContext context = BuildContext.named("spire-m0-origin-")) {
+            Files.copy(origin.resolve("Dockerfile"), context.file("Dockerfile"));
+            Files.copy(origin.resolve("nginx.conf"), context.file("nginx.conf"));
+            copyAsLf(origin.resolve("entrypoint.sh"), context.file("entrypoint.sh"));
+            context.build(ORIGIN);
+        }
+    }
+
+    /** The files of one image build, in a temporary directory that is deleted after the build, also when it failed. */
+    private record BuildContext(Path directory) implements AutoCloseable {
+
+        static BuildContext named(String prefix) throws IOException {
+            return new BuildContext(Files.createTempDirectory(prefix));
+        }
+
+        Path file(String name) {
+            return directory.resolve(name);
+        }
+
+        void build(String tag) {
+            docker("build", "-q", "-t", tag, directory.toString());
+        }
+
+        /** The directory is flat: only {@link #file} puts anything there. */
+        @Override
+        public void close() throws IOException {
+            try (Stream<Path> files = Files.list(directory)) {
+                for (Path file : files.toList()) {
+                    Files.delete(file);
+                }
+            }
+            Files.delete(directory);
+        }
     }
 
     /** A shell script with a CRLF shebang does not run; a Windows checkout can produce one. */

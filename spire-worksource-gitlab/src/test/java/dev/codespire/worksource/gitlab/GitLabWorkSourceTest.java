@@ -34,7 +34,7 @@ class GitLabWorkSourceTest {
     GitLabIssueConfig config() { return new GitLabIssueConfig(api.baseUrl(),"bearer","TEST-token",Set.of(scope)); }
     ObjectNode ticket() {
         ObjectNode node = mapper.createObjectNode().put("id",50001).put("iid",42).put("project_id",10001)
-                .put("title","TEST-ticket").put("description","TEST-body").put("state","opened");
+                .put("title","TEST-ticket").put("description","TEST-body").put("state","opened").put("updated_at","2026-09-13T12:00:00.000Z");
         node.putArray("labels").add("TEST-auto"); return node;
     }
     ObjectNode event(int id,String action,int actor,int second) {
@@ -60,8 +60,25 @@ class GitLabWorkSourceTest {
                 .willReturn(okJson(mapper.createArrayNode().add(ticket()).toString()).withHeader("X-Next-Page","")));
         var page=source.candidates(null); assertEquals(List.of(issue),page.items()); assertNull(page.nextCursor());
         var found=assertInstanceOf(WorkSource.Fetch.Found.class,source.fetch(page.items().getFirst()));
-        assertEquals("TEST-ticket",found.ticket().title()); assertEquals(Set.of("TEST-auto"),found.ticket().currentLabels());
+        assertEquals(new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-09-13T12:00:00Z")),found.ticket().observedTitle()); assertEquals(Set.of("TEST-auto"),found.ticket().currentLabels());
         api.verify(getRequestedFor(urlEqualTo(path)).withHeader("Authorization",equalTo("Bearer TEST-token")));
+    }
+    @Test void aListOfChangesNamesTheTimeAndStatesTheLabelsAndTheTitle() {
+        ObjectNode unclear=ticket().put("id",50002).put("iid",43); unclear.remove("labels");
+        api.stubFor(get(urlEqualTo("/api/v4/projects/10001/issues?state=all&scope=all&order_by=created_at&sort=asc&per_page=100&page=1&updated_after=2026-12-24T10:00:00Z"))
+                .willReturn(okJson(mapper.createArrayNode().add(ticket()).add(unclear).toString()).withHeader("X-Next-Page","")));
+        var listed=source.listedIssues(null,java.time.Instant.parse("2026-12-24T10:00:00.987Z")).items();
+        TicketTitle title=new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-09-13T12:00:00Z"));
+        assertEquals(WorkSource.ListedIssue.known(issue,Set.of("TEST-auto")).titled(title),listed.getFirst());
+        assertEquals(Optional.empty(),listed.getLast().completeLabels());assertEquals(title,listed.getLast().title());
+    }
+    @Test void aRateLimitNamesWhenTheTrackerAnswersAgain() {
+        java.time.Instant reset=java.time.Instant.ofEpochSecond(java.time.Instant.now().getEpochSecond()+1800);
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(429).withHeader("RateLimit-Remaining","0")
+                .withHeader("RateLimit-Reset",Long.toString(reset.getEpochSecond()))));
+        assertEquals(reset,assertInstanceOf(WorkSource.Fetch.Unavailable.class,source.fetch(issue)).retryAt());
+        assertEquals(reset,assertThrows(WorkSourceException.class,()->source.labelEvents(issue,null)).retryAt());
+        assertEquals(reset,assertThrows(WorkSourceException.class,()->source.listedIssues(null,null)).retryAt());
     }
     @ParameterizedTest @ValueSource(ints={401,403,404,410,503}) void inaccessibleIsNeverDeleted(int status) {
         api.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(status)));
@@ -106,6 +123,19 @@ class GitLabWorkSourceTest {
         assertEquals("70001",source.comment(issue,"TEST-text","TEST-effect"));
         api.verify(postRequestedFor(urlEqualTo(path+"/notes")).withHeader("Authorization",equalTo("Bearer TEST-token"))
                 .withRequestBody(containing("<!-- work-effect:TEST-effect -->")));
+    }
+    /** Only a failed read before the write proves that nothing was written. */
+    @Test void onlyAFailureBeforeTheWriteSaysNothingWasWritten() {
+        api.stubFor(post(urlEqualTo(path+"/notes")).willReturn(aResponse().withStatus(500)));
+        api.stubFor(put(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+        assertFalse(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-text","TEST-effect")).nothingWritten());
+        assertFalse(assertThrows(WorkSourceException.class,()->source.transition(issue,"close","TEST-effect")).nothingWritten());
+        api.resetRequests();
+        api.stubFor(get(urlPathEqualTo(path+"/notes")).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-text","TEST-effect")).nothingWritten());
+        api.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.transition(issue,"close","TEST-effect")).nothingWritten());
+        api.verify(0,postRequestedFor(urlEqualTo(path+"/notes")));api.verify(0,putRequestedFor(urlEqualTo(path)));
     }
     @Test void closingUsesTheRealStateEventAndChecksAcknowledgement() {
         api.stubFor(put(urlEqualTo(path)).willReturn(okJson("{\"id\":50001,\"state\":\"closed\"}")));

@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewSummary } from '../api';
 import { isLeavingForAuth } from '../auth';
-import { PAGE_SIZE, useDebounced, useListParams } from '../hooks/useListParams';
+import { PAGE_SIZE, useListParams, useSearchText } from '../hooks/useListParams';
 import type { ReviewRepository } from '../reviewListTypes';
 import { ago, archivedBadge, CopyableValue, providerLabel, shortSha } from '../render';
 import { PrStateIcon, ProviderIcon } from './ReviewIcons';
@@ -17,17 +17,6 @@ import ReviewsFilters, { CHIP_IDS } from './ReviewsFilters';
 const NO_ROWS: ReviewSummary[] = [];
 const NO_REPOSITORIES: ReviewRepository[] = [];
 const NO_COUNTS = { all: 0, reviewing: 0, completed: 0, failed: 0, closed: 0 };
-
-/** The search box's text, sent once typing pauses; a URL change (Back, a shared link) puts its search in the box. */
-function useSearchText(q: string, setQuery: (q: string) => void) {
-  const [text, setText] = useState(q);
-  const settled = useDebounced(text, 300);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- setQuery is a new function each render; the text decides
-  useEffect(() => { if (settled.trim() !== q) setQuery(settled); }, [settled]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a URL change that the box did not make moves the box
-  useEffect(() => { if (q !== settled.trim()) setText(q); }, [q]);
-  return [text, setText] as const;
-}
 
 /**
  * The reviews list: one page at a time from the server, which filters, searches and counts. The repository, the chip,

@@ -78,6 +78,11 @@ class ChartRoleIT {
      */
     static KubernetesClient impersonatingTheChartRole(String namespace) {
         bindTheChartRole(namespace);
+        return asTheBoundAccount(namespace);
+    }
+
+    /** One more client of the account that {@link #impersonatingTheChartRole} has bound. The caller closes it. */
+    static KubernetesClient asTheBoundAccount(String namespace) {
         return new KubernetesClientBuilder().withConfig(new ConfigBuilder(Config.autoConfigure(null))
                 .withImpersonateUsername("system:serviceaccount:" + namespace + ":" + ACCOUNT).build()).build();
     }

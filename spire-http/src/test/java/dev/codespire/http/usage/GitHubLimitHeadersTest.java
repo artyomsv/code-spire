@@ -70,4 +70,13 @@ class GitHubLimitHeadersTest {
         assertNull(GitHubLimitHeaders.retryAfterSeconds(TestHeaders.of("Retry-After", "soon")));
         assertNull(GitHubLimitHeaders.retryAfterSeconds(NONE));
     }
+
+    @Test
+    void retryAtReadsSecondsAndADateAndNothingElse() {
+        assertEquals(T0.plusSeconds(60), GitHubLimitHeaders.retryAt(TestHeaders.of("Retry-After", "60"), T0).orElseThrow());
+        assertEquals(T0.plusSeconds(300),
+                GitHubLimitHeaders.retryAt(TestHeaders.of("Retry-After", "Sat, 19 Dec 2026 10:05:00 GMT"), T0).orElseThrow());
+        assertTrue(GitHubLimitHeaders.retryAt(TestHeaders.of("Retry-After", "soon"), T0).isEmpty());
+        assertTrue(GitHubLimitHeaders.retryAt(NONE, T0).isEmpty());
+    }
 }

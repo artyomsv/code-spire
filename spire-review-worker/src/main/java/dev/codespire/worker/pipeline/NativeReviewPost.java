@@ -49,8 +49,8 @@ final class NativeReviewPost {
     record Rendering(BodyRenderer summary, Function<Finding, String> inline, InlinePoster poster) {
     }
 
-    /** The stores and the forge this path goes through. */
-    record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering) {
+    /** The stores and the forge this path goes through, and how it settles a review the forge did not confirm. */
+    record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering, UncertainPost uncertain) {
     }
 
     record Outcome(String reviewRef, ReviewVerdict postedVerdict, List<CommentsPosted.PostedInline> inline, String reviewUrl) {
@@ -71,6 +71,7 @@ final class NativeReviewPost {
     private final CommentIdempotencyStore idempotency;
     private final CommentSink sink;
     private final Rendering rendering;
+    private final Ports ports;
     private final PostComments command;
     private final Diff diff;
 
@@ -78,6 +79,7 @@ final class NativeReviewPost {
         this.idempotency = ports.idempotency();
         this.sink = ports.sink();
         this.rendering = ports.rendering();
+        this.ports = ports;
         this.command = command;
         this.diff = diff;
     }
@@ -114,30 +116,21 @@ final class NativeReviewPost {
     private Posted findOrPost(Plan plan) {
         if (idempotency.claim(command.reviewId(), command.commit(), REVIEW_KEY)
                 instanceof CommentIdempotencyStore.Claim.AlreadyPosted marked) {
-            return marked(marked.postedRef(), plan);
+            return earlier(plan).marked(marked.postedRef());
         }
-        Posted posted = find(plan).orElseGet(() -> ladder(plan).post(plan.comments()));
+        Posted posted = earlier(plan).find().orElseGet(() -> ladder(plan).post(plan.comments()));
         if (posted != null) {
             idempotency.markPosted(command.reviewId(), command.commit(), REVIEW_KEY, ReviewMark.of(posted.review()));
         }
         return posted;
     }
 
-    /** A redelivery after the mark: the forge's copy when it can be found, else what the mark kept ({@link ReviewMark}). */
-    private Posted marked(String postedRef, Plan plan) {
-        return find(plan).orElseGet(() -> {
-            PostedReview held = ReviewMark.parse(postedRef);
-            return new Posted(held, postedWithoutItsComments(held, plan.comments()));
-        });
-    }
-
-    private Optional<Posted> find(Plan plan) {
-        return sink.findReview(command.repo(), command.prId(), command.commit(), submission(command.verdict(), plan, plan.comments()))
-                .map(review -> new Posted(review, postedWithoutItsComments(review, plan.comments())));
+    private EarlierReview earlier(Plan plan) {
+        return new EarlierReview(ports, command, submission(command.verdict(), plan, plan.comments()));
     }
 
     private ReviewPostLadder ladder(Plan plan) {
-        return new ReviewPostLadder(sink, command, (posting, comments) -> submission(posting, plan, comments));
+        return new ReviewPostLadder(ports, command, (posting, comments) -> submission(posting, plan, comments));
     }
 
     /** The body update the ladder owes (D7) or a failed inline post needs, then the hold release (D11). */
@@ -146,7 +139,7 @@ final class NativeReviewPost {
         if (posted.inlineFallback() || !plan.failed().isEmpty()) {
             // The verdict line belongs to the verdict that stands; an older mark without one gets the command's.
             ReviewVerdict standing = posted.review().verdict();
-            sink.updateReviewBody(command.repo(), command.prId(), reviewRef, body(plan, standing == null ? command.verdict() : standing));
+            updateBody(plan, posted, body(plan, standing == null ? command.verdict() : standing));
         }
         if (Boolean.FALSE.equals(command.reviewerMayApprove())) {
             dismissQuietly(reviewRef);
@@ -154,12 +147,22 @@ final class NativeReviewPost {
     }
 
     /**
-     * A review found on the forge that carries none of the comments this run would post was left by an
-     * attempt that took the body-only ladder (D7) and died before finishing it: the findings still go
-     * one by one, as that ladder would have posted them.
+     * The review and its verdict are on the forge, so a failed update does not fail the round (artyomsv/code-spire#727).
+     * One case does: findings without a thread, when it is not known that the review was sent with its comments. They may be
+     * nowhere on the forge, and a next try posts them.
      */
-    private static boolean postedWithoutItsComments(PostedReview review, List<InlineComment> comments) {
-        return !comments.isEmpty() && review.inlineThreads().isEmpty();
+    private void updateBody(Plan plan, Posted posted, String bodyMd) {
+        String reviewRef = posted.review().reviewRef();
+        try {
+            sink.updateReviewBody(command.repo(), command.prId(), reviewRef, bodyMd);
+        } catch (RuntimeException e) {
+            if (!plan.failed().isEmpty()
+                    && !new ReviewForm(idempotency, command).is(ReviewForm.Form.WITH_COMMENTS)) {
+                throw UncertainPost.quoteless("The body of the review " + reviewRef + " could not be updated", e);
+            }
+            LOG.warnf("review %s: the body of the review %s could not be updated: %s", command.reviewId(), reviewRef,
+                    UncertainPost.reason(e));
+        }
     }
 
     private Map<String, Anchored> resolveAnchors(List<Finding> unanchored) {
@@ -274,7 +277,8 @@ final class NativeReviewPost {
         try {
             return rendering.poster().post(entry.anchor(), inlineBody(entry)).thread().value();
         } catch (RuntimeException e) {
-            LOG.warnf(e, "Inline post failed for %s at %s", command.reviewId(), entry.anchor().anchorKey());
+            LOG.warnf("Inline post failed for %s at %s: %s", command.reviewId(), entry.anchor().anchorKey(),
+                    UncertainPost.reason(e));
             return null;
         }
     }
@@ -287,8 +291,8 @@ final class NativeReviewPost {
                     .ifPresent(dismissed -> LOG.infof("review %s: dismissed the standing changes-requested review %s",
                             command.reviewId(), dismissed));
         } catch (RuntimeException e) {
-            LOG.warnf(e, "review %s: could not dismiss the standing changes-requested review after posting %s",
-                    command.reviewId(), reviewRef);
+            LOG.warnf("review %s: could not dismiss the standing changes-requested review after posting %s: %s",
+                    command.reviewId(), reviewRef, UncertainPost.reason(e));
         }
     }
 }

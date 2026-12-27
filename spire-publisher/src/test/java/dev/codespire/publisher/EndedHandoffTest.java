@@ -16,7 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** {@code spire-publish --agent-ended} against a real bare origin. No test here writes DONE. */
+/** A publisher whose agent has ended, against a real bare origin: {@code --agent-ended} without DONE, or beside it with DONE. */
 class EndedHandoffTest {
 
     private static final String BRANCH = "spire/TEST";
@@ -85,6 +85,32 @@ class EndedHandoffTest {
 
         assertEquals("{\"event\":\"nothing_to_publish\"}", lines().trim());
         assertEquals("", remoteHead());
+    }
+
+    /** A publisher beside its agent says it too: a failed run can then say that nothing was pushed. */
+    @Test
+    void aPublisherBesideAnAgentThatLeftNothingSaysSo() throws Exception {
+        assertEquals(0, publishBesideAnEndedAgent(), lines());
+
+        assertEquals("{\"event\":\"nothing_to_publish\"}", lines().trim());
+    }
+
+    @Test
+    void aPublisherBesideAnAgentThatPushedDoesNotSayThatThereWasNothing() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+
+        assertEquals(0, publishBesideAnEndedAgent(), lines());
+
+        assertTrue(lines().contains(PUSHED), lines());
+        assertFalse(lines().contains("nothing_to_publish"), lines());
+    }
+
+    private int publishBesideAnEndedAgent() throws Exception {
+        Files.writeString(git.handoff.resolve(PublisherMain.DONE_SENTINEL), "");
+        PublisherConfig config = new PublisherConfig(git.originUri(), "main", git.base, BRANCH, List.of(),
+                10_000_000L, null, git.handoff, null);
+        return PublisherMain.publish(config, PublicationPolicy.automatic(),
+                new OutcomeWriter(new PrintStream(output, true, StandardCharsets.UTF_8)));
     }
 
     @Test

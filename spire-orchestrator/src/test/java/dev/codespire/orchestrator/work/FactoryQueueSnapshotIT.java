@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.orchestrator.factory.WorkItemCostReader;
 import dev.codespire.orchestrator.readmodel.ReadSnapshot;
 import dev.codespire.orchestrator.web.PageParams;
 import io.quarkus.test.junit.QuarkusTest;
@@ -26,6 +27,7 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
 
     @Inject ReadSnapshot snapshots;
     @Inject WorkItemListQuery pages;
+    @Inject WorkItemCostReader costs;
 
     /** The real reads. After the counts, and before anything else is read, {@code change} is committed by another transaction. */
     private FactoryQueueView viewWith(Change change) {
@@ -71,6 +73,22 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
         assertEquals(List.of(view.slots()), view.workers().stream().map(worker -> (long) worker.slots()).toList());
     }
 
+    /** No work can be sent to a worker without a partition while another one has some, so its slots are no slots. */
+    @Test
+    void aWorkerWhoseSlotsAreNotCountedIsNotListed() throws Exception {
+        workerWithSlots(1);
+        executeWith("UPDATE run_worker SET partitions='{0}'");
+        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions) VALUES"
+                + " ('TEST-no-partition','DOCKER',4,1,now(),'{}'),('TEST-drains','DOCKER',0,1,now(),'{}')");
+        FactoryQueueResource resource = new FactoryQueueResource();
+        resource.snapshots = snapshots;
+        resource.queue = viewWith(() -> { });
+
+        FactoryQueueResource.View view = resource.get();
+
+        assertEquals(List.of(view.slots()), view.workers().stream().map(worker -> (long) worker.slots()).toList());
+    }
+
     /** One answer never says that a build is sent and that it waits. */
     @Test
     void anItemHasThePlaceAndTheBuildsOfOneMoment() throws Exception {
@@ -83,12 +101,15 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
         snapshot.queue = viewWith(() -> send(second));
         snapshot.items = pages;
         snapshot.store = store;
+        snapshot.costs = costs;
+        snapshot.titles = titles;
 
-        var moment = snapshot.page(new WorkItemSnapshot.Query(PageParams.parse(null, null), null, repository.toString()));
+        var moment = snapshot.page(new WorkItemSnapshot.Query(PageParams.parse(null, null), null, repository.toString(), null));
 
         assertEquals(new FactoryQueueView.Place(2, 2, "waiting_for_slot"), moment.places().get(second));
         WorkItemSnapshot.Facts facts = moment.read().items().stream().filter(item -> second.equals(item.id())).findFirst().orElseThrow();
         assertEquals(List.of("pending"), facts.builds().stream().map(WorkItemResource.Build::state).toList());
+        assertEquals(WorkItemCostReader.Costs.EMPTY, facts.costs());
         assertEquals(events, facts.events().size());
         assertNotEquals("pending", effect("work_run_effect", attempt(second)));
     }

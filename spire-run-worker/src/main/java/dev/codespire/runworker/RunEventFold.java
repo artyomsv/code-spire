@@ -51,6 +51,8 @@ final class RunEventFold {
     private RunEvent.StateChange opening;
     private RunEvent.StateChange error;
     private RunEvent.StateChange result;
+    /** The harness's last whole report of its failure: a later one replaces every part, so no two are ever mixed. */
+    private RunEvent.Reported reported;
     private boolean sawAnyOutput;
     private long dropped;
     /** The harness's last final message ({@code HarnessAdapter.finalMessage}), read only by a reply with no file. */
@@ -81,6 +83,12 @@ final class RunEventFold {
                 }
                 error = s;
             }
+            case RunEvent.Reported r -> {
+                if (reported != null) {
+                    dropped++;
+                }
+                reported = r;
+            }
             case RunEvent.StateChange s when opening == null && !s.detail().isBlank() -> opening = s;
             case RunEvent.ToolUse t -> {
                 // Only the summary is read, cut at 2,000 characters: a write past the cut is not seen.
@@ -105,6 +113,9 @@ final class RunEventFold {
         }
         if (result != null) {
             events.add(result);
+        }
+        if (reported != null) {
+            events.add(reported);
         }
         return new RunEventSummary(events, sawAnyOutput);
     }

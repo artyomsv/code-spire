@@ -53,6 +53,9 @@ public class WorkerRuntimes {
     @ConfigProperty(name = "spire.run.egress.image")
     String egressImage;
 
+    @Inject
+    AgentLimits limits = new AgentLimits();
+
     @ConfigProperty(name = "spire.run.runtime")
     Optional<String> runtimeName;
 
@@ -92,10 +95,23 @@ public class WorkerRuntimes {
         return kubernetesConfig;
     }
 
+    /**
+     * What the host of this arm calls itself: the Docker daemon, or the namespace that has the units. Empty when a daemon
+     * has no name to give ({@link RunHost} says what to do then).
+     */
+    Optional<String> hostId(RunRuntime arm) {
+        return switch (arm) {
+            case DockerRunRuntime docker -> docker.daemonId();
+            case KubernetesRunRuntime cluster -> Optional.of(cluster.config().namespace());
+            default -> Optional.empty();
+        };
+    }
+
     /** The arm named by {@code name}; each supplier is called only when the Kubernetes arm is picked. */
     RunRuntime select(String name, Supplier<KubernetesClient> client, Supplier<KubernetesRuntimeConfig> config) {
         return switch (selected(name)) {
-            case DOCKER -> new DockerRunRuntime(enterprise.registryCredential().orElse(null), egressImage);
+            case DOCKER -> new DockerRunRuntime(enterprise.registryCredential().orElse(null), egressImage,
+                    limits.taskLimit());
             case KUBERNETES -> new KubernetesRunRuntime(client.get(), config.get(),
                     new RegistryImageReader(HttpClient.newHttpClient(), enterprise.registryCredential().orElse(null)));
         };

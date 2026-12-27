@@ -40,6 +40,15 @@ export default function EarlierBuildStores({ places, busy, onDeleted }: Props) {
   );
 }
 
+/** An upload that the store did not confirm is not recorded, but its object may be there. */
+function lastUse(place: EarlierPlace): string {
+  if (place.newestKeptAt) return `Newest build kept there: ${formatEventTime(place.newestKeptAt)}.`;
+  if (place.newestSentAt) {
+    return `No build is recorded there, but a run that ended ${formatEventTime(place.newestSentAt)} may have left an object.`;
+  }
+  return 'No build was ever kept there.';
+}
+
 function Uses({ place }: { place: EarlierPlace }) {
   return (
     <span>
@@ -47,7 +56,7 @@ function Uses({ place }: { place: EarlierPlace }) {
       {place.waitingBuilds > 0
         ? `Builds of open work items that need it: ${place.waitingBuilds}. It can be deleted when they have ended.`
         : 'No open work item needs it.'}{' '}
-      {place.newestKeptAt ? `Newest build kept there: ${formatEventTime(place.newestKeptAt)}.` : 'No build was ever kept there.'}
+      {lastUse(place)}
     </span>
   );
 }
@@ -65,11 +74,11 @@ function DeleteDialog({ place, onDeleted, onClose }: DeleteDialogProps) {
       message={
         <>
           <p>S3, {nameOf(place)}. Its keys are deleted too. The bucket and what is in it stay.</p>
-          {place.newestKeptAt && (
+          {(place.newestKeptAt || place.newestSentAt) && (
             <p>
-              The newest build there is from {formatEventTime(place.newestKeptAt)}. The run worker starts to delete the
-              object of an ended work item after <code>SPIRE_RUN_HELD_RETENTION</code>, 7 days by default. With 0 it deletes
-              none. Look into the bucket first: what is there when the keys are deleted stays there.
+              {lastUse(place)} The run worker starts to delete the object of a work item <code>SPIRE_RUN_HELD_RETENTION</code>{' '}
+              after that item ended, 7 days by default. With 0 it deletes none. Look into the bucket first: what is there
+              when the keys are deleted stays there.
             </p>
           )}
         </>

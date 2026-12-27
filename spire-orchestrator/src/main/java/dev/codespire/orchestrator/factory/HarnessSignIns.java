@@ -42,7 +42,7 @@ public class HarnessSignIns {
      * a little shorter: a unit that outlives the code it is waiting on is a container held open for a
      * code that can no longer be typed.
      */
-    static final Duration MAX_WAIT = Duration.ofMinutes(14);
+    static final Duration MAX_WAIT = HarnessSignInCommand.MAX_WAIT;
 
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;

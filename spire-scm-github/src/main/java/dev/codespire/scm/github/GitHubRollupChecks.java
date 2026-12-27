@@ -8,6 +8,7 @@ import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
 import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
 import dev.codespire.contract.scm.RepoRef;
 
@@ -41,10 +42,12 @@ import java.util.Set;
 final class GitHubRollupChecks {
 
     static final int PAGES = 10;
-    private static final CheckSummary NONE_COUNTED = new CheckSummary(Checks.PASSED, 0, 0, List.of());
+    static final CheckSummary NONE_COUNTED = new CheckSummary(Checks.PASSED, 0, 0, List.of());
     private static final String EXPECTED = "EXPECTED";
     private static final String COMPLETED = "COMPLETED";
     private static final String CANCELLED = "CANCELLED";
+    /** Where the query asks for the head's checks; the pull request is beside it. */
+    private static final List<String> HEAD_COMMIT = List.of("repository", "object");
     private static final String QUERY = """
             query($owner: String!, $name: String!, $oid: GitObjectID!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) {
@@ -96,12 +99,13 @@ final class GitHubRollupChecks {
         JsonNode pull = null;
         String after = null;
         for (int page = 1; page <= PAGES; page++) {
-            JsonNode repository = client.postGraphQl(QUERY, variables(after)).path("repository");
+            JsonNode repository = answer(after).path("repository");
             String base = pull == null ? null : text(pull, "baseRefName");
             pull = repository.path("pullRequest");
             if (base != null && !base.equals(text(pull, "baseRefName"))) {
                 throw new IllegalStateException("The pull request's target branch changed while its checks were read");
             }
+            if (ended(pull)) return undecided(pull);
             JsonNode rollup = repository.path("object").path("statusCheckRollup");
             if (page == 1 && rollup.isNull()) return counted(pull); // GitHub's answer for no checks reported at all
             JsonNode contexts = rollup.path("contexts");
@@ -112,7 +116,32 @@ final class GitHubRollupChecks {
             }
             after = nextCursor(contexts, after);
         }
-        // What was read decides nothing, so the requirements are not asked.
+        return undecided(pull);
+    }
+
+    /**
+     * The checks of a merged or closed pull request decide nothing, so neither they nor the branch's requirements may
+     * fail the read: the branch may be gone, and the review's wait must hear that the pull request ended
+     * (artyomsv/code-spire#777).
+     */
+    private static boolean ended(JsonNode pull) {
+        return PullRequestPhase.of(text(pull, "state"), pull.path("merged").asBoolean()).ended();
+    }
+
+    /** One page. An error that is only about the head's checks does not hide that the pull request ended. */
+    private JsonNode answer(String after) {
+        try {
+            return client.postGraphQl(QUERY, variables(after));
+        } catch (GitHubGraphQlException fault) {
+            JsonNode data = fault.dataBeside(HEAD_COMMIT).orElseThrow(() -> fault);
+            JsonNode pull = data.path("repository").path("pullRequest");
+            if (!pull.path("state").isTextual() || !pull.path("merged").isBoolean() || !ended(pull)) throw fault;
+            return data;
+        }
+    }
+
+    /** The pull request with checks that decide nothing; the requirements are not asked. */
+    private ReviewChecks undecided(JsonNode pull) {
         return new ReviewChecks(landState(pull, GitHubCheckReduction.incomplete(NONE_COUNTED)), scope, List.of());
     }
 

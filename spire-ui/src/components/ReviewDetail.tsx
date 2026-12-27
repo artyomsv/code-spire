@@ -2,7 +2,8 @@ import { useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { invalidateLive } from '../liveCache';
-import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type PostedVerdict, type ReviewDetail as ReviewDetailData } from '../api';
+import { POSTED_LABEL } from '../postedVerdict';
+import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type ReviewDetail as ReviewDetailData } from '../api';
 import { archivedBadge, CONTEXT_STAGE, findingsCard, generalDiscussionCard, metaCard, stageLabel, STATUS_LABEL, stepper } from '../render';
 import { CONFLICT_WAIT, waitsOnConflict } from './checkCounts';
 import ReviewHeaderStatus from './ReviewHeaderStatus';
@@ -13,8 +14,7 @@ import ReviewCostCard from './ReviewCostCard';
 import { PrStateIcon } from './ReviewIcons';
 import HarnessRunLink from './HarnessRunLink';
 import DeferredFindingsCard from './DeferredFindingsCard';
-
-const POSTED_LABEL: Record<PostedVerdict, string> = { approved: 'Approved', changes_requested: 'Changes requested', commented: 'Comment' };
+import ReviewRunFailure from './ReviewRunFailure';
 
 /** The link comes from the forge API; only a web address is rendered as one. */
 const isWebAddress = (url: string) => /^https?:\/\//i.test(url);
@@ -137,6 +137,7 @@ export default function ReviewDetail() {
       <div className="grid2" style={{ marginTop: 18 }}>
         <div>
           {findingsCard(r)}
+          <ReviewRunFailure review={r} />
           <DeferredFindingsCard findings={r.deferred} />
           {/* The socket reports stage progress; the assembled context itself lives in the worker
               behind its own endpoint, so the card has to be told when there is something to

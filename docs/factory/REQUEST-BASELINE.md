@@ -1,5 +1,61 @@
 # Factory request comparison
 
+## What a scan pass costs since artyomsv/code-spire#638
+
+Counted against a WireMock forge by `WorkScanCostTest.whatAPassCostsBeforeAndAfter`. The source has two list pages: eleven
+tickets without a factory label, then one ticket with it. A read of one ticket is two issue reads and one timeline page.
+
+| One pass | Before | Now |
+|---|---:|---:|
+| Every ticket is read or is new | 52 | 7 |
+| Nothing changed since the last pass | 8 | 4 |
+
+- **Before**, each list page and each ticket built its own client, and each client read the repository once. The test sends
+  these requests again in the way the old scanner did: 2 × 2 for the pages and 12 × 4 for the tickets, or 1 × 4 when every
+  idle item was skipped.
+- **Now** each list page builds one client, and the tickets of that page use it: 2 × 2 for the pages and 3 for the ticket. The client
+  checks that the repository's name still means the same project, so no page is listed without that check. A ticket is read when
+  the list shows a mapped label, when the list does not state its labels, or when it has an item. A pass asks only for tickets
+  that changed (`since`, `updated_after`, `updated >=`), and a full list is read every six hours. The time a pass asks from is the start
+  of the last complete pass, less ten minutes. So a change is listed once more by the next pass when it happened after
+  that time, however late the next pass starts. This holds for Jira too: its search takes a time without a
+  zone, so the query is twelve hours wider, and the adapter leaves out the issues that did not change since the real time.
+  A busy project costs more search pages there, not more ticket reads.
+- Two of the 4 are the pass, a client and an empty list. The other two check the title of the one item (`WorkTitleRecheck`,
+  artyomsv/code-spire#643): a client and one ticket read. With more items a pass that ended normally checks 3 tickets that it did not return, so
+  such a pass costs 6 on GitHub, however many items there are, and one more when a ticket is refused, because the list is asked then. The first pass after a
+  start checks none. These reads are part of the budget below. The scan leaves room for one round, and a round that did not fit goes first in the next window, or five minutes after the last round.
+- An item that a failed tracker read stopped is read again on each pass until a read answers: three requests, or one when
+  its ticket cannot be read. The good read then moves the item on, which also reads its specification and plan when they are tickets. An item whose
+  ticket is gone costs its one request on every pass.
+- A source sends at most about 100 scan requests in five minutes, 5 of them (6 for Jira) kept for the title checks, and the scan stops while the account is under the low mark of the
+  bell (`spire.forge-api-usage.low-percent`). It goes on at the same ticket.
+
+`WorkItemIntakeIT.requestBaseline` checks the same per caller: discovery 8 requests (its labelled ticket has two timeline
+pages), an unchanged cycle 4, or 2 when something else read the ticket after the last title check, because a good read counts as
+that check. The rest of this page is the comparison of 2026-12-21, before this change. Its fixture notes and
+its rules for idle items describe the pinned revisions, where a ticket without a label still got a `not_eligible` item.
+
+**Live comparison pending.** No account window was measured with this version.
+
+## What the pull request watch costs (artyomsv/code-spire#754)
+
+**Not measured:** these numbers come from reading the code. The watch (`WorkPullRequestWatch`) reads the pull request of delivered items at
+deliver, review or land, at most 20 every 2 minutes, unless a land in progress reads it already. It did this before artyomsv/code-spire#754 too.
+
+| Step | GitHub requests | When |
+|---|---:|---|
+| Read one pull request with its checks | at least 3 | each pass, for each item in the batch. More when the checks need more than one page |
+| The commit of the base branch now | 1 | with the read, when the pull request conflicts or is behind |
+| Notice that a stuck item can go on | 0 | it uses the read above |
+| Compare the changed files | at most 3 for each older base commit that was merged | once for each head and base commit of now; a read that failed is asked again after 15 minutes |
+| Read the ticket before a try starts | about 4 | when a try can start. When it then cannot, again after 15 minutes: about 16 an hour for such an item and each orchestrator |
+| Read the merge methods of the repository | 1 | only before a land gate that opens because the land is clear |
+| Read the pull request again | at least 3, and the base commit | just before the locks of a try |
+
+One waiting item therefore costs at least 90 requests an hour, or 120 with a conflict. With more than 20 such items each one is read less often, every `ceil(N/20) x 2` minutes, so a full batch costs at
+least 1800 requests an hour. The watch has no budget and does not look at the low mark of the bell.
+
 ## Pull request summary
 
 Idle ineligible items no longer occupy tracker comment slots. GitHub already bypasses
@@ -158,7 +214,7 @@ and `end_utc`. Use the account's recorded source and explicit UTC timestamps.
 
 ```sql
 SELECT path_template, SUM(calls) AS calls
-FROM forge_api_usage
+FROM orchestrator.forge_api_usage
 WHERE source = :'bot_source'
   AND method = 'GET'
   AND window_start >= :'start_utc'::timestamptz

@@ -2,7 +2,9 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.secrets.SecretScrub;
@@ -61,6 +63,32 @@ public class RunFailures {
         return new RunResult.RunFailed(command.runId(), cause,
                 clip(scrubFor(command).clean(detail)),
                 RunFailureCause.of(cause).isRetryable(), null, List.of()).withPayer(command.payer());
+    }
+
+    /**
+     * The same failure with what the harness reported and the vendor's request id, each on its own. Every part is cleaned:
+     * control characters first, so a credential that one breaks up is whole when it is looked for, then the credentials and
+     * the addresses ({@link FailureText}), and the record's own bounds last, so a cut never leaves half of one. An
+     * identifier is not vendor prose, so only the run's own credentials are looked for in it.
+     */
+    RunResult.RunFailed reported(RunCommand.ExecuteRun command, RunResult.RunFailed failed, FailureReport report) {
+        if (report.isEmpty()) {
+            return failed;
+        }
+        SecretScrub scrub = scrubFor(command);
+        ReportedFailure harness = report.harness();
+        return failed.withFacts(new RunFailureFacts(FailureText.clean(scrub, harness.code()),
+                FailureText.clean(scrub, harness.message()), identifier(scrub, harness.sessionId()),
+                identifier(scrub, report.requestId()), RunFailureFacts.orNone(failed.facts()).pushed()));
+    }
+
+    /** A vendor's words for the detail, cleaned as the parts are: the same text must not be safe in one and leak in the other. */
+    String vendorText(RunCommand.ExecuteRun command, String text) {
+        return FailureText.clean(scrubFor(command), text);
+    }
+
+    private static String identifier(SecretScrub scrub, String text) {
+        return scrub.clean(ControlCharacters.strip(text));
     }
 
     /**
