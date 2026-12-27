@@ -10,7 +10,8 @@ import java.util.Optional;
  * One instance for each wait, as {@link ImagePullWait}.
  *
  * <p>Room can come free in a moment, so a refusal counts only once it has lasted for the whole limit. Only a pod that has
- * no node counts: one that has a node may already run something, and is never moved.
+ * no node and no container status counts: one that has a node may already run something, and never starts a move. The
+ * unit's running proxy pods are then removed with it ({@link PairRemoval}).
  */
 final class FullNodeWait {
 

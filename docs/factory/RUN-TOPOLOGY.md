@@ -711,8 +711,8 @@ must follow it. So P can be on a node with no room for U, while another node has
   the new P for 20 seconds (one node, or storage that is tied to a node), the pods are made once more with no node left
   out, and they stay there. So a node that was full at first can still take them.
 - The whole wait does not grow. The agent's limit (start timeout + seal deadline + init timeout, 11 minutes by default)
-  begins once, and the moves use a part of it. No move starts when less than 60 seconds are left, because a new pair could
-  not start in that time. This is decided at the moment of the move. At its end the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts
+  begins once, and the moves use a part of it. No move starts when a new pair would have less than 60 seconds, because it
+  could not start in that time. This is decided at the moment of the move. At its end the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts
   with "no node with room was found" and has the scheduler's message.
 - With a start timeout below 5 minutes the 60 seconds are a fifth of it, and the 20 seconds are never more than that.
 

@@ -204,6 +204,41 @@ class MoveToAnotherNodeTest {
         assertEquals(List.of(NODE_A), avoided(secondProxy));
     }
 
+    /** The proxy pod took most of the first wait. The new pair has the time of the agent, so a move is still of use. */
+    @Test
+    void aWebPodThatIsRefusedLateInTheFirstWaitStillMoves() throws Exception {
+        String runId = "TEST-run-web-late";
+        MovingUnit unit = unitOf(withWeb(runId));
+        CompletableFuture<RunHandle> creating = unit.create();
+        unit.refuse(UnitNames.webPod(runId), MovingUnit.FULL);
+        // The wait for the web pod begins now: its 2 s end after 8 s of the 10 s, and before the 10 s.
+        MovingUnit.pause(6_000);
+        unit.placeProxy(NODE_A, IP_A);
+
+        Pod secondProxy = unit.placeProxy(NODE_B, IP_B);
+        unit.placeWeb(NODE_B, WEB_IP_B);
+        unit.awaitNew(UnitNames.unitPod(runId));
+        unit.runAgent(NODE_B);
+
+        assertEquals(handle(runId), creating.get(30, TimeUnit.SECONDS));
+        assertEquals(List.of(NODE_A), avoided(secondProxy));
+    }
+
+    /** The first move begins the time of the agent, 10 + 1 + 4 s; the new proxies do not have the rest of the first 10 s. */
+    @Test
+    void theProxiesAfterAFirstWebMoveHaveTheTimeOfTheAgent() {
+        String runId = "TEST-run-web-time";
+        MovingUnit unit = new MovingUnit(client, withWeb(runId), 4);
+        CompletableFuture<RunHandle> creating = unit.create();
+        unit.placeProxy(NODE_A, IP_A);
+        unit.refuse(UnitNames.webPod(runId), MovingUnit.FULL);
+        unit.awaitNew(UnitNames.proxyPod(runId));
+
+        String detail = assertInstanceOf(UnitNotStartedException.class, MockUnits.failureOf(creating)).detail();
+
+        assertTrue(detail.contains("did not start within PT15S"), detail);
+    }
+
     private static RunUnitSpec withWeb(String runId) {
         return TestUnits.pushing(runId).withWeb(new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of()));
     }

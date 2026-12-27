@@ -86,7 +86,7 @@ final class PairStart {
                 () -> start.awaitProxy(runId, time.forProxies(search.roomForTheProxy(time.proxiesEnd()))));
         search.at(proxy.getSpec().getNodeName());
         Pod web = attempt.unit().spec().web() == null ? null : placedProxy(attempt,
-                () -> start.awaitWeb(runId, time.forProxies(search.roomBesideIt(time.proxiesEnd()))));
+                () -> start.awaitWeb(runId, time.forProxies(search.roomBesideIt(time.provisionalEnd()))));
         failIfCancelled(runId);
         startUnitPod(attempt, new Proxies(proxy, web));
         // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
@@ -109,8 +109,8 @@ final class PairStart {
     }
 
     private Pod placedProxy(Attempt attempt, Supplier<Pod> wait) {
-        return placed(attempt, wait).orElseThrow(
-                () -> new IllegalStateException("the unit pod of run " + attempt.runId() + " was removed before it was made"));
+        return placed(attempt, wait).orElseThrow(() -> new IllegalStateException(
+                "the unit pod of run " + attempt.runId() + " was removed before it was made"));
     }
 
     /**

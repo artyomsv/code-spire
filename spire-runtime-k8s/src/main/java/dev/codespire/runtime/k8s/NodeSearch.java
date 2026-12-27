@@ -54,7 +54,8 @@ final class NodeSearch {
     /**
      * For a pod that must follow the proxy pod.
      *
-     * @param end when the wait for that pod ends
+     * @param end when a pair that is made again now must have started. For the first web pod that is later than the end of
+     *            its own wait, because a move begins the time of the agent.
      */
     FullNodeWait roomBesideIt(long end) {
         boolean mayMove = !ended && node != null;
@@ -62,7 +63,7 @@ final class NodeSearch {
     }
 
     /**
-     * A pair that is made too late cannot start before the end, and would hide the scheduler's answer behind a failure of
+     * A pair that is made too late cannot start before its end, and would hide the scheduler's answer behind a failure of
      * its own. So as much time as a wait for room takes must be left for it.
      */
     private long lastMoment(long end) {
