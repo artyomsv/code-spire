@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "version": "0.8.0",
+      "date": "2026-12-27",
+      "entries": [
+        {
+          "type": "changed",
+          "headline": "Resume an interrupted work item without repeating its completed steps",
+          "refs": [
+            "artyomsv/code-spire#657"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A review no longer stays open when the message that its pull request closed was lost",
+          "refs": [
+            "artyomsv/code-spire#777"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A run on Kubernetes starts on another node when its first node is full",
+          "refs": [
+            "artyomsv/code-spire#763"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "Administrators can stop a stranded work item even after its label is removed",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.7.0",
       "date": "2026-12-27",
       "entries": [
