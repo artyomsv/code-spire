@@ -218,7 +218,7 @@ class WorkReviewerRequestIT extends WorkReviewChecksFixture {
     void onlyOneInstanceAsksAtATime() throws Exception {
         String id = oldRefusal();
         CompletableFuture<Void> other = slowRefusal(id);
-        reviewerRequests.ensure(store.load(id), 0);
+        reviewerRequests.ensure(store.load(id), 0, () -> true);
         other.get(30, TimeUnit.SECONDS);
         asked(2);
         assertEquals(1, receipts(id, "reviewer_request_refused:reviewer_not_collaborator"));
@@ -249,7 +249,7 @@ class WorkReviewerRequestIT extends WorkReviewChecksFixture {
         forge.stubFor(post(urlEqualTo(requests())).willReturn(aResponse().withStatus(422).withFixedDelay(2000)
                 .withBody("{\"message\":\"Reviews may only be requested from collaborators.\"}")));
         WorkItemEvent item = store.load(id);
-        CompletableFuture<Void> other = CompletableFuture.runAsync(() -> reviewerRequests.ensure(item, 0));
+        CompletableFuture<Void> other = CompletableFuture.runAsync(() -> reviewerRequests.ensure(item, 0, () -> true));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND outcome LIKE 'reviewer_request_asking:%'", id) == 0) {
             assertTrue(System.nanoTime() < deadline, "the other instance never claimed the request");

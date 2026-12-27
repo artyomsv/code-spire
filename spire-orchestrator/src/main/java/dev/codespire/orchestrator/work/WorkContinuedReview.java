@@ -74,7 +74,7 @@ class WorkContinuedReview {
             Target target = target(item);
             int round = stored(item);
             if (round == 0) round = first(item, target);
-            if (round == 0 || !WorkReview.sameAttempt(item, store.load(item.workItemId()))) return 0;
+            if (round == 0 || !stillCurrent(item)) return 0;
             return asked(item, target, round) ? round : 0;
         } catch (RuntimeException failure) {
             LOG.warnf(WithoutText.of(failure), "Fresh review pending for %s", item.workItemId());
@@ -105,7 +105,7 @@ class WorkContinuedReview {
     /**
      * Asks for the reviewer. The round is stored before this, so an immediate webhook for its head cannot start a second
      * one. A round that waits for its registration has reviewed nothing yet, so a push can still come: whoever claims the
-     * request reads the branch before it asks.
+     * request reads the branch before it asks. The attempt can end during that read, so it is looked at last.
      *
      * @return false while a round that has not begun still needs its request
      */
@@ -114,7 +114,7 @@ class WorkContinuedReview {
         boolean begun = state.round() >= round && item.progress().execution().head().equals(state.currentCommit());
         if (!begun && paused(item)) return false;
         try {
-            boolean settled = requests.ensure(item, round, () -> begun || stillThere(item));
+            boolean settled = requests.ensure(item, round, () -> (begun || stillThere(item)) && stillCurrent(item));
             if (settled) nextRead.remove(item.progress().attemptId());
             return begun || settled;
         } catch (RuntimeException failure) {
@@ -126,6 +126,10 @@ class WorkContinuedReview {
     private boolean stillThere(WorkItemEvent item) {
         pause(item);
         return !headMoved(item);
+    }
+
+    private boolean stillCurrent(WorkItemEvent item) {
+        return WorkReview.sameAttempt(item, store.load(item.workItemId()));
     }
 
     private void pause(WorkItemEvent item) {
@@ -148,7 +152,7 @@ class WorkContinuedReview {
      * @param seen the review before the branch was read
      */
     private int admitted(WorkItemEvent item, Target target, ReviewState seen) {
-        if (!WorkReview.sameAttempt(item, store.load(item.workItemId()))) return 0;
+        if (!stillCurrent(item)) return 0;
         int round = stored(item); // Another instance can have started it meanwhile.
         if (round > 0) return round;
         round = start(item, target, seen);

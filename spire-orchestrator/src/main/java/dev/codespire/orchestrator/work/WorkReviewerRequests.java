@@ -55,11 +55,6 @@ class WorkReviewerRequests {
     @Inject ProviderClients clients;
     @Inject ReviewLifecycleService lifecycle;
 
-    /** {@link #ensure(WorkItemEvent, int, BooleanSupplier)} with nothing to check before the forge is asked. */
-    void ensure(WorkItemEvent item, int minimumRound) {
-        ensure(item, minimumRound, () -> true);
-    }
-
     /**
      * Nothing is asked once the bot has posted for this head: it would show as "re-requested" noise. A fault of the forge
      * is not an answer, so it leaves no receipt and the next pass asks again (M-5).

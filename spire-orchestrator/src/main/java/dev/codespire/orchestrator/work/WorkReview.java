@@ -72,7 +72,7 @@ public class WorkReview {
         if (continued.applies(item)) {
             minimum = continued.round(item);
             if (minimum == 0) { waiting(item, "review_request_pending"); return Optional.empty(); }
-        } else requests.ensure(item,0);
+        } else requests.ensure(item,0,()->sameAttempt(item,store.load(id))); // marking it ready asked the forge
         var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item, minimum));
         if(checkRepairs.repairable(skip))return Optional.of(skip);
         String reason=skip.observed().reason();
