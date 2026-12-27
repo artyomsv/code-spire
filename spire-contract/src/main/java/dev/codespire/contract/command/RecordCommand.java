@@ -58,9 +58,7 @@ public sealed interface RecordCommand {
     /**
      * Review waits for CI: the checks on {@code commit} failed in run {@code round}, so that run ends without a review.
      * Guarded by commit==currentCommit and round==the current round, so a skip decided for a run a newer commit or a
-     * re-run of the same head has since replaced is a no-op and never cancels the newer run. A merged or closed pull
-     * request that a read found, with no webhook, ends its run through it too, for the same guard: {@code reason} is then
-     * {@code MERGED} or {@code DECLINED}, as a close's is.
+     * re-run of the same head has since replaced is a no-op and never cancels the newer run.
      */
     record SkipReview(String commit, int round, String reason) implements RecordCommand {
     }

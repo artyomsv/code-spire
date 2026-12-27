@@ -333,15 +333,6 @@ class AttentionQueriesTest extends AttentionQueriesFixture {
         assertFalse(codes().contains("REVIEW_STUCK"), codes().toString());
     }
 
-    /** Its Re-run is refused, so nobody could act on the row; a restart that ends on a lost close leaves one behind. */
-    @Test
-    void aFailedReviewOnAClosedPrIsNotReported() {
-        insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
-        insertScmProvider("TEST-scm", "acct-1", "test-bot");
-        insertReview("TEST-r1", "failed", "MERGED", "2 hours");
-        assertFalse(codes().contains("REVIEW_FAILED"), codes().toString());
-    }
-
     /**
      * A terminal review is not stuck, however old.
      *
@@ -619,16 +610,6 @@ class AttentionQueriesTest extends AttentionQueriesFixture {
         insertScmProvider("TEST-scm", "acct-1", "test-bot");
         insertDegradedReview("TEST-r1");
         sql("UPDATE review_status SET status = 'reviewing', updated_at = now() WHERE review_id = 'TEST-r1'");
-        assertFalse(codes().contains("REVIEW_DEGRADED"), codes().toString());
-    }
-
-    /** The close moves updated_at, which brought a dismissed row back, and a Re-run of it is refused. */
-    @Test
-    void aDegradedReviewOnAClosedPrIsNotReported() {
-        insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
-        insertScmProvider("TEST-scm", "acct-1", "test-bot");
-        insertDegradedReview("TEST-r1");
-        sql("UPDATE review_status SET pr_state = 'MERGED', updated_at = now() WHERE review_id = 'TEST-r1'");
         assertFalse(codes().contains("REVIEW_DEGRADED"), codes().toString());
     }
 

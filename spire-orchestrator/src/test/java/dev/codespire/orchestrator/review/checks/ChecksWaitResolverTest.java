@@ -15,7 +15,6 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -261,68 +260,6 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         wake(HEAD);
         assertTrue(fetches().isEmpty(), "a verdict of the old setting is not claimed");
         verdict = green().askedIn(PullRequestLander.CheckScope.ALL);
-        wake(HEAD);
-        assertEquals(1, fetches().size());
-    }
-
-    /** The close webhook was lost: green checks of a merged pull request start nothing, and the review ends. */
-    @Test
-    void aMergedPullRequestEndsTheReviewAndStartsNoRun() {
-        waiting();
-        verdict = green().in(PullRequestLander.PullRequestPhase.MERGED);
-        wake(HEAD);
-        assertTrue(emitted.isEmpty(), emitted.toString());
-        assertEquals(new RecordCommand.SkipReview(HEAD, round(), "MERGED"), recorded.getLast());
-        assertEquals(ReviewState.Status.CANCELLED, state.status());
-        assertEquals("MERGED", prState);
-        assertEquals(List.of("PullRequestClosed"), history);
-        assertEquals(List.of("merged, found while the review waited for its checks"), historyDetails);
-        assertNull(waits.rowOf(REVIEW_ID), "nothing waits any more");
-    }
-
-    /** Before the red rule: a closed pull request is not reported as skipped for its failed checks. */
-    @Test
-    void aClosedPullRequestWithRedChecksIsClosedAndNotSkipped() {
-        waiting();
-        verdict = red("TEST-build").in(PullRequestLander.PullRequestPhase.CLOSED);
-        wake(HEAD);
-        assertEquals("CLOSED", prState);
-        assertEquals(List.of("PullRequestClosed"), history);
-        assertTrue(counted.isEmpty(), counted.toString());
-        assertNull(waits.rowOf(REVIEW_ID));
-    }
-
-    /** A failed read knows nothing of the pull request, whatever its fields say. */
-    @Test
-    void anUnreadableReadNeverEndsTheReview() {
-        waiting();
-        verdict = ChecksVerdict.unreadable("HTTP 502").in(PullRequestLander.PullRequestPhase.CLOSED);
-        wake(HEAD);
-        assertEquals("OPEN", prState);
-        assertTrue(state.isReviewing());
-        assertTrue(waits.isWaiting(REVIEW_ID));
-    }
-
-    @Test
-    void anUnknownStateOfThePullRequestEndsNothing() {
-        waiting();
-        verdict = ChecksVerdict.PENDING.in(PullRequestLander.PullRequestPhase.UNKNOWN);
-        wake(HEAD);
-        assertEquals("OPEN", prState);
-        assertTrue(waits.isWaiting(REVIEW_ID));
-    }
-
-    /** Reopened during the read: the old answer closes nothing and starts nothing, and the next read decides. */
-    @Test
-    void aPullRequestReportedDuringTheReadKeepsWaiting() {
-        waiting();
-        verdict = green().in(PullRequestLander.PullRequestPhase.CLOSED);
-        duringRead = () -> closeReads.lastReport++;
-        wake(HEAD);
-        assertEquals("OPEN", prState);
-        assertTrue(emitted.isEmpty());
-        assertTrue(waits.isWaiting(REVIEW_ID));
-        verdict = green();
         wake(HEAD);
         assertEquals(1, fetches().size());
     }

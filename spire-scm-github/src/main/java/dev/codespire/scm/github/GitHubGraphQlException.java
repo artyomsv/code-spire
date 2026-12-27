@@ -2,6 +2,8 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -22,12 +24,38 @@ final class GitHubGraphQlException extends GitHubApiException {
 
     private final boolean refusal;
     private final String reason;
+    private final transient JsonNode answer;
 
-    /** The message names the error's type only: callers log it, and the answer's text is not ours to vouch for. */
-    GitHubGraphQlException(String path, JsonNode errors) {
-        super(200, "POST", path, reasonOf(deciding(errors)), anyRateLimited(errors), null);
-        this.refusal = allRefusals(errors);
-        this.reason = reasonOf(deciding(errors));
+    /**
+     * The message names the error's type only: callers log it, and the answer's text is not ours to vouch for.
+     *
+     * @param answer the whole answer, its {@code errors} and what it has of {@code data}
+     */
+    GitHubGraphQlException(String path, JsonNode answer) {
+        super(200, "POST", path, reasonOf(deciding(answer.path("errors"))), anyRateLimited(answer.path("errors")), null);
+        this.refusal = allRefusals(answer.path("errors"));
+        this.reason = reasonOf(deciding(answer.path("errors")));
+        this.answer = answer;
+    }
+
+    /**
+     * The answer's {@code data} when each error names a place at or below {@code field}, so everything beside that field
+     * was answered. Empty when an error names another place or none, as a rate limit does.
+     */
+    Optional<JsonNode> dataBeside(List<String> field) {
+        JsonNode errors = answer.path("errors");
+        if (!errors.isArray()) return Optional.empty();
+        for (JsonNode error : errors) {
+            if (!isWithin(error.path("path"), field)) return Optional.empty();
+        }
+        return Optional.of(answer.path("data"));
+    }
+
+    private static boolean isWithin(JsonNode place, List<String> field) {
+        for (int step = 0; step < field.size(); step++) {
+            if (!field.get(step).equals(place.path(step).asText(""))) return false;
+        }
+        return true;
     }
 
     /** The error that decides what happens next: the first that is no refusal, else the first. */

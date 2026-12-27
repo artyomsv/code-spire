@@ -12,8 +12,9 @@ import java.util.Set;
 
 /**
  * The numbers of a repository's open pull requests, {@code GET /pulls?state=open}, page by page
- * (artyomsv/code-spire#777). A full last page at {@value #MAX_PAGES} pages is a list cut short, which says nothing
- * about any pull request; a page that fails, or that is not a list of numbered pull requests, fails the read.
+ * (artyomsv/code-spire#777). After {@value #MAX_PAGES} full pages the next one is asked for only to see whether it is
+ * empty: if not, the list is cut short, which says nothing about any pull request. A page that fails, or that is not a
+ * list of numbered pull requests, fails the read.
  *
  * <p>The oldest come first, so one opened while the pages are read is added at the end. One closed meanwhile still moves
  * the later ones a place forward, and one of them can be missed: the caller reads a missing one alone.
@@ -25,6 +26,7 @@ final class GitHubOpenPullRequests {
 
     static final int PAGE_SIZE = 100;
     static final int MAX_PAGES = 30;
+    static final Duration LIMIT = Duration.ofMinutes(2);
 
     private final GitHubClient client;
     private final long end;
@@ -39,15 +41,15 @@ final class GitHubOpenPullRequests {
         String path = "/repos/" + repo.full() + "/pulls?state=open&sort=created&direction=asc&per_page=" + PAGE_SIZE
                 + "&page=";
         Set<Long> numbers = new HashSet<>();
-        for (int page = 1; page <= MAX_PAGES; page++) {
+        for (int page = 1; ; page++) {
             JsonNode pulls = page(path + page);
             if (!pulls.isArray()) throw unreadable(repo);
+            if (page > MAX_PAGES && !pulls.isEmpty()) return OpenPullRequests.cutShort();
             for (JsonNode pull : pulls) {
                 numbers.add(numberOf(pull, repo));
             }
             if (pulls.size() < PAGE_SIZE) return OpenPullRequests.complete(numbers);
         }
-        return OpenPullRequests.cutShort();
     }
 
     private JsonNode page(String path) {
@@ -60,7 +62,7 @@ final class GitHubOpenPullRequests {
     }
 
     private static long numberOf(JsonNode pull, RepoRef repo) {
-        long number = pull.path("number").asLong(0);
+        long number = GitHubOnePullRequest.numberOf(pull);
         if (number < 1) throw unreadable(repo);
         return number;
     }

@@ -194,9 +194,8 @@ public class GitHubClient {
         try {
             String body = mapper.writeValueAsString(Map.of("query", query, "variables", variables));
             JsonNode response = parse(send("POST", path, target, JSON_MEDIA, body));
-            JsonNode errors = response.path("errors");
-            if (!errors.isEmpty()) {
-                throw new GitHubGraphQlException(path, errors);
+            if (!response.path("errors").isEmpty()) {
+                throw new GitHubGraphQlException(path, response);
             }
             return response.path("data");
         } catch (JsonProcessingException e) {

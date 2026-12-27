@@ -1,7 +1,6 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.scm.RepoRef;
@@ -9,7 +8,6 @@ import dev.codespire.contract.scm.RepoRef;
 import java.io.UncheckedIOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -40,20 +38,17 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     /** Mirrors the approval source: a full last page at the cap cannot prove the history complete. */
     static final int CHECK_RUN_PAGES = GitHubHeadChecks.CHECK_RUN_PAGES;
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{40}");
-    private static final ObjectMapper MESSAGES = new ObjectMapper();
     /** GitHub's merge state of a pull request that conflicts with its base. */
     static final String DIRTY = "dirty";
     /** The merge states whose land fix merges the base branch. */
     private static final Set<String> MERGES_BASE = Set.of(DIRTY, "behind");
 
-    /** For every page of the list of open pull requests together, and for one pull request read alone. */
-    private static final Duration LIST_LIMIT = Duration.ofMinutes(2);
-    private static final Duration PHASE_LIMIT = Duration.ofSeconds(30);
-
     private final GitHubClient client;
+    private final GitHubOnePullRequest pulls;
 
     public GitHubPullRequestLander(GitHubClient client) {
         this.client = client;
+        this.pulls = new GitHubOnePullRequest(client);
     }
 
     @Override
@@ -64,30 +59,17 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     /** {@link GitHubOpenPullRequests}: every page of the list, or no answer. */
     @Override
     public OpenPullRequests openPullRequests(RepoRef repo) {
-        return new GitHubOpenPullRequests(client, LIST_LIMIT).read(repo);
+        return new GitHubOpenPullRequests(client, GitHubOpenPullRequests.LIMIT).read(repo);
     }
 
-    /** One request: neither the checks nor the base branch is read. An answer that does not say "merged" is not known. */
     @Override
     public PullRequestPhase phaseOf(RepoRef repo, long pullRequest) {
-        return phaseOf(repo, pullRequest, PHASE_LIMIT);
-    }
-
-    /** @param limit for the whole call, its body included: a stalled one must not hold the hourly check */
-    PullRequestPhase phaseOf(RepoRef repo, long pullRequest, Duration limit) {
-        requirePullRequest(pullRequest);
-        return phaseIn(numbered(client.getJsonWithin(repoPath(repo) + "/pulls/" + pullRequest, limit), repo, pullRequest));
-    }
-
-    private static PullRequestPhase phaseIn(JsonNode pull) {
-        JsonNode merged = pull.path("merged");
-        return merged.isBoolean() ? PullRequestPhase.of(pull.path("state").asText(""), merged.asBoolean())
-                : PullRequestPhase.UNKNOWN;
+        return pulls.phaseOf(repo, pullRequest, GitHubOnePullRequest.LIMIT);
     }
 
     @Override
     public LandState read(RepoRef repo, long pullRequest) {
-        JsonNode pull = pull(repo, pullRequest);
+        JsonNode pull = pulls.read(repo, pullRequest);
         CheckSummary checks = checks(repo, headOf(pull));
         return landState(MERGES_BASE.contains(pull.path("mergeable_state").asText("")) ? onCurrentBase(repo, pull) : pull, checks);
     }
@@ -135,8 +117,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
      * more is asked of a merged or closed pull request either, as {@link GitHubRollupChecks} says.
      */
     private ReviewChecks readByRest(ReviewRead read) {
-        JsonNode found = pull(read.repo(), read.pullRequest());
-        if (phaseIn(found).ended()) {
+        JsonNode found = pulls.readWithPhase(read.repo(), read.pullRequest());
+        if (GitHubOnePullRequest.phaseIn(found).ended()) {
             return new ReviewChecks(landState(found, GitHubCheckReduction.incomplete(GitHubRollupChecks.NONE_COUNTED)),
                     read.scope(), List.of());
         }
@@ -163,20 +145,6 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         if (!DIRTY.equals(text(pull.path("mergeable_state"))) || !(pull.path("base") instanceof ObjectNode base)) return pull;
         String tip = refSha(repo, encodeBranch(base.path("ref").asText("")));
         base.put("sha", tip == null ? "" : tip);
-        return pull;
-    }
-
-    private JsonNode pull(RepoRef repo, long pullRequest) {
-        requirePullRequest(pullRequest);
-        return numbered(client.getIdentityJson(repoPath(repo) + "/pulls/" + pullRequest), repo, pullRequest);
-    }
-
-    /** The answer, once it is about the pull request that was asked for. */
-    private static JsonNode numbered(JsonNode pull, RepoRef repo, long pullRequest) {
-        if (pull.path("number").asLong() != pullRequest) {
-            throw new IllegalStateException("GitHub answered pull request " + pull.path("number").asText()
-                    + " for " + repo.full() + "#" + pullRequest);
-        }
         return pull;
     }
 
@@ -232,10 +200,10 @@ public final class GitHubPullRequestLander implements PullRequestLander {
             if (!SHA.matcher(sha).matches()) return new MergeOutcome.Uncertain("merge answer carried no merge sha");
             return new MergeOutcome.Merged(sha);
         } catch (GitHubApiException e) {
-            if (e.status() == 409) return new MergeOutcome.HeadConflict(message(e));
+            if (e.status() == 409) return new MergeOutcome.HeadConflict(GitHubErrorMessage.of(e));
             // A gateway answer is a lost answer: GitHub can finish the merge after its edge gives up.
             if (e.status() >= 500) return new MergeOutcome.Uncertain("HTTP " + e.status());
-            return new MergeOutcome.Refused(e.status(), message(e));
+            return new MergeOutcome.Refused(e.status(), GitHubErrorMessage.of(e));
         } catch (UncheckedIOException e) {
             return new MergeOutcome.Uncertain(e.getMessage());
         }
@@ -323,17 +291,5 @@ public final class GitHubPullRequestLander implements PullRequestLander {
 
     private static String text(JsonNode node) {
         return node.isNull() || node.isMissingNode() ? null : node.asText();
-    }
-
-    /** GitHub's own message from the error body; the whole detail when the body is not JSON. */
-    private static String message(GitHubApiException e) {
-        String detail = e.detail();
-        if (detail == null || detail.isBlank()) return e.getMessage();
-        try {
-            String message = MESSAGES.readTree(detail).path("message").asText("");
-            return message.isBlank() ? detail : message;
-        } catch (com.fasterxml.jackson.core.JsonProcessingException notJson) {
-            return detail;
-        }
     }
 }

@@ -108,6 +108,14 @@ class GitHubReviewFallbackTest {
         assertEquals(Checks.NOT_CODE, read.pullRequest().checks().state());
     }
 
+    /** Without "merged" a merge would look like a close, and an ended pull request like an open one. */
+    @Test
+    void anAnswerWithoutMergedFailsTheRead() {
+        api.stubFor(get(urlPathEqualTo(BASE + "/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"closed\","
+                + "\"head\":{\"sha\":\"" + RollupJson.HEAD + "\"},\"base\":{\"ref\":\"main\"}}")));
+        assertThrows(IllegalStateException.class, () -> read(CheckScope.REQUIRED));
+    }
+
     /** A failed lookup fails the fallback too; it never means "nothing required". */
     @Test
     void aFailedRequirementsLookupFailsTheRead() {

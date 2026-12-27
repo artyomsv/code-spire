@@ -10,6 +10,8 @@ import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -78,10 +80,27 @@ class GitHubOpenPullRequestsTest {
 
     @Test
     void aListLongerThanTheBoundIsCutShortWithNoNumbers() {
-        api.stubFor(get(urlPathEqualTo(PULLS)).willReturn(okJson(pulls(1, 100))));
+        fullPages();
+        page(GitHubOpenPullRequests.MAX_PAGES + 1, pulls(3_001, 3_001));
         assertEquals(OpenPullRequests.cutShort(), lander.openPullRequests(REPO));
-        api.verify(GitHubOpenPullRequests.MAX_PAGES, getRequestedFor(urlPathEqualTo(PULLS))
+        api.verify(GitHubOpenPullRequests.MAX_PAGES + 1, getRequestedFor(urlPathEqualTo(PULLS))
                 .withQueryParam("state", equalTo("open")));
+    }
+
+    /** The bound is over 3,000: with exactly that many the last page is full, and only the next one says it was the last. */
+    @Test
+    void aListOfExactlyTheBoundIsComplete() {
+        fullPages();
+        page(GitHubOpenPullRequests.MAX_PAGES + 1, "[]");
+        OpenPullRequests open = lander.openPullRequests(REPO);
+        assertEquals(OpenPullRequests.Answer.COMPLETE, open.answer());
+        assertEquals(3_000, open.numbers().size());
+    }
+
+    private void fullPages() {
+        for (int page = 1; page <= GitHubOpenPullRequests.MAX_PAGES; page++) {
+            page(page, pulls((page - 1) * 100L + 1, page * 100L));
+        }
     }
 
     @Test
@@ -100,6 +119,23 @@ class GitHubOpenPullRequestsTest {
         assertThrows(IllegalStateException.class, () -> lander.openPullRequests(REPO));
     }
 
+    /** Read as a number, "true" would be pull request 1, and the list would look whole. */
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "\"2\"", "2.5", "0", "-2", "9223372036854775809"})
+    void aNumberThatIsNoWholePositiveOneFailsTheRead(String number) {
+        page(1, "[{\"number\":" + number + "}]");
+        assertThrows(IllegalStateException.class, () -> lander.openPullRequests(REPO));
+    }
+
+    /** The answer about another pull request, or about none, never says how this one ended. */
+    @ParameterizedTest
+    @ValueSource(strings = {"43", "42.5", "\"42\""})
+    void anAnswerAboutAnotherPullRequestFailsTheRead(String number) {
+        api.stubFor(get(urlEqualTo(PULLS + "/42")).willReturn(okJson(
+                "{\"number\":" + number + ",\"state\":\"closed\",\"merged\":true}")));
+        assertThrows(IllegalStateException.class, () -> lander.phaseOf(REPO, 42));
+    }
+
     /** It has no entries, so only the look at its kind tells it from a repository with no open pull request. */
     @Test
     void anEmptyObjectIsNoEmptyList() {
@@ -115,7 +151,7 @@ class GitHubOpenPullRequestsTest {
         Duration limit = Duration.ofMillis(500);
         assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
             assertThrows(UncheckedIOException.class, () -> new GitHubOpenPullRequests(client, limit).read(REPO));
-            assertThrows(UncheckedIOException.class, () -> lander.phaseOf(REPO, 42, limit));
+            assertThrows(UncheckedIOException.class, () -> new GitHubOnePullRequest(client).phaseOf(REPO, 42, limit));
         });
     }
 
