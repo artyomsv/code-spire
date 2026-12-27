@@ -48,7 +48,8 @@ class ReviewAttentionRows {
      * Non-terminal reviews that have stopped moving, and recent terminal failures.
      *
      * <p>Restricted to {@code pr_state = 'OPEN'}: cancel-on-close should already have ended a review whose PR was
-     * merged or closed. Both rows are aggregates carrying a count: one stalled broker should not produce thirty rows.
+     * merged or closed, and a failed review of one cannot be run again, so nobody can act on it
+     * (artyomsv/code-spire#777). Both rows are aggregates carrying a count: one stalled broker should not produce thirty rows.
      *
      * <p>{@code review_status.status} is the READ MODEL's lowercase vocabulary ({@code ReviewProjection}), NOT
      * {@code ReviewState.Status}'s enum names: comparing against the enum spelling made every completed review on an
@@ -89,6 +90,7 @@ class ReviewAttentionRows {
         rows.addAll(perReviewRows(c, """
                 SELECT workspace, slug, pr_id, updated_at FROM review_status
                  WHERE lower(status) = 'failed'
+                   AND pr_state = 'OPEN'
                    AND archived_at IS NULL
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
                    AND NOT EXISTS (SELECT 1 FROM review_restart r

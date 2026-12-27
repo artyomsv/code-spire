@@ -333,6 +333,15 @@ class AttentionQueriesTest extends AttentionQueriesFixture {
         assertFalse(codes().contains("REVIEW_STUCK"), codes().toString());
     }
 
+    /** Its Re-run is refused, so nobody could act on the row; a restart that ends on a lost close leaves one behind. */
+    @Test
+    void aFailedReviewOnAClosedPrIsNotReported() {
+        insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
+        insertScmProvider("TEST-scm", "acct-1", "test-bot");
+        insertReview("TEST-r1", "failed", "MERGED", "2 hours");
+        assertFalse(codes().contains("REVIEW_FAILED"), codes().toString());
+    }
+
     /**
      * A terminal review is not stuck, however old.
      *
