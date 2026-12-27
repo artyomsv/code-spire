@@ -6,6 +6,53 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.8.0] - 2026-12-27
+
+### Changed
+
+- **Resume an interrupted work item without repeating its completed steps** (artyomsv/code-spire#657)
+  - On a suspended item, an administrator opens **Recheck and resume** and chooses **Continue**, **Go back to the plan decision** or
+    **Start over**. The dialog shows the pull request, the branch heads, the builds that are left, and why a choice is not available.
+  - Continue during a build, before a pull request exists, repeats the interrupted step. It needs a base branch that has not moved, the
+    starting point of the step, and enough builds for the rest of the plan.
+  - Continue at review asks for a fresh review of the commit in the dialog and uses no build. Do not push before that review starts.
+  - Continue of an interrupted review fix or land fix uses one repair and works on the same pull request.
+  - Continue at land (GitHub only) asks for a new approval and uses no build. A new commit needs a fresh review first. A skipped check
+    counts as passed there, so look at the checks before you approve.
+  - The two restarts need a specification and a plan that the factory wrote. At review or land they close the old pull request once and
+    keep its branch. When it is not sure that the close worked, look at that pull request, close it by hand if it is open, and
+    confirm the same choice again.
+  - An item that was suspended while its checks or its delivery ran cannot be resumed yet. Use **Stop work item**.
+  - This was not tried live. The known open points are in artyomsv/code-spire#774.
+  - Stop every old orchestrator before the update, and reload the dashboard after it. See docs/HISTORY.md, "Upgrading from v0.7.0".
+
+### Fixed
+
+- **A review no longer stays open when the message that its pull request closed was lost** (artyomsv/code-spire#777)
+  - GitHub does not send a failed webhook again. When the "closed" one was lost, the review stayed open and its restarts failed on a branch that was gone. Now each GitHub repository is checked once per hour, and such a review becomes merged or closed. Its history says that the hourly check found it.
+  - A review that waits for checks starts no run when its pull request is already merged or closed.
+  - The bell no longer shows a review of a merged or closed pull request that failed or gave no usable result.
+  - GitLab and Bitbucket are not checked yet. There is nothing to do at an update.
+- **A run on Kubernetes starts on another node when its first node is full** (artyomsv/code-spire#763)
+  - A run has a small proxy pod and a larger pod for the agent, and both must be on one node. When the first node had room for the small one only, the run waited about 11 minutes and failed. Now its pods are made again on another node after one minute without room, at most two times. After that they may go to every node again, and they wait there.
+  - When no node has room, the run waits as long as before. The message then starts with "no node with room was found" and has the words of the scheduler.
+  - There is no new setting, and the run worker needs no new right in the cluster.
+- **Administrators can stop a stranded work item even after its label is removed**
+  - Administrators can choose **Stop work item** on the detail page of any item except
+    completed or stopped items. Enter a **Stop note** and confirm the displayed revision.
+    This works for an invalid plan even when the tracker or forge is unavailable.
+    It records the operator and note, withdraws the open decision and cancels the builds of the item.
+    Their work that was not published is deleted later. Any open pull request stays open.
+  - While a restart closes the old pull request, Stop is refused. Finish that restart first.
+  - Stop withdraws queued work and takes effect even after a merge is sent. A push, pull
+    request or merge already in flight may finish. The item stays stopped as results arrive.
+  - Stopping a retired item preserves the deletion or transfer in history. Scans and
+    operator commands cannot restart work on the original ticket.
+  - An authorized Reject now stops work even after a profile save, label change or change
+    to who may decide. It records the answer once and leaves no replacement verify decision.
+  - Stop and Reject update **Needs you**, its count and pending decisions without a reload.
+    Find the item under **Stopped** and check **Full history** for who ended the work.
+
 ## [0.7.0] - 2026-12-27
 
 ### Added
