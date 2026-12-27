@@ -119,6 +119,29 @@ class WorkDispatchStopIT extends WorkStopFixture {
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
     }
 
+    @Test
+    void verificationAfterReadmissionChargesOnlyTheOriginalAttemptOnce() throws Exception {
+        String id = verifying();
+        verifier.drain();
+        var result = passed(verifies.getLast());
+        stop(id).statusCode(200);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), true).status());
+        var next = store.load(id);
+        assertNotEquals(result.verification().attemptId(), next.progress().attemptId());
+        var wrong = new dev.codespire.contract.event.RunVerification.RunWorkVerified(
+                "TEST-other-run", result.work(), result.verification());
+        assertEquals("phase_evidence_mismatch", transitions.verified(id, wrong).reason());
+        verifyResults.apply(result);
+        assertEquals("late_result_already_accounted", transitions.verified(id, result).reason());
+        var after = store.load(id);
+        assertEquals(next.generation(), after.generation());
+        assertEquals(next.phase(), after.phase());
+        assertEquals(next.progress().attemptId(), after.progress().attemptId());
+        assertEquals(next.progress().execution(), after.progress().execution());
+        assertEquals(next.progress().wallSeconds() + 1, after.progress().wallSeconds());
+        assertEquals("LATE_VERIFY_RESULT", after.milestone());
+    }
+
     private String verifying() throws Exception {
         String id = admit("autonomous", 84);
         register(id);

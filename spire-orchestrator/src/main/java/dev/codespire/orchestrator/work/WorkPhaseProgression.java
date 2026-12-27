@@ -33,16 +33,22 @@ class WorkPhaseProgression {
      */
     public Outcome verified(String id,dev.codespire.contract.event.RunVerification.RunWorkVerified result) {
         WorkItemEvent item=transitions.require(id);WorkVerification verification=result.verification();
-        WorkExecution execution=item.progress().execution();
-        if(execution==null || !execution.runId().equals(result.runId()) || !execution.head().equals(verification.head()))
+        boolean superseded = !verification.attemptId().equals(item.progress().attemptId());
+        WorkItemEvent bound = superseded ? facts(store.history(id)).stream()
+                .filter(event -> "PHASE_STARTED".equals(event.milestone()) && "verify".equals(event.phase())
+                        && verification.attemptId().equals(event.progress().attemptId()))
+                .findFirst().orElse(null) : item;
+        WorkExecution execution = bound == null ? null : bound.progress().execution();
+        if(execution==null || !result.work().equals(execution.build()) || !execution.runId().equals(result.runId()) || !execution.head().equals(verification.head()))
             return new Outcome(409,"phase_evidence_mismatch",item);
         // Passed vouches for the approved checks only: the commands that ran must be the bound ones, in order.
-        if(verification.passed() && (item.preparation()==null || !verification.checks().stream().map(WorkVerification.CheckResult::command).toList()
-                .equals(item.preparation().verifyCommands())))
+        if(verification.passed() && (bound.preparation()==null || !verification.checks().stream().map(WorkVerification.CheckResult::command).toList()
+                .equals(bound.preparation().verifyCommands())))
             return new Outcome(409,"phase_evidence_mismatch",item);
         // Verify time counts toward the item's wall clock (spec §3.4), so a long verify shortens what a retry may use.
         long wallSeconds=(verification.checks().stream().mapToLong(WorkVerification.CheckResult::wallMillis).sum()+999)/1000;
         PhaseResult phaseResult=new PhaseResult(verification.attemptId(),verification.passed(),wallSeconds,0,0,true,execution.verified(verification));
+        if (superseded) return recordLateResult(id, phaseResult);
         Outcome outcome=complete(id,phaseResult);
         // A verify that finished after a hand merge or a close still ran (A6): its time is the item's, not a failure.
         if(outcome.status()==409 && Set.of("item_not_active","attempt_changed").contains(outcome.reason()))return recordLateResult(id,phaseResult);
