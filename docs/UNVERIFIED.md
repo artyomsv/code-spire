@@ -37,16 +37,18 @@ evidence would settle it**.
 
 **The claim.** When the unit pod gets no node for 60 seconds because its proxy pod's node is full, the run worker makes the pods again on another node. The run then starts after about two minutes. When no node has room, the run fails after the same time as before, and the message says it.
 
-**What tests show.** `MoveToAnotherNodeTest`, `MoveWithAClaimTest` and `MoveStoppedTest` play the scheduler against a mock API server: the move, the way back, the last failure, a claim whose node is chosen, a cancel, a stop of the worker and a removal that is refused. `FullNodeIT` fills one node of a kind cluster with two nodes and looks where the unit starts. It has a CI job of its own.
+**What tests show.** `MoveToAnotherNodeTest`, `MoveWithAClaimTest`, `MoveRefusedLateTest` and `MoveStoppedTest` play the scheduler against a mock API server: the move, the way back, the last failure, a claim whose node is chosen, a cancel, a stop of the worker and a removal that is refused. `FullNodeIT` fills one node of a kind cluster with two nodes and looks where the unit starts. It has a CI job of its own.
 
 **What is open.**
-- **It did not run live** on the home cluster, on `spired.dev` or on DOKS. The kind test has a stand-in agent and shorter waits (36 seconds and not 60).
+- **It ran live on a local kind cluster only** (2026-12-27, three nodes, Calico, commit `0722faaad`, a stand-in agent, no web pod). A build moved from a full node and started 1 minute 40 seconds after the refusal. Its new claim stayed free and then got its disk on the new node. With all nodes full the pods moved two times, went back, and started when their node had room.
+  Not tried: the home cluster, `spired.dev` and DOKS.
+- **What changed after that commit did not run live:** the second look at the claim, with the new unit pod beside the same proxies; the check of the time at the moment of a move; and the time of a web pod that is not moved. A mock API server tests them.
 - **A build that continues from an earlier build** mounts that build's claim, so its proxy pod can go only where the claim can. With storage that is tied to one node there is no other node: the pods go back and wait, as before. That a claim of network storage comes free from the first node in time for the second one was not tried.
-- **The new build's own claim.** With a storage class that waits for the first pod, the scheduler chooses the claim's node before it writes the node of the unit pod. The unit does not move while the claim says that a node was chosen. This comes from the scheduler's code and a mock API server, not from a real cluster. When the scheduler chooses in the milliseconds between that look and the delete, the claim can hold the unit to the node that it left, and the run can fail.
+- **The new build's own claim.** With a storage class that waits for the first pod, the scheduler chooses the claim's node before it writes the node of the unit pod. The unit does not move while the claim says that a node was chosen. The worker looks before it deletes the pod and again when the pod is gone. This comes from the scheduler's code and a mock API server: no real cluster has shown a node chosen during a move. A choice that the scheduler writes after the second look can still hold the unit to the node that it left, and the run can then fail.
 - **A cluster that adds nodes by itself** can be slower than 60 seconds. Then the unit moves while the new node starts. Not tried.
 - **The other pods** (verify, the publisher, the sign-in and the web proxy of a verify) need no other pod's node, so they do not have this fault. One that mounts a claim must still follow it, and it waits when that node is full.
 
-**What would settle it.** On a cluster with two or more nodes, fill the node that the proxy pod takes first, and start a review and a build. Read the line "are made again on another node" in the run worker's log.
+**What would settle it.** On a cluster with two or more nodes, fill the node that the proxy pod takes first, and start a review and a build. Look at the new proxy pod and at the running agent: both must be on one node, and not on the full one. The line "are made again on another node" in the run worker's log is not enough, because the worker writes it before it makes the new pods.
 
 ---
 

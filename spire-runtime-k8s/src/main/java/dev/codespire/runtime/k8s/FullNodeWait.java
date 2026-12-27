@@ -17,27 +17,34 @@ final class FullNodeWait {
     static final Duration LIMIT = Duration.ofSeconds(60);
 
     private static final String SCHEDULED = "PodScheduled";
+    private static final String NOT_YET = "False";
     private static final String UNSCHEDULABLE = "Unschedulable";
+    private static final String TOO_LITTLE_OF_A_RESOURCE = "Insufficient ";
+    private static final String NO_POD_SLOT = "Too many pods";
 
     /** Null for a wait that never gives up. */
     private final Duration limit;
 
+    /** After this moment, in nanoseconds of the caller's clock, the pod is left where it is. */
+    private final long lastMoment;
+
     /** When the scheduler was first seen to refuse the pod, in nanoseconds of the caller's clock; null when it does not. */
     private Long since;
 
-    private FullNodeWait(Duration limit) {
+    private FullNodeWait(Duration limit, long lastMoment) {
         this.limit = limit;
+        this.lastMoment = lastMoment;
     }
 
-    static FullNodeWait of(Duration limit) {
-        return new FullNodeWait(limit);
+    static FullNodeWait of(Duration limit, long lastMoment) {
+        return new FullNodeWait(limit, lastMoment);
     }
 
     static FullNodeWait never() {
-        return new FullNodeWait(null);
+        return new FullNodeWait(null, 0);
     }
 
-    /** The scheduler's message, once it has refused {@code pod} for the whole limit. */
+    /** The scheduler's message, once it has refused {@code pod} for the whole limit and before the last moment. */
     Optional<String> over(Pod pod, long nowNanos) {
         Optional<String> refused = unplaced(pod);
         if (refused.isEmpty()) {
@@ -47,7 +54,8 @@ final class FullNodeWait {
         if (since == null) {
             since = nowNanos;
         }
-        return limit != null && nowNanos - since >= limit.toNanos() ? refused : Optional.empty();
+        boolean isRipe = limit != null && nowNanos - since >= limit.toNanos();
+        return isRipe && lastMoment - nowNanos >= 0 ? refused : Optional.empty();
     }
 
     /** What the scheduler says about a pod it can place nowhere; empty for a pod with a node, or with a container. */
@@ -61,7 +69,7 @@ final class FullNodeWait {
     }
 
     private static boolean isRefusal(PodCondition condition) {
-        return SCHEDULED.equals(condition.getType()) && "False".equals(condition.getStatus())
+        return SCHEDULED.equals(condition.getType()) && NOT_YET.equals(condition.getStatus())
                 && UNSCHEDULABLE.equals(condition.getReason());
     }
 
@@ -70,8 +78,8 @@ final class FullNodeWait {
      * words for a node's requests and its pod count: it also refuses a pod for its disk, and that is not a full node.
      */
     static String named(String headline, Pod pod) {
-        boolean isFull = unplaced(pod).filter(message -> message.contains("Insufficient ")
-                || message.contains("Too many pods")).isPresent();
+        boolean isFull = unplaced(pod).filter(message -> message.contains(TOO_LITTLE_OF_A_RESOURCE)
+                || message.contains(NO_POD_SLOT)).isPresent();
         return isFull ? "no node with room was found for the pod " + pod.getMetadata().getName() + ": " + headline
                 : headline;
     }

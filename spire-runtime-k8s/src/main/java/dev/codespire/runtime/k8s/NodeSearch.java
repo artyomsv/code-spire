@@ -42,22 +42,31 @@ final class NodeSearch {
         node = nodeOfTheProxyPod;
     }
 
-    /** For the proxy pod: only one that may not go to every node is taken away again. */
-    FullNodeWait roomForTheProxy() {
-        return full.isEmpty() ? FullNodeWait.never() : FullNodeWait.of(shortened(NO_OTHER_NODE));
+    /**
+     * For the proxy pod: only one that may not go to every node is taken away again.
+     *
+     * @param end when the wait for that pod ends
+     */
+    FullNodeWait roomForTheProxy(long end) {
+        return full.isEmpty() ? FullNodeWait.never() : FullNodeWait.of(shortened(NO_OTHER_NODE), lastMoment(end));
     }
 
     /**
      * For a pod that must follow the proxy pod.
      *
-     * @param end when the wait for that pod ends. A pair that is made too late cannot start before it, and would hide the
-     *            scheduler's answer behind a failure of its own. So the new pair needs as much time as this wait takes.
+     * @param end when the wait for that pod ends
      */
     FullNodeWait roomBesideIt(long end) {
-        Duration limit = shortened(FullNodeWait.LIMIT);
         boolean mayMove = !ended && node != null;
-        boolean isTimeLeft = end - System.nanoTime() >= limit.multipliedBy(2).toNanos();
-        return mayMove && isTimeLeft ? FullNodeWait.of(limit) : FullNodeWait.never();
+        return mayMove ? FullNodeWait.of(shortened(FullNodeWait.LIMIT), lastMoment(end)) : FullNodeWait.never();
+    }
+
+    /**
+     * A pair that is made too late cannot start before the end, and would hide the scheduler's answer behind a failure of
+     * its own. So as much time as a wait for room takes must be left for it.
+     */
+    private long lastMoment(long end) {
+        return end - shortened(FullNodeWait.LIMIT).toNanos();
     }
 
     /** @return whether the pair goes to another node; false when it goes back to any node, and stays */

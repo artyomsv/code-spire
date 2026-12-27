@@ -17,11 +17,11 @@ class NodeSearchTest {
 
     /** The seconds without a node after which this wait gives up, or -1 for never. */
     private static long secondsOf(FullNodeWait wait) {
-        Pod full = new PodBuilder().withNewSpec().endSpec().withNewStatus()
-                .addNewCondition().withType("PodScheduled").withStatus("False").withReason("Unschedulable")
-                .withMessage(MovingUnit.FULL).endCondition().endStatus().build();
+        Pod full = new PodBuilder().withNewSpec().endSpec()
+                .withStatus(MovingUnit.refusal("Unschedulable", MovingUnit.FULL)).build();
+        long now = System.nanoTime();
         for (long second = 0; second <= 1_000; second++) {
-            if (wait.over(full, Duration.ofSeconds(second).toNanos()).isPresent()) {
+            if (wait.over(full, now + Duration.ofSeconds(second).toNanos()).isPresent()) {
                 return second;
             }
         }
@@ -44,6 +44,7 @@ class NodeSearchTest {
     void aUnitDoesNotMoveWhenTheTimeIsNearlyOver() {
         search.at(MovingUnit.NODE_A);
 
+        assertEquals(60, secondsOf(search.roomBesideIt(endIn(130))));
         assertEquals(-1, secondsOf(search.roomBesideIt(endIn(110))));
     }
 
@@ -72,11 +73,12 @@ class NodeSearchTest {
     /** A proxy pod that may go to every node waits, as it always did. */
     @Test
     void onlyAProxyPodThatMayNotGoEverywhereIsTakenAway() {
-        assertEquals(-1, secondsOf(search.roomForTheProxy()));
+        assertEquals(-1, secondsOf(search.roomForTheProxy(endIn(600))));
         search.at(MovingUnit.NODE_A);
         assertTrue(search.leave());
 
-        assertEquals(20, secondsOf(search.roomForTheProxy()));
+        assertEquals(20, secondsOf(search.roomForTheProxy(endIn(600))));
+        assertEquals(-1, secondsOf(search.roomForTheProxy(endIn(70))), "the way back needs time too");
         assertEquals(List.of(MovingUnit.NODE_A), search.full());
     }
 }

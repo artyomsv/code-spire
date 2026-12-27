@@ -6,18 +6,26 @@ import static dev.codespire.runtime.k8s.MockUnits.started;
 
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
+import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.NodeSelector;
 import io.fabric8.kubernetes.api.model.NodeSelectorRequirement;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.PodStatus;
+import io.fabric8.kubernetes.api.model.PodStatusBuilder;
+import io.fabric8.kubernetes.api.model.Status;
+import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
+import java.net.HttpURLConnection;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * One unit whose create runs in the background, with the scheduler and the kubelet that the mock API server does not have.
@@ -93,26 +101,69 @@ final class MovingUnit {
                 && (status == null || (status.getPodIP() == null && status.getConditions().isEmpty()));
     }
 
+    /** Runs only what makes and moves the pods. Nothing removes them after a failure, so a test can look at them. */
+    CompletableFuture<RunHandle> startPods(HandoffStore handoff) {
+        units.seedAnchor(runId);
+        PairStart pair = new PairStart(client, config, handoff);
+        return CompletableFuture.supplyAsync(() -> startedBy(pair));
+    }
+
+    private RunHandle startedBy(PairStart pair) {
+        pair.start(new UnitContext(spec, config, MockUnits.owner(runId)));
+        return MockUnits.handle(runId);
+    }
+
+    /** The API server refuses each delete of this pod, as when the scheduler was faster. The latch opens at the first. */
+    static CountDownLatch refuseDeletes(KubernetesMockServer server, String pod) {
+        CountDownLatch asked = new CountDownLatch(1);
+        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + pod)
+                .andReply(HttpURLConnection.HTTP_CONFLICT, request -> conflictAfter(asked)).always();
+        return asked;
+    }
+
+    private static Status conflictAfter(CountDownLatch asked) {
+        asked.countDown();
+        return new StatusBuilder().withCode(HttpURLConnection.HTTP_CONFLICT).withReason("Conflict").build();
+    }
+
+    /** The unit is cancelled between the next look at the mark and the one after it. */
+    void cancelAfterOneLook(KubernetesMockServer server) {
+        String path = "/api/v1/namespaces/" + NAMESPACE + "/configmaps/" + UnitNames.anchor(runId);
+        ConfigMap unmarked = units.anchorOf(runId);
+        ConfigMap marked = cancelledAnchor();
+        server.expect().get().withPath(path).andReturn(HttpURLConnection.HTTP_OK, unmarked).once();
+        server.expect().get().withPath(path).andReturn(HttpURLConnection.HTTP_OK, marked).always();
+    }
+
+    ConfigMap cancelledAnchor() {
+        return new ConfigMapBuilder(units.anchorOf(runId)).editMetadata()
+                .addToAnnotations(UnitTeardown.CANCELLED_ANNOTATION, UnitTeardown.CANCELLED).endMetadata().build();
+    }
+
     /** The scheduler puts the new proxy pod on {@code node}, and its proxies start. */
     Pod placeProxy(String node, String ip) {
-        return place(UnitNames.proxyPod(runId), node, ip,
+        return place(UnitNames.proxyPod(runId), new Place(node, ip),
                 List.of(started(ProxyPod.MODEL_PROXY), started(ProxyPod.EGRESS_PROXY), started(ProxyPod.FETCH_PROXY)));
     }
 
     Pod placeWeb(String node, String ip) {
-        return place(UnitNames.webPod(runId), node, ip, List.of(started(WebPod.WEB_PROXY)));
+        return place(UnitNames.webPod(runId), new Place(node, ip), List.of(started(WebPod.WEB_PROXY)));
     }
 
-    private Pod place(String name, String node, String ip, List<ContainerStatus> proxies) {
+    /** Where the scheduler puts a pod, and the address the kubelet gives it. */
+    private record Place(String node, String ip) {
+    }
+
+    private Pod place(String name, Place place, List<ContainerStatus> proxies) {
         Pod created = awaitNew(name);
-        bind(name, node);
+        bind(name, place.node());
         client.pods().inNamespace(NAMESPACE).withName(name).editStatus(pod -> new PodBuilder(pod).withNewStatus()
-                .withPhase("Running").withPodIP(ip).withInitContainerStatuses(ended(PodSupport.SEAL, 0))
+                .withPhase("Running").withPodIP(place.ip()).withInitContainerStatuses(ended(PodSupport.SEAL, 0))
                 .withContainerStatuses(proxies).endStatus().build());
         return created;
     }
 
-    private void bind(String name, String node) {
+    void bind(String name, String node) {
         client.pods().inNamespace(NAMESPACE).withName(name)
                 .edit(pod -> new PodBuilder(pod).editSpec().withNodeName(node).endSpec().build());
     }
@@ -120,10 +171,15 @@ final class MovingUnit {
     /** The scheduler finds no node for the new pod {@code name}. */
     Pod refuse(String name, String message) {
         Pod created = awaitNew(name);
-        client.pods().inNamespace(NAMESPACE).withName(name).editStatus(pod -> new PodBuilder(pod).withNewStatus()
-                .withPhase("Pending").addNewCondition().withType("PodScheduled").withStatus("False")
-                .withReason("Unschedulable").withMessage(message).endCondition().endStatus().build());
+        client.pods().inNamespace(NAMESPACE).withName(name).editStatus(pod -> new PodBuilder(pod)
+                .withStatus(refusal("Unschedulable", message)).build());
         return created;
+    }
+
+    /** The status of a pod that the scheduler did not place. */
+    static PodStatus refusal(String reason, String message) {
+        return new PodStatusBuilder().withPhase("Pending").addNewCondition().withType("PodScheduled").withStatus("False")
+                .withReason(reason).withMessage(message).endCondition().build();
     }
 
     Pod refuseUnitPod() {

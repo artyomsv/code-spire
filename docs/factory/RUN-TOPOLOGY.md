@@ -694,11 +694,14 @@ An affinity, not a `nodeName`, so the scheduler still checks the node's resource
 **A full node** (artyomsv/code-spire#763). The scheduler places the small P first and does not know that the larger U
 must follow it. So P can be on a node with no room for U, while another node has room. `PairStart` handles this:
 
-- When U (or W) is `Unschedulable` for 60 seconds, the arm removes P, U and W and makes them again. A pod that has a
-  node, or a container, is never moved: the delete names the version of the pod that was read, so the API server
-  refuses it when the scheduler was faster.
+- When U (or W) is `Unschedulable` for 60 seconds, the arm removes P, U and W and makes them again. The pod that starts a
+  move has no node and no container status. Its delete names the version that was read, so the API server refuses it
+  when the scheduler was faster, and then nothing is removed. After that delete the running P and W are removed too,
+  although they have a node: no agent has started, so no work is lost.
 - The scheduler chooses the node of U's own claim before it writes U's node. So U is not moved while that claim has the
-  annotation `volume.kubernetes.io/selected-node`. A bound volume alone says nothing: some classes bind at once.
+  annotation `volume.kubernetes.io/selected-node`. A bound volume alone says nothing: some classes bind at once. The
+  claim is read before U is deleted and again when U is gone. When it got a node in between, P and W stay, and only U is
+  made again beside them.
 - The new P has a required node affinity that leaves out the full node, by `metadata.name`. That is the value of
   `spec.nodeName`. The hostname label can be another one, and the chart's Role may not read nodes.
 - The new pods are made only when the old ones are gone, because the names are the same and U holds P's address. The
@@ -708,7 +711,8 @@ must follow it. So P can be on a node with no room for U, while another node has
   the new P for 20 seconds (one node, or storage that is tied to a node), the pods are made once more with no node left
   out, and they stay there. So a node that was full at first can still take them.
 - The whole wait does not grow. The agent's limit (start timeout + seal deadline + init timeout, 11 minutes by default)
-  begins once, and the moves use a part of it. At its end the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts
+  begins once, and the moves use a part of it. No move starts when less than 60 seconds are left, because a new pair could
+  not start in that time. This is decided at the moment of the move. At its end the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts
   with "no node with room was found" and has the scheduler's message.
 - With a start timeout below 5 minutes the 60 seconds are a fifth of it, and the 20 seconds are never more than that.
 

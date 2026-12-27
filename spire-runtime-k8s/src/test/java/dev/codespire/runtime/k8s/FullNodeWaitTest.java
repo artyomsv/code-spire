@@ -16,12 +16,11 @@ class FullNodeWaitTest {
     private static final Duration LIMIT = Duration.ofSeconds(60);
     private static final Optional<String> NOT_YET = Optional.empty();
 
-    private final FullNodeWait wait = FullNodeWait.of(LIMIT);
+    private final FullNodeWait wait = FullNodeWait.of(LIMIT, at(300));
 
     private static Pod refused(String reason, String message) {
         return new PodBuilder().withNewMetadata().withName("TEST-pod").endMetadata().withNewSpec().endSpec()
-                .withNewStatus().withPhase("Pending").addNewCondition().withType("PodScheduled").withStatus("False")
-                .withReason(reason).withMessage(message).endCondition().endStatus().build();
+                .withStatus(MovingUnit.refusal(reason, message)).build();
     }
 
     private static Pod full() {
@@ -45,6 +44,22 @@ class FullNodeWaitTest {
         wait.over(refused("SchedulerError", "TEST"), at(30));
 
         assertEquals(NOT_YET, wait.over(full(), at(61)));
+    }
+
+    /** What is left could be too short for new pods, also when the refusal began long after the wait. */
+    @Test
+    void aRefusalThatIsRipeTooLateMovesNothing() {
+        wait.over(full(), at(240));
+        assertEquals(Optional.of(MovingUnit.FULL), wait.over(full(), at(300)));
+
+        FullNodeWait late = FullNodeWait.of(LIMIT, at(300));
+        late.over(full(), at(241));
+        assertEquals(NOT_YET, late.over(full(), at(301)));
+    }
+
+    @Test
+    void aRefusalWithNoWordsCountsToo() {
+        assertEquals(Optional.of("Unschedulable"), FullNodeWait.unplaced(refused("Unschedulable", null)));
     }
 
     @Test
@@ -77,6 +92,15 @@ class FullNodeWaitTest {
 
         assertTrue(named.startsWith("no node with room was found for the pod TEST-pod: "), named);
         assertTrue(named.endsWith("TEST-headline"), named);
+    }
+
+    @Test
+    void aNodeWithNoPodSlotIsNamedInWordsToo() {
+        Pod noSlot = refused("Unschedulable", "0/1 nodes are available: 1 Too many pods.");
+
+        String named = FullNodeWait.named("TEST-headline", noSlot);
+
+        assertTrue(named.startsWith("no node with room was found for the pod TEST-pod: "), named);
     }
 
     /** The scheduler refuses a pod for its disk with the same reason, and more room would not help it. */

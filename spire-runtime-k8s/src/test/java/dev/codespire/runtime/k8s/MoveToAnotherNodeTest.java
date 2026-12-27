@@ -37,6 +37,10 @@ class MoveToAnotherNodeTest {
     private static final String NODE_C = "test-node-c";
     private static final String IP_A = "198.51.100.1";
     private static final String IP_B = "198.51.100.2";
+    private static final String IP_C = "198.51.100.3";
+    private static final String IP_D = "198.51.100.4";
+    private static final String WEB_IP_A = "198.51.100.11";
+    private static final String WEB_IP_B = "198.51.100.12";
     private static final String NO_OTHER_NODE = "0/3 nodes are available: 1 node(s) didn't match Pod's node "
             + "affinity/selector, 2 node(s) had untolerated taint(s).";
 
@@ -124,15 +128,15 @@ class MoveToAnotherNodeTest {
         unit.refuseUnitPod();
         unit.placeProxy(NODE_B, IP_B);
         unit.refuseUnitPod();
-        unit.placeProxy(NODE_C, "198.51.100.3");
+        unit.placeProxy(NODE_C, IP_C);
         unit.refuseUnitPod();
-        Pod back = unit.placeProxy(NODE_A, "198.51.100.4");
+        Pod back = unit.placeProxy(NODE_A, IP_D);
         Pod last = unit.awaitNew(UnitNames.unitPod(runId));
         unit.runAgent(NODE_A);
 
         assertEquals(handle(runId), creating.get(30, TimeUnit.SECONDS));
         assertEquals(List.of(), avoided(back));
-        assertEquals("198.51.100.4", last.getSpec().getHostAliases().getFirst().getIp());
+        assertEquals(IP_D, last.getSpec().getHostAliases().getFirst().getIp());
     }
 
     /** The whole time is the one of a unit that never moved: a worker's ack budget counts it once. */
@@ -146,9 +150,9 @@ class MoveToAnotherNodeTest {
         unit.refuseUnitPod();
         unit.placeProxy(NODE_B, IP_B);
         unit.refuseUnitPod();
-        Pod third = unit.placeProxy(NODE_C, "198.51.100.3");
+        Pod third = unit.placeProxy(NODE_C, IP_C);
         unit.refuseUnitPod();
-        Pod back = unit.placeProxy(NODE_A, "198.51.100.4");
+        Pod back = unit.placeProxy(NODE_A, IP_D);
         unit.refuseUnitPod();
 
         UnitNotStartedException failed = assertInstanceOf(UnitNotStartedException.class, MockUnits.failureOf(creating));
@@ -161,6 +165,7 @@ class MoveToAnotherNodeTest {
         assertTrue(failed.detail().contains("not scheduled: Unschedulable " + MovingUnit.FULL), failed.detail());
         assertFalse(failed.imageProblem(), "a full node is the runtime's fault, not the image's");
         assertTrue(took.compareTo(Duration.ofSeconds(20)) < 0, "each move started the 15 s again: " + took);
+        assertTrue(took.compareTo(Duration.ofSeconds(14)) > 0, "the last pair did not wait for room: " + took);
         assertEquals(List.of(), new MockUnits(client).objectsOf(runId));
     }
 
@@ -171,16 +176,16 @@ class MoveToAnotherNodeTest {
         MovingUnit unit = unitOf(withWeb(runId));
         CompletableFuture<RunHandle> creating = unit.create();
         unit.placeProxy(NODE_A, IP_A);
-        Pod firstWeb = unit.placeWeb(NODE_A, "198.51.100.11");
+        Pod firstWeb = unit.placeWeb(NODE_A, WEB_IP_A);
         unit.refuseUnitPod();
         unit.placeProxy(NODE_B, IP_B);
-        Pod secondWeb = unit.placeWeb(NODE_B, "198.51.100.12");
+        Pod secondWeb = unit.placeWeb(NODE_B, WEB_IP_B);
         Pod secondUnit = unit.awaitNew(UnitNames.unitPod(runId));
         unit.runAgent(NODE_B);
         creating.get(30, TimeUnit.SECONDS);
 
         assertNotEquals(firstWeb.getMetadata().getUid(), secondWeb.getMetadata().getUid());
-        assertEquals("198.51.100.12", secondUnit.getSpec().getHostAliases().getLast().getIp());
+        assertEquals(WEB_IP_B, secondUnit.getSpec().getHostAliases().getLast().getIp());
     }
 
     @Test
@@ -191,7 +196,7 @@ class MoveToAnotherNodeTest {
         unit.placeProxy(NODE_A, IP_A);
         unit.refuse(UnitNames.webPod(runId), MovingUnit.FULL);
         Pod secondProxy = unit.placeProxy(NODE_B, IP_B);
-        unit.placeWeb(NODE_B, "198.51.100.12");
+        unit.placeWeb(NODE_B, WEB_IP_B);
         unit.awaitNew(UnitNames.unitPod(runId));
         unit.runAgent(NODE_B);
 
@@ -205,22 +210,18 @@ class MoveToAnotherNodeTest {
 
     /** Without the claim in it, the scheduler could put the pair where the earlier build cannot be mounted. */
     @Test
-    void aUnitThatStartsFromACheckpointKeepsItsClaimInTheNewProxyPod() {
-        String runId = "TEST-run-continued-moves", previous = "TEST-run-previous";
-        RunUnitSpec spec = TestUnits.continued(runId, previous);
-        MovingUnit unit = unitOf(spec);
-        KubernetesRuntimeConfig config = unit.config();
-        new MockUnits(client).seedAnchor(runId);
-        PairStart pair = new PairStart(client, config, new DiskHandoff(client, NAMESPACE, config.publish()));
-        CompletableFuture<Void> starting = CompletableFuture.runAsync(
-                () -> pair.start(new UnitContext(spec, config, MockUnits.owner(runId))));
+    void aUnitThatStartsFromACheckpointKeepsItsClaimInTheNewProxyPod() throws Exception {
+        String runId = "TEST-run-continued-moves";
+        String previous = "TEST-run-previous";
+        MovingUnit unit = unitOf(TestUnits.continued(runId, previous));
+        CompletableFuture<RunHandle> starting = unit.startPods(new DiskHandoff(client, NAMESPACE, unit.config().publish()));
         unit.placeProxy(NODE_A, IP_A);
         unit.refuseUnitPod();
 
         Pod secondProxy = unit.placeProxy(NODE_B, IP_B);
         unit.awaitNew(UnitNames.unitPod(runId));
         unit.runAgent(NODE_B);
-        starting.join();
+        starting.get(30, TimeUnit.SECONDS);
 
         assertEquals(List.of(NODE_A), avoided(secondProxy));
         assertTrue(secondProxy.getSpec().getVolumes().stream().anyMatch(volume -> volume.getPersistentVolumeClaim() != null

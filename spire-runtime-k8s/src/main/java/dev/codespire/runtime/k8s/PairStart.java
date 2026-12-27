@@ -3,7 +3,7 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
-import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,64 +36,117 @@ final class PairStart {
         this.removal = new PairRemoval(client, config.namespace(), handoff);
     }
 
+    /** One create: its unit, the nodes it has tried and its time. */
+    private record Attempt(UnitContext unit, NodeSearch search, StartTime time) {
+
+        String runId() {
+            return unit.runId();
+        }
+    }
+
+    /** The pods that a unit pod calls. {@code web} is null for a unit without internet. */
+    private record Proxies(Pod proxy, Pod web) {
+    }
+
     /** Whatever it throws, pods may be left: its caller removes the unit. */
     void start(UnitContext unit) {
-        NodeSearch search = new NodeSearch(config.unitStartTimeout());
-        StartTime time = new StartTime(config);
-        createProxySide(unit, search.full());
+        Attempt attempt = new Attempt(unit, new NodeSearch(config.unitStartTimeout()), new StartTime(config));
+        createProxySide(attempt);
         while (true) {
             try {
-                startPair(unit, search, time);
+                startPair(attempt);
                 return;
             } catch (NodeFullException full) {
-                move(unit, search, full);
+                move(attempt, full);
             }
         }
     }
 
     /** The old pods are gone by now. A cancel that ran meanwhile found none to stop, so the mark is read on both sides. */
-    private void move(UnitContext unit, NodeSearch search, NodeFullException full) {
+    private void move(Attempt attempt, NodeFullException full) {
+        NodeSearch search = attempt.search();
         if (search.leave()) {
             LOG.info("run {}: the node {} does not take the pod {}, so the unit's pods are made again on another node "
-                    + "(move {} of {}). The scheduler says: {}", unit.runId(), search.full().getLast(), full.pod(),
+                    + "(move {} of {}). The scheduler says: {}", attempt.runId(), search.full().getLast(), full.pod(),
                     search.full().size(), NodeSearch.MAX_MOVES, full.getMessage());
         } else {
             LOG.info("run {}: no other node with room was found for the pod {}, so the unit's pods go back to any node "
-                    + "and wait there. The scheduler says: {}", unit.runId(), full.pod(), full.getMessage());
+                    + "and wait there. The scheduler says: {}", attempt.runId(), full.pod(), full.getMessage());
         }
-        failIfCancelled(unit.runId());
-        createProxySide(unit, search.full());
-        failIfCancelled(unit.runId());
+        failIfCancelled(attempt.runId());
+        createProxySide(attempt);
+        failIfCancelled(attempt.runId());
     }
 
-    private void startPair(UnitContext unit, NodeSearch search, StartTime time) {
-        String runId = unit.runId();
-        Pod proxy = placed(runId, time, () -> start.awaitProxy(runId, time.forProxies(search.roomForTheProxy())));
+    private void startPair(Attempt attempt) {
+        String runId = attempt.runId();
+        NodeSearch search = attempt.search();
+        StartTime time = attempt.time();
+        Pod proxy = placedProxy(attempt,
+                () -> start.awaitProxy(runId, time.forProxies(search.roomForTheProxy(time.proxiesEnd()))));
         search.at(proxy.getSpec().getNodeName());
-        Pod web = unit.spec().web() == null ? null : placed(runId, time,
+        Pod web = attempt.unit().spec().web() == null ? null : placedProxy(attempt,
                 () -> start.awaitWeb(runId, time.forProxies(search.roomBesideIt(time.proxiesEnd()))));
         failIfCancelled(runId);
-        createUnitPod(unit, proxy, web);
-        placed(runId, time, () -> start.awaitAgent(runId, time.forTheAgent(search.roomBesideIt(time.end()))));
+        startUnitPod(attempt, new Proxies(proxy, web));
         // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
         failIfCancelled(runId);
     }
 
-    /** What {@code wait} found. A pod that got its node just before its removal is waited for again; nothing was removed. */
-    private Pod placed(String runId, StartTime time, Supplier<Pod> wait) {
+    private void startUnitPod(Attempt attempt, Proxies proxies) {
+        String runId = attempt.runId();
+        NodeSearch search = attempt.search();
+        StartTime time = attempt.time();
+        Supplier<Pod> agent = () -> start.awaitAgent(runId, time.forTheAgent(search.roomBesideIt(time.end())));
+        createUnitPod(attempt.unit(), proxies);
+        while (placed(attempt, agent).isEmpty()) {
+            LOG.info("run {}: the disk of the pod {} got a node while that pod was removed, so the pod is made again beside "
+                    + "the same proxies", runId, UnitNames.unitPod(runId));
+            failIfCancelled(runId);
+            createUnitPod(attempt.unit(), proxies);
+            failIfCancelled(runId);
+        }
+    }
+
+    private Pod placedProxy(Attempt attempt, Supplier<Pod> wait) {
+        return placed(attempt, wait).orElseThrow(
+                () -> new IllegalStateException("the unit pod of run " + attempt.runId() + " was removed before it was made"));
+    }
+
+    /**
+     * What {@code wait} found, or empty when the unit pod alone was removed. A pod that got its node just before its
+     * removal is waited for again; nothing was removed.
+     */
+    private Optional<Pod> placed(Attempt attempt, Supplier<Pod> wait) {
         while (true) {
             try {
-                return wait.get();
+                return Optional.of(wait.get());
             } catch (NodeFullException full) {
-                if (removal.removed(runId, full.pod(), time.end())) {
-                    throw full;
+                if (isUnitPodAloneRemoved(attempt, full)) {
+                    return Optional.empty();
                 }
             }
         }
     }
 
-    private void createProxySide(UnitContext unit, List<String> fullNodes) {
-        Pod proxy = NodePlacement.awayFrom(proxyPod(unit), fullNodes);
+    /**
+     * The time of the first proxies ends only with a removal that took place, and then at its start.
+     *
+     * @throws NodeFullException {@code full}, when every pod was removed
+     */
+    private boolean isUnitPodAloneRemoved(Attempt attempt, NodeFullException full) {
+        long end = attempt.time().provisionalEnd();
+        PairRemoval.Removed removed = removal.removed(attempt.runId(), full, end);
+        if (removed == PairRemoval.Removed.ALL_PODS) {
+            attempt.time().begin(end);
+            throw full;
+        }
+        return removed == PairRemoval.Removed.THE_UNIT_POD;
+    }
+
+    private void createProxySide(Attempt attempt) {
+        UnitContext unit = attempt.unit();
+        Pod proxy = NodePlacement.awayFrom(proxyPod(unit), attempt.search().full());
         client.pods().inNamespace(config.namespace()).resource(proxy).create();
         if (unit.spec().web() != null) {
             client.pods().inNamespace(config.namespace()).resource(WebPod.of(unit)).create();
@@ -108,8 +161,9 @@ final class PairStart {
                 .orElse(proxy);
     }
 
-    private void createUnitPod(UnitContext unit, Pod proxy, Pod web) {
-        Pod unitPod = UnitPod.of(unit, proxy.getStatus().getPodIP(), handoff);
+    private void createUnitPod(UnitContext unit, Proxies proxies) {
+        Pod web = proxies.web();
+        Pod unitPod = UnitPod.of(unit, proxies.proxy().getStatus().getPodIP(), handoff);
         client.pods().inNamespace(config.namespace())
                 .resource(web == null ? unitPod : UnitPod.withWebProxy(unitPod, web.getStatus().getPodIP())).create();
     }

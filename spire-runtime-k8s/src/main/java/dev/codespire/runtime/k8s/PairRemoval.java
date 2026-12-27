@@ -29,50 +29,70 @@ final class PairRemoval {
         this.handoff = handoff;
     }
 
+    /** What a removal took away. */
+    enum Removed { NOTHING, THE_UNIT_POD, ALL_PODS }
+
+    /** One removal: the pod without a node is {@code full}'s. */
+    private record Removal(String runId, NodeFullException full, long deadline) {
+    }
+
     /**
-     * @param unplaced the pod that has no node
-     * @param end      when the create gives up
-     * @return false when that pod got a node in the meantime, or is about to. Then nothing was removed.
+     * Nothing is removed when the pod got a node in the meantime, or is about to. The unit pod alone is, when its disk got
+     * a node just before the delete: a new unit pod must then start beside the same proxies.
+     *
+     * @param full the pod that has no node, and what the scheduler says
+     * @param end  when the create gives up
      */
-    boolean removed(String runId, String unplaced, long end) {
-        long deadline = Math.min(end, System.nanoTime() + GONE_WAIT.toNanos());
-        if (!removedWithoutANode(runId, unplaced, deadline)) {
-            return false;
+    Removed removed(String runId, NodeFullException full, long end) {
+        Removal removal = new Removal(runId, full, deadline(System.nanoTime(), end));
+        if (!isRemovedWithoutANode(removal)) {
+            return Removed.NOTHING;
+        }
+        awaitGone(full.pod(), removal);
+        if (isItsDiskPlaced(removal)) {
+            return Removed.THE_UNIT_POD;
         }
         List<String> pods = List.of(UnitNames.unitPod(runId), UnitNames.webPod(runId), UnitNames.proxyPod(runId));
         for (String pod : pods) {
-            within(deadline, "could not delete the pod " + pod, () -> client.pods().inNamespace(namespace).withName(pod)
-                    .withGracePeriod(UnitTeardown.STOP_GRACE.toSeconds()).delete());
+            within(removal.deadline(), "could not delete the pod " + pod, () -> client.pods().inNamespace(namespace)
+                    .withName(pod).withGracePeriod(UnitTeardown.STOP_GRACE.toSeconds()).delete());
         }
         for (String pod : pods) {
-            awaitGone(pod, deadline);
+            awaitGone(pod, removal);
         }
-        return true;
+        return Removed.ALL_PODS;
     }
 
-    private boolean removedWithoutANode(String runId, String name, long deadline) {
+    static long deadline(long now, long end) {
+        return Math.min(end, now + GONE_WAIT.toNanos());
+    }
+
+    private boolean isRemovedWithoutANode(Removal removal) {
+        String name = removal.full().pod();
         while (true) {
-            Pod pod = read(name, deadline);
+            Pod pod = read(name, removal.deadline());
             if (pod == null) {
                 return true;
             }
-            if (FullNodeWait.unplaced(pod).isEmpty() || isItsDiskPlaced(runId, name, deadline)) {
+            if (FullNodeWait.unplaced(pod).isEmpty() || isItsDiskPlaced(removal)) {
                 return false;
             }
-            if (within(deadline, "could not delete the pod " + name, () -> isDeletedAsRead(pod))) {
+            if (within(removal.deadline(), "could not delete the pod " + name, () -> isDeletedAsRead(pod))) {
                 return true;
             }
-            failWhenOver(name, deadline);
+            failWhenOver(name, removal);
             UnitStart.pause(name);
         }
     }
 
     /**
      * The scheduler chooses a node for the claim first and writes the pod's node only when the disk is there. A unit that
-     * moved in between could start on no other node. Only the unit pod mounts the claim, so no other pod waits for it.
+     * moved in between could start on no other node. The pod's version does not change with the claim, so this is asked
+     * before the pod is deleted and again after it. Only the unit pod mounts the claim, so no other pod waits for it.
      */
-    private boolean isItsDiskPlaced(String runId, String name, long deadline) {
-        return UnitNames.unitPod(runId).equals(name) && within(deadline,
+    private boolean isItsDiskPlaced(Removal removal) {
+        String runId = removal.runId();
+        return UnitNames.unitPod(runId).equals(removal.full().pod()) && within(removal.deadline(),
                 "could not list the claim of run " + runId + " while the unit moved", () -> handoff.hasANode(runId));
     }
 
@@ -90,17 +110,18 @@ final class PairRemoval {
         }
     }
 
-    private void awaitGone(String name, long deadline) {
-        while (read(name, deadline) != null) {
-            failWhenOver(name, deadline);
+    private void awaitGone(String name, Removal removal) {
+        while (read(name, removal.deadline()) != null) {
+            failWhenOver(name, removal);
             UnitStart.pause(name);
         }
     }
 
-    private static void failWhenOver(String name, long deadline) {
-        if (System.nanoTime() > deadline) {
+    private static void failWhenOver(String name, Removal removal) {
+        if (System.nanoTime() > removal.deadline()) {
             throw UnitNotStartedException.runtime("the pod " + name
-                    + " could not be removed in time, so the unit could not move to a node with room");
+                    + " could not be removed in time, so the unit could not move to a node with room. The scheduler said"
+                    + " about " + removal.full().pod() + ": " + removal.full().getMessage());
         }
     }
 

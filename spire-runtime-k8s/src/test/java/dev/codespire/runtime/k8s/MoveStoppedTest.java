@@ -12,10 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
-import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.DeleteOptions;
 import io.fabric8.kubernetes.api.model.Pod;
-import io.fabric8.kubernetes.api.model.Status;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
@@ -37,6 +35,7 @@ class MoveStoppedTest {
 
     private static final String RUN = "TEST-run-stopped-move";
     private static final String PODS = "/api/v1/namespaces/" + NAMESPACE + "/pods";
+    private static final String PROXY_POD = PODS + "/" + UnitNames.proxyPod(RUN);
     private static final String ANCHOR = "/api/v1/namespaces/" + NAMESPACE + "/configmaps/" + UnitNames.anchor(RUN);
     private static final String IP = "198.51.100.1";
 
@@ -61,11 +60,6 @@ class MoveStoppedTest {
         return creating;
     }
 
-    private ConfigMap cancelledAnchor() {
-        return new ConfigMapBuilder(units.anchorOf(RUN)).editMetadata()
-                .addToAnnotations(UnitTeardown.CANCELLED_ANNOTATION, UnitTeardown.CANCELLED).endMetadata().build();
-    }
-
     private static UnitNotStartedException notStarted(CompletableFuture<RunHandle> creating) {
         return assertInstanceOf(UnitNotStartedException.class, failureOf(creating));
     }
@@ -86,7 +80,7 @@ class MoveStoppedTest {
     @Test
     void aCancelDuringTheRemovalMakesNoNewPod() throws Exception {
         CompletableFuture<RunHandle> creating = createOnAFullNode();
-        ConfigMap marked = cancelledAnchor();
+        ConfigMap marked = unit.cancelledAnchor();
         server.expect().get().withPath(ANCHOR).andReturn(200, marked).always();
 
         assertEquals(UnitCreate.CANCELLED_BEFORE_START, notStarted(creating).detail());
@@ -99,10 +93,7 @@ class MoveStoppedTest {
     @Test
     void aCancelJustBeforeTheNewProxyPodRemovesItAgain() throws Exception {
         CompletableFuture<RunHandle> creating = createOnAFullNode();
-        ConfigMap marked = cancelledAnchor();
-        ConfigMap unmarked = units.anchorOf(RUN);
-        server.expect().get().withPath(ANCHOR).andReturn(200, unmarked).once();
-        server.expect().get().withPath(ANCHOR).andReturn(200, marked).always();
+        unit.cancelAfterOneLook(server);
 
         assertEquals(UnitCreate.CANCELLED_BEFORE_START, notStarted(creating).detail());
 
@@ -129,14 +120,7 @@ class MoveStoppedTest {
         AtomicReference<RuntimeException> failure = new AtomicReference<>();
         AtomicBoolean isInterrupted = new AtomicBoolean();
         KubernetesRunRuntime runtime = unit.runtime();
-        Thread creating = new Thread(() -> {
-            try {
-                runtime.create(TestUnits.proxiedReview(RUN));
-            } catch (RuntimeException failed) {
-                failure.set(failed);
-                isInterrupted.set(Thread.currentThread().isInterrupted());
-            }
-        });
+        Thread creating = new Thread(() -> createAndRecord(runtime, failure, isInterrupted));
         creating.start();
         unit.placeProxy(NODE_A, IP);
         unit.refuseUnitPod();
@@ -150,17 +134,22 @@ class MoveStoppedTest {
         assertEquals(List.of(), units.objectsOf(RUN));
     }
 
+    private static void createAndRecord(KubernetesRunRuntime runtime, AtomicReference<RuntimeException> failure,
+                                        AtomicBoolean isInterrupted) {
+        try {
+            runtime.create(TestUnits.proxiedReview(RUN));
+        } catch (RuntimeException failed) {
+            isInterrupted.set(Thread.currentThread().isInterrupted());
+            failure.set(failed);
+        }
+    }
+
     /** The scheduler was faster than the removal: the agent may run already, so nothing of the unit is taken away. */
     @Test
     void aUnitPodThatGetsItsNodeAtTheLastMomentIsNotMoved() throws Exception {
         CompletableFuture<RunHandle> creating = unit.create();
         unit.placeProxy(NODE_A, IP);
-        CountDownLatch asked = new CountDownLatch(1);
-        Status changed = new StatusBuilder().withCode(409).withReason("Conflict").build();
-        server.expect().delete().withPath(PODS + "/" + UnitNames.unitPod(RUN)).andReply(409, request -> {
-            asked.countDown();
-            return changed;
-        }).always();
+        CountDownLatch asked = MovingUnit.refuseDeletes(server, UnitNames.unitPod(RUN));
         unit.refuseUnitPod();
         Pod proxy = unit.proxyPod();
         assertTrue(asked.await(20, TimeUnit.SECONDS), "no move was tried");
@@ -182,26 +171,36 @@ class MoveStoppedTest {
     @Test
     void anOldProxyPodThatDoesNotGoStopsTheMove() throws Exception {
         CompletableFuture<RunHandle> creating = createOnAFullNode();
-        server.expect().delete().withPath(PODS + "/" + UnitNames.proxyPod(RUN))
-                .andReturn(200, new StatusBuilder().withStatus("Success").build()).once();
+        letTheProxyPodOutliveOneDelete();
 
         UnitNotStartedException failed = notStarted(creating);
 
         assertTrue(failed.detail().contains(UnitNames.proxyPod(RUN) + " could not be removed in time"), failed.detail());
+        assertTrue(failed.detail().contains(MovingUnit.FULL), "the scheduler's words are lost: " + failed.detail());
         assertEquals(2, requests("POST", PODS).size(), "a second pair was made beside the old proxy pod");
         assertEquals(List.of(), units.objectsOf(RUN));
     }
 
-    /** The answer to the first try was lost, and the client asked again: the pod is there, and it must not stay. */
+    private void letTheProxyPodOutliveOneDelete() {
+        server.expect().delete().withPath(PROXY_POD)
+                .andReturn(200, new StatusBuilder().withStatus("Success").build()).once();
+    }
+
+    /**
+     * The answer to the first try was lost, and the client asked again: the pod is there, and it must not stay. The pod
+     * that is really there is the old one, which the worker is told is gone, so the mock server itself answers 409.
+     */
     @Test
-    void aNewProxyPodThatIsThereAlreadyFailsTheUnitAndLeavesNothing() {
+    void aProxyPodThatIsThereAlreadyFailsTheUnitAndIsRemoved() throws Exception {
         CompletableFuture<RunHandle> creating = createOnAFullNode();
-        server.expect().post().withPath(PODS)
-                .andReturn(409, new StatusBuilder().withCode(409).withReason("AlreadyExists").build()).once();
+        letTheProxyPodOutliveOneDelete();
+        server.expect().get().withPath(PROXY_POD)
+                .andReturn(404, new StatusBuilder().withCode(404).withReason("NotFound").build()).once();
 
         UnitNotStartedException failed = notStarted(creating);
 
         assertTrue(failed.detail().contains("the API server answered 409"), failed.detail());
+        assertTrue(requests("DELETE", PROXY_POD).size() >= 2, "the pod that was there was not removed again");
         assertEquals(List.of(), units.objectsOf(RUN));
     }
 }

@@ -31,11 +31,9 @@ final class UnitStart {
     private static final Duration POLL = Duration.ofMillis(500);
 
     private static final String PHASE_SUCCEEDED = "Succeeded";
-
     private static final String PHASE_FAILED = "Failed";
 
     private final KubernetesClient client;
-
     private final KubernetesRuntimeConfig config;
 
     UnitStart(KubernetesClient client, KubernetesRuntimeConfig config) {
@@ -183,9 +181,10 @@ final class UnitStart {
     }
 
     private static void failIfWithoutANode(Pod pod, FullNodeWait room) {
-        room.over(pod, System.nanoTime()).ifPresent(message -> {
-            throw new NodeFullException(pod.getMetadata().getName(), message);
-        });
+        String refusal = room.over(pod, System.nanoTime()).orElse(null);
+        if (refusal != null) {
+            throw new NodeFullException(pod.getMetadata().getName(), refusal);
+        }
     }
 
     private void failIfAnyInitFailed(Pod pod, String headline) {
@@ -203,10 +202,11 @@ final class UnitStart {
 
     /** A container the kubelet cannot build never starts by waiting, so create fails now with the kubelet's message. */
     private void failIfUncreatable(Pod pod) {
-        UnitStartFailure.configError(pod).ifPresent(uncreatable -> {
+        String uncreatable = UnitStartFailure.configError(pod).orElse(null);
+        if (uncreatable != null) {
             throw UnitNotStartedException.runtime(UnitStartFailure.detail("a container of "
                     + pod.getMetadata().getName() + " cannot be created: " + uncreatable, pod, List.of()));
-        });
+        }
     }
 
     /** Before the wait's own end, which for the agent is long after an image that will never come is known. */

@@ -30,6 +30,8 @@ class FullNodeIT {
     /** In millicores. More than a proxy pod asks for (100) and less than a unit pod does (250). */
     private static final int ROOM_LEFT = 170;
 
+    private static final String CPU = "cpu";
+
     private static final Duration ABOUT_TWO_MINUTES = Duration.ofSeconds(150);
 
     private String namespace;
@@ -72,7 +74,7 @@ class FullNodeIT {
     /** One pod that asks for all the CPU of the node that is free, but {@link #ROOM_LEFT}. It uses none. */
     private void fill(String nodeName) {
         Node node = KindCluster.client().nodes().withName(nodeName).get();
-        int free = millicores(node.getStatus().getAllocatable().get("cpu")) - requestedOn(nodeName) - ROOM_LEFT;
+        int free = millicores(node.getStatus().getAllocatable().get(CPU)) - requestedOn(nodeName) - ROOM_LEFT;
         assertTrue(free > 0, "the node has no CPU to take");
         Pod filler = new PodBuilder()
                 .withNewMetadata().withName("test-filler").withNamespace(namespace).addToLabels("spire-test", "TEST")
@@ -85,7 +87,7 @@ class FullNodeIT {
                 .withName("filler").withImage(KindCluster.UNIT_IMAGE).withImagePullPolicy("IfNotPresent")
                 .withCommand("sleep", "3600")
                 .withSecurityContext(KindCluster.restricted())
-                .withNewResources().withRequests(Map.of("cpu", new Quantity(free + "m"))).endResources()
+                .withNewResources().withRequests(Map.of(CPU, new Quantity(free + "m"))).endResources()
                 .endContainer()
                 .endSpec()
                 .build();
@@ -104,7 +106,7 @@ class FullNodeIT {
             for (Container container : pod.getSpec().getContainers()) {
                 Map<String, Quantity> requests = container.getResources() == null ? null
                         : container.getResources().getRequests();
-                sum += requests == null ? 0 : millicores(requests.get("cpu"));
+                sum += requests == null ? 0 : millicores(requests.get(CPU));
             }
         }
         return sum;
