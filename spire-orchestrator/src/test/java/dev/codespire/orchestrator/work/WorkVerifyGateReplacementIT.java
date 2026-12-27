@@ -28,6 +28,45 @@ class WorkVerifyGateReplacementIT extends WorkVerifyGateFixture {
     }
 
     @Test
+    void rejectCannotBypassExpiryAfterPolicyChange() throws Exception {
+        WorkItemEvent item = openUnverified();
+        saveCeiling("autonomous");
+        QuarkusMock.installMockForType(new WorkClock() {
+            @Override public Instant now() { return item.gate().expiresAt(); }
+        }, WorkClock.class);
+        assertEquals("gate_expired", rejectGate(item.gate()).reason());
+        assertEquals("EXPIRED", store.load(item.workItemId()).gate().state());
+    }
+
+    @Test
+    void unavailableArtifactStillBlocksRejectAfterPolicySave() throws Exception {
+        WorkItemEvent item = openUnverified();
+        saveCeiling("autonomous");
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/71")).willReturn(aResponse().withStatus(503)));
+        assertEquals(503, rejectGate(item.gate()).status());
+        assertEquals(item.gate(), store.load(item.workItemId()).gate());
+    }
+
+    @Test
+    void rejectCannotBypassChangedArtifactAfterPolicySave() throws Exception {
+        WorkItemEvent item = openUnverified();
+        saveCeiling("autonomous");
+        stubArtifact(71, 57001, "TEST-edited");
+        assertEquals("artifacts_changed_requires_new_decision", rejectGate(item.gate()).reason());
+        assertEquals("SUPERSEDED", store.load(item.workItemId()).gate().state());
+    }
+
+    @Test
+    void rejectCannotBypassChangedGenerationAfterPolicySave() throws Exception {
+        WorkItemEvent item = openUnverified();
+        saveCeiling("autonomous");
+        append(item.readmit().decision(item.policyRevision(), item.authority(), item.policy(), item.phase(),
+                item.workflowStatus(), item.reason(), "TEST-generation", item.gate(), item.progress()));
+        assertEquals("generation_changed_requires_new_decision", rejectGate(item.gate()).reason());
+        assertEquals("SUPERSEDED", store.load(item.workItemId()).gate().state());
+    }
+
+    @Test
     void expiryTakesPriorityOverAReauthorizablePolicyChange() throws Exception {
         WorkItemEvent item = openUnverified();
         saveCeiling("autonomous");
@@ -95,7 +134,7 @@ class WorkVerifyGateReplacementIT extends WorkVerifyGateFixture {
         WorkItemEvent item = openUnverified();
         saveCeiling("autonomous");
         append(item.stepped(WorkSteps.of(2)).withMilestone("POLICY_OBSERVED"));
-        noReplacement(item, "policy_changed_requires_new_decision");
+        noReplacement(item, "item_changed_requires_new_decision");
     }
 
     @Test

@@ -1,10 +1,22 @@
+import { stoppedByOperator } from './workCommandReasons';
 import { useEffect, useId, useRef, useState } from 'react';
+<<<<<<< HEAD
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { resumeWorkItem, retryLand, stopLand, type WorkItemDetail } from '../../api';
+=======
+import { useQuery } from '@tanstack/react-query';
+import { resumeWorkItem, retryLand, type WorkItemDetail } from '../../api';
+import StopWorkItem, { useStoppingWorkItem } from './StopWorkItem';
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import SettingField from '../SettingField';
+<<<<<<< HEAD
 import { composePreparation, pushAgain, workReviewFixes, type PushOpportunity } from './workPreparationApi';
+=======
+import { composePreparation, workReviewFixes } from './workPreparationApi';
+import { retiredSource } from './workJourney';
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
 import { workKeys } from './workQueries';
 import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
 import { workReason, workRefusal } from './workReasons';
@@ -18,14 +30,19 @@ interface Props {
 }
 
 /**
- * Recheck and re-admission for an item that stopped. A suspended item needs a note, because resuming
+ * Administrator actions for the displayed revision. A suspended item needs a note, because resuming
  * after a human took over is a decision someone has to be able to read back.
  */
 export default function WorkItemActions({ item, started, changed }: Props) {
   const { me } = useMe();
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+<<<<<<< HEAD
   const [busy, setBusy] = useState<'resume' | 'readmit' | 'compose' | 'retry' | 'push' | 'stop' | null>(null), [error, setError] = useState('');
+=======
+  const [action, setAction] = useState<'resume' | 'readmit' | 'compose' | 'retry' | null>(null), [error, setError] = useState('');
+  const busy = useStoppingWorkItem(item.id) ? 'stop' : action;
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
   const [note, setNote] = useState(''), [landNote, setLandNote] = useState(''), [regenerate, setRegenerate] = useState(false);
   const landHintId = useId(), resumeHintId = useId();
   // Whether a review fix holds the pull request is the server's to say (artyomsv/code-spire#623); asked only after one began.
@@ -49,23 +66,22 @@ export default function WorkItemActions({ item, started, changed }: Props) {
     } finally { if (active.current) setBusy(null); }
   }
   async function resume(readmit: boolean) {
-    const number = started(); setBusy(readmit ? 'readmit' : 'resume'); setError('');
+    const number = started(); setAction(readmit ? 'readmit' : 'resume'); setError('');
     try {
       const outcome = item.workflowStatus === 'suspended' ? await resumeWorkItem(item, readmit, note)
         : readmit && regenerate ? await resumeWorkItem(item, true, undefined, true) : await resumeWorkItem(item, readmit);
       if (active.current) changed(outcome.detail ? workRefusal(outcome.reason, outcome.detail) : undefined, number);
     }
-    catch (failure) { if (active.current) setError(String(failure)); } finally { if (active.current) setBusy(null); }
+    catch (failure) { if (active.current) setError(String(failure)); } finally { if (active.current) setAction(null); }
   }
-  /** Retry land or Stop on an item waiting at land (spec §7.6); both record the operator and the note. */
-  async function land(action: 'retry' | 'stop') {
-    const number = started(); setBusy(action); setError('');
+  async function retry() {
+    const number = started(); setAction('retry'); setError('');
     try {
-      const outcome = action === 'retry' ? await retryLand(item, landNote) : await stopLand(item, landNote);
+      const outcome = await retryLand(item, landNote);
       if (active.current) changed(outcome.detail ? workRefusal(outcome.reason, outcome.detail) : undefined, number);
     }
     catch (failure) { if (active.current) setError(String(failure instanceof Error ? failure.message : failure)); }
-    finally { if (active.current) setBusy(null); }
+    finally { if (active.current) setAction(null); }
   }
   /**
    * The specification is a SNAPSHOT of the ticket. An edit after preparation does not change what was
@@ -73,13 +89,13 @@ export default function WorkItemActions({ item, started, changed }: Props) {
    * decision because the texts a new decision binds are new.
    */
   async function compose() {
-    const number = started(); setBusy('compose'); setError('');
+    const number = started(); setAction('compose'); setError('');
     try {
       const outcome = await composePreparation(item.id, item.revision);
       if (active.current) changed(workReason(outcome.reason), number);
     }
     catch (failure) { if (active.current) setError(String(failure instanceof Error ? failure.message : failure)); }
-    finally { if (active.current) setBusy(null); }
+    finally { if (active.current) setAction(null); }
   }
   if (!canAdminister(me)) return null;
   // A suspended item is resumed by re-observing a branch: the pull request's, or the prepared base.
@@ -89,27 +105,29 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   // land goes on with Retry land or Stop (spec §7.6, §7.9). The server refuses readmit and recheck there, so neither
   // is offered. Waiting at land for any other reason, such as a tracker outage, is still answered by recheck.
   // Readmit is refused at land whenever the item waits, handed or not: its delivered pull request is still open (A8).
-  // Whether the item was handed over, and whether Stop ends it, are the server's to say: it holds the reasons and the
-  // land row (review of the branch). Stop reaches a land that cannot merge here, one that is off, and one that has
-  // sent no merge yet; Retry land follows only a hand-off, since it opens a land gate.
-  const landed = item.workflowStatus === 'completed' && item.progress?.execution?.landing != null;
-  const handedAtLand = item.land?.handedOver === true;
+  const missingBranch = item.workflowStatus === 'suspended' && !coordinates;
+  const stoppable = item.workflowStatus !== 'completed' && item.workflowStatus !== 'stopped';
+  const landed = item.progress?.execution?.landing != null;
+  const retired = retiredSource(item);
+  const handedAtLand = stoppable && !retired && item.land?.handedOver === true;
   const waitingAtLand = item.phase === 'land' && ['awaiting_input', 'capability_unavailable', 'not_eligible'].includes(item.workflowStatus);
+<<<<<<< HEAD
   const stoppableAtLand = item.land?.stoppable === true;
   // A review fix handed over, or taken over while it ran, keeps its pull request open: Stop ends it, readmit and resume cannot.
   const stoppableReviewFix = reviewFix.data?.stoppable === true;
   const publicationFailed = item.reason === 'review_fix_forge_refused' || item.reason === 'review_fix_publication_failed';
   const reviewFixOpen = publicationFailed || reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
   const stoppable = stoppableAtLand || stoppableReviewFix;
+=======
+  const reviewFixOpen = reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
   // A plan whose every step was empty has nothing left to build (M4 slice 3, §6.7): the server refuses a recheck there.
-  const canResume = !handedAtLand && item.reason !== 'plan_produced_no_change' && !(item.workflowStatus === 'suspended' && reviewFixOpen)
+  const canResume = !missingBranch && !retired && !handedAtLand && item.reason !== 'plan_produced_no_change' && !(item.workflowStatus === 'suspended' && reviewFixOpen)
     && ['awaiting_input', 'capability_unavailable', 'suspended'].includes(item.workflowStatus);
   // A land fix keeps its pull request open; readmit would build a second one beside it. Only the server sees the history.
   const fixing = item.land?.fixInProgress === true;
-  const canReadmit = !landed && !waitingAtLand && !fixing && !reviewFixOpen
+  const canReadmit = !retired && !landed && !waitingAtLand && !fixing && !reviewFixOpen
     && ['not_eligible', 'stopped', 'failed', 'completed', 'awaiting_input', 'capability_unavailable'].includes(item.workflowStatus);
-  if (item.workflowStatus === 'suspended' && !coordinates)
-    return <p className="factory-note">This item has no branch to re-observe, so it cannot resume. Its prepared task or pull request is missing.</p>;
   // Composing is offered wherever a person could want the ticket read again: before anything is
   // prepared, and after an edit they made on purpose.
   // waiting_approval included on purpose: an assisted item sits at its plan gate, which is exactly when
@@ -121,36 +139,32 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   // button the server might have allowed rather than offering one it must refuse.
   const attempted = (item.builds ?? []).some(build => build.generation === item.generation);
   // A generated item's specification and plan are written by the factory; the server refuses to copy its ticket.
-  const canCompose = !attempted && item.generated !== true
+  const canCompose = !stoppedByOperator(item) && !retired && !attempted && item.generated !== true
     && ['awaiting_input', 'capability_unavailable', 'not_eligible', 'stopped', 'waiting_approval'].includes(item.workflowStatus);
   if (!canResume && !canReadmit && !canCompose && !stoppable) return null;
-  // A disabled button gives no reason by itself (live land acceptance: Stop land seemed to do nothing), so the
-  // note it waits for is named beside it and tied to it.
-  const landHint = stoppable && !landNote.trim() ? (stoppableAtLand
-    ? `Write a land note to unlock ${handedAtLand ? 'Retry land and Stop land' : 'Stop land'}.` : 'Write a stop note to unlock Stop.') : null;
+  const landHint = handedAtLand && !landNote.trim() ? 'Write a land note to unlock Retry land.' : null;
   const resumeHint = canResume && item.workflowStatus === 'suspended' && !note.trim() ? 'Write a resume note to unlock Recheck and resume.' : null;
   return <div className="work-actions">
+<<<<<<< HEAD
     {publicationFailed && <p className="factory-note">{workReason(item.reason)}</p>}
     {canResume && item.reason === 'review_fix_forge_refused' && <p className="factory-note">
       Recheck and resume releases any retained repair and checks the pull request again. A new repair counts toward the item limits.
     </p>}
+=======
+    {missingBranch && <p className="factory-note">This item has no branch to re-observe, so it cannot resume. Its prepared task or pull request is missing.</p>}
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Look at what the person did first, then write why work may continue; recorded with the resume.">
       <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
     {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}
-    {stoppableAtLand && <SettingField label="Land note" scope="work item" hint="Required. Why land may be tried again, or why it stops here; recorded with the item. Stop leaves the pull request open, and re-admitting afterwards builds the work again.">
+    {handedAtLand && <SettingField label="Land note" scope="work item" hint="Required. Explain why land may be tried again.">
       <textarea aria-label="Land note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
-    {stoppableReviewFix && !stoppableAtLand && <SettingField label="Stop note" scope="work item" hint="Required. Why the item stops here; recorded with the item. Stop leaves the pull request open as it is.">
-      <textarea aria-label="Stop note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
     {landHint && <p id={landHintId} className="prov-sub">{landHint}</p>}
     <div className="prov-actions">
       {offer && <button className="btn sm" type="button" disabled={busy !== null || push.data !== undefined && push.variables?.parkedAttemptId === offer.parkedAttemptId}
         onClick={() => void deliver(offer)}>{busy === 'push' ? 'Requesting delivery…' : 'Push again'}</button>}
       {handedAtLand && <button className="btn sm" type="button" disabled={busy !== null || !landNote.trim()}
-        aria-describedby={landHint ? landHintId : undefined} onClick={() => void land('retry')}>
+        aria-describedby={landHint ? landHintId : undefined} onClick={() => void retry()}>
         {busy === 'retry' ? 'Retrying land…' : 'Retry land'}</button>}
-      {stoppable && <button className="btn-ghost danger sm" type="button" disabled={busy !== null || !landNote.trim()}
-        aria-describedby={landHint ? landHintId : undefined} onClick={() => void land('stop')}>
-        {busy === 'stop' ? 'Stopping…' : stoppableAtLand ? 'Stop land' : 'Stop'}</button>}
       {canResume && <button className="btn sm" type="button" disabled={busy !== null || item.workflowStatus === 'suspended' && !note.trim()}
         aria-describedby={resumeHint ? resumeHintId : undefined} onClick={() => void resume(false)}>
         {busy === 'resume' ? 'Rechecking…' : 'Recheck and resume'}</button>}
@@ -163,6 +177,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
       {canCompose && <button className="btn-ghost sm" type="button" disabled={busy !== null} onClick={() => void compose()}>
         {busy === 'compose' ? 'Preparing…' : 'Prepare again from the ticket'}</button>}
     </div>
+    {stoppable && <StopWorkItem key={`${item.id}:${item.revision}`} item={item} disabled={busy !== null}
+      started={() => { setError(''); return started(); }} changed={changed} />}
     {busy && <p className="factory-note" role="status">Working. The buttons unlock when the server answers.</p>}
     {error && <p className="prov-error" role="alert">{error}</p>}
   </div>;

@@ -68,6 +68,30 @@ class GitHubPullRequestSinkTest {
     }
 
     @Test
+    void recoveryFindsOnlyTheClaimedProposalAfterClose() {
+        wireMock.stubFor(get(urlPathEqualTo(PULLS)).willReturn(json("""
+                [{"number":42,"html_url":"https://example.test/42","body":"body","state":"closed","merged_at":null}]
+                """)));
+        var observed = sink.recoverProposal(REPO, request()).orElseThrow();
+        assertEquals(PullRequestSink.ProposalState.CLOSED, observed.state());
+        assertEquals(42L, observed.ref().number());
+        var another = new PullRequestSink.NewPullRequest("spire/run_1", "main", "[factory] fix it", "another");
+        assertTrue(sink.recoverProposal(REPO, another).isEmpty());
+    }
+
+    @Test
+    void readsTheReturnedNumberAfterTheProposalClosed() {
+        wireMock.stubFor(get(urlEqualTo(PULLS + "/42")).willReturn(json("""
+                {"number":42,"html_url":"https://example.test/42","state":"closed","merged":false}
+                """)));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readProposal(REPO, 42).orElseThrow().state());
+        wireMock.stubFor(get(urlEqualTo(PULLS + "/43")).willReturn(json("""
+                {"number":42,"html_url":"https://example.test/42","state":"closed","merged":false}
+                """)));
+        assertTrue(sink.readProposal(REPO, 43).isEmpty());
+    }
+
+    @Test
     void namesItsScm() {
         assertEquals(ScmType.GITHUB, sink.type());
     }

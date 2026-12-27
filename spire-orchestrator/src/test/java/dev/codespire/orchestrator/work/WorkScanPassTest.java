@@ -48,6 +48,20 @@ class WorkScanPassTest extends WorkScanFixture {
     }
 
     @Test
+    void damagedRetirementHistoryYieldsToTheNextCandidate() throws Exception {
+        ObjectNode first = labelled(61);
+        lists(first);
+        assertTrue(scanner.scan(source));
+        execute("UPDATE event_log SET payload=decode('00','hex') WHERE stream_id=?", id(61));
+        listsChanged(first, labelled(62));
+
+        assertThrows(RuntimeException.class, () -> scanner.scan(source));
+        assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=1", source));
+        assertThrows(RuntimeException.class, () -> scanner.scan(source));
+        assertNotNull(store.load(id(62)));
+    }
+
+    @Test
     void aTicketThatCannotBeReadHoldsTheTimeAndNotTheOtherTickets() throws Exception {
         ObjectNode broken = labelled(61);
         lists(broken, labelled(62));

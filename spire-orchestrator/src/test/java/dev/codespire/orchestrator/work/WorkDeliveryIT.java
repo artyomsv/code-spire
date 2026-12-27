@@ -1,12 +1,10 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.*;
 import io.quarkus.test.junit.*;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.time.Instant;
 import java.util.*;
@@ -16,48 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Real verification flow (M4) with TEST buses. Publisher execution is proven separately against the real remote. */
 @QuarkusTest
 @TestSecurity(user="TEST-delivery-admin",roles="spire-admin")
-class WorkDeliveryIT extends WorkPreparedFixture {
-    @Inject WorkDelivery delivery;
-    @Inject WorkRunTransport runTransport;
-    @Inject RunResultSaga saga;
-    @Inject FactoryRunProjection runs;
-    @Inject WorkItemControl control;
-    final List<RunCommand.PublishWorkRun> permits=new ArrayList<>();
-    final List<String> cancelled=new ArrayList<>();
-    RunLaunch.Outcome publicationOutcome=new RunLaunch.Dispatched();
-    String pulls(){return "/repos/"+scope+"/pulls";}
-
-    @BeforeEach void priorPhaseDriver() {
-        QuarkusMock.installMockForType(new WorkPublicationTransport(){
-            @Override public RunLaunch.Outcome publish(RunCommand.PublishWorkRun command){
-                try {assertEquals(1,count("SELECT count(*) FROM work_delivery_effect WHERE run_id=? AND state='publishing' AND permit IS NOT NULL",command.runId()),"The claim precedes the control write");}
-                catch(Exception failure){throw new AssertionError(failure);}
-                permits.add(command);return publicationOutcome;
-            }
-            @Override public void cancel(String id){cancelled.add(id);}
-        },WorkPublicationTransport.class);
-        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson("[]")));
-    }
-    String buildForVerification(String profileName) throws Exception {
-        String id=admit(profileName,55);register(id);
-        if("assisted".equals(profileName)) {
-            var gate=store.load(id).gate();assertNotNull(gate);
-            assertEquals(200,transitions.answer(gate.id(),gate.version(),"TEST-approve-plan",true,"TEST prepared evidence","TEST-delivery-admin").status());
-        }
-        dispatcher.drain();var command=heldCommands.getLast();
-        saga.on(new RunResult.RunWorkReady(command.runId(),command.work(),"b".repeat(40),List.of("TEST-result"),Map.of("INPUT",7L),9));
-        assertEquals("verify",store.load(id).phase());assertEquals("active",store.load(id).workflowStatus());return id;
-    }
-    UUID verify(String id) {
-        UUID attempt=verifyPassed(id);
-        assertEquals("active",store.load(id).workflowStatus());
-        return attempt;
-    }
-    void publisherFinished(String id) {
-        var execution=store.load(id).progress().execution();var run=runs.find(execution.runId()).orElseThrow();
-        saga.on(new RunResult.RunFinished(run.runId(),"refs/heads/"+run.branch(),List.of("TEST-result"),List.of(),Map.of("INPUT",7L),false, List.of()));
-    }
-    String proposed(boolean draft){return "{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":"+draft+"}";}
+class WorkDeliveryIT extends WorkDeliveryFixture {
     void deliveryProof(String profileName,boolean draft) throws Exception {
         String id=buildForVerification(profileName);UUID attempt=verify(id);var execution=store.load(id).progress().execution();
         forge.stubFor(post(urlPathEqualTo(pulls())).willReturn(okJson(proposed(draft))));
@@ -244,7 +201,35 @@ class WorkDeliveryIT extends WorkPreparedFixture {
         assertItemFirst(id,attempt);
     }
 
+    @jakarta.inject.Inject WorkDispatch sends;
+
+    @Test void recoveryLocksItemBeforeTakingDeliveryAndReplacesPushClaim() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        interruptFirstClaim(WorkDispatch.Kind.PUSH);
+        assertThrows(IllegalStateException.class, () -> delivery.advance(attempt));
+        assertItemFirst(id, attempt, sends::recoverDelivery);
+        delivery.advance(attempt);
+        assertEquals(1, permits.size());
+    }
+
+    @Test void recoveredProposalRejectsThePreviousSender() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        delivery.advance(attempt);
+        publisherFinished(id);
+        forge.stubFor(post(urlPathEqualTo(pulls())).willReturn(okJson(proposed(false))));
+        interruptFirstClaim(WorkDispatch.Kind.PROPOSE);
+        assertThrows(IllegalStateException.class, () -> delivery.advance(attempt));
+        delivery.drain();
+        forge.verify(1, postRequestedFor(urlPathEqualTo(pulls())));
+    }
+
     private void assertItemFirst(String id,UUID attempt) throws Exception {
+        assertItemFirst(id, attempt, () -> delivery.advance(attempt));
+    }
+
+    private void assertItemFirst(String id, UUID attempt, Runnable action) throws Exception {
         try(var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
             var blocker=dataSource.getConnection()) {
             blocker.setAutoCommit(false);
@@ -254,7 +239,7 @@ class WorkDeliveryIT extends WorkPreparedFixture {
                     ps.setString(1,id);
                     try(var rows=ps.executeQuery()){assertTrue(rows.next());pid=rows.getInt(1);}
                 }
-                var advance=pool.submit(()->delivery.advance(attempt));
+                var advance=pool.submit(action);
                 org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15)).until(()->
                         advance.isDone() || count("SELECT count(*) FROM pg_stat_activity WHERE ?=ANY(pg_blocking_pids(pid))",pid)>0);
                 assertFalse(advance.isDone());

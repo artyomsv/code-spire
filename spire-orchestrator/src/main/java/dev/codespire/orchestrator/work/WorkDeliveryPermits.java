@@ -57,18 +57,26 @@ public class WorkDeliveryPermits {
     }
 
     /** Claims the delivery. The caller holds the item and the row. @return what is sent to the run worker */
-    RunCommand.PublishWorkRun claim(Connection c, Wanted wanted) throws SQLException, IOException {
+    RunCommand.PublishWorkRun claim(Connection c, Wanted wanted, UUID token) throws SQLException, IOException {
         WorkDelivery.Effect effect = wanted.effect();
         RunCommand.PublishWorkRun permitted = permitted(c, wanted);
         // Why the last permit came back stays named until the push: this one may come back too.
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,"
+<<<<<<< HEAD
                 + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason IN (?,?) THEN reason ELSE ? END WHERE attempt_id=?")) {
+=======
+                + "permit_expires_at=?,not_before=NULL,reason='awaiting_send',wait_reason=CASE WHEN reason IN (?,?) THEN reason END,send_claim=? WHERE attempt_id=?")) {
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
             // Without the build store: its keys must be gone when an admin deletes it, and this row stays.
             ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(permitted), AAD + effect.attempt()));
             ps.setTimestamp(2, Timestamp.from(permitted.permit().expiresAt()));
             ps.setString(3, WorkDeliveryStores.REASON);
             ps.setString(4, WorkDeliveryStores.NOT_READY);
+<<<<<<< HEAD
             ps.setString(5, wanted.parked() == null ? null : "retry_dispatch_pending");
+=======
+            ps.setObject(5, token);
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
             ps.setObject(6, effect.attempt());
             ps.executeUpdate();
         }

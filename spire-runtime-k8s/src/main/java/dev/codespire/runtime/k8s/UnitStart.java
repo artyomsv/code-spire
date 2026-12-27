@@ -1,6 +1,5 @@
 package dev.codespire.runtime.k8s;
 
-import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ContainerState;
@@ -32,11 +31,9 @@ final class UnitStart {
     private static final Duration POLL = Duration.ofMillis(500);
 
     private static final String PHASE_SUCCEEDED = "Succeeded";
-
     private static final String PHASE_FAILED = "Failed";
 
     private final KubernetesClient client;
-
     private final KubernetesRuntimeConfig config;
 
     UnitStart(KubernetesClient client, KubernetesRuntimeConfig config) {
@@ -44,48 +41,39 @@ final class UnitStart {
         this.config = config;
     }
 
-    /** Where the unit pod finds its proxies; {@code web} is null for a unit without one. */
-    record ProxyAddresses(String proxy, String web) {
+    /** Waits until every proxy of the proxy pod passed its startup probe. */
+    Pod awaitProxy(String runId, StartTime.Wait wait) {
+        return awaitListening(UnitNames.proxyPod(runId),
+                List.of(ProxyPod.MODEL_PROXY, ProxyPod.EGRESS_PROXY, ProxyPod.FETCH_PROXY), wait);
     }
 
-    /** Waits until every proxy of the unit passed its startup probe, all within one start timeout. */
-    ProxyAddresses awaitProxies(RunUnitSpec spec) {
-        long deadline = System.nanoTime() + config.unitStartTimeout().toNanos();
-        String proxy = awaitListening(UnitNames.proxyPod(spec.runId()),
-                List.of(ProxyPod.MODEL_PROXY, ProxyPod.EGRESS_PROXY, ProxyPod.FETCH_PROXY), deadline);
-        String web = spec.web() == null ? null
-                : awaitListening(UnitNames.webPod(spec.runId()), List.of(WebPod.WEB_PROXY), deadline);
-        return new ProxyAddresses(proxy, web);
+    Pod awaitWeb(String runId, StartTime.Wait wait) {
+        return awaitListening(UnitNames.webPod(runId), List.of(WebPod.WEB_PROXY), wait);
     }
 
-    private String awaitListening(String name, List<String> proxies, long deadline) {
-        Duration limit = config.unitStartTimeout();
-        ImagePullWait images = new ImagePullWait(limit);
+    private Pod awaitListening(String name, List<String> proxies, StartTime.Wait wait) {
         while (true) {
             Pod pod = present(name);
             failIfSealFailed(pod, ProxyPod.SEAL);
-            failIfAnyInitFailed(pod, "an init container of the proxy pod failed");
-            failIfUncreatable(pod);
-            failIfImageMissing(pod, images);
+            failIfStuck(pod, wait.images(), "an init container of the proxy pod failed");
+            failIfWithoutANode(pod, wait.room());
             if (hasEnded(pod)) {
                 throw failure(pod, "the proxy pod ended before its proxies started");
             }
             if (proxies.stream().allMatch(proxy -> isStarted(pod, proxy)) && pod.getStatus().getPodIP() != null) {
-                return pod.getStatus().getPodIP();
+                return pod;
             }
-            if (System.nanoTime() > deadline) {
-                throw failure(pod, "the proxies of " + name + " did not start within " + limit);
+            if (System.nanoTime() > wait.deadline()) {
+                throw failure(pod, "the proxies of " + name + " did not start within " + wait.limit());
             }
             pause(name);
+            wait.betweenLooks().accept(pod);
         }
     }
 
     /** Waits until the unit pod's agent is running (or already finished), mapping each init failure to its cause. */
-    void awaitAgent(String runId) {
+    Pod awaitAgent(String runId, StartTime.Wait wait) {
         String name = UnitNames.unitPod(runId);
-        Duration limit = config.unitStartTimeout().plus(config.sealDeadline()).plus(config.initTimeout());
-        ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
-        long deadline = System.nanoTime() + limit.toNanos();
         while (true) {
             Pod pod = present(name);
             failIfSealFailed(pod, UnitPod.SEAL);
@@ -93,16 +81,15 @@ final class UnitStart {
             failIfFetchProxyOpen(pod);
             // Before the generic check: once the agent ran, a publisher stopped by its end is no start failure.
             if (hasStarted(pod, UnitPod.AGENT)) {
-                return;
+                return pod;
             }
-            failIfAnyInitFailed(pod, "an init container of the unit pod failed");
-            failIfUncreatable(pod);
-            failIfImageMissing(pod, images);
+            failIfStuck(pod, wait.images(), "an init container of the unit pod failed");
+            failIfWithoutANode(pod, wait.room());
             if (hasEnded(pod)) {
                 throw failure(pod, "the unit pod ended before its agent started");
             }
-            if (System.nanoTime() > deadline) {
-                throw failure(pod, "the agent of " + name + " did not start within " + limit);
+            if (System.nanoTime() > wait.deadline()) {
+                throw failure(pod, "the agent of " + name + " did not start within " + wait.limit());
             }
             pause(name);
         }
@@ -119,9 +106,7 @@ final class UnitStart {
                 return;
             }
             failIfSealFailed(pod, PodSupport.SEAL);
-            failIfAnyInitFailed(pod, "an init container of the publisher pod failed");
-            failIfUncreatable(pod);
-            failIfImageMissing(pod, images);
+            failIfStuck(pod, images, "an init container of the publisher pod failed");
             if (hasEnded(pod)) {
                 throw failure(pod, "the publisher pod ended before its publisher started");
             }
@@ -133,7 +118,7 @@ final class UnitStart {
     }
 
     /** A read the API server refused is a runtime that is not available, never a raw client error. */
-    private Pod present(String name) {
+    Pod present(String name) {
         Pod pod;
         try {
             pod = client.pods().inNamespace(config.namespace()).withName(name).get();
@@ -187,6 +172,20 @@ final class UnitStart {
         }
     }
 
+    /** What no waiting heals, in every pod. */
+    private void failIfStuck(Pod pod, ImagePullWait images, String headline) {
+        failIfAnyInitFailed(pod, headline);
+        failIfUncreatable(pod);
+        failIfImageMissing(pod, images);
+    }
+
+    static void failIfWithoutANode(Pod pod, FullNodeWait room) {
+        String refusal = room.over(pod, System.nanoTime()).orElse(null);
+        if (refusal != null) {
+            throw new NodeFullException(pod.getMetadata().getName(), refusal);
+        }
+    }
+
     private void failIfAnyInitFailed(Pod pod, String headline) {
         List<ContainerStatus> inits = pod.getStatus() == null ? null : pod.getStatus().getInitContainerStatuses();
         if (inits == null) {
@@ -202,10 +201,11 @@ final class UnitStart {
 
     /** A container the kubelet cannot build never starts by waiting, so create fails now with the kubelet's message. */
     private void failIfUncreatable(Pod pod) {
-        UnitStartFailure.configError(pod).ifPresent(uncreatable -> {
+        String uncreatable = UnitStartFailure.configError(pod).orElse(null);
+        if (uncreatable != null) {
             throw UnitNotStartedException.runtime(UnitStartFailure.detail("a container of "
                     + pod.getMetadata().getName() + " cannot be created: " + uncreatable, pod, List.of()));
-        });
+        }
     }
 
     /** Before the wait's own end, which for the agent is long after an image that will never come is known. */
@@ -218,7 +218,7 @@ final class UnitStart {
     /** The detail of a start that failed for no named cause: the pod's state and the failed container's tail. */
     private UnitNotStartedException failure(Pod pod, String headline) {
         List<String> tail = firstFailed(pod).map(name -> tailLog(pod, name)).orElse(List.of());
-        String detail = UnitStartFailure.detail(headline, pod, tail);
+        String detail = UnitStartFailure.detail(FullNodeWait.named(headline, pod), pod, tail);
         return UnitStartFailure.isImageProblem(pod)
                 ? UnitNotStartedException.imageProblem(detail)
                 : UnitNotStartedException.runtime(detail);
@@ -287,7 +287,7 @@ final class UnitStart {
         return Optional.empty();
     }
 
-    private static void pause(String name) {
+    static void pause(String name) {
         try {
             Thread.sleep(POLL);
         } catch (InterruptedException e) {

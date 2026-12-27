@@ -28,6 +28,9 @@ import org.junit.jupiter.api.Test;
 class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
     /** No item: these requests are refused before one is read. */
     private static final String NO_ITEM = "/api/work-items/TEST-no-item/limit-raise";
+    private static final int BUILDS_USED = 2;
+    private static final int LOWERED_CEILING = 1;
+    private static final int LOWERED_CEILING_TICKET = 391;
 
     @Test
     void aPlanGoesOnAtTheNextStep() throws Exception {
@@ -35,10 +38,8 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
         long generation = store.load(id).generation();
         LimitRaiseCalls.preview(id).statusCode(200).body("stepsLeft", equalTo(1)).body("limit", equalTo("maxRunsPerItem"));
 
-        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(1, runs(3))).statusCode(200);
-        dispatcher.drain();
+        grantOneBuild(id);
 
-        assertEquals(3, heldCommands.size());
         assertEquals(STEP_ONE, last().execution().startFromHead());
         assertTrue(last().execution().prompt().contains("TEST-instruction-2"), last().execution().prompt());
         WorkItemEvent item = store.load(id);
@@ -47,6 +48,26 @@ class WorkLimitRaiseStepsIT extends WorkLimitRaiseFixture {
         assertEquals(1, item.steps().index());
         assertEquals(3, item.progress().runs());
         assertEquals(3, item.policy().limits().maxRunsPerItem());
+    }
+
+    /** A lowered ceiling allows one build and two are used: one more build is one that is free, so the maximum becomes three. */
+    @Test
+    void grantsAFreeBuildBelowALoweredCeiling() throws Exception {
+        String id = stoppedBeforeStepTwo(LOWERED_CEILING_TICKET);
+        extraProfiles.add(LimitRaiseCalls.newCeiling(policies, repository, limits(LOWERED_CEILING, WALL)).id());
+
+        grantOneBuild(id);
+
+        WorkItemEvent item = store.load(id);
+        assertEquals(BUILDS_USED - LOWERED_CEILING + 1, item.extraRuns());
+        assertEquals(BUILDS_USED + 1, item.policy().limits().maxRunsPerItem());
+    }
+
+    /** The item gets one free build after the used ones, and that build is sent. */
+    private void grantOneBuild(String id) {
+        LimitRaiseCalls.post(id, store.history(id).size(), LimitRaiseCalls.Raise.moreBuilds(1, runs(BUILDS_USED + 1))).statusCode(200);
+        dispatcher.drain();
+        assertEquals(BUILDS_USED + 1, heldCommands.size());
     }
 
     @Test

@@ -12,14 +12,22 @@ import java.util.regex.Pattern;
  *                     not known, an older gateway included: then nothing about the comment may be said on the ticket
  */
 public record WorkSourceActivity(String id,String actorId,GateAnswer answer,java.time.Instant occurredAt,boolean retired,Command command,
-                                 boolean unrestricted) {
+                                 boolean unrestricted, Retirement retirement) {
+    public enum Retirement { DELETED, TRANSFERRED }
+
+    public WorkSourceActivity(String id,String actorId,GateAnswer answer,java.time.Instant occurredAt,boolean retired,Command command,boolean unrestricted) {
+        this(id,actorId,answer,occurredAt,retired,command,unrestricted,null);
+    }
+    public WorkSourceActivity(String id,String actorId,GateAnswer answer,java.time.Instant occurredAt,boolean retired,Retirement retirement) {
+        this(id,actorId,answer,occurredAt,retired,null,false,retirement);
+    }
     public WorkSourceActivity(String id,String actorId,GateAnswer answer,java.time.Instant occurredAt,boolean retired) {
         this(id,actorId,answer,occurredAt,retired,null,false);
     }
     public WorkSourceActivity(String id,String actorId,GateAnswer answer) {this(id,actorId,answer,null,false);}
-    public WorkSourceActivity at(java.time.Instant time) {return new WorkSourceActivity(id,actorId,answer,time,retired,command,unrestricted);}
+    public WorkSourceActivity at(java.time.Instant time) {return new WorkSourceActivity(id,actorId,answer,time,retired,command,unrestricted,retirement);}
     /** Only an adapter that knows who can read the comment may call this. */
-    public WorkSourceActivity withoutRestriction() {return new WorkSourceActivity(id,actorId,answer,occurredAt,retired,command,true);}
+    public WorkSourceActivity withoutRestriction() {return new WorkSourceActivity(id,actorId,answer,occurredAt,retired,command,true,retirement);}
     private static final Pattern COMMAND=Pattern.compile("^/(approve|reject) ([0-9a-fA-F-]{36}) ([1-9][0-9]*) ([0-9a-f]{40}|[0-9a-f]{64}|-)$");
     public record GateAnswer(UUID gateId,long generation,String artifact,boolean approve) {}
     /** @param bare the whole comment is the lower-case word alone, with nothing after it */

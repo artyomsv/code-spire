@@ -4261,6 +4261,40 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
 
+## Local Stop for stranded work items (2026-12-21)
+
+An administrator can now stop an item such as the invalid plan in artyomsv/code-spire#627
+through the existing Stop endpoint after manual delivery or label removal. The command checks
+the displayed revision under the item lock without contacting the tracker or forge. One decision
+records the operator and note, supersedes an open gate, releases capacity, refuses pending work
+and queues run holds. An explicit Stop during a fix ends the item without handing it back for
+another decision. A final check under the item lock withdraws a prepared send if Stop wins.
+A push, proposal or merge that already has permission can finish. The factory records the
+outcome and late usage while the item stays stopped. Unresolved external writes block
+readmission. Stop also works after deletion or transfer. The retirement event keeps the original
+ticket identity out of admission and preparation after Stop, including on later scans.
+New tracker deliveries distinguish deletion from transfer. Older events keep their original
+combined description.
+
+A profile save left the plan decision on artyomsv/code-spire#623 unable to accept a Reject.
+The factory now checks that the same decision is still open and the person can still answer
+before allowing Reject across policy, label or authority changes. It records the rejection,
+releases capacity and holds builds even during a land or review fix. A changed attempt or
+artifact still blocks the answer.
+A queued plan comment can still post after rejection, without commands for the answered decision.
+
+The detail page now offers administrators **Stop work item** in every status except
+completed and stopped. The confirmation binds the note to the displayed revision and
+warns that a merge already sent can finish. Retry land keeps its own hand-off note.
+Full history shows the operator and note on the original Stop event. Build shows a
+late push confirmation. Land shows the commit and merger even when the item stays
+stopped, and a confirmed landing removes the readmission action.
+
+Stop and Reject now refresh the item, decisions and filtered lists together. Each page
+includes the status counts, so **Needs you** drops the item and **Stopped** keeps it
+accessible. Full history names the resolver of a rejected gate. The acting dashboard
+refreshes directly after success. Other sessions follow committed changes and catch up
+on reconnect without polling the tracker.
 - **Review fix round history (2026-12-21).** V156 adds `target_kind` to distinguish checks from
   findings and keeps existing rounds as findings. A `ci_failed` round records the failed push in
   `fixed_head` with `still_open` unknown because the review was skipped. The dashboard shows both
@@ -5616,3 +5650,23 @@ The review found these faults worth remembering:
 - **A path does not name a repository.** Two forges can hold the same `team/service`; the list then shows the forge address, and the kind of forge when the address is the same too.
 - **React Query pauses a read when the browser is offline.** A paused read is neither fetching nor failed. Test `fetchStatus !== 'idle'` before a list counts as complete.
 - **A choice that is only masked comes back.** The box looked off while a policy could not be read, and was on again after the next good read. A failed read now clears it.
+
+## 2026-12-27 — A run moves when its first node is full (artyomsv/code-spire#763)
+
+On Kubernetes the pod of the agent must be on the node of its small proxy pod. When that node had no room for it, the run waited 11 minutes and failed, also when another node was free. Now the pods are made again on another node after 60 seconds without room, at most two times.
+Then they go back to any node and wait there (`PairStart`, `NodeSearch`, `PairRemoval`). The whole wait does not grow. A run does not move when a disk of its own already has this node, and it leaves out no node when less than 80 seconds are left. When the disk has another node, the pods go to that node. One start makes 8 new pairs of pods at most. docs/factory/RUN-TOPOLOGY.md §6B.3 has the rules, and docs/UNVERIFIED.md has what did not run live.
+
+No setting, no migration and no new right in the cluster: at an update there is nothing to do.
+
+The checks found these faults worth remembering:
+
+- **A pod's version does not protect its disk.** The scheduler writes the node on the claim first, and the pod does not change. A delete with the version of the pod still succeeds. So the claim is read before the delete and again after it.
+- **The last try must not leave out a node.** The third pair avoided the first two nodes, so room that came free there did not help. A pair that goes back may go to every node.
+- **Check the time when you act, not when you begin to wait.** A refusal that began late was ripe with one second left, and the move then hid the words of the scheduler.
+- **Do not settle a time before you know what happened.** A move that removed nothing had already changed the time of the proxies.
+- **A second look only makes the gap smaller.** The scheduler can write the node of the disk after it. "The disk has a node" was read as "stay", also when that was another node, and the run then waited for nothing. Compare the two nodes.
+- **Keep time for the way back.** A pair that leaves out a node can find no other one, and it needs time to see that and to go back.
+- **A wait that is asked for again must not begin again.** A web pod without room started the 120 seconds for a missing proxy image from zero each time, so the run held its slot for 12 minutes.
+- **A rule for a node must be checked as long as it holds.** Three reviews found a rule that nobody looked at again: a node left out, pods bound to the node of the disk, an ended search. One table now has all states (`NodeRule`), and a test walks through every one.
+- **Read the clock after the slow step.** The time for a new pair was read before the old pods were removed, and the removal can take a minute.
+- **Start a clock where the old code started it.** The time of the proxies began before their pods were made, so a slow API server took a part of it.

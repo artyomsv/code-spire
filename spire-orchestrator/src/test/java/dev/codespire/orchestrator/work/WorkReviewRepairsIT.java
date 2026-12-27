@@ -13,6 +13,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
 class WorkReviewRepairsIT extends WorkReviewFixFixture {
+    private static final String RESUMED="OPERATOR_RESUMED";
+    private static final int REPAIRS_USED=3;
+
     /** The first batch, whose checks failed: the item asks whether to build again. */
     private WorkGate fixFailedItsChecks(String id) {
         RunCommand.ExecuteWorkRun fix=firstBatch(id);
@@ -35,13 +38,19 @@ class WorkReviewRepairsIT extends WorkReviewFixFixture {
 
     /** A new generation spends the same repairs, so the total of an item stays bounded, whoever starts it again. */
     @Test void aResumedItemKeepsTheRepairsItUsed() throws Exception {
-        String id=delivered(61);repairsUsed(id,3);
+        String id=delivered(61);repairsUsed(id,REPAIRS_USED);
         control.suspend(id,"scm","TEST-person-push-"+UUID.randomUUID(),"900123",FIXED);
         assertEquals("suspended",store.load(id).workflowStatus());
         var resumed=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",HEAD);
         assertEquals(200,resumed.status(),resumed.reason());
         WorkItemEvent item=store.load(id);
-        assertEquals(2,item.generation());assertNull(item.progress().execution());assertEquals(3,item.progress().repairs());
+        assertEquals(2,item.generation());assertNull(item.progress().execution());assertEquals(REPAIRS_USED,item.progress().repairs());
+        // The next build drops the old one too, so the resume itself says whether it started clean.
+        WorkItemEvent resume=store.history(id).stream().map(event->(WorkItemEvent)event.payload())
+                .filter(event->RESUMED.equals(event.milestone())).findFirst()
+                .orElseThrow(()->new AssertionError("no "+RESUMED+" event on "+id));
+        assertNull(resume.progress().execution());assertNull(resume.progress().attemptId());
+        assertEquals(REPAIRS_USED,resume.progress().repairs());assertEquals(1,resume.progress().runs());
     }
 
     /** The plan has no build left, so a retry that counted as one would be refused. */

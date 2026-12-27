@@ -7,7 +7,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.ws.rs.NotFoundException;
-import jakarta.ws.rs.ServiceUnavailableException;
 import javax.sql.DataSource;
 import java.time.Instant;
 import java.sql.*;
@@ -23,13 +22,16 @@ public class WorkItemTransitions {
     @Inject WorkClock clock;
     @Inject WorkLandReads forge;
     @Inject WorkPhaseCapability capability;
-    @Inject WorkArtifacts artifacts;
-    @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     @Inject WorkGateAnswers answers;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
+<<<<<<< HEAD
     @Inject WorkVerifyNotPassed notPassed;
     @Inject WorkReviewRecheck recheck;
     @Inject WorkPublicationRecheck publicationRecheck;
+=======
+    @Inject WorkPhaseProgression phases;
+    @Inject WorkRestart restart;
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     @Inject WorkRetryStores retryStores;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
@@ -64,105 +66,26 @@ public class WorkItemTransitions {
         return next;
     }
 
+    WorkRestart.SourceState sourceState(String id) { return restart.sourceState(id); }
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
+<<<<<<< HEAD
         WorkItemEvent item=require(id);
         if(!readmit && WorkReviewRecheckHistory.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
         return advance(id,expectedRevision,observe(item),readmit,null,item);
+=======
+        return restart.resume(id,expectedRevision,readmit);
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     }
-
     Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
-        return QuarkusTransaction.requiringNew().call(()->{
-            try(Connection c=dataSource.getConnection()) {
-                if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
-                lockItem(c,id);var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
-                if(history.size()!=expected)return new Outcome(409,"work_item_changed",item);
-                if(!"suspended".equals(item.workflowStatus()))return new Outcome(409,"resume_requires_suspended_item",item);
-                Outcome refused=WorkReadmission.resumeRefusal(c,history,item);
-                if(refused!=null)return refused;
-                if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
-                var recorded=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
-                var next=item.decision(observed.policy().revision(),authority(observed.source()),select(observed,item),"intake",
-                        "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,item.progress().usageOnly()).readmit()
-                        .controlled(recorded.action(subject,note,head)).withMilestone("OPERATOR_RESUMED");
-                String expectedHead=item.progress().execution()!=null && item.progress().execution().pullRequest()!=null
-                        ?item.progress().execution().head():item.preparation()==null?null:item.preparation().baseCommit();
-                if(!Objects.equals(head,expectedHead) || observed.artifacts().failure()!=null)
-                    // A generated item writes its draft again with it: an approved draft without its preparation has no way on.
-                    next=WorkDraftLifecycle.unprepared(next).withMilestone("OPERATOR_RESUMED");
-                store.appendDecision(c,history,next,"operator-resume:"+UUID.randomUUID());history=store.history(id);
-                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,observed.artifacts());history=store.history(id);
-                store.appendDecision(c,history,next,"resume-transition:"+UUID.randomUUID());
-                return new Outcome(200,next.reason(),next);
-            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot persist operator resume",failure);}
-        });
+        return restart.resumeControlled(id,expected,observed,subject,note,head);
     }
-
-    /** Called by a bound integration result, never exposed as a dashboard success switch. */
-    public Outcome complete(String id,PhaseResult result) {
-        WorkItemEvent item=require(id);
-        return advance(id,-1,observe(item),false,Objects.requireNonNull(result));
-    }
-
-    /**
-     * Called only by the verify result consumer (M4). PASSED completes verify; any other outcome opens the
-     * result gate, except an item with no check commands under verify {@code auto}, which goes on unverified with
-     * nobody asked ({@link WorkVerifyNotPassed}). The evidence is this execution verified by that result, so a result
-     * for another run or head is refused as phase_evidence_mismatch.
-     */
+    public Outcome complete(String id,PhaseResult result) { return phases.complete(id,result); }
     public Outcome verified(String id,dev.codespire.contract.event.RunVerification.RunWorkVerified result) {
-        WorkItemEvent item=require(id);WorkVerification verification=result.verification();
-        WorkExecution execution=item.progress().execution();
-        if(execution==null || !execution.runId().equals(result.runId()) || !execution.head().equals(verification.head()))
-            return new Outcome(409,"phase_evidence_mismatch",item);
-        // Passed vouches for the approved checks only: the commands that ran must be the bound ones, in order.
-        if(verification.passed() && (item.preparation()==null || !verification.checks().stream().map(WorkVerification.CheckResult::command).toList()
-                .equals(item.preparation().verifyCommands())))
-            return new Outcome(409,"phase_evidence_mismatch",item);
-        // Verify time counts toward the item's wall clock (spec §3.4), so a long verify shortens what a retry may use.
-        long wallSeconds=(verification.checks().stream().mapToLong(WorkVerification.CheckResult::wallMillis).sum()+999)/1000;
-        PhaseResult phaseResult=new PhaseResult(verification.attemptId(),verification.passed(),wallSeconds,0,0,true,execution.verified(verification));
-        Outcome outcome=complete(id,phaseResult);
-        // A verify that finished after a hand merge or a close still ran (A6): its time is the item's, not a failure.
-        if(outcome.status()==409 && Set.of("item_not_active","attempt_changed").contains(outcome.reason()))return recordLateResult(id,phaseResult);
-        return outcome;
+        return phases.verified(id,result);
     }
-
-    /**
-     * A stopped or superseded build, or a verify that finished after the item landed or stopped, still bought usage.
-     * Account it once without authorizing a phase.
-     */
-    Outcome recordLateResult(String id,PhaseResult result) {
-        return QuarkusTransaction.requiringNew().call(()->{
-            try(Connection c=dataSource.getConnection()) {
-                lockItem(c,id);var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
-                String key="late-build-result:"+result.attemptId();
-                if(history.stream().anyMatch(event->key.equals(event.correlationId())))return new Outcome(200,"late_result_already_accounted",item);
-                String phase;
-                try(PreparedStatement ps=c.prepareStatement("""
-                        SELECT a.state,a.phase FROM work_phase_attempt a WHERE a.id=? AND a.work_item_id=?
-                          AND (a.phase='build' AND EXISTS (SELECT 1 FROM work_run_effect b WHERE b.attempt_id=a.id)
-                            OR a.phase='verify' AND EXISTS (SELECT 1 FROM work_verify_effect v WHERE v.attempt_id=a.id))
-                        """)) {
-                    ps.setObject(1,result.attemptId());ps.setString(2,id);try(ResultSet rs=ps.executeQuery()) {
-                        if(!rs.next())return new Outcome(409,"build_attempt_missing",item);
-                        if("completed".equals(rs.getString(1)))return new Outcome(200,"result_already_applied",item);
-                        phase=rs.getString(2);
-                    }
-                }
-                if("active".equals(item.workflowStatus()) && Objects.equals(result.attemptId(),item.progress().attemptId()))
-                    return new Outcome(409,"build_attempt_active",item);
-                WorkProgress progress=item.progress().account(result.wallSeconds(),result.costMillicents(),result.calls());
-                if(!result.usageKnown())progress=progress.unknownUsage();
-                var next=state(item,item.workflowStatus(),item.reason(),"verify".equals(phase)?"LATE_VERIFY_RESULT":"LATE_BUILD_RESULT",item.gate(),progress);
-                store.appendDecision(c,history,next,key);
-                return new Outcome(200,"late_result_accounted",next);
-            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot account late build result",failure);}
-        });
-    }
-
+    Outcome recordLateResult(String id,PhaseResult result) { return phases.recordLateResult(id,result); }
     Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result) {
+<<<<<<< HEAD
         return advance(id,expected,observed,readmit,result,null);
     }
 
@@ -257,6 +180,9 @@ public class WorkItemTransitions {
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode phase decision",failure);}
         });
+=======
+        return phases.advance(id,expected,observed,readmit,result);
+>>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     }
 
     /**
@@ -325,37 +251,6 @@ public class WorkItemTransitions {
     /** Whether {@code item} would begin its phase now, by the rules that enter it. Nothing is written. */
     boolean begins(WorkItemEvent item,long historySize,Instant now,WorkItemLifecycle.EntryMode mode) {
         return "active".equals(enter(item,historySize,false,now,mode).workflowStatus());
-    }
-
-    /** Outside a land fix a build proves a fresh checkpoint, which no pull request holds yet. */
-    private static boolean builtFresh(WorkExecution proof) {
-        return proof.pullRequest()==null;
-    }
-    /** A land fix's build carries the pull request it fixes. */
-    private static boolean builtOnFixedPullRequest(WorkExecution proof,WorkExecution previous) {
-        return previous!=null && previous.pullRequest()!=null && previous.pullRequest().equals(proof.pullRequest());
-    }
-
-    private static boolean validExecution(WorkItemEvent item,PhaseResult result,WorkItemLifecycle.EntryMode mode) {
-        WorkExecution proof=result.execution(),previous=item.progress().execution();
-        // Older policy-only histories carry no build execution. They cannot authorize a delivery;
-        // the capability/effect checks require its evidence independently.
-        if(proof==null)return !result.successful() || previous==null || !Set.of("verify","deliver","review").contains(item.phase());
-        return switch(item.phase()) {
-            case "build" -> proof.build().workItemId().equals(item.workItemId()) && proof.build().generation()==item.generation()
-                    && proof.build().buildAttemptId().equals(result.attemptId()) && item.preparation()!=null
-                    && proof.build().preparationBinding().equals(item.preparation().binding())
-                    && proof.verificationAttempt()==null && proof.reviewId()==null
-                    && (mode.fixesPullRequest()?builtOnFixedPullRequest(proof,previous):builtFresh(proof));
-            // The M4 result, never a bare attempt id: a success flag without an outcome verified nothing.
-            case "verify" -> previous!=null && proof.verification()!=null && proof.verificationAttempt().equals(result.attemptId())
-                    && proof.verification().passed()==result.successful() && proof.equals(previous.verified(proof.verification()));
-            case "deliver" -> previous!=null && previous.verificationAttempt()!=null && proof.pullRequest()!=null
-                    && proof.equals(previous.delivered(proof.pullRequest()));
-            case "review" -> previous!=null && previous.pullRequest()!=null && proof.reviewId()!=null
-                    && proof.equals(previous.reviewed(proof.reviewId()));
-            default -> false;
-        };
     }
 
     /**
@@ -463,7 +358,7 @@ public class WorkItemTransitions {
         return new WorkItemEvent.Authority(source.accountId(), source.version().source(), source.version().account(),
                 source.version().repository(), WorkPreparation.digest(actors.toString()));
     }
-    private static WorkItemEvent state(WorkItemEvent item,String status,String reason,String milestone,WorkGate gate,WorkProgress progress) {
+    static WorkItemEvent state(WorkItemEvent item,String status,String reason,String milestone,WorkGate gate,WorkProgress progress) {
         return item.decision(item.policyRevision(),item.authority(),item.policy(),item.phase(),status,reason,milestone,gate,progress);
     }
     static String nextPhase(String phase) {
@@ -471,19 +366,8 @@ public class WorkItemTransitions {
             case "verify"->"deliver";case "deliver"->"review";case "review"->"land";case "land"->"complete";default->throw new IllegalArgumentException("Unknown work phase");};
     }
 
-    public Observation observe(UUID sourceId, WorkIssueLocation issue) {
-        WorkSourceRegistry.Source source=sources.get(sourceId).orElseThrow(()->new ServiceUnavailableException("Work source missing"));
-        WorkPolicyRegistry.Policy policy=policies.get(source.repositoryId());
-        WorkEvidence evidence=source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null).orUnanswered()
-                :new WorkEvidence(issue,List.of(),"source_unavailable");
-        return new Observation(source,policy,evidence);
-    }
-
-    public Observation observe(WorkItemEvent item) {
-        Observation observed=observe(item.sourceId(),item.issue());
-        return new Observation(observed.source(),observed.policy(),observed.evidence(),
-                observed.evidence().failure()==null?artifacts.observe(observed.source(),item.workItemId(),item.preparation()):WorkArtifacts.Evidence.absent(),item.preparation());
-    }
+    public Observation observe(UUID sourceId, WorkIssueLocation issue) { return restart.observe(sourceId,issue); }
+    public Observation observe(WorkItemEvent item) { return restart.observe(item); }
 
     /**
      * One more condition to test under the item lock, beside revision, status, attempts and gate.
@@ -501,47 +385,7 @@ public class WorkItemTransitions {
     }
 
     public Outcome prepare(String id,long expectedRevision,WorkPreparation preparation,Precondition precondition) {
-        WorkItemEvent item=require(id);
-        Observation observed=observe(item.sourceId(),item.issue());
-        WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
-        if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),null,item,observed.evidence().retryAt());
-        if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item,prepared.retryAt());
-        return QuarkusTransaction.requiringNew().call(()-> {
-            try(Connection c=dataSource.getConnection()) {
-                if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
-                lockItem(c,id);var history=store.history(id);WorkItemEvent current=(WorkItemEvent)history.getLast().payload();
-                if(history.size()!=expectedRevision)return new Outcome(409,"work_item_changed",current);
-                if(Set.of("active","retired","suspended","completed").contains(current.workflowStatus()))return new Outcome(409,"preparation_unavailable",current);
-                // The factory writes a generated item's specification and plan: a copied task beside its draft wedges it (A7).
-                if(current.draft()!=null)return new Outcome(409,"preparation_generated",current);
-                try(PreparedStatement ps=c.prepareStatement("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=? AND generation=?")) {
-                    ps.setString(1,id);ps.setLong(2,current.generation());try(ResultSet rs=ps.executeQuery()) {
-                        rs.next();if(rs.getLong(1)>0)return new Outcome(409,"explicit_readmission_required",current);
-                    }
-                }
-                String refused=precondition.refuse(c);
-                if(refused!=null)return new Outcome(409,refused,current);
-                WorkPolicy.Selection selection=select(observed,current);
-                runAssembly.validate(observed.source(),preparation,dev.codespire.orchestrator.factory.WorkRunAssembly.composedTask(selection,prepared));
-                if(current.gate()!=null && "OPEN".equals(current.gate().state())) {
-                    current=state(current,"awaiting_input","artifacts_replaced","GATE_SUPERSEDED",current.gate().resolve("SUPERSEDED",preparation.registeredBy(),null,null),current.progress().reserve(false));
-                    store.appendDecision(c,history,current,"preparation-replaced:"+UUID.randomUUID());history=store.history(id);
-                }
-                WorkItemEvent next=current.decision(observed.policy().revision(),authority(observed.source()),selection,"intake","awaiting_input","artifacts_registered","ARTIFACTS_REGISTERED",null,current.progress().reserve(false)).prepared(preparation);
-                store.appendDecision(c,history,next,"preparation:"+UUID.randomUUID());history=store.history(id);
-                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,prepared);history=store.history(id);
-                store.appendDecision(c,history,next,"prepared-transition:"+UUID.randomUUID());
-                // In THIS transaction, so a registration that rolls back does not leave the screen
-                // claiming the item is healthy. Every registration clears it, not only the sweep's:
-                // preparation health answers "why has nothing been prepared", and something now is.
-                try(PreparedStatement ps=c.prepareStatement(
-                        "DELETE FROM work_item_preparation_attempt WHERE work_item_id=? AND generation=?")) {
-                    ps.setString(1,id);ps.setLong(2,next.generation());ps.executeUpdate();
-                }
-                return new Outcome(200,next.reason(),next);
-            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode preparation",failure);}
-        });
+        return restart.prepare(id,expectedRevision,preparation,precondition);
     }
 
     public WorkPolicy.Selection select(Observation observed, WorkItemEvent item) {
