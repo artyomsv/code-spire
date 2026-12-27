@@ -544,6 +544,10 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
 - `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
   or land fix builds. Landed items and uncertain merges still block recovery. An item in `verify` cannot
   continue, because the takeover released the build under check.
+- Unknown usage refuses all three choices with `usage_unknown`, in every phase, and nothing takes the mark away. A
+  takeover can cause it: it cancels the run that is at work, and a cancelled build or draft that an API key pays and that
+  reports no usage marks the item when its result comes (`LATE_BUILD_RESULT`, `LATE_DRAFT_RESULT`). The refusal can thus
+  appear some seconds after the takeover. A build on a seat makes no such mark. The way out is a new ticket.
 - Both restarts support ordinary builds and their checks (`verify`) before publication, and delivered review or
   land. In `deliver` both are refused, because the forge can already have the branch or the pull request. A check
   that ends after a restart adds its time to the item and changes nothing else (`LATE_VERIFY_RESULT`). An
@@ -621,9 +625,13 @@ round starts: a push was registered meanwhile, and the next pass reads the branc
 request (`WorkReviewerRequests`). An accepted request ends the asking. So does a review that the bot posted for this head,
 also when no request was accepted; after Continue only a round that this attempt accepts counts as posted. A refusal is
 stored with its time, and the first pass after 10 minutes asks again. While no review of this head is known, the item waits with the refusal as its
-reason: `reviewer_not_collaborator`, `reviewer_request_unprocessable`, `request_reviewers_unsupported`,
+reason: `reviewer_not_collaborator`, `reviewer_not_added`, `reviewer_request_unprocessable`, `request_reviewers_unsupported`,
 `reviewer_login_unknown` or `factory_account_unavailable`. A fault of the forge is not a refusal: the next pass asks again,
 and an older refusal is no longer shown.
+
+GitHub answers 201 also for a login it does not know, and leaves it out of `requested_reviewers`. So the adapter reads that
+list, without regard to case, and a login that is not in it is the refusal `reviewer_not_added`. An answer with no such list
+is a fault, not a refusal: it says nothing about the login. GitLab and Bitbucket are never asked (`request_reviewers_unsupported`).
 
 Before it asks, an instance claims the receipt in one statement (`reviewer_request_asking:<id>`), so two instances do not
 ask at the same time. No transaction is open while the forge answers. A fault deletes the claim. A claim that nobody

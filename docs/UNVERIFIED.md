@@ -4022,10 +4022,16 @@ success. Check that a failed close blocks competing work. The close APIs have no
 condition. A push between the final inspection and the write can leave the old request closed at
 a different head. Verify that the restart stays blocked and the human commit remains on the branch.
 
-The follow-ups of artyomsv/code-spire#774 are proven against a simulated forge only:
+The follow-ups of artyomsv/code-spire#774 are proven against a simulated forge only, unless a point says otherwise:
 
 - **A person's commit at land.** Continue at review on a commit of a person, in a repository where every check is
   skipped. Check that the approval is refused, that nothing merges, and that one successful check lets it through.
+- **A takeover while an API key pays the build.** Seen live on 2026-12-27: the cancelled run reported no usage, and Continue,
+  Back to plan and Start over were all refused `usage_unknown`. That is the older rule for unknown usage, and there is no way
+  out but a new ticket. Not tried: that new ticket, and a takeover while a seat pays, where the code makes no such mark.
+- **A reviewer that GitHub does not know.** Seen live on 2026-12-27 on artyomsv/spire-test#478: GitHub answered 201 with an
+  empty list, and the factory took it for a yes. The repair ran against a simulated forge only: use a wrong reviewer name,
+  and check that the item says `reviewer_not_added`.
 - **A refused reviewer request.** Take the access of the reviewer account away, and check the reason on the item. Give
   it back, and check that the next request comes about 10 minutes after the refusal. The request starts no review: check that the webhook
   of the pull request does. Nobody measured whether GitHub limits such repeated requests.

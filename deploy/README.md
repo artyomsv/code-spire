@@ -689,6 +689,9 @@ of the dead one: a build is reported as failed after about 10 minutes ("When a b
   Look at the spending on the vendor's own page. Then close the ticket and make a new one with the same text: a new item starts with no mark. This way was not tried live.
 - **A subscription seat:** its builds cost nothing per token, so the item gets no such mark. Press Readmit, or Retry build when the item waits at its verify gate. This comes from reading the code and was not tried after a lost build.
 
+**A takeover while a run is at work has the same result.** When a person takes the item over during a build that an API key pays, the build is cancelled and often reports no tokens. Continue, Back to plan and Start over
+are then all refused, because the usage is unknown. This was seen live. Close the ticket and make a new one, as above. To avoid it, wait for the end of the build before you take the item over. A build on a subscription seat does not have this problem.
+
 The lost build keeps its claim for `runWorker.runs.heldRetention`, and the claim counts in the quota.
 
 **First raise the quota, in the same change.** Each run worker counts twice, because a deploy lets the old one finish beside the new one. For one more run worker with 2 reviews and 1 build, add to what you have now. When your quota counts the slots once, because it was made without a drain, take the last column:
