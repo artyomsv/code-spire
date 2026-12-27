@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.scm.RepoRef;
@@ -12,12 +13,14 @@ import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -29,7 +32,7 @@ import org.jboss.logging.Logger;
 @ApplicationScoped
 class WorkContinuedReview {
     private static final Logger LOG = Logger.getLogger(WorkContinuedReview.class);
-    /** The review step looks every few seconds. A branch whose round did not start is not read again before this. */
+    /** The review step looks every few seconds. The branch of a round that has not begun is not read again before this. */
     static final Duration READ_PAUSE = Duration.ofMinutes(1);
 
     @Inject DataSource dataSource;
@@ -43,7 +46,7 @@ class WorkContinuedReview {
     @Inject ReviewLifecycleService lifecycle;
     @Inject ReviewRerunService reruns;
     @Inject WorkClock clock;
-    /** When an attempt may read its branch again. Only a round that has not started has an entry. */
+    /** When an attempt may read its branch again. Only a round that has not begun has an entry. */
     private final Map<UUID, Instant> nextRead = new ConcurrentHashMap<>();
 
     private record Target(RepoRef repo, long pr, String review) {}
@@ -61,27 +64,61 @@ class WorkContinuedReview {
     }
 
     /**
-     * The lowest round whose result counts for this attempt; 0 while no round could start. The branch is read before the
-     * round lock is taken, so a slow forge holds nothing else of this review.
+     * The lowest round whose result counts for this attempt; 0 while no round could start. The forge is only asked while
+     * no lock is held, so a slow one holds nothing else of this review.
      */
     int round(WorkItemEvent item) {
         try {
             Target target = target(item);
-            ReviewState seen = null;
-            if (stored(item) == 0) {
-                if (paused(item) || !startable(target, statuses.now(item))) return 0;
-                seen = lifecycle.currentState(target.review());
-                nextRead.put(item.progress().attemptId(), clock.now().plus(READ_PAUSE));
-                if (headMoved(item)) return 0;
-            }
-            ReviewState before = seen;
-            int round = rounds.holding(target.review(), () -> admitted(item, target, before));
-            if (round > 0) nextRead.remove(item.progress().attemptId());
+            int round = stored(item);
+            if (round == 0) round = first(item, target);
+            else if (!mayAsk(item, target, round)) return 0;
+            if (round == 0 || !WorkReview.sameAttempt(item, store.load(item.workItemId()))) return 0;
+            requested(item, round);
             return round;
         } catch (RuntimeException failure) {
             LOG.warnf(WithoutText.of(failure), "Fresh review pending for %s", item.workItemId());
             return 0;
         }
+    }
+
+    private int first(WorkItemEvent item, Target target) {
+        if (paused(item) || !startable(target, statuses.now(item))) return 0;
+        ReviewState seen = lifecycle.currentState(target.review());
+        pause(item);
+        if (headMoved(item)) return 0;
+        int round = rounds.holding(target.review(), () -> admitted(item, target, seen));
+        if (round > 0) nextRead.remove(item.progress().attemptId());
+        return round;
+    }
+
+    /**
+     * A round that waits for its registration has reviewed nothing yet, so a push can still come before the reviewer is
+     * asked again. The branch is read before each such request.
+     */
+    private boolean mayAsk(WorkItemEvent item, Target target, int round) {
+        ReviewState state = lifecycle.currentState(target.review());
+        boolean begun = state.round() >= round && item.progress().execution().head().equals(state.currentCommit());
+        if (begun || !requests.due(item)) {
+            nextRead.remove(item.progress().attemptId());
+            return true;
+        }
+        if (paused(item)) return false;
+        pause(item);
+        return !headMoved(item);
+    }
+
+    /** The round is stored before this, so an immediate webhook for its head cannot start a second one. */
+    private void requested(WorkItemEvent item, int round) {
+        try {
+            requests.ensure(item, round);
+        } catch (RuntimeException failure) {
+            LOG.warnf(WithoutText.of(failure), "Reviewer notification pending for %s", item.workItemId());
+        }
+    }
+
+    private void pause(WorkItemEvent item) {
+        nextRead.put(item.progress().attemptId(), clock.now().plus(READ_PAUSE));
     }
 
     private boolean paused(WorkItemEvent item) {
@@ -95,26 +132,16 @@ class WorkContinuedReview {
     }
 
     /**
-     * Admit before notifying the forge so an immediate webhook for this head cannot start a second round.
+     * The round of this attempt, started and stored under the round lock.
      *
-     * @param seen the review before the branch was read; null when the round had started already
+     * @param seen the review before the branch was read
      */
     private int admitted(WorkItemEvent item, Target target, ReviewState seen) {
         if (!WorkReview.sameAttempt(item, store.load(item.workItemId()))) return 0;
-        int round = stored(item);
-        if (round == 0) {
-            round = start(item, target, seen);
-            if (round == 0) return 0;
-            store(item, round);
-        }
-        if (!WorkReview.sameAttempt(item, store.load(item.workItemId()))) return 0;
-        // Retry a missing notification receipt on each pass. The round floor itself
-        // prevents stale results, including while waiting for first registration.
-        try {
-            requests.ensure(item, round);
-        } catch (RuntimeException failure) {
-            LOG.warnf(WithoutText.of(failure), "Reviewer notification pending for %s", item.workItemId());
-        }
+        int round = stored(item); // Another instance can have started it meanwhile.
+        if (round > 0) return round;
+        round = start(item, target, seen);
+        if (round > 0) store(item, round);
         return round;
     }
 
@@ -122,7 +149,7 @@ class WorkContinuedReview {
     private int start(WorkItemEvent item, Target target, ReviewState seen) {
         WorkReviewStatusReader.Observation row = statuses.now(item);
         ReviewState now = lifecycle.currentState(target.review());
-        if (seen == null || !startable(target, row)) return 0;
+        if (!startable(target, row)) return 0;
         if (now.round() != seen.round() || !Objects.equals(now.currentCommit(), seen.currentCommit())) {
             nextRead.remove(item.progress().attemptId());
             return 0;
@@ -141,14 +168,20 @@ class WorkContinuedReview {
         String tip = branches.head(item, item.control().branch());
         if (tip == null || !tip.matches("[0-9a-f]{40}")) throw new IllegalStateException("The work branch has no readable head");
         if (tip.equals(item.progress().execution().head())) return false;
-        transitions.underLock(item.workItemId(), (c, history, current) -> {
-            if (!WorkReview.sameAttempt(item, current)) return null;
-            WorkItemEvent handed = WorkReviewFixLifecycle.handed(current, "review_fix_head_moved", current.progress().execution());
-            store.appendDecision(c, history, handed, "review-head-moved:" + item.progress().attemptId());
-            return new WorkItemTransitions.Outcome(200, handed.reason(), handed);
-        });
+        transitions.underLock(item.workItemId(), new HandOver(item, store));
         nextRead.remove(item.progress().attemptId());
         return true;
+    }
+
+    /** Gives the item to the operator, unless the attempt ended while the branch was read: then nothing is written. */
+    private record HandOver(WorkItemEvent seen, WorkItemStore store) implements WorkItemTransitions.Locked {
+        @Override
+        public WorkItemTransitions.Outcome apply(Connection c, List<EventEnvelope> history, WorkItemEvent current) throws SQLException, IOException {
+            if (!WorkReview.sameAttempt(seen, current)) return null;
+            WorkItemEvent handed = WorkReviewFixLifecycle.handed(current, "review_fix_head_moved", current.progress().execution());
+            store.appendDecision(c, history, handed, "review-head-moved:" + seen.progress().attemptId());
+            return new WorkItemTransitions.Outcome(200, handed.reason(), handed);
+        }
     }
 
     private Target target(WorkItemEvent item) {

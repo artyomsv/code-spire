@@ -1,7 +1,12 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.WorkItemEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
+import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -11,6 +16,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-admin", roles = "spire-admin")
 class WorkReviewerRequestIT extends WorkReviewChecksFixture {
+
+    @Inject WorkReviewerRequests reviewerRequests;
 
     private String requests() {
         return pulls() + "/requested_reviewers";
@@ -79,11 +86,7 @@ class WorkReviewerRequestIT extends WorkReviewChecksFixture {
     @Test
     void aRefusalAfterContinueIsAskedAgainToo() throws Exception {
         String id = delivered(61);
-        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
-        tip(id, HEAD);
-        WorkResumePreview.Preview preview = previews.preview(id);
-        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-ready");
-        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        takenOverAndContinued(id, HEAD);
         refuses();
         observer.advance(id);
         observer.advance(id);
@@ -96,16 +99,118 @@ class WorkReviewerRequestIT extends WorkReviewChecksFixture {
         assertEquals("review_result_pending", store.load(id).reason());
     }
 
+    /** Nothing was registered, so a push can come between a refusal and the next request. */
+    @Test
+    void aBranchThatMovedBeforeTheNextRequestIsHandedOver() throws Exception {
+        String id = refusedAfterContinue();
+        tip(id, MOVED);
+        accepts();
+        refusalIsOld(id);
+        observer.advance(id);
+        assertEquals("review_fix_head_moved", store.load(id).reason());
+        assertEquals("awaiting_input", store.load(id).workflowStatus());
+        asked(1);
+    }
+
+    @Test
+    void whileTheBranchCannotBeReadNobodyIsAskedAndItIsReadAfterAPause() throws Exception {
+        String id = refusedAfterContinue();
+        Instant start = Instant.now();
+        clockAt(start);
+        forge.stubFor(get(urlPathMatching("/repos/" + scope + "/branches/.+")).willReturn(aResponse().withStatus(404)));
+        refusalIsOld(id);
+        observer.advance(id);
+        int reads = branchReads();
+        observer.advance(id);
+        assertEquals(reads, branchReads());
+        assertEquals("review_request_pending", store.load(id).reason());
+        asked(1);
+
+        tip(id, HEAD);
+        accepts();
+        now.set(start.plus(WorkContinuedReview.READ_PAUSE).plusSeconds(1));
+        observer.advance(id);
+        asked(2);
+    }
+
+    private String refusedAfterContinue() throws Exception {
+        String id = delivered(61);
+        takenOverAndContinued(id, HEAD);
+        refuses();
+        observer.advance(id);
+        observer.advance(id);
+        assertEquals("reviewer_not_collaborator", store.load(id).reason());
+        asked(1);
+        return id;
+    }
+
+    /** The reason of the last answer is old news once a newer request got none. */
+    @Test
+    void aRequestWithoutAnAnswerEndsTheOldRefusal() throws Exception {
+        refuses();
+        String id = delivered(61);
+        observer.advance(id);
+        observer.advance(id);
+        assertEquals("reviewer_not_collaborator", store.load(id).reason());
+        refusalIsOld(id);
+        forge.stubFor(post(urlEqualTo(requests())).willReturn(aResponse().withStatus(503)));
+        observer.advance(id);
+        assertEquals("review_result_pending", store.load(id).reason());
+        asked(2);
+        observer.advance(id);
+        asked(3);
+    }
+
+    /** Two instances see the same old refusal, and one of them asks. */
+    @Test
+    void onlyOneInstanceAsksAtATime() throws Exception {
+        String id = oldRefusal();
+        CompletableFuture<Void> other = slowRefusal(id);
+        reviewerRequests.ensure(store.load(id), 0);
+        other.get(30, TimeUnit.SECONDS);
+        asked(2);
+        assertEquals(1, receipts(id, "reviewer_request_refused:reviewer_not_collaborator"));
+    }
+
+    @Test
+    void aLateRefusalNeverReplacesAnAcceptedRequest() throws Exception {
+        String id = oldRefusal();
+        CompletableFuture<Void> late = slowRefusal(id);
+        execute("UPDATE work_activity_receipt SET outcome='reviewer_requested', created_at='1970-01-01T00:00:00Z'"
+                + " WHERE work_item_id=? AND delivery_id LIKE 'reviewer-request:%'", id);
+        late.get(30, TimeUnit.SECONDS);
+        assertEquals(1, count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=?"
+                + " AND outcome='reviewer_requested' AND created_at='1970-01-01T00:00:00Z'", id));
+    }
+
+    private String oldRefusal() throws Exception {
+        refuses();
+        String id = delivered(61);
+        observer.advance(id);
+        asked(1);
+        refusalIsOld(id);
+        return id;
+    }
+
+    /** Another instance asks, and the forge has not answered it yet when this returns. */
+    private CompletableFuture<Void> slowRefusal(String id) throws Exception {
+        forge.stubFor(post(urlEqualTo(requests())).willReturn(aResponse().withStatus(422).withFixedDelay(2000)
+                .withBody("{\"message\":\"Reviews may only be requested from collaborators.\"}")));
+        WorkItemEvent item = store.load(id);
+        CompletableFuture<Void> other = CompletableFuture.runAsync(() -> reviewerRequests.ensure(item, 0));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND outcome LIKE 'reviewer_request_asking:%'", id) == 0) {
+            assertTrue(System.nanoTime() < deadline, "the other instance never claimed the request");
+            Thread.sleep(20);
+        }
+        return other;
+    }
+
     /** The new round was posted, so the request is only noise, also while its findings wait for a person. */
     @Test
     void nobodyIsAskedAfterTheRoundOfContinueWasPosted() throws Exception {
         String id = delivered(61, "autonomous-land-review-approve");
-        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
-        tip(id, HEAD);
-        WorkResumePreview.Preview preview = previews.preview(id);
-        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
-                preview.revision(), preview.binding(), "TEST-ready");
-        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        takenOverAndContinued(id, HEAD);
         approve(id);
         refuses();
         observer.advance(id);
