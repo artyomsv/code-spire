@@ -134,6 +134,7 @@ class ResultSagaPostHoldTest {
         saga.postClock = java.time.Clock.fixed(posts.deadline, java.time.ZoneOffset.UTC);
         saga.onReviewFailed(limited.withDispatchRevision(1), FailureOutlook.STAYS);
         assertEquals(start.plusSeconds(172800), posts.deadline);
+        assertEquals(List.of(2), posts.scheduled, "the last attempt must not schedule a third");
         assertEquals(1, posts.failures.size());
         assertTrue(posts.released.isEmpty());
     }
@@ -276,7 +277,7 @@ class ResultSagaPostHoldTest {
         @Override boolean reached(String id, String commit) { return !held.isEmpty(); }
         @Override boolean revision(PostRun run, int revision) { return revision == scheduled.size() && failures.isEmpty() && pending(run); }
         @Override boolean pending(PostRun run) { return released.isEmpty() && run.equals(new PostRun(REVIEW_ID, COMMIT, CURRENT_RUN)); }
-        @Override int failureAttempt(PostRun run) { return pending(run) ? 1 : 0; }
+        @Override int failureAttempt(PostRun run) { return pending(run) ? scheduled.size() + 1 : 0; }
         @Override void dispatched(PostRun run) { assertTrue(pending(run)); }
         @Override void done(PostRun run) { released.add(run.reviewId()); }
 
