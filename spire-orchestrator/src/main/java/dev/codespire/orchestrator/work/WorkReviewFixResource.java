@@ -47,8 +47,7 @@ public class WorkReviewFixResource {
      * @param publishedReview a suspended review can continue on the fix's delivered pull request
      * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted
      */
-<<<<<<< HEAD
-    public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds,
+    public record View(boolean inProgress, boolean handedOver, boolean stoppable, boolean publishedReview, List<Round> rounds,
                        CheckLogNotice logNotice, WorkPushAgain.Opportunity pushAgain) {}
 
     @jakarta.ws.rs.POST
@@ -63,10 +62,6 @@ public class WorkReviewFixResource {
         var result = pushes.push(id, expected, subject);
         return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
     }
-=======
-    public record View(boolean inProgress, boolean handedOver, boolean stoppable, boolean publishedReview, List<Round> rounds,
-                       CheckLogNotice logNotice) {}
->>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
 
     /** What a batch's span holds: its last run and its last verify outcome. */
     private record Span(String runId, String verification) {}
@@ -87,11 +82,8 @@ public class WorkReviewFixResource {
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
-<<<<<<< HEAD
-                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()), identity.hasRole("spire-admin") ? pushes.offer(facts) : null);
-=======
-                WorkReviewFixLifecycle.stoppable(item, facts), WorkReviewFixLifecycle.publishedReview(facts), rounds, logNotices.find(id, item.generation()));
->>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
+                WorkReviewFixLifecycle.stoppable(item, facts), WorkReviewFixLifecycle.publishedReview(facts),
+                rounds, logNotices.find(id, item.generation()), identity.hasRole("spire-admin") ? pushes.offer(facts) : null);
     }
 
     /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */

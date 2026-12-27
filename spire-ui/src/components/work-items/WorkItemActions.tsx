@@ -98,13 +98,9 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const retired = retiredSource(item);
   const handedAtLand = stoppable && !retired && item.land?.handedOver === true;
   const waitingAtLand = item.phase === 'land' && ['awaiting_input', 'capability_unavailable', 'not_eligible'].includes(item.workflowStatus);
-<<<<<<< HEAD
+  // An open fix blocks readmission. Its interrupted build or its published review can still continue.
   const publicationFailed = item.reason === 'review_fix_forge_refused' || item.reason === 'review_fix_publication_failed';
   const reviewFixOpen = publicationFailed || reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
-=======
-  // An open fix blocks readmission. Its interrupted build or its published review can still continue.
-  const reviewFixOpen = reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
->>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
   // A plan whose every step was empty has nothing left to build (M4 slice 3, §6.7): the server refuses a recheck there.
   const canResume = !missingBranch && !retired && !handedAtLand && item.reason !== 'plan_produced_no_change'
     && !(item.workflowStatus === 'suspended' && reviewFixOpen

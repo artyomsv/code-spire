@@ -252,16 +252,11 @@ public class WorkItemStore {
             }
         }
         if (withdrawn) withdraw(c, item);
-<<<<<<< HEAD
-        if ((prEnded || takenOver) && !WorkItemStop.byOperator(item)) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
-        else WorkRunHoldOutbox.afterDecision(c, item);
-=======
         if ("HUMAN_TAKEOVER".equals(item.milestone()) && WorkStepAssembly.ordinaryBuild(item)) {
             // No delivery permit exists for a parked predecessor. Revoke the interrupted worker as usual.
             WorkRunHoldOutbox.holdExcept(c, item.workItemId(), steps.retry(c, item).checkpointRun());
         } else if ((prEnded || takenOver) && !WorkItemStop.byOperator(item)) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
-        else if (WorkRunHoldOutbox.dropsItsBuilds(item)) WorkRunHoldOutbox.holdRunsOf(c, item.workItemId());
->>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
+        else WorkRunHoldOutbox.afterDecision(c, item);
     }
 
     private static void refusePending(Connection c, WorkItemEvent item) throws SQLException {

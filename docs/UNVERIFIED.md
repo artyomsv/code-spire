@@ -666,7 +666,7 @@ and a window that begins in the middle of a scan does not cost the round; hidden
   do not observe closed tickets, so those wait for their turn, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
   switched on, and items that never had one get it at the next scan.
-- **Migration order.** Verify an upgrade from orchestrator V185 and worker V14. Parked publications use orchestrator V190 through V193 and worker V15.
+- **Migration order.** Verify an upgrade from orchestrator V185 and worker V14. Parked publications use orchestrator V193 through V196 and worker V15.
 - **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
   not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.
 - **A busy item.** A row that another transaction holds is skipped, and the scan still goes on. The title comes at a later scan.

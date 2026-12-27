@@ -5398,7 +5398,6 @@ not know the slot `REVIEW_FORM`, and when it takes over a half-finished post it 
 now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 780000 or less. Before, a `SPIRE_LLM_TIMEOUT_SECONDS` below 240
 allowed such a value.
 
-<<<<<<< HEAD
 ## 2026-12-23 — Review repair publication refusals
 
 The publisher classifies a refused push before discarding forge diagnostics. The reported internal
@@ -5429,10 +5428,10 @@ Recheck recognizes both the reported `fatal error in commit_refs_rules` and the 
 variant in stored 0.3.6 failures that left a repair marked
 as stopped. It checks the historical run, permit and rejection against the branch before
 superseding the round. The original item keeps its history and charges.
-The coordinator repeats a delivery until the worker confirms its claim. V193 records which
+The coordinator repeats a delivery until the worker confirms its claim. V196 records which
 attempt the worker proved unpublished, including a permit that expired before acceptance. Run details hide
 the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.
-=======
+
 ## 2026-12-23 — Resume suspended work or restart from the configured base
 
 Added an administrator read for suspended items after the four-step delivery of artyomsv/code-spire#645.
@@ -5475,7 +5474,6 @@ an upgrade. Retain the reservation table when restoring the database.
 SET search_path TO orchestrator;
 SELECT 'restart closes' AS what, count(*) FROM work_restart_close WHERE state = 'sending';
 ```
->>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
 
 ## Work-item subscription prices
 
