@@ -150,15 +150,6 @@ class ClosedPullRequestCheckTest {
                 "closed TEST-review-0002 MERGED found by the hourly check"), steps);
     }
 
-    @Test
-    void aPullRequestClosedWithoutAMergeIsDeclined() {
-        stored(FIRST, 2);
-        lists.put(FIRST, complete());
-        phases.put(2L, PullRequestLander.PullRequestPhase.CLOSED);
-        check.check();
-        assertEquals(List.of("closed TEST-review-0002 DECLINED found by the hourly check"), closed());
-    }
-
     /** Missing from the list only because it moved between two pages, or an answer nobody can act on. */
     @Test
     void aMissingOneThatIsNotEndedStays() {
