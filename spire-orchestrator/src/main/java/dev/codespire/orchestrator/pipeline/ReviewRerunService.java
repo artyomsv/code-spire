@@ -91,12 +91,17 @@ public class ReviewRerunService {
     }
 
     @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
+    @Inject dev.codespire.orchestrator.review.checks.RevivedHeadClaims headClaims;
 
     public record FetchTarget(RepoRef repo, long pr, String head) {}
 
     /**
      * Called under the round lock for an already registered factory pull request. The trigger is durable in
      * ReviewRequested. Recover an admission interrupted before its receipt without buying a second round.
+     *
+     * <p>Nothing is deleted before the append is accepted: a declined Continue must leave the round that won as it is.
+     * After it only the worker's claims on this head go, before the round's first command. A webhook's newer round is at
+     * another commit. An old automatic restart needs no removal: it ends when it finds the newer round.
      *
      * @param seen the review the caller decided on; a webhook of an immediate review takes no lock, so the append checks it
      * @return the round, or 0 when the review is no longer the seen one
@@ -119,12 +124,11 @@ public class ReviewRerunService {
             if (!state.isReviewing()) return state.round();
             run = reviewStart.recoverHolding(admission, state);
         } else {
-            projection.clearWorkerIdempotency(id);
-            restarts.forget(id);
             Optional<ReviewStartGate.AcceptedRun> accepted = reviewStart.admitHolding(admission);
             if (accepted.isEmpty()) return 0;
             run = accepted.orElseThrow();
         }
+        headClaims.clearBefore(id, head, run.round());
         projection.markRerunStarted(id, run.round(), head);
         reviewStart.begin(new ActionCommand.FetchDiff(id, repo, pr, head, credential, untrusted), run);
         return run.round();

@@ -11,8 +11,8 @@ import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.lifecycle.InMemoryReviewLifecycle;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
+import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.review.restart.ReviewRestarts;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
@@ -20,6 +20,7 @@ import io.quarkus.test.security.TestSecurity;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -100,12 +101,13 @@ class WorkResumedReviewHeadIT extends WorkReviewChecksFixture {
         reviewedAt(id, HEAD);
         approve(id);
         List<ActionCommand> sent = recordedCommands();
-        QuarkusMock.installMockForType(new ReviewRestarts() {
+        QuarkusMock.installMockForType(new WorkerCredentials() {
             @Override
-            public void forget(String reviewId) {
-                admit(MOVED); // the last step before the forced round is appended
+            public Optional<String> packForReview(String reviewId) {
+                admit(MOVED); // after the last comparison of the item, and before the forced round is appended
+                return Optional.of("TEST-packed");
             }
-        }, ReviewRestarts.class);
+        }, WorkerCredentials.class);
         observer.advance(id);
         assertEquals(List.of(HEAD, MOVED), admittedCommits());
         assertTrue(sent.isEmpty(), sent.toString());

@@ -5743,6 +5743,8 @@ Worth remembering:
 - **"Passed" is not "succeeded".** GitHub lets a skipped check through, and an empty list of checks has no failure. Both are fine for a commit that was verified elsewhere, and neither says anything about one that was not.
 - **A lock holds only those who take it.** The webhook of an immediate review takes no round lock. So the condition belongs to the append itself, where the event store refuses a stale history.
 - **Look after you have the claim, not before.** A check that was made before the claim can be old when the claim succeeds.
+- **Clean up after the decision, not before it.** Continue removed the stored work of the old round before its own round was accepted. When a push won, that work was the push's. Now it removes after the append, and only at its own commit.
+- **Each forge call takes time, and the attempt can end in it.** Look at the attempt again after the call and before the next effect.
 - **A 201 is not a yes.** GitHub drops an unknown reviewer without a word. Read what the forge did, not only its status. The fakes answered `{}`, a form that GitHub never sends, so no test could see it.
 - **A refusal is an answer of today.** A person can repair its cause, so store its time with it and ask again.
 - **An item's control names the last run, not the one that is delivered.** The dispatch of a fix replaces it, and a failed fix leaves it there. A check of the ownership then refused every later merge.

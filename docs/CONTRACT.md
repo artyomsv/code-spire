@@ -621,6 +621,11 @@ A stored review that is not this open pull request is seen first, and then the f
 review's round lock is taken. Under the lock the review must have the round and the commit it had before the read, or no
 round starts: a push was registered meanwhile, and the next pass reads the branch again. A webhook of an immediate review
 takes no lock, so the append asks the same once more (`ContinueReview`): a round that a push got is never replaced by the old commit.
+Nothing is deleted before that append is accepted. Then the claims that the review worker holds for this head go, before the round's first
+command, so the worker reviews again (`RevivedHeadClaims.clearBefore`). Claims of other commits and of threads, the stored context and
+the automatic restart stay; an old restart ends by itself at the newer round. After a crash the next pass does the removal, but never once the header names the round and
+the round does not wait for its checks: the claims are then its own. A takeover during the last branch read, or while a draft is marked
+ready, gives the request for the reviewer back.
 A webhook admits its round before it writes the header of the review. While the review has a round and no header, the item
 waits (`review_request_pending`) and nothing is stored.
 

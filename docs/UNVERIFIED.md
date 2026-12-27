@@ -4040,6 +4040,7 @@ Not seen live:
 - **A reviewer account that exists and has no access** (`reviewer_not_collaborator`). Nobody measured whether GitHub limits repeated requests.
 - **The race of two orchestrators around the moment a refusal gets old,** after its repair.
 - **A restart that must close an open pull request**, for these follow-ups.
+- **What happens between two steps of the first review after Continue:** a push that wins against it, a crash after its round was accepted, and a takeover while the forge answers. Tests make these moments.
 - **A land after a failed fix** of a person's commit: Retry land after a land fix that failed, and a Recheck after a review fix that failed. Check that the approval is accepted when a check succeeded.
 - **The added time of a check that ends after a restart.** One late result was seen; the seconds were not compared.
 - **Real webhooks** for all of this.
