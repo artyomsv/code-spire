@@ -45,6 +45,8 @@ abstract class IntegrationSagaFixture {
     final List<String> rerunInvocations = new ArrayList<>();
     final List<RecordCommand> handledCommands = new ArrayList<>();
     final List<String> prStateCalls = new ArrayList<>();
+    /** The states and the history lines' types together, in the order they were written. */
+    final List<String> writesInOrder = new ArrayList<>();
     /** Fork provenance written per event, as {@code reviewId:fromFork}. */
     final List<String> fromForkCalls = new ArrayList<>();
     /** Durable review-history rows, as {@code type:detail} — distinct from the in-memory timeline. */
@@ -143,11 +145,13 @@ abstract class IntegrationSagaFixture {
             @Override
             public void appendEvent(String reviewId, String lane, String type, String detail) {
                 appendedEvents.add(type + ":" + detail);
+                writesInOrder.add(type);
             }
 
             @Override
             public void appendEvent(dev.codespire.orchestrator.readmodel.EventLine line) {
                 appendedEvents.add(line.type() + ":" + line.detail());
+                writesInOrder.add(line.type());
             }
 
             @Override
@@ -161,6 +165,7 @@ abstract class IntegrationSagaFixture {
             @Override
             public void setPrState(String reviewId, String prState) {
                 prStateCalls.add(reviewId + ":" + prState);
+                writesInOrder.add(prState);
             }
 
             /**

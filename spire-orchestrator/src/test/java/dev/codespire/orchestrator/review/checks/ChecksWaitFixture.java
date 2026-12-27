@@ -70,7 +70,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     /** Whether the review has a usable reviewer account, which a revival packs its credential from. */
     boolean hasReviewerAccount = true;
     /** The review's row as a close found by a read sees it. */
-    final FakeCloseReads closeReads = new FakeCloseReads(() -> prState);
+    final FakeCloseReads closeReads = new FakeCloseReads();
     /** Runs once inside the next read, before it answers. */
     Runnable duringRead;
     /** Runs once inside the next send, before it is acknowledged; it may throw, as a lost broker ack would. */

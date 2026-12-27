@@ -731,7 +731,7 @@ public class IntegrationSaga {
         }
         projection.appendEvent(reviewId, "integration", "PullRequestEventReceived",
                 e.action().name().toLowerCase(Locale.ROOT) + " · head " + commit);
-        // After the line above: PullRequestClose.reportedSince relies on this order.
+        // After the line above: PullRequestEnd.write relies on this order.
         projection.setPrState(reviewId, "OPEN");
         // Written on EVERY event, not only the first, and after all three header branches so it lands
         // whatever the mode did. A pull request cannot change from a fork to a branch one, so this

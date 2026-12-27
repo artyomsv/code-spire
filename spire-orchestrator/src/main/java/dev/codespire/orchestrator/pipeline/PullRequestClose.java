@@ -5,6 +5,7 @@ import dev.codespire.contract.event.IntegrationEvent.CloseReason;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
+import dev.codespire.orchestrator.readmodel.PullRequestEnd;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.orchestrator.review.run.ReviewRunCancellation;
@@ -29,8 +30,6 @@ import java.util.Optional;
 public class PullRequestClose {
 
     private static final Logger LOG = Logger.getLogger(PullRequestClose.class);
-
-    private static final String OPEN = "OPEN";
 
     @Inject
     ReviewLifecycleService lifecycle;
@@ -65,7 +64,15 @@ public class PullRequestClose {
     public void reported(String reviewId, CloseReason reason) {
         lifecycle.handle(reviewId, new RecordCommand.CancelReview(reason.name()));
         projection.setPrState(reviewId, stateOf(reason));
-        finish(reviewId, wordsOf(reason));
+        // Safety net: a reply still marked "answering" when the pull request ends would keep its mark for
+        // good, since no review run follows a close to reset it (artyomsv/code-spire#456).
+        projection.setAnswering(reviewId, false);
+        // The badge alone left no record of WHEN the pull request ended, or that it ended at all: the event history
+        // stopped at ReviewCompleted while the header said MERGED.
+        projection.appendEvent(reviewId, "integration", "PullRequestClosed", wordsOf(reason));
+        // After the state: a run admitted later reads it and is refused, so only the live ones are stopped. A CancelRun
+        // per run, never a second CancelReview: the run's end above is the lifecycle's.
+        reviewRuns.close(reviewId);
     }
 
     /** What {@link #found} compares with. Call it BEFORE the forge is asked. */
@@ -91,8 +98,8 @@ public class PullRequestClose {
 
     /**
      * Under the round lock, which a Re-run, a restart and a run that waits for its checks take too. A push whose review
-     * starts at once does not take it, so the round is fenced again by the aggregate and the pull request's state is
-     * checked once more after the write.
+     * starts at once does not take it, so the round is fenced again by the aggregate, and the pull request's state is
+     * decided once more in the write itself. The harness runs are stopped after its commit, as in {@link #reported}.
      */
     private boolean endHolding(Seen seen, CloseReason reason, String how) {
         String reviewId = seen.reviewId();
@@ -101,18 +108,13 @@ public class PullRequestClose {
             return false;
         }
         if (!runEnded(seen, reason)) return false;
-        if (!OPEN.equals(row.orElseThrow().prState())) {
-            reviewRuns.close(reviewId);
-            return true;
+        PullRequestEnd.Outcome outcome = projection.endPullRequest(new PullRequestEnd(reviewId, stateOf(reason),
+                seen.lastReport(), wordsOf(reason) + ", " + how));
+        if (outcome == PullRequestEnd.Outcome.MOVED_ON) return false;
+        if (outcome == PullRequestEnd.Outcome.ENDED) {
+            LOG.infof("review %s: its pull request is %s, %s", reviewId, stateOf(reason).toLowerCase(Locale.ROOT), how);
         }
-        projection.setPrState(reviewId, stateOf(reason));
-        if (reportedSince(seen)) {
-            projection.setPrState(reviewId, OPEN);
-            LOG.infof("review %s: the forge reported its pull request again during the close; it stays open", reviewId);
-            return false;
-        }
-        finish(reviewId, wordsOf(reason) + ", " + how);
-        LOG.infof("review %s: its pull request is %s, %s", reviewId, stateOf(reason).toLowerCase(Locale.ROOT), how);
+        reviewRuns.close(reviewId);
         return true;
     }
 
@@ -126,26 +128,6 @@ public class PullRequestClose {
         if (!state.isReviewing()) return true;
         return !lifecycle.handle(seen.reviewId(),
                 new RecordCommand.SkipReview(state.currentCommit(), state.round(), reason.name())).isEmpty();
-    }
-
-    /**
-     * Whether a report of the pull request came in while its state was written. The saga records a report before it
-     * writes OPEN, so an OPEN this close wrote over is always seen here, and one that comes later stands by itself.
-     */
-    private boolean reportedSince(Seen seen) {
-        return reads.find(seen.reviewId()).filter(now -> now.lastReport() == seen.lastReport()).isEmpty();
-    }
-
-    /** After the state is written: a run admitted later reads it and is refused, so only the live ones are stopped. */
-    private void finish(String reviewId, String detail) {
-        // Safety net: a reply still marked "answering" when the pull request ends would keep its mark for
-        // good, since no review run follows a close to reset it (artyomsv/code-spire#456).
-        projection.setAnswering(reviewId, false);
-        // The badge alone left no record of WHEN the pull request ended, or that it ended at all: the event history
-        // stopped at ReviewCompleted while the header said MERGED.
-        projection.appendEvent(reviewId, "integration", "PullRequestClosed", detail);
-        // A CancelRun per run, never a second CancelReview: the run's end above is the lifecycle's.
-        reviewRuns.close(reviewId);
     }
 
     private static String stateOf(CloseReason reason) {

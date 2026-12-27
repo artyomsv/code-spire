@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.orchestrator.pipeline.PullRequestCloseReads.OpenReview;
 import dev.codespire.orchestrator.pipeline.PullRequestCloseReads.Row;
+import dev.codespire.orchestrator.readmodel.PullRequestEnd;
 import dev.codespire.orchestrator.readmodel.ReviewFixtures;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.test.junit.QuarkusTest;
@@ -53,28 +54,24 @@ class PullRequestCloseReadsTest {
     void theRowSaysWhereTheLastReportIs() {
         long pr = completed(projection);
         String reviewId = ReviewFixtures.reviewIdFor(pr);
-        projection.appendEvent(reviewId, "integration", PullRequestCloseReads.REPORT, "TEST-first");
+        projection.appendEvent(reviewId, "integration", PullRequestEnd.REPORT, "TEST-first");
         Row first = reads.find(reviewId).orElseThrow();
-        assertEquals("OPEN", first.prState());
         assertTrue(first.lastReport() > 0);
 
         projection.appendEvent(reviewId, "integration", "TEST-other", "TEST-other");
         assertEquals(first, reads.find(reviewId).orElseThrow());
 
-        projection.appendEvent(reviewId, "integration", PullRequestCloseReads.REPORT, "TEST-second");
+        projection.appendEvent(reviewId, "integration", PullRequestEnd.REPORT, "TEST-second");
         assertTrue(reads.find(reviewId).orElseThrow().lastReport() > first.lastReport());
     }
 
     @Test
-    void theRowSaysArchivedAndItsState() {
+    void theRowSaysArchived() {
         long pr = completed(projection);
         String reviewId = ReviewFixtures.reviewIdFor(pr);
-        assertEquals(new Row("OPEN", false, 0), reads.find(reviewId).orElseThrow());
-        projection.setPrState(reviewId, "CLOSED");
+        assertEquals(new Row(false, 0), reads.find(reviewId).orElseThrow());
         projection.archiveReview(ReviewFixtures.WS, ReviewFixtures.REPO, pr);
-        Row row = reads.find(reviewId).orElseThrow();
-        assertEquals("CLOSED", row.prState());
-        assertTrue(row.archived());
+        assertEquals(new Row(true, 0), reads.find(reviewId).orElseThrow());
     }
 
     @Test

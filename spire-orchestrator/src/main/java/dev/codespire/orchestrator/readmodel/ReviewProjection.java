@@ -288,6 +288,27 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
+    /** The end of a pull request that a forge read found, in one transaction; told to the dashboard after its commit. */
+    public PullRequestEnd.Outcome endPullRequest(PullRequestEnd end) {
+        PullRequestEnd.Outcome outcome;
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                outcome = end.write(c);
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("The end of the pull request of " + end.reviewId() + " was not written", e);
+        }
+        if (outcome == PullRequestEnd.Outcome.ENDED) broadcast(end.reviewId());
+        return outcome;
+    }
+
     /** The PR's own Open/Merged/Closed state — independent of the review status (fix: PR-state badge). */
     public void setPrState(String reviewId, String prState) {
         update("UPDATE review_status SET pr_state = ?, updated_at = now() WHERE review_id = ?", ps -> {

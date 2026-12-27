@@ -7,6 +7,7 @@ import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.pipeline.PullRequestAuthors;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.readmodel.CheckCounts;
+import dev.codespire.orchestrator.readmodel.PullRequestEnd;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
@@ -181,12 +182,11 @@ abstract class ChecksWaitFakes {
             }
 
             @Override
-            public void setPrState(String reviewId, String state) {
-                prState = state;
-            }
-
-            @Override
-            public void setAnswering(String reviewId, boolean answering) {
+            public PullRequestEnd.Outcome endPullRequest(PullRequestEnd end) {
+                prState = end.state();
+                history.add("PullRequestClosed");
+                historyDetails.add(end.detail());
+                return PullRequestEnd.Outcome.ENDED;
             }
         };
     }

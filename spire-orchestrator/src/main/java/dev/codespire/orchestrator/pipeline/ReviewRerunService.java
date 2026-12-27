@@ -154,9 +154,13 @@ public class ReviewRerunService {
      * outcome reads its round and acts under the same lock, so it never takes this round's number and token for the
      * round its answer belongs to: a forced re-run keeps the commit, which is all the outcome path's other checks see.
      * The run is admitted in the same critical section (V121), and its header write carries its round.
+     *
+     * <p>The pull request is asked for again first: a close that a forge read found ends the review under this lock, and
+     * a re-run that waited for it must not start a round after it (artyomsv/code-spire#777).
      */
     private Optional<ReviewStartGate.AcceptedRun> requestRound(RoundRequest request, boolean untrusted) {
         String reviewId = request.reviewId();
+        refuseUnlessOpen(reviewId);
         if (RecordCommand.RequestReview.resetsRounds(request.trigger())) {
             roundState.resetRounds(reviewId, null);
         }
