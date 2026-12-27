@@ -158,7 +158,7 @@ public class WorkSourceScanner {
             if (Thread.currentThread().isInterrupted()) return false;
             // Before the first one too: listing the page may have spent the last of the budget.
             if (waits.waits(source)) return true;
-            if (store.retiredId(source, candidate.issue()) != null) {
+            if (guarded(source, candidate, () -> store.retiredId(source, candidate.issue()) != null)) {
                 if (!committed(source, policyRevision, candidate, null)) return false;
                 continue;
             }
@@ -199,9 +199,14 @@ public class WorkSourceScanner {
         return candidate.stopped() ? observation.orReadAgain() : observation;
     }
 
-    /** {@link #commit}; a ticket whose commit fails is set aside before the failure goes on. */
     private boolean committed(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate, WorkEvidence observation) {
-        try { return commit(source, policyRevision, candidate, observation); }
+        return guarded(source, candidate, () -> commit(source, policyRevision, candidate, observation));
+    }
+
+    /** A damaged history must yield its place even when it fails before the tracker read. */
+    private boolean guarded(WorkSourceRegistry.Source source, WorkScanBatch.Candidate candidate,
+                            java.util.function.BooleanSupplier operation) {
+        try { return operation.getAsBoolean(); }
         catch (RuntimeException failure) {
             try { batch.setAside(source, candidate); }
             catch (RuntimeException second) { failure.addSuppressed(second); }
