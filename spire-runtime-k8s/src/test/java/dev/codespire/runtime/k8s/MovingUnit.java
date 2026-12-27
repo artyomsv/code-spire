@@ -3,6 +3,7 @@ package dev.codespire.runtime.k8s;
 import static dev.codespire.runtime.k8s.MockUnits.NAMESPACE;
 import static dev.codespire.runtime.k8s.MockUnits.ended;
 import static dev.codespire.runtime.k8s.MockUnits.started;
+import static dev.codespire.runtime.k8s.MockUnits.waiting;
 
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
@@ -162,6 +163,13 @@ final class MovingUnit {
 
     void startSlowProxy(String ip) {
         listen(UnitNames.proxyPod(runId), ip, startedProxies());
+    }
+
+    /** The new proxy pod gets its node, and the registry does not give the image of one proxy. */
+    void placeProxyWithoutAnImage(String node, String ip) {
+        placeSlowProxy(node);
+        listen(UnitNames.proxyPod(runId), ip, List.of(waiting(ProxyPod.MODEL_PROXY, "ImagePullBackOff"),
+                started(ProxyPod.EGRESS_PROXY), started(ProxyPod.FETCH_PROXY)));
     }
 
     private static List<ContainerStatus> startedProxies() {

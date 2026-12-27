@@ -25,23 +25,28 @@ final class StartTime {
     }
 
     /**
-     * One wait: its limit as a failure names it, its end, and how long its pod may be without a node.
+     * One wait: its limit as a failure names it, its end, and how long its pod may be without a node or without an image.
      *
      * @param betweenLooks what is done after each look at the pod that did not end the wait
      */
-    record Wait(Duration limit, long deadline, FullNodeWait room, Consumer<Pod> betweenLooks) {
+    record Wait(Duration limit, long deadline, FullNodeWait room, ImagePullWait images, Consumer<Pod> betweenLooks) {
 
-        Wait(Duration limit, long deadline, FullNodeWait room) {
-            this(limit, deadline, room, pod -> { });
+        /** For a pod that is waited for more than once: the time of a missing image goes on. */
+        Wait with(ImagePullWait sameImages) {
+            return new Wait(limit, deadline, room, sameImages, betweenLooks);
         }
 
         Wait doing(Consumer<Pod> between) {
-            return new Wait(limit, deadline, room, between);
+            return new Wait(limit, deadline, room, images, between);
         }
     }
 
+    private Wait waiting(Duration limit, long deadline, FullNodeWait room) {
+        return new Wait(limit, deadline, room, new ImagePullWait(unitStartTimeout), pod -> { });
+    }
+
     Wait forProxies(FullNodeWait room) {
-        return new Wait(end == null ? unitStartTimeout : agentLimit, proxiesEnd(), room);
+        return waiting(end == null ? unitStartTimeout : agentLimit, proxiesEnd(), room);
     }
 
     long proxiesEnd() {
@@ -49,7 +54,7 @@ final class StartTime {
     }
 
     Wait forTheAgent(FullNodeWait room) {
-        return new Wait(agentLimit, end(), room);
+        return waiting(agentLimit, end(), room);
     }
 
     long end() {

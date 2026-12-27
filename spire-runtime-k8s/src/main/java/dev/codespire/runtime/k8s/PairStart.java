@@ -36,8 +36,12 @@ final class PairStart {
         this.removal = new PairRemoval(client, config.namespace(), handoff);
     }
 
-    /** One create: its unit, the nodes it has tried and its time. */
-    private record Attempt(UnitContext unit, NodeSearch search, StartTime time) {
+    /**
+     * One create: its unit, the nodes it has tried and its time.
+     *
+     * @param proxyImages one wait for the images of every proxy pod, or each web pod without room would start it again
+     */
+    private record Attempt(UnitContext unit, NodeSearch search, StartTime time, ImagePullWait proxyImages) {
 
         String runId() {
             return unit.runId();
@@ -52,7 +56,8 @@ final class PairStart {
     void start(UnitContext unit) {
         NodeSearch search = new NodeSearch(config.unitStartTimeout());
         createProxySide(unit, search);
-        Attempt attempt = new Attempt(unit, search, new StartTime(config));
+        Attempt attempt = new Attempt(unit, search, new StartTime(config),
+                new ImagePullWait(config.unitStartTimeout()));
         while (true) {
             try {
                 startPair(attempt);
@@ -88,7 +93,8 @@ final class PairStart {
         NodeSearch search = attempt.search();
         StartTime time = attempt.time();
         Pod proxy = placedProxy(attempt, () -> start.awaitProxy(runId,
-                time.forProxies(search.roomForTheProxy(time::proxiesEnd)).doing(pod -> watchTheWebPod(attempt, pod))));
+                time.forProxies(search.roomForTheProxy(time::proxiesEnd)).with(attempt.proxyImages())
+                        .doing(pod -> watchTheWebPod(attempt, pod))));
         search.at(proxy.getSpec().getNodeName());
         Pod web = attempt.unit().spec().web() == null ? null : placedProxy(attempt,
                 () -> start.awaitWeb(runId, time.forProxies(search.roomForTheWebPod(time::provisionalEnd))));

@@ -73,7 +73,7 @@ class NodeSearchTest {
 
     /** That pair leaves out no node, so it needs no time to find out that no other one takes it. */
     @Test
-    void theWayBackNeedsOnlyTheTimeOfAStart() {
+    void aUnitThatUsedItsMovesNeedsOnlyTheTimeOfAStart() {
         leave(MovingUnit.NODE_A);
         leave(MovingUnit.NODE_B);
         search.at(NODE_C);
@@ -108,8 +108,28 @@ class NodeSearchTest {
         leave(MovingUnit.NODE_A);
 
         assertEquals(20, secondsOf(search.roomForTheProxy(endIn(600))));
-        assertEquals(-1, secondsOf(search.roomForTheProxy(endIn(70))), "the way back needs time too");
         assertEquals(List.of(MovingUnit.NODE_A), leftOut());
+    }
+
+    /** The removal of the old pods takes a part of the 80 s that a move needs, and the way back must still be open. */
+    @Test
+    void aProxyPodThatNoNodeTakesMayGoBackLate() {
+        leave(MovingUnit.NODE_A);
+
+        assertEquals(20, secondsOf(search.roomForTheProxy(endIn(50))));
+        assertEquals(-1, secondsOf(search.roomForTheProxy(endIn(30))), "nothing starts in the last seconds");
+    }
+
+    /** The unit pod can be deleted by somebody else. The new pair must not leave out a node, because it cannot go back. */
+    @Test
+    void aPairThatIsMadeAgainAfterTheWayBackMayStillGoToAnyNode() {
+        leave(MovingUnit.NODE_A);
+        assertEquals(NodeSearch.Way.ANY_NODE, search.leave(null));
+        search.at(MovingUnit.NODE_B);
+
+        assertEquals(NodeSearch.Way.ANY_NODE, search.leave(null));
+
+        assertEquals(List.of(), leftOut());
     }
 
     /** Its unit could start nowhere else. */

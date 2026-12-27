@@ -52,11 +52,10 @@ final class UnitStart {
     }
 
     private Pod awaitListening(String name, List<String> proxies, StartTime.Wait wait) {
-        ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
         while (true) {
             Pod pod = present(name);
             failIfSealFailed(pod, ProxyPod.SEAL);
-            failIfStuck(pod, images, "an init container of the proxy pod failed");
+            failIfStuck(pod, wait.images(), "an init container of the proxy pod failed");
             failIfWithoutANode(pod, wait.room());
             if (hasEnded(pod)) {
                 throw failure(pod, "the proxy pod ended before its proxies started");
@@ -75,7 +74,6 @@ final class UnitStart {
     /** Waits until the unit pod's agent is running (or already finished), mapping each init failure to its cause. */
     Pod awaitAgent(String runId, StartTime.Wait wait) {
         String name = UnitNames.unitPod(runId);
-        ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
         while (true) {
             Pod pod = present(name);
             failIfSealFailed(pod, UnitPod.SEAL);
@@ -85,7 +83,7 @@ final class UnitStart {
             if (hasStarted(pod, UnitPod.AGENT)) {
                 return pod;
             }
-            failIfStuck(pod, images, "an init container of the unit pod failed");
+            failIfStuck(pod, wait.images(), "an init container of the unit pod failed");
             failIfWithoutANode(pod, wait.room());
             if (hasEnded(pod)) {
                 throw failure(pod, "the unit pod ended before its agent started");

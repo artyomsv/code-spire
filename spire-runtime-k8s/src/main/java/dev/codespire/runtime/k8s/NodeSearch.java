@@ -71,12 +71,14 @@ final class NodeSearch {
 
     /**
      * For the proxy pod: only one that leaves out nodes is taken away again. One that must be where the disk is waits there.
+     * It needs less time than another move: a pod that leaves out every usable node can never start, so going back late is
+     * never worse than staying.
      *
      * @param end when the wait for that pod ends
      */
     FullNodeWait roomForTheProxy(LongSupplier end) {
         return full.isEmpty() || nodeOfTheDisk != null ? FullNodeWait.never()
-                : room(shortened(NO_OTHER_NODE), end, shortened(FullNodeWait.LIMIT));
+                : room(shortened(NO_OTHER_NODE), end, shortened(NO_OTHER_NODE));
     }
 
     /**
@@ -131,7 +133,7 @@ final class NodeSearch {
             ended = ended || moves >= MAX_MOVES;
             return Way.THE_NODE_OF_THE_DISK;
         }
-        if (!hadANode || moves >= MAX_MOVES) {
+        if (ended || !hadANode || moves >= MAX_MOVES) {
             full.clear();
             ended = true;
             return Way.ANY_NODE;

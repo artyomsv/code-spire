@@ -67,7 +67,8 @@ final class PairRemoval {
     /**
      * Nothing is removed when the pod got a node in the meantime, or is about to. The unit pod alone is, when its disk got
      * this node just before the delete: a new unit pod must then start beside the same proxies. A disk on another node is
-     * no reason to stay, because the unit can never start here.
+     * no reason to stay: when it is tied to that node, or not made yet, the unit can never start here. Network storage that
+     * is bound could be mounted here too, but the claim does not show that, so it is followed as well.
      */
     Removed removed(Request request) {
         Removal removal = new Removal(request, deadline(System.nanoTime(), request.end()));

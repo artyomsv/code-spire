@@ -6,11 +6,13 @@ import static dev.codespire.runtime.k8s.MovingUnit.NODE_A;
 import static dev.codespire.runtime.k8s.MovingUnit.NODE_B;
 import static dev.codespire.runtime.k8s.MovingUnit.avoided;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -78,6 +80,29 @@ class MoveWithASlowProxyTest {
         unit.placeProxy(NODE_B, IP_B);
         startOnNodeB(unit);
         assertEquals(handle(RUN), creating.get(30, TimeUnit.SECONDS));
+    }
+
+    /**
+     * The limit of an image is 10 s here. The web pod is refused every 2 s, and the whole time ends after about 33 s. The
+     * proxy pod is made three times meanwhile.
+     */
+    @Test
+    void aMissingProxyImageFailsInItsTimeAlsoWhenTheWebPodHasNoRoom() {
+        MovingUnit unit = new MovingUnit(client, withWeb(), 19);
+        CompletableFuture<RunHandle> creating = unit.create();
+        unit.placeProxyWithoutAnImage(NODE_A, IP_A);
+        long missing = System.nanoTime();
+        unit.refuse(UnitNames.webPod(RUN), MovingUnit.FULL);
+        unit.refuse(UnitNames.proxyPod(RUN), MovingUnit.FULL);
+        unit.placeProxyWithoutAnImage(NODE_A, IP_B);
+        unit.refuse(UnitNames.webPod(RUN), MovingUnit.FULL);
+
+        UnitNotStartedException failed =
+                assertInstanceOf(UnitNotStartedException.class, MockUnits.failureOf(creating));
+
+        Duration took = Duration.ofNanos(System.nanoTime() - missing);
+        assertTrue(failed.imageProblem(), failed.detail());
+        assertTrue(took.compareTo(Duration.ofSeconds(20)) < 0, "the time of the image began again: " + took);
     }
 
     /** One look every half second, at the two pods in turn: 10 in 5 s, and 20 without the second pause. */

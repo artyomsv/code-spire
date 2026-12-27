@@ -701,13 +701,14 @@ must follow it. So P can be on a node with no room for U, while another node has
 - The time of W counts from the moment P has a node, also while P's proxies still start. P and W are then read in turn, so
   the API server gets no more requests than for one pod.
 - The scheduler chooses the node of U's own claim before it writes U's node. So U is not moved while that claim's
-  annotation `volume.kubernetes.io/selected-node` names P's node. A bound volume alone says nothing: some classes bind at once. The
-  claim is read before U is deleted and again when U is gone. When it got P's node in between, P and W stay, and only U
-  is made again beside them.
-- When the claim's node is not P's node, U can never start beside P. The scheduler can write that node after both reads. The
-  arm then makes the pods again with P bound to the claim's node (`In` on `metadata.name`). This counts as a move, and it is
-  also done one time when the two moves are used or when the pods went back. When the claim's node is full, the pods wait
-  there: no other node can take them, and they do not move in a circle.
+  annotation `volume.kubernetes.io/selected-node` names P's node. A bound volume alone says nothing: some classes
+  bind at once. The claim is read before U is deleted and again when U is gone. When it got P's node in between, P and W
+  stay, and only U is made again beside them.
+- When the claim's node is not P's node, U can never start beside P if the disk is tied to its node or is not made yet. The
+  scheduler can write that node after both reads. The arm then makes the pods again with P bound to the claim's node (`In` on
+  `metadata.name`). This counts as a move, and it is also done one time when the two moves are used or when the pods went back. When the claim's node is full, the pods wait
+  there, and they do not move in a circle. Network storage that is already bound could also be mounted on another node. The
+  claim does not show that, and the Role may not read volumes, so the arm follows the annotation there too.
 - The new P has a required node affinity that leaves out the full node, by `metadata.name`. That is the value of
   `spec.nodeName`. The hostname label can be another one, and the chart's Role may not read nodes.
 - The new pods are made only when the old ones are gone, because the names are the same and U holds P's address. The
@@ -718,9 +719,13 @@ must follow it. So P can be on a node with no room for U, while another node has
   out, and they stay there. So a node that was full at first can still take them.
 - The whole wait does not grow. The agent's limit (start timeout + seal deadline + init timeout, 11 minutes by default)
   begins once, and the moves use a part of it. A move that leaves out a node needs 80 seconds: 20 to see that no other
-  node takes P, and 60 to start after the way back. The way back needs 60. With less time left the pods stay and wait.
+  node takes P, and 60 to start after the way back. The move to the claim's node needs the same 80 while a move that
+  leaves out a node is still possible. After two moves 60 are enough. With less time left the pods stay and wait.
+  A P that no node takes goes back until 20 seconds before the end, because it can never start where it may go.
   This is decided at the moment of the move. At its end the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts
   with "no node with room was found" and has the scheduler's message.
+- A missing image of P fails the unit after 120 seconds, as before. This time goes on when P is made again or when W has no
+  room, and it ends when the container starts.
 - The start timeout of the first P and W begins when their pods are created, as before. A slow create takes nothing from it.
 - With a start timeout below 5 minutes the 60 seconds are a fifth of it, and the 20 seconds are never more than that. The
   time that must be left is shorter in the same way.
