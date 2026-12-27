@@ -4022,31 +4022,27 @@ success. Check that a failed close blocks competing work. The close APIs have no
 condition. A push between the final inspection and the write can leave the old request closed at
 a different head. Verify that the restart stays blocked and the human commit remains on the branch.
 
-The follow-ups of artyomsv/code-spire#774. Seen live on 2026-12-27 at `21fcd9290`, on a local kind cluster with a stand-in agent and
-real pull requests of artyomsv/spire-test. GitHub could not reach that cluster, so the webhooks were signed and sent by hand:
+The follow-ups of artyomsv/code-spire#774. Seen live on 2026-12-27 on a local kind cluster with a stand-in agent and real pull requests of artyomsv/spire-test. GitHub could not reach that cluster, so the webhooks were signed and sent by hand. At `21fcd9290`, unless a point names another commit:
 
-- A commit of a person, taken over at review with Continue, was refused at land while it had no check, and merged after one check succeeded.
+- A person's commit, taken over at review with Continue, was refused at land while it had no check, and merged after one check succeeded.
 - A commit that came while a review decision waited after Continue gave the item to the operator.
-- `/approve` alone was refused with the complete command in the reply, and the complete command was accepted.
-- A takeover right after an empty step kept the checkpoint, and Continue went on from it.
+- A commit that came between a refused reviewer request and the next one did the same, at `b712c88f7`, with one orchestrator. At `21fcd9290` with two orchestrators the reviewer was asked without a look at the branch; the repair moved that look behind the claim.
+- A reviewer that GitHub does not know: the item said `reviewer_not_added`, at `b712c88f7`.
+- A refused request (422) was repeated 10 minutes later with the corrected login. Two orchestrators ran, and GitHub got one request. The pull request webhook started the review, not the request.
+- `/approve` alone was refused with the complete command in the reply, after Continue at review and at land. The complete command was accepted.
+- A takeover in `verify`: Back to plan and Start over each led to a new pull request that merged. A check that ended after the restart was recorded once and did not change the new plan decision. The kept work of the old build was removed by the retention.
+- A takeover right after an empty step kept the checkpoint, and Continue went on from it to the merge.
 
-These are proven against a simulated forge only, unless a point says otherwise:
+Not seen live:
 
-- **Skipped checks at land.** The same with a repository where every check is skipped. Check that the approval is refused.
-- **A takeover while an API key pays the build.** Seen live on 2026-12-27: the cancelled run reported no usage, and Continue,
-  Back to plan and Start over were all refused `usage_unknown`. That is the older rule for unknown usage, and there is no way
-  out but a new ticket. Not tried: that new ticket, and a takeover while a seat pays, where the code makes no such mark.
-- **A reviewer that GitHub does not know.** Seen live on 2026-12-27 on artyomsv/spire-test#478: GitHub answered 201 with an
-  empty list, and the factory took it for a yes. The repair ran against a simulated forge only: use a wrong reviewer name,
-  and check that the item says `reviewer_not_added`.
-- **A refused reviewer request.** Take the access of the reviewer account away, and check the reason on the item. Give
-  it back, and check that the next request comes about 10 minutes after the refusal. The request starts no review: check that the webhook
-  of the pull request does. Nobody measured whether GitHub limits such repeated requests.
-- **A land after a failed fix** of a person's commit: Retry land after a land fix that failed, and a Recheck after a review
-  fix that failed. Check that the approval is accepted when a check succeeded.
-- **A branch that moves between a refused request and the next one.**
-- **Two orchestrators** that see the same old refusal: check that the forge gets one request.
-- **A restart from a running check.** Check that the run worker ends the check and that its time is added once.
+- **Skipped checks at land.** A repository where every check is skipped. Check that the approval is refused.
+- **A takeover while an API key pays the build.** Seen live: the cancelled run reported no usage, and all three choices were refused `usage_unknown`. There is no way out but a new ticket. Not tried: that new ticket, and a takeover while a seat pays, where the code makes no such mark.
+- **A reviewer account that exists and has no access** (`reviewer_not_collaborator`). Nobody measured whether GitHub limits repeated requests.
+- **The race of two orchestrators around the moment a refusal gets old,** after its repair.
+- **A restart that must close an open pull request**, for these follow-ups.
+- **A land after a failed fix** of a person's commit: Retry land after a land fix that failed, and a Recheck after a review fix that failed. Check that the approval is accepted when a check succeeded.
+- **The added time of a check that ends after a restart.** One late result was seen; the seconds were not compared.
+- **Real webhooks** for all of this.
 
 ## Work-item subscription prices
 
