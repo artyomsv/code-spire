@@ -5,6 +5,8 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -161,6 +163,37 @@ class WorkReviewerRequestIT extends WorkReviewChecksFixture {
         assertEquals("reviewer_not_collaborator", store.load(id).reason());
         asked(1);
         return id;
+    }
+
+    /** Only the owner of the claim may ask, so only the owner reads the branch, and never before it has the claim. */
+    @Test
+    void aTryOfAnotherInstanceIsLeftAloneAndTheNextOwnerReadsTheBranch() throws Exception {
+        String id = refusedAfterContinue();
+        execute("UPDATE work_activity_receipt SET outcome='reviewer_request_asking:TEST', created_at=now()"
+                + " WHERE work_item_id=? AND delivery_id LIKE 'reviewer-request:%'", id);
+        tip(id, MOVED);
+        int reads = branchReads();
+        observer.advance(id);
+        assertEquals(reads, branchReads());
+        assertEquals("active", store.load(id).workflowStatus());
+
+        execute("DELETE FROM work_activity_receipt WHERE work_item_id=? AND delivery_id LIKE 'reviewer-request:%'", id);
+        observer.advance(id);
+        assertEquals("review_fix_head_moved", store.load(id).reason());
+        asked(1);
+    }
+
+    @Test
+    void theLastLookIsMadeUnderTheClaimAndANoGivesItBack() throws Exception {
+        String id = oldRefusal();
+        List<Boolean> claimed = new ArrayList<>();
+        assertFalse(reviewerRequests.ensure(store.load(id), 0, () -> {
+            claimed.add(reviewerRequests.refusal(store.load(id)).isEmpty());
+            return false;
+        }));
+        assertEquals(List.of(true), claimed, "the claim has replaced the old refusal");
+        assertEquals(0, count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND delivery_id LIKE 'reviewer-request:%'", id));
+        asked(1);
     }
 
     /** The reason of the last answer is old news once a newer request got none. */

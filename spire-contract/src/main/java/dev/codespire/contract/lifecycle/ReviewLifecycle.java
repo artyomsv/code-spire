@@ -14,6 +14,7 @@ import dev.codespire.contract.event.DomainEvent.ReviewSuperseded;
 import dev.codespire.contract.event.DomainEvent.ThreadOpened;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.command.RecordCommand.CancelReview;
+import dev.codespire.contract.command.RecordCommand.ContinueReview;
 import dev.codespire.contract.command.RecordCommand.OpenThread;
 import dev.codespire.contract.command.RecordCommand.RaiseConversationFinding;
 import dev.codespire.contract.command.RecordCommand.RecordCommentsPosted;
@@ -63,6 +64,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
             case SkipReview c -> decideSkip(c, state);
             case ReviveReview c -> decideRevive(c, state);
             case RestartReview c -> decideRestart(c, state);
+            case ContinueReview c -> decideContinue(c, state);
             case RecordReviewOutcome c -> currentRun(state, c.commit())
                     ? List.of(new ReviewOutcomeRecorded(c.commit(), c.findingsCount(), c.summaryDigest()))
                     : List.of();
@@ -121,6 +123,12 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
         boolean stands = state.status() == Status.FAILED && Objects.equals(c.commit(), state.currentCommit())
                 && state.round() == c.round();
         return stands ? List.of(new ReviewRequested(c.commit(), RestartReview.TRIGGER)) : List.of();
+    }
+
+    /** The forced round of a continued work item, only while nothing was admitted since the item looked. */
+    private List<DomainEvent> decideContinue(ContinueReview c, ReviewState state) {
+        boolean unchanged = state.round() == c.seenRound() && Objects.equals(state.currentCommit(), c.seenCommit());
+        return unchanged ? decideRequestReview(new RequestReview(c.commit(), c.trigger(), true), state) : List.of();
     }
 
     /**

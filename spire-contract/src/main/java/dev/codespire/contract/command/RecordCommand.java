@@ -51,6 +51,16 @@ public sealed interface RecordCommand {
         public static final String TRIGGER = "auto-restart";
     }
 
+    /**
+     * A work item that an operator continued needs a new round at {@code commit}, even when that commit was reviewed. It is
+     * forced as a Re-run is, but accepted only while the review has the round and the commit it had before the item read its
+     * branch: a push that was registered meanwhile keeps its own round. The history the append is made on decides.
+     *
+     * @param seenCommit null while the review had no round
+     */
+    record ContinueReview(String commit, String trigger, int seenRound, String seenCommit) implements RunRequest {
+    }
+
     /** Only PR-close/operator actions emit this — NEVER supersede (ADR-013). */
     record CancelReview(String reason) implements RecordCommand {
     }

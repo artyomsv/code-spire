@@ -619,7 +619,10 @@ Continue. Another head starts no round: the item becomes `review / awaiting_inpu
 that cannot be read leaves `review_request_pending`, and it is read again after one minute (`WorkContinuedReview.READ_PAUSE`).
 A stored review that is not this open pull request is seen first, and then the forge is not asked. The branch is read before the
 review's round lock is taken. Under the lock the review must have the round and the commit it had before the read, or no
-round starts: a push was registered meanwhile, and the next pass reads the branch again.
+round starts: a push was registered meanwhile, and the next pass reads the branch again. A webhook of an immediate review
+takes no lock, so the append asks the same once more (`ContinueReview`): a round that a push got is never replaced by the old commit.
+A webhook admits its round before it writes the header of the review. While the review has a round and no header, the item
+waits (`review_request_pending`) and nothing is stored.
 
 **The request for the reviewer.** The factory asks the forge for the reviewer bot once per review attempt and pull
 request (`WorkReviewerRequests`). An accepted request ends the asking. So does a review that the bot posted for this head,
@@ -637,8 +640,9 @@ Before it asks, an instance claims the receipt in one statement (`reviewer_reque
 ask at the same time. No transaction is open while the forge answers. A fault deletes the claim. A claim that nobody
 finished ends after 5 minutes, and an answer is stored only while its claim is still there.
 
-After Continue a round can be stored while the review is not registered. The branch is then read before each new
-request, at most once a minute. A moved branch goes to the operator as above, and nobody is asked.
+After Continue a round can be stored while the review is not registered. The owner of the claim then reads the branch before
+it asks, at most once a minute. Without the claim nobody reads the branch or asks. A moved branch goes to the operator as above,
+and the claim is given back.
 
 An accepted request does not start a review. The webhook of the pull request does, or a person who registers the pull
 request; after Continue the factory starts the round itself when the review is registered already.
@@ -1315,6 +1319,7 @@ Every event (integration or domain) is wrapped:
 | `SkipReview{commit,round,reason}` | commit==current AND round==the current round → `ReviewCancelled{reason}` (review waits for CI: the head's checks failed; reason `CHECKS_FAILED`, projected as `skipped`; a skip for a replaced head → no-op). A skipped head whose checks later read green is reviewed again by `ReviveReview` (below; ADR-047, amended 2026-12-10) |
 | `ReviveReview{commit,round,reason}` | status==CANCELLED AND the reason the run ended with == reason (`CHECKS_FAILED`) AND commit==current AND round==the current round → `ReviewRequested{commit,"checks-passed"}`; anything else (an operator's stop, a close, a newer commit or round, a revival already made) → no-op. The state folds the reason of the `ReviewCancelled` that ended the current run (`cancelReason`), cleared by the next `ReviewRequested`, and the trigger of the `ReviewRequested` that started it (`runTrigger`) |
 | `RestartReview{commit,round}` | status==FAILED AND commit==current AND round==the current round → `ReviewRequested{commit,"auto-restart"}`; anything else (a Re-run, a newer commit, a restart already made) → no-op. Sent only by the restart the saga scheduled: a refusal ends a run as FAILED too, and only the saga knows why (ADR-016, amended 2026-12-12) |
+| `ContinueReview{commit,trigger,seenRound,seenCommit}` | round==`seenRound` AND current commit==`seenCommit` (null before the first round) → as `RequestReview{force=true}`; anything else (a push or a Re-run was admitted since the item looked) → no-op. The round of a work item after Continue (artyomsv/code-spire#774) |
 | `RecordReviewOutcome{commit,findingsCount,summaryDigest}` | commit==current → `ReviewOutcomeRecorded` (aggregate keeps only a digest, not the findings) |
 | `RecordCommentsPosted{commit,summaryCommentId,count}` | commit==current → `ReviewCompleted` |
 | `RecordFailure{commit,phase,retryable}` | commit==current AND !retryable → `ReviewFailedTerminally` (stale failure from a superseded run → no-op) |
@@ -1359,6 +1364,7 @@ raisedFindingComments: Set<commentId>  // idempotency for /finding, same shape a
 | `REVIEWING` | `SkipReview{c,r,reason}` | **`c == currentCommit` and `r == round`** (`round` counts the `ReviewRequested` folded; a skip decided for a run a newer commit or a re-run of the same head replaced → no-op) | `ReviewCancelled{reason}` | CANCELLED (a redelivered event for `c` stays a no-op; a new commit requests afresh) |
 | `CANCELLED` | `ReviveReview{c,r,reason}` | **ended by `ReviewCancelled{reason}`, `c == currentCommit` and `r == round`** (a stop, a close, a newer commit or round → no-op) | `ReviewRequested{c,"checks-passed"}` | REVIEWING, round r+1, cancel reason cleared |
 | `FAILED` | `RestartReview{c,r}` | **`c == currentCommit` and `r == round`** (a newer commit or round → no-op) | `ReviewRequested{c,"auto-restart"}` | REVIEWING, round r+1 |
+| any | `ContinueReview{c,t,r,s}` | **`s == currentCommit` and `r == round`** (a push or a Re-run admitted meanwhile → no-op) | (`ReviewSuperseded{currentCommit}` if a run is active) + `ReviewRequested{c,t}` | REVIEWING, currentCommit=c, round r+1 |
 | any | `OpenThread` / `RecordFollowUp` | — | `ThreadOpened` / `FollowUpRecorded` | threads updated |
 | any | `RaiseConversationFinding{threadRef,path,line,severity,message,triggeringCommentId}` | `triggeringCommentId ∉ raisedFindingComments` | `ConversationFindingRaised` (redelivered comment id → `[]`, idempotent no-op) | +raisedFindingComments |
 | any | `RecordFindingDeclined{threadRef,path,line,severity,source,actorId,reviewRound}` | threadRef set, severity ≠ BLOCKER, `threads[threadRef].status ≠ DECLINED` | `FindingDeclined` (else `[]`) | threads[threadRef] = `DECLINED` (a later `FollowUpRecorded` keeps it) |

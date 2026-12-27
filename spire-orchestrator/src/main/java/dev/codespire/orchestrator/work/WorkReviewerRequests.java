@@ -22,6 +22,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -42,7 +43,7 @@ class WorkReviewerRequests {
     private static final String ASKING = "reviewer_request_asking:";
     /** A try with no answer after this belongs to a process that stopped. */
     private static final int ASKING_MINUTES = 5;
-    /** Whether the stored answer no longer holds. The read and the claim must agree on it. */
+    /** Whether the stored answer no longer holds, so the forge may be asked again. Only the claim decides on it. */
     private static final String DUE = "(work_activity_receipt.outcome <> '" + REQUESTED + "' AND work_activity_receipt.created_at <= now()"
             + " - make_interval(mins => CASE WHEN work_activity_receipt.outcome LIKE '" + ASKING + "%' THEN " + ASKING_MINUTES
             + " ELSE " + REFUSAL_MINUTES + " END))";
@@ -54,12 +55,9 @@ class WorkReviewerRequests {
     @Inject ProviderClients clients;
     @Inject ReviewLifecycleService lifecycle;
 
-    /** @param due whether the forge may be asked again: this is an old refusal, or a try that nobody finished */
-    private record Receipt(String outcome, boolean due) {}
-
-    /** Whether nobody was asked yet, or the last answer no longer holds. */
-    boolean due(WorkItemEvent item) {
-        return read(item).map(Receipt::due).orElse(true);
+    /** {@link #ensure(WorkItemEvent, int, BooleanSupplier)} with nothing to check before the forge is asked. */
+    void ensure(WorkItemEvent item, int minimumRound) {
+        ensure(item, minimumRound, () -> true);
     }
 
     /**
@@ -70,23 +68,26 @@ class WorkReviewerRequests {
      * answers, and the answer is stored only while the claim is still this one's.
      *
      * @param minimumRound the first round whose post counts, for an attempt that needs a new review of the same head; else 0
+     * @param stillWanted asked by the owner of the claim only, just before the request; false gives the claim back
+     * @return whether nobody has to ask now: the review is posted, a receipt stands, or the forge answered this try
      */
-    void ensure(WorkItemEvent item, int minimumRound) {
-        if (minimumRound > 0 ? postedSince(item, minimumRound) : reviewPostedForHead(item)) return;
+    boolean ensure(WorkItemEvent item, int minimumRound, BooleanSupplier stillWanted) {
+        if (minimumRound > 0 ? postedSince(item, minimumRound) : reviewPostedForHead(item)) return true;
         String claim = ASKING + UUID.randomUUID();
-        if (!claimed(item, claim)) return;
+        if (!claimed(item, claim)) return true;
         String outcome = null;
         try {
-            outcome = request(item);
+            if (stillWanted.getAsBoolean()) outcome = request(item);
         } finally {
             if (outcome == null) giveBack(item, claim);
         }
         if (outcome != null) answered(item, claim, outcome);
+        return outcome != null;
     }
 
     /** Why the forge does not ask the reviewer; empty when it does, or when the last try has no answer. */
     Optional<String> refusal(WorkItemEvent item) {
-        return read(item).map(Receipt::outcome).filter(outcome -> !REQUESTED.equals(outcome) && !outcome.startsWith(ASKING))
+        return outcome(item).filter(outcome -> !REQUESTED.equals(outcome) && !outcome.startsWith(ASKING))
                 .map(outcome -> outcome.startsWith(REFUSED) ? outcome.substring(REFUSED.length()) : outcome);
     }
 
@@ -94,12 +95,12 @@ class WorkReviewerRequests {
         return "reviewer-request:" + item.progress().attemptId() + ":" + item.progress().execution().pullRequest().number();
     }
 
-    private Optional<Receipt> read(WorkItemEvent item) {
+    private Optional<String> outcome(WorkItemEvent item) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT outcome, " + DUE + " AS due FROM work_activity_receipt WHERE work_item_id=? AND channel=? AND delivery_id=?")) {
+                "SELECT outcome FROM work_activity_receipt WHERE work_item_id=? AND channel=? AND delivery_id=?")) {
             key(ps, 1, item);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(new Receipt(rs.getString("outcome"), rs.getBoolean("due"))) : Optional.empty();
+                return rs.next() ? Optional.of(rs.getString("outcome")) : Optional.empty();
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }

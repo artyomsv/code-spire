@@ -9,6 +9,7 @@ import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.ReviewRerunService;
 import dev.codespire.orchestrator.pipeline.ReviewRerunService.FetchTarget;
+import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -42,6 +43,7 @@ class WorkContinuedReview {
     @Inject WorkPreparationSweep branches;
     @Inject WorkReviewStatusReader statuses;
     @Inject WorkReviewerRequests requests;
+    @Inject ReviewProjection reviews;
     @Inject ReviewRoundLock rounds;
     @Inject ReviewLifecycleService lifecycle;
     @Inject ReviewRerunService reruns;
@@ -72,10 +74,8 @@ class WorkContinuedReview {
             Target target = target(item);
             int round = stored(item);
             if (round == 0) round = first(item, target);
-            else if (!mayAsk(item, target, round)) return 0;
             if (round == 0 || !WorkReview.sameAttempt(item, store.load(item.workItemId()))) return 0;
-            requested(item, round);
-            return round;
+            return asked(item, target, round) ? round : 0;
         } catch (RuntimeException failure) {
             LOG.warnf(WithoutText.of(failure), "Fresh review pending for %s", item.workItemId());
             return 0;
@@ -85,36 +85,47 @@ class WorkContinuedReview {
     private int first(WorkItemEvent item, Target target) {
         if (paused(item) || !startable(target, statuses.now(item))) return 0;
         ReviewState seen = lifecycle.currentState(target.review());
+        if (registering(target, seen)) return 0;
         pause(item);
         if (headMoved(item)) return 0;
         int round = rounds.holding(target.review(), () -> admitted(item, target, seen));
-        if (round > 0) nextRead.remove(item.progress().attemptId());
+        // Started, or the review changed meanwhile: then the next pass looks again at once.
+        nextRead.remove(item.progress().attemptId());
         return round;
     }
 
     /**
-     * A round that waits for its registration has reviewed nothing yet, so a push can still come before the reviewer is
-     * asked again. The branch is read before each such request.
+     * A webhook has its round and has not written its header yet: the row it claimed names no commit. A floor above that round
+     * would refuse its result for ever, and a forced round would take the place of its header.
      */
-    private boolean mayAsk(WorkItemEvent item, Target target, int round) {
-        ReviewState state = lifecycle.currentState(target.review());
-        boolean begun = state.round() >= round && item.progress().execution().head().equals(state.currentCommit());
-        if (begun || !requests.due(item)) {
-            nextRead.remove(item.progress().attemptId());
-            return true;
-        }
-        if (paused(item)) return false;
-        pause(item);
-        return !headMoved(item);
+    private boolean registering(Target target, ReviewState seen) {
+        return seen.round() > 0 && reviews.commitOf(target.review()).orElse("").isBlank();
     }
 
-    /** The round is stored before this, so an immediate webhook for its head cannot start a second one. */
-    private void requested(WorkItemEvent item, int round) {
+    /**
+     * Asks for the reviewer. The round is stored before this, so an immediate webhook for its head cannot start a second
+     * one. A round that waits for its registration has reviewed nothing yet, so a push can still come: whoever claims the
+     * request reads the branch before it asks.
+     *
+     * @return false while a round that has not begun still needs its request
+     */
+    private boolean asked(WorkItemEvent item, Target target, int round) {
+        ReviewState state = lifecycle.currentState(target.review());
+        boolean begun = state.round() >= round && item.progress().execution().head().equals(state.currentCommit());
+        if (!begun && paused(item)) return false;
         try {
-            requests.ensure(item, round);
+            boolean settled = requests.ensure(item, round, () -> begun || stillThere(item));
+            if (settled) nextRead.remove(item.progress().attemptId());
+            return begun || settled;
         } catch (RuntimeException failure) {
             LOG.warnf(WithoutText.of(failure), "Reviewer notification pending for %s", item.workItemId());
+            return begun;
         }
+    }
+
+    private boolean stillThere(WorkItemEvent item) {
+        pause(item);
+        return !headMoved(item);
     }
 
     private void pause(WorkItemEvent item) {
@@ -150,13 +161,10 @@ class WorkContinuedReview {
         WorkReviewStatusReader.Observation row = statuses.now(item);
         ReviewState now = lifecycle.currentState(target.review());
         if (!startable(target, row)) return 0;
-        if (now.round() != seen.round() || !Objects.equals(now.currentCommit(), seen.currentCommit())) {
-            nextRead.remove(item.progress().attemptId());
-            return 0;
-        }
+        if (now.round() != seen.round() || !Objects.equals(now.currentCommit(), seen.currentCommit())) return 0;
         // A first registration comes through the forge. Persist its floor before the request can arrive.
         return row.review() == null ? now.round() + 1
-                : reruns.resumeHolding(new FetchTarget(target.repo(), target.pr(), item.progress().execution().head()), key(item));
+                : reruns.resumeHolding(new FetchTarget(target.repo(), target.pr(), item.progress().execution().head()), key(item), seen);
     }
 
     /**

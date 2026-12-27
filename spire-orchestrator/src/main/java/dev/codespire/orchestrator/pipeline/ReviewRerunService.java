@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
@@ -96,8 +97,11 @@ public class ReviewRerunService {
     /**
      * Called under the round lock for an already registered factory pull request. The trigger is durable in
      * ReviewRequested. Recover an admission interrupted before its receipt without buying a second round.
+     *
+     * @param seen the review the caller decided on; a webhook of an immediate review takes no lock, so the append checks it
+     * @return the round, or 0 when the review is no longer the seen one
      */
-    public int resumeHolding(FetchTarget target, String trigger) {
+    public int resumeHolding(FetchTarget target, String trigger, ReviewState seen) {
         RepoRef repo = target.repo();
         long pr = target.pr();
         String head = target.head();
@@ -106,8 +110,9 @@ public class ReviewRerunService {
         refuseUnlessOpen(id);
         String credential = scmCredentialFor(id);
         boolean untrusted = targets.isUntrustedReview(id);
-        dev.codespire.contract.lifecycle.ReviewState state = lifecycle.currentState(id);
-        var admission = new ReviewStartGate.Admission(id, new RecordCommand.RequestReview(head, trigger, true), untrusted);
+        ReviewState state = lifecycle.currentState(id);
+        var admission = new ReviewStartGate.Admission(id,
+                new RecordCommand.ContinueReview(head, trigger, seen.round(), seen.currentCommit()), untrusted);
         ReviewStartGate.AcceptedRun run;
         if (trigger.equals(state.runTrigger())) {
             if (!head.equals(state.currentCommit())) return 0;
