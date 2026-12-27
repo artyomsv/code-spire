@@ -30,7 +30,7 @@ function filtersGroup() {
 
 // The count is in a nested span. Its accessible name may join the label without a space.
 function chipName(label: 'All' | 'Needs you' | 'Not eligible', count: number) {
-  return new RegExp(`^${label}\\s*${count}$`);
+  return (name: string) => name === `${label} ${count}` || name === `${label}${count}`;
 }
 
 function show(page: api.WorkItemPage, url = '/work-items') {
