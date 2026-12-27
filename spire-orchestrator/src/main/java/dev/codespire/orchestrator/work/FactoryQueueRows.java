@@ -41,13 +41,17 @@ public class FactoryQueueRows {
              WHERE e.state = 'pending' AND (e.retry_after IS NULL OR e.retry_after <= now())
             """;
 
-    private static final String NEVER_RAN = " FROM factory_run r WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL"
+    // A proven miss can return to the queue only while its generation is still active.
+    private static final String CURRENT = "w.generation=e.generation AND w.workflow_status='active'";
+    private static final String RESOLVED = " SET state=CASE WHEN " + CURRENT + " THEN 'pending' ELSE 'refused' END,"
+            + "reason=CASE WHEN " + CURRENT + " THEN 'dispatch_resolved_never_ran' ELSE 'work_item_invalidated' END,";
+    private static final String NEVER_RAN = " FROM factory_run r, work_item w WHERE w.id=e.work_item_id AND e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL"
             + " AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'";
 
-    private static final String REARM_BUILDS = "UPDATE work_run_effect e SET state='pending',reason='dispatch_resolved_never_ran',"
+    private static final String REARM_BUILDS = "UPDATE work_run_effect e" + RESOLVED
             + "waits_for_host_since=NULL,given_back_at=NULL" + NEVER_RAN + " AND (e.dispatched_at IS NULL OR e.dispatched_at=r.started_at)";
 
-    private static final String REARM_DRAFTS = "UPDATE work_prepare_effect e SET state='pending',reason='dispatch_resolved_never_ran',"
+    private static final String REARM_DRAFTS = "UPDATE work_prepare_effect e" + RESOLVED
             + "updated_at=now()" + NEVER_RAN;
 
     @Inject WorkDispatch sends;

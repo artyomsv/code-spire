@@ -185,6 +185,8 @@ class WorkRunDispatchTest extends WorkPreparedFixture {
         given().contentType("application/json").body(Map.of("neverRan", true))
                 .post("/api/runs/"+run+"/dispatch-resolution").then().statusCode(204);
         brokerFailure = null;
+        queueRows.rearmNeverRan();
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='refused'", id));
         dispatcher.drain();
         assertEquals(1, dispatched.size());
         assertEquals("stopped", store.load(id).workflowStatus());
