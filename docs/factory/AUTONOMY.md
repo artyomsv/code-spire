@@ -288,7 +288,19 @@ late usage accounting leave the same gate ID, version and expiry in force. At an
 orchestrator checks the opening decision against the locked item and fresh tracker evidence.
 It checks applied labels and who applied them even if a scan already recorded the new selection.
 
-A stale decision returns HTTP 409 and records why the gate was superseded. A new generation or
+**Reject** (called **Stop** on a verify result) ends the item even if the policy revision,
+applied labels or decision authority changed since the gate opened. The ticket can have lost
+its admission label. You must still be authorized now, and the factory must be able to read
+the required evidence. The same unexpired gate, version, item, generation, phase, preparation,
+artifact and attempt must still match. The factory records the rejection and its resolver,
+releases the slot, withdraws queued work and holds the runs. It leaves any pull request open.
+There is no replacement verify decision or hand-off during a fix. Repeating the same answer
+has no further effect.
+
+This exception applies only to Reject. Approve, Retry build, Revise and Accept unverified
+keep their existing checks. Protected-path refusals have their own actions, described below.
+
+A stale decision to continue returns HTTP 409 and records why the gate was superseded. A new generation or
 phase takes precedence over changes that follow from moving the work. A policy revision change,
 a change of authority, changed labels and changed artifacts each have a distinct reason. Changing
 the work source's bound account or its set of allowed tracker IDs requires fresh authorization.

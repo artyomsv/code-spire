@@ -18,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-admin", roles = "spire-admin")
 class WorkResumeStepsIT extends WorkDeliveredPlanFixture {
+    @Inject WorkItemStops stops;
+
     @Test void fourStepsNeverGoBackToPlanOnContinue() throws Exception {
         continueAt("4".repeat(40));
     }
@@ -180,6 +182,8 @@ class WorkResumeStepsIT extends WorkDeliveredPlanFixture {
         assertEquals(409, control.resume(id, "TEST-admin", request).status());
         assertEquals(1, count("SELECT count(*) FROM work_restart_close WHERE work_item_id=? AND state='uncertain'", id));
         assertEquals("suspended", store.load(id).workflowStatus());
+        assertEquals("restart_close_pending", stops.stop(new WorkItemControl.LandRequest(id, store.history(id).size(),
+                "TEST-admin", "TEST-stop")).reason());
         assertTrue(previews.preview(id).choices().stream().noneMatch(ResumeOptions.Option::isAvailable));
         assertEquals(409, transitions.resume(id, request.expectedRevision(), true).status());
         assertEquals(200, land.closedByHuman(id, "TEST-close", 901).status());

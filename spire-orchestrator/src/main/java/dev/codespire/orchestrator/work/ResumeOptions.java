@@ -146,6 +146,9 @@ public final class ResumeOptions {
         String consequences = restartDescription();
         if (choice == Choice.START_OVER) {
             if (item.draft() == null) reasons.add("regenerate_unavailable");
+            // Refuse before the old pull request is closed: no plan of any size could be built.
+            if (item.progress().planStepBound(item.policy().limits()) == 0)
+                reasons.add(budget.remaining() == 0 ? "maxRunsPerItem" : "maxStepsPerPlan");
             requirePhase(reasons, "spec");
             requirePhase(reasons, "plan");
             return new Option(choice, "Start over", item.generation() + 1, consequences

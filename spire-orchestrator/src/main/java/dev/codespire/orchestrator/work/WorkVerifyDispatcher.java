@@ -32,6 +32,7 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class WorkVerifyDispatcher {
+    @Inject WorkDispatch sends;
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkVerifyTransport transport;
@@ -40,7 +41,7 @@ public class WorkVerifyDispatcher {
     @Inject SealedBuildStores stores;
 
     /** @param target the worker it goes to, as the claim wrote it down; null when it has no command to run */
-    private record Claimed(RunCommand.VerifyWork command, RunTarget target) {}
+    private record Claimed(RunCommand.VerifyWork command, RunTarget target, UUID token) {}
 
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the check may go and no slot is free for it
@@ -54,14 +55,17 @@ public class WorkVerifyDispatcher {
             answerWithoutCommands(claimed.command());
             return false;
         }
+        var binding = claimed.command().work();
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.VERIFY, binding.workItemId(), binding.generation(), attempt, claimed.token());
+        if (!sends.authorize(send)) return false;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(claimed.command(), claimed.target()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Verify dispatch outcome is unknown", unknown)); }
-        String state = switch (outcome) {
-            case RunLaunch.Dispatched ignored -> "sent";
-            case RunLaunch.DefiniteMiss ignored -> "pending";
-            case RunLaunch.Uncertain ignored -> "uncertain";
-        };
+        if (outcome instanceof RunLaunch.DefiniteMiss) {
+            sends.missed(send);
+            return false;
+        }
+        String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain' AND expires_at=?")) {
             ps.setString(1, state);
@@ -71,7 +75,7 @@ public class WorkVerifyDispatcher {
             ps.setTimestamp(4, Timestamp.from(claimed.command().expiresAt()));
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        return !"pending".equals(state);
+        return true;
     }
 
     /** Ends a check that needs no run worker: a stale one is refused, one with no commands is answered. Never sends. */
@@ -93,11 +97,11 @@ public class WorkVerifyDispatcher {
     private Claimed claim(FactoryTurn turn, KnownPartitions known) {
         RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
         if (command == null) return null;
-        if (command.commands().isEmpty()) return new Claimed(command, null);
+        if (command.commands().isEmpty()) return new Claimed(command, null, null);
         try (Connection c = dataSource.getConnection()) {
             RunTarget target = slots.requireFree(c, turn.at(WorkStarts.hostsOf(c, command.runId())), known);
             return new Claimed(command.endingAt(markClaimed(c, command, target))
-                    .withStore(stores.holding(c, command.runId(), command.runId()).orElse(null)), target);
+                    .withStore(stores.holding(c, command.runId(), command.runId()).orElse(null)), target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 

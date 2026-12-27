@@ -16,9 +16,11 @@ import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemRuns from './WorkItemRuns';
 import WorkItemSteps, { personName } from './WorkItemSteps';
-import { useWorkItemChanges } from './useWorkItemChanges';
+import { stoppedByOperator } from './workCommandReasons';
+import { useStoppingWorkItem } from './StopWorkItem';
+import { refreshWorkItem, workRead, useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
-import { nextAction, shownStatus } from './workJourney';
+import { nextAction, retiredSource, shownStatus } from './workJourney';
 import { queuePlace } from './workQueue';
 import { workReason } from './workReasons';
 import { deliveredPullRequest } from './workReviewApi';
@@ -36,26 +38,22 @@ function useItemActions(id: string, panel: string | null) {
   useEffect(() => { setNotice(''); }, [id]);
   useEffect(() => { if (panel) { action.current++; setNotice(''); } }, [panel]);
   function invalidate() {
-    void client.invalidateQueries({ queryKey: workKeys.item(id), exact: true });
+    refreshWorkItem(client, id);
     void client.invalidateQueries({ queryKey: workKeys.tracker(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.drafts(id) });
-    void client.invalidateQueries({ queryKey: workKeys.steps(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.reviewFixes(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.review(id) });
-    void client.invalidateQueries({ queryKey: workKeys.allApprovals() });
   }
   function reread(message = '') { setNotice(message); invalidate(); }
   function start() { setNotice(''); return ++action.current; }
-  return { action, notice, invalidate, reread, start };
+  return { action, notice, setNotice, invalidate, reread, start };
 }
 
 function useDetail() {
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
   // Each read is keyed on the item, so an older item's answer lands under its own key and never on this page.
-  const itemQuery = useQuery({ queryKey: workKeys.item(id), queryFn: () => getWorkItem(id) });
+  const itemQuery = useQuery({ queryKey: workKeys.item(id), queryFn: workRead(() => getWorkItem(id)) });
   const trackerQuery = useQuery({ queryKey: workKeys.tracker(id), queryFn: () => getWorkItemTracker(id) });
-  const panel = params.get('decide') ? 'decide' : params.get('prepare') ? 'prepare' : null;
+  const blocked = itemQuery.data?.id === id && (retiredSource(itemQuery.data) || stoppedByOperator(itemQuery.data));
+  const panel = params.get('decide') ? 'decide' : params.get('prepare') && !blocked ? 'prepare' : null;
   const actions = useItemActions(id, panel);
   // Preparation edits need a stable snapshot. The decision panel checks both live reads and asks
   // the operator to open a replacement explicitly before it offers any answers.
@@ -121,18 +119,20 @@ function TakeoverNotice({ item }: { item: Detail }) {
 }
 
 /** What a person can do at the current step. */
-function CurrentActions({ item, open, start, action, reread, invalidate }: DetailView) {
+function CurrentActions({ item, open, start, action, setNotice }: DetailView) {
+  const client = useQueryClient();
+  const stopping = useStoppingWorkItem(item.id);
   // The list asks nobody while the factory prepares the task; here a person may still prepare it by hand first.
   const next = nextAction({ ...item, preparing: false });
   function changed(message: string | undefined, started: number) {
-    if (started === action.current) reread(message);
-    else invalidate();
+    refreshWorkItem(client, item.id);
+    if (started === action.current && message) setNotice(message);
   }
   return <>
     <AutomaticRetry retry={item.automaticRetry} />
     {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
-    {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
-    {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
+    {!retiredSource(item) && !stoppedByOperator(item) && next?.label === 'Prepare the task' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('prepare')}>Prepare the task</button>}
+    {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
     {takenOver(item) && <TakeoverNotice item={item} />}
     <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} />
     {/* Not keyed by the revision: a live update must not close the panel under a note that is being written. */}
@@ -144,7 +144,7 @@ function Workflow(view: DetailView) {
   const { item, tracker, notice } = view;
   return <>
     {/* Generated specifications have no ticket digest to compare. */}
-    {!item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
+    {!retiredSource(item) && !stoppedByOperator(item) && !item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
       && (tracker.value.composedSha256
         ? tracker.value.composedSha256 !== item.preparation.specification.sha256
         : Boolean(tracker.value.composedRefusal))
@@ -165,7 +165,15 @@ function Workflow(view: DetailView) {
 /** What happened, in words. A raise of the limits names who, both numbers and, when they were adopted, where they came from. */
 function historyText(item: Detail, event: WorkItemMilestone): string {
   if (event.type === 'AUTOMATIC_RETRY') return workReason(event.reason);
-  if (event.type !== 'LIMITS_RAISED' || !event.raise) return `${event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: ${workReason(event.reason)}`;
+  if (event.type !== 'LIMITS_RAISED' || !event.raise) {
+    const retired = event.type === 'WORK_ITEM_RETIRED';
+    const reason = retired && event.note ? event.note : workReason(event.reason);
+    const actor = event.type === 'GATE_RESOLVED' ? event.resolver : event.operator;
+    const parts = [reason];
+    if (actor) parts.push(personName(item, actor));
+    if (event.operator && !retired && event.note) parts.push(event.note);
+    return (event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type) + ': ' + parts.join(' · ');
+  }
   return `Limits raised by ${personName(item, event.operator)}: ${raisedText(event.raise)}.${event.note ? ` ${event.note}` : ''}`;
 }
 
@@ -182,7 +190,7 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
         </>}
     </details>
     <details className="work-more"><summary>Full history</summary>
-      {!takenOver(item) && item.control?.note && <p className="factory-note">Operator: {item.control.operator ?? 'Unknown actor'} · {item.control.note}</p>}
+      {!takenOver(item) && item.control?.note && <p className="factory-note">Operator: {personName(item, item.control.operator)} · {item.control.note}</p>}
       {item.control?.observedHead && <p className="factory-note mono">Observed head: {item.control.observedHead}</p>}
       <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
         <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
@@ -207,7 +215,7 @@ export default function WorkItemDetail() {
       <Workflow {...view} item={item} />
       <ItemHistory item={item} tracker={tracker} />
       {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={titleOf(item, tracker)} onClose={close}
-        onDecided={message => { close(); reread(message); }} />}
+        onDecided={message => { close(); view.setNotice(message); }} />}
       {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>
         <WorkItemPreparation key={`preparation:${panelItem.id}:${panelItem.revision}`} item={panelItem} changed={() => { close(); reread('The prepared task was registered.'); }} />

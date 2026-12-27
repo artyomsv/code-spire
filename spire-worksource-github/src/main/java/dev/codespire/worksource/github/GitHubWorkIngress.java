@@ -50,7 +50,8 @@ public final class GitHubWorkIngress implements WorkSourceIngress {
             WorkIssueLocation location = new WorkIssueLocation(ref, number, link);
             String action = root.path("action").asText();
             if("issues".equals(kind) && Set.of("deleted","transferred").contains(action))
-                return List.of(new WorkSourceSignal(scope,location,null,new WorkSourceActivity("retired:"+ref.issueId(),root.path("sender").path("id").asText(null),null,null,true)));
+                return List.of(new WorkSourceSignal(scope,location,null,new WorkSourceActivity("retired:"+ref.issueId(),root.path("sender").path("id").asText(null),null,null,true,
+                        "deleted".equals(action) ? WorkSourceActivity.Retirement.DELETED : WorkSourceActivity.Retirement.TRANSFERRED)));
             if("issue_comment".equals(kind)) {
                 if(!"created".equals(action))return List.of();
                 JsonNode comment=root.path("comment"),user=comment.path("user");

@@ -37,6 +37,19 @@ class WorkStartOverIT extends WorkStepsFixture {
         assertFalse(preview.choices().get(1).refusals().contains("model_disabled"));
     }
 
+    @Test void noBuildLeftRefusesStartOverBeforeAnythingIsDiscarded() throws Exception {
+        String id = building("two-runs", 300, 1);
+        failVerify(id, "1".repeat(40), "TEST-first-try");
+        assertEquals(200, retry(id).status());
+        dispatcher.drain();
+        assertEquals(2, store.load(id).progress().runs());
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var before = store.history(id);
+        assertTrue(previews.preview(id).choices().getLast().refusals().contains("maxRunsPerItem"));
+        assertEquals(409, control.resume(id, "TEST-admin", request(id)).status());
+        assertEquals(before, store.history(id));
+    }
+
     @Test void redraftsFromEditedTicketAndFitsTheRemainingRun() throws Exception {
         String id = building("three-runs", 296, 2);
         String checkpoint = last().runId();

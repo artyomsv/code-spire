@@ -12,16 +12,12 @@ import { notifyManager } from '@tanstack/react-query';
 // production scheduler is left as it is, since the delay changes when a screen repaints, not what it shows.
 notifyManager.setScheduler((callback) => callback());
 
-// jsdom implements no media queries at all, so a component that asks about one throws unless
-// something supplies `matchMedia` — the reviews list checks prefers-reduced-motion on mount.
+// Every media query answers "no match" in the tests, also where jsdom has a matchMedia of its own (since 31.1.0), so a
+// component that asks for one, as the reviews list asks for prefers-reduced-motion on mount, always gets the same answer.
 //
-// Supplying it HERE, rather than only per-test, is what makes it reliable. A test that stubs it in
-// `beforeEach` and drops it in `afterEach` is racing React: mount effects are PASSIVE and flush
-// asynchronously, and vitest runs a file's own `afterEach` before this one — so `unstubAllGlobals`
-// can remove the stub while a component is still mounted and `cleanup()` below has yet to unmount
-// it. A pending effect then lands on an undefined global. It fails only when the flush is slow
-// enough to cross that boundary, which is why it showed up as an intermittent CI failure on
-// branches that touch no UI code at all.
+// It is supplied HERE, rather than only per test, because a test that stubs it in `beforeEach` and drops the stub in
+// `afterEach` is racing React: mount effects are PASSIVE and flush asynchronously, and vitest runs a file's own
+// `afterEach` before this one. A pending effect can then run after `unstubAllGlobals`, and it must still find this answer.
 //
 // Assigned directly instead of through `vi.stubGlobal` on purpose: `vi.unstubAllGlobals()` restores
 // whatever was in place when a test stubbed over it, so this stays the floor beneath any per-test

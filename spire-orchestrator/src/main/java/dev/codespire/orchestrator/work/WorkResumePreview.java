@@ -124,9 +124,8 @@ public class WorkResumePreview {
         try (Connection connection = dataSource.getConnection()) {
             if ("land".equals(item.phase()) && !WorkLandReads.owned(item, observed.source()))
                 reasons.add("land_ownership_unconfirmed");
-            if (WorkReadmission.mergeUnconfirmed(connection, item)
-                    || "land".equals(item.phase()) && WorkLandReads.pendingMerge(connection, item))
-                reasons.add("readmission_merge_unconfirmed");
+            if (WorkReadmission.publicationUnconfirmed(connection, item)) reasons.add("readmission_publication_unconfirmed");
+            if (WorkReadmission.mergeUnconfirmed(connection, item)) reasons.add("readmission_merge_unconfirmed");
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }

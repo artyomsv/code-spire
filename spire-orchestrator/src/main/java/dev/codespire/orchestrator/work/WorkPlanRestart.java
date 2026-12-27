@@ -123,7 +123,7 @@ final class WorkPlanRestart {
                 item.generation() + 1, observed.policy().revision(), item.admittedProfile(), item.admittedModes(),
                 WorkItemTransitions.authority(observed.source()), transitions.select(observed, item), "plan", "awaiting_input",
                 "resume_back_to_plan", item.admittedLimits(), "OPERATOR_RESUMED", null, progress, preparation, control,
-                draft, item.steps().restarted());
+                draft, item.steps().restarted(), item.raise());
         UUID decision = UUID.randomUUID();
         String cause = "operator-resume:BACK_TO_PLAN:" + decision;
         WorkRunHoldOutbox.holdRunsOf(c, item.workItemId());

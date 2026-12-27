@@ -42,6 +42,7 @@ public class WorkPrepareDispatcher {
     /** The reads in a row that may fail before the item stops with the read's own reason, about 7.5 minutes in. */
     private static final int MAX_DEFERRALS = 5;
 
+    @Inject WorkDispatch sends;
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
@@ -58,7 +59,7 @@ public class WorkPrepareDispatcher {
                          KnownPartitions known) {}
 
     /** A claimed run and the worker it goes to, as the claim wrote it down. */
-    private record Claimed(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {}
+    private record Claimed(RunCommand.ExecuteWorkDraftRun command, RunTarget target, UUID token) {}
 
     /** @return whether the run holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the run may go and no slot is free for it */
@@ -72,22 +73,26 @@ public class WorkPrepareDispatcher {
         Claim claim = new Claim(turn, effect, observed, remote, turn.topic().get());
         Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(claim));
         if (claimed == null) return false;
+        var binding = claimed.command().draft();
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt, claimed.token());
+        if (!sends.authorize(send)) return false;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(claimed.command(), claimed.target()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Draft dispatch outcome is unknown", unknown)); }
-        String state = switch (outcome) {
-            case RunLaunch.Dispatched ignored -> "sent";
-            case RunLaunch.DefiniteMiss ignored -> "pending";
-            case RunLaunch.Uncertain ignored -> "uncertain";
-        };
+        if (outcome instanceof RunLaunch.DefiniteMiss) {
+            sends.missed(send);
+            return false;
+        }
+        String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state=?,reason=?,updated_at=now() WHERE attempt_id=? AND state='uncertain'")) {
+             PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state=?,reason=?,updated_at=now() WHERE attempt_id=? AND state='uncertain' AND send_claim=?")) {
             ps.setString(1, state);
             ps.setString(2, "uncertain".equals(state) ? "dispatch_uncertain" : null);
             ps.setObject(3, attempt);
+            ps.setObject(4, claimed.token());
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        return !"pending".equals(state);
+        return true;
     }
 
     private Claimed claim(Claim claim) {
@@ -109,7 +114,7 @@ public class WorkPrepareDispatcher {
             WorkDraftAssembly.Prepared prepared = claimed(c, claim, item);
             if (prepared == null) return null;
             sentTo(c, prepared.command().runId(), target);
-            return new Claimed(prepared.command(), target);
+            return new Claimed(prepared.command(), target, WorkDispatch.stage(c, WorkDispatch.Kind.DRAFT, attempt));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist the draft dispatch", failure); }
     }

@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.work.WorkControl;
+import dev.codespire.contract.work.WorkItemStop;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
@@ -63,7 +64,7 @@ public class WorkLandTransitions {
                     || execution.pullRequest().number()!=landing.pullRequest().number())return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
             WorkItemEvent next=WorkItemLifecycle.landed(item,landing);
             store.appendDecision(c,history,next,"land-landed:"+effect);
-            if(ticket.enqueue(c,next,handle))noteCloseUnsupported(c,effect);
+            if(!"stopped".equals(next.workflowStatus()) && ticket.enqueue(c,next,handle))noteCloseUnsupported(c,effect);
             return new WorkItemTransitions.Outcome(200,next.reason(),next);
         });
     }
@@ -83,26 +84,7 @@ public class WorkLandTransitions {
         });
     }
     /**
-     * Stop land (spec §7.6): on an item land handed over, on one waiting at land where land cannot merge or is off,
-     * which nothing else moves on (review of slice 9), or on a land that has sent no merge yet, which may wait hours
-     * for its checks (review of the branch). That last row is refused in this transaction, before its merge call can
-     * be claimed. The item ends and the pull request is left as it is.
-     */
-    WorkItemTransitions.Outcome stopLandControlled(WorkItemControl.LandRequest request) {
-        return transitions.underLock(request.id(),(c,history,item)->{
-            if(history.size()!=request.expected())return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
-            WorkItemEvent stopped;
-            if(WorkItemLifecycle.landStoppable(item))stopped=WorkItemLifecycle.landStopped(item);
-            else if(WorkReviewFixLifecycle.stoppable(item,WorkItemTransitions.facts(history)))stopped=WorkReviewFixLifecycle.stoppedByOperator(item,WorkItemTransitions.facts(history));
-            else if("land".equals(item.phase()) && "active".equals(item.workflowStatus()) && item.progress().attemptId()!=null
-                    && WorkLandEffects.refuseBeforeMerge(c,item.progress().attemptId(),"land_stopped_by_operator"))
-                stopped=WorkItemLifecycle.landStoppedBeforeMerge(item);
-            else return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
-            WorkItemEvent next=stopped.controlled(recorded(item).action(request.subject(),request.note(),null));
-            store.appendDecision(c,history,next,"stop-land:"+UUID.randomUUID());
-            return new WorkItemTransitions.Outcome(200,next.reason(),next);
-        });
-    }
+     * The recorded control, or a blank one before the first command. */
     static WorkControl recorded(WorkItemEvent item) {
         return item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
     }
@@ -206,7 +188,7 @@ public class WorkLandTransitions {
             WorkItemEvent next=WorkItemLifecycle.landed(item,landing);
             store.appendDecision(c,history,next,"land-webhook:"+merge.delivery());
             UUID effect=landingEffect(c,next,pr.headSha()==null?execution.head():pr.headSha());
-            if(ticket.enqueue(c,next,handle))noteCloseUnsupported(c,effect);
+            if(!"stopped".equals(next.workflowStatus()) && ticket.enqueue(c,next,handle))noteCloseUnsupported(c,effect);
             return new WorkItemTransitions.Outcome(200,next.reason(),next);
         });
     }
@@ -250,7 +232,8 @@ public class WorkLandTransitions {
     WorkItemTransitions.Outcome closedByHuman(String id,String delivery,long pullRequest) {
         return transitions.underLock(id,(c,history,item)->{
             if(Set.of("retired","completed").contains(item.workflowStatus()))return new WorkItemTransitions.Outcome(409,"item_not_active",item);
-            if("stopped".equals(item.workflowStatus()) && "pr_closed_by_human".equals(item.reason()))return new WorkItemTransitions.Outcome(200,"close_already_recorded",item);
+            if (WorkItemStop.byOperator(item) || ("stopped".equals(item.workflowStatus()) && "pr_closed_by_human".equals(item.reason())))
+                return new WorkItemTransitions.Outcome(200,"close_already_recorded",item);
             WorkExecution execution=item.progress().execution();
             if(execution==null || execution.pullRequest()==null || execution.pullRequest().number()!=pullRequest)return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
             if (WorkRestartClosure.pending(c, id) != null) return new WorkItemTransitions.Outcome(200, "restart_close_pending", item);

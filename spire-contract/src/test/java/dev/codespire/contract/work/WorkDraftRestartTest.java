@@ -22,4 +22,15 @@ class WorkDraftRestartTest {
         assertNull(next.steps());
         assertEquals(0, next.progress().steps());
     }
+
+    @Test
+    void startOverAndRegenerateKeepTheBuildsAndRepairsAnAdminGranted() {
+        WorkItemEvent item = new WorkDraftLifecycleTest().registeredItem();
+        WorkLimitRaise grant = new WorkLimitRaise(2, false, null, null, "TEST-admin", "TEST-note", null, 3);
+        WorkItemEvent raised = item.raised(grant, item.admittedLimits());
+        WorkItemEvent suspended = raised.decision(raised.policyRevision(), raised.authority(), raised.policy(), "build",
+                "suspended", "human_takeover", "HUMAN_TAKEOVER", null, raised.progress());
+        assertEquals(grant, WorkDraftLifecycle.startOver(suspended, null).raise());
+        assertEquals(grant, WorkDraftLifecycle.regenerated(raised).raise());
+    }
 }

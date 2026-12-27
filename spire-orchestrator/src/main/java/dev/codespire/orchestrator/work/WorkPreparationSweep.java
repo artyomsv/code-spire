@@ -1,12 +1,8 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
-import dev.codespire.orchestrator.provider.ProviderClients;
-import dev.codespire.orchestrator.provider.ProviderRole;
-import dev.codespire.orchestrator.repository.RepositoryAccounts;
 import dev.codespire.worksource.WorkSource;
 import dev.codespire.worksource.WorkTicket;
 import io.quarkus.scheduler.Scheduled;
@@ -14,7 +10,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.*;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -54,13 +49,10 @@ public class WorkPreparationSweep {
     @Inject WorkSourceRegistry sources;
     @Inject BuildDefaults defaults;
     @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
-    @Inject RepositoryAccounts accounts;
-    @Inject ProviderClients clients;
+    @Inject WorkPreparationEligibility eligibility;
     @Inject WorkPreparationComments comments;
     @Inject BuildSetupChecks checks;
 
-    /** Read-then-write, so a slow forge cannot hold an item lock; the write re-checks under the lock. */
-    private static final int MAX_ITEMS_PER_SWEEP = 5;
 
     @Scheduled(every = "${spire.work-preparation-interval:20s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void sweep() {
@@ -76,37 +68,7 @@ public class WorkPreparationSweep {
         }
     }
 
-    /**
-     * Items waiting for a specification whose last automatic attempt, if any, is due to be retried.
-     *
-     * <p>The workflow reason is the trigger, and the attempt row is the only thing that holds an item
-     * back — writing a failure onto the item itself would make it stop matching this query for ever.
-     *
-     * <p>A repository with no build setup is NOT filtered out here. It is picked up and refused with
-     * {@code build_defaults_missing}, because an item stuck for a reason nobody is told about is the
-     * defect this slice exists to remove; the backoff keeps the cost of saying so down.
-     */
-    List<String> candidates() {
-        List<String> ids = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT i.id FROM work_item i
-                  LEFT JOIN work_item_preparation_attempt a
-                         ON a.work_item_id = i.id AND a.generation = i.generation
-                 WHERE i.phase = 'spec' AND i.workflow_status = 'awaiting_input'
-                   AND i.reason = 'specification_required' AND i.preparation_mode = 'composed'
-                   AND (a.retry_after IS NULL OR a.retry_after <= now())
-                 -- Never-attempted items first, then whichever has been due longest. Ordering by the
-                 -- item's own age instead let a cohort of old, permanently failing rows come due again
-                 -- before selection ever reached a ticket somebody wrote this morning, and with a
-                 -- five-item batch that cohort could hold every slot indefinitely.
-                 ORDER BY (a.work_item_id IS NOT NULL), COALESCE(a.retry_after, i.updated_at), i.updated_at
-                 LIMIT ?
-                """)) {
-            ps.setInt(1, MAX_ITEMS_PER_SWEEP);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) ids.add(rs.getString(1)); }
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        return ids;
-    }
+    List<String> candidates() { return eligibility.candidates(); }
 
     /**
      * Compose this item again on purpose, whatever it already has.
@@ -140,11 +102,7 @@ public class WorkPreparationSweep {
      * <p>{@code candidates()} asks the same question of the projection; this asks it of the snapshot the
      * attempt actually captured, so the two cannot disagree across the gap between them.
      */
-    static boolean automatic(WorkItemEvent item) {
-        return item.preparation() == null && item.draft() == null && "spec".equals(item.phase())
-                && "awaiting_input".equals(item.workflowStatus())
-                && "specification_required".equals(item.reason());
-    }
+    static boolean automatic(WorkItemEvent item) { return WorkPreparationEligibility.automatic(item); }
 
     /**
      * @param again compose even though something is prepared already — a person asking for it after an
@@ -161,20 +119,10 @@ public class WorkPreparationSweep {
         // it again after the forge call would adopt whatever happened meanwhile: a manual preparation
         // that landed in between would be superseded by this older composition, and work begun for one
         // generation could register into the next.
-        List<dev.codespire.contract.event.EventEnvelope> history = store.history(id);
-        if (history.isEmpty()) return new Result(false, "work_item_unknown");
-        long expectedRevision = history.size();
-        if (callerRevision > 0 && callerRevision != expectedRevision) return new Result(false, "work_item_changed");
-        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        long generation = item.generation();
-        if (item.preparation() != null && !again) return new Result(false, "already_prepared");
-        // The sweep's OWN trigger, re-read from the item it captured. candidates() selected this id
-        // earlier; a re-admission or a policy change between that query and this capture would
-        // otherwise let the automatic path prepare a state it was never triggered for. The deliberate
-        // path is exempt on purpose — a person composing again is not this trigger.
-        if (actor == null && !automatic(item)) return new Result(false, "work_item_changed");
-
-        try { return attempt(id, again, actor, history, expectedRevision, item, generation); }
+        var snapshot = eligibility.capture(id, callerRevision, new WorkPreparationEligibility.Request(again, actor));
+        if (snapshot.refusal() != null) return new Result(false, snapshot.refusal());
+        long generation = snapshot.item().generation(), expectedRevision = snapshot.revision();
+        try { return attempt(id, actor, snapshot); }
         catch (RuntimeException failure) {
             Instant retryAt = WorkRateWait.retryAtOf(failure);
             if (retryAt != null) return unanswered(id, new WorkPreparationAttempts.Unanswered(generation, expectedRevision, "preparation_failed", retryAt));
@@ -183,9 +131,9 @@ public class WorkPreparationSweep {
         }
     }
 
-    private Result attempt(String id, boolean again, String actor,
-                           List<dev.codespire.contract.event.EventEnvelope> history, long expectedRevision,
-                           WorkItemEvent item, long generation) {
+    private Result attempt(String id, String actor, WorkPreparationEligibility.Snapshot snapshot) {
+        var item = snapshot.item();
+        long expectedRevision = snapshot.revision(), generation = item.generation();
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
         String local = checks.refusal(setup);
         if (local != null) return refuse(id, generation, expectedRevision, local);
@@ -250,14 +198,7 @@ public class WorkPreparationSweep {
     }
 
     /** The head of the default base branch, through the repository's own account (decision 2A); a draft run reads it too. */
-    String head(WorkItemEvent item, String branch) {
-        var account = accounts.resolve(item.repositoryId(), ProviderRole.FACTORY)
-                .or(() -> accounts.resolve(item.repositoryId(), ProviderRole.REVIEWER))
-                .orElseThrow(() -> new IllegalStateException("repository_account_missing"));
-        var source = sources.get(item.sourceId()).orElseThrow(() -> new IllegalStateException("source_unavailable"));
-        RepoRef repository = source.repository();
-        return clients.diffSource(account).fetchBranchHead(repository, branch);
-    }
+    String head(WorkItemEvent item, String branch) { return eligibility.head(item, branch); }
 
     /**
      * Records the refusal against the generation this attempt began in, and answers it to the caller.

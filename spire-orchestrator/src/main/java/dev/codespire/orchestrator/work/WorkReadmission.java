@@ -22,6 +22,7 @@ final class WorkReadmission {
      * the delivered pull request open, then a merge whose outcome is not recorded yet.
      */
     static WorkItemTransitions.Outcome readmitRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
+        if (WorkItemStore.retired(history)) return refused("readmission_unavailable", item);
         WorkItemLifecycle.EntryMode mode = WorkItemTransitions.entryMode(history);
         if (Set.of("active", "waiting_approval", "retired", "suspended").contains(item.workflowStatus()))
             return refused("readmission_unavailable", item);
@@ -34,6 +35,7 @@ final class WorkReadmission {
         // A land fix waiting for a person still has its pull request open; readmit would build a second one beside it.
         if (mode == WorkItemLifecycle.EntryMode.LAND_FIX) return refused("readmission_land_pending", item);
         if (reviewFixOpen(history, item)) return refused("readmission_review_fix_pending", item);
+        if (publicationUnconfirmed(c, item)) return refused("readmission_publication_unconfirmed", item);
         if (mergeUnconfirmed(c, item)) return refused("readmission_merge_unconfirmed", item);
         return null;
     }
@@ -43,13 +45,14 @@ final class WorkReadmission {
      * refuses it as readmission does (spec §7.9), and a review hold permits its own build retry or published review.
      */
     static WorkItemTransitions.Outcome resumeRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item, ResumeOptions.Choice choice) throws SQLException {
+        if (WorkItemStore.retired(history)) return refused("readmission_unavailable", item);
         if (landed(history, item)) return refused("readmission_landed", item);
         var facts = WorkItemTransitions.facts(history);
         if (reviewFixOpen(history, item) && (choice != ResumeOptions.Choice.CONTINUE
                 || !WorkReviewFixLifecycle.interruptedBuild(facts) && !WorkReviewFixLifecycle.publishedReview(facts)))
             return refused("readmission_review_fix_pending", item);
-        if (mergeUnconfirmed(c, item) || "land".equals(item.phase()) && WorkLandReads.pendingMerge(c, item))
-            return refused("readmission_merge_unconfirmed", item);
+        if (publicationUnconfirmed(c, item)) return refused("readmission_publication_unconfirmed", item);
+        if (mergeUnconfirmed(c, item)) return refused("readmission_merge_unconfirmed", item);
         return null;
     }
 
@@ -68,6 +71,15 @@ final class WorkReadmission {
                 && WorkItemLifecycle.landedIn(WorkItemTransitions.facts(history), item.generation(), execution.pullRequest().number());
     }
 
+    static boolean publicationUnconfirmed(Connection c, WorkItemEvent item) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM work_delivery_effect WHERE work_item_id=? AND generation=? AND state IN ('publishing','proposing')")) {
+            ps.setString(1, item.workItemId());
+            ps.setLong(2, item.generation());
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        }
+    }
+
     /**
      * Whether this generation sent a merge whose outcome is not recorded yet (M4 land, review of slice 4). The land
      * effect records it only within this generation, so a resume or readmit now would leave a merge GitHub finished
@@ -76,9 +88,12 @@ final class WorkReadmission {
      */
     static boolean mergeUnconfirmed(Connection c, WorkItemEvent item) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM work_land_effect WHERE work_item_id=? AND generation=? AND state IN ('merging','uncertain','merged','cleaning')")) {
+                "SELECT 1 FROM work_land_effect WHERE work_item_id=? AND generation=? AND state IN ('merging','uncertain','merged','cleaning')"
+                        + " UNION ALL SELECT 1 FROM work_land_observation WHERE work_item_id=? AND generation=?")) {
             ps.setString(1, item.workItemId());
             ps.setLong(2, item.generation());
+            ps.setString(3, item.workItemId());
+            ps.setLong(4, item.generation());
             try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
         }
     }

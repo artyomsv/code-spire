@@ -16,6 +16,7 @@ import java.util.*;
  */
 @ApplicationScoped
 public class WorkRunDispatcher {
+    @Inject WorkDispatch sends;
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
@@ -35,7 +36,7 @@ public class WorkRunDispatcher {
     private record Claim(String itemId,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed,KnownPartitions known,Evidence evidence) {}
 
     /** A claimed build and the partition it goes to, as the claim wrote it down. */
-    private record Claimed(RunCommand.ExecuteWorkRun command,RunTarget target) {}
+    private record Claimed(RunCommand.ExecuteWorkRun command,RunTarget target, UUID token) {}
 
     /** The queued run of a claim, not yet tied to its item. */
     private record Reservation(String itemId,UUID attempt,WorkRunAssembly.Prepared prepared,RunTarget target) {}
@@ -64,17 +65,24 @@ public class WorkRunDispatcher {
         Claim claim=new Claim(itemId,turn,read,observed,turn.topic().get(),new Evidence(base, available, pull));
         Claimed claimed=QuarkusTransaction.requiringNew().call(()->claim(claim));
         if(claimed==null)return false;
+        var binding = claimed.command().work();
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.BUILD, binding.workItemId(), binding.generation(), attempt, claimed.token());
+        if (!sends.authorize(send)) return false;
         RunLaunch.Outcome outcome;
         try { outcome=transport.dispatch(claimed.command(),claimed.target()); }
         catch(RuntimeException unknown) { outcome=new RunLaunch.Uncertain(new IllegalStateException("Item dispatch outcome is unknown",unknown)); }
-        String state=switch(outcome){case RunLaunch.Dispatched ignored->"sent";case RunLaunch.DefiniteMiss ignored->"pending";case RunLaunch.Uncertain ignored->"uncertain";};
+        if (outcome instanceof RunLaunch.DefiniteMiss) {
+            sends.missed(send);
+            return false;
+        }
+        String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain' AND dispatched_at=?")) {
             // Only its own send. A run worker may have given it back meanwhile, and another orchestrator sent it again.
             // The moment is in this row and not in the run's: after a wait for the lock only this row is looked at again.
             ps.setString(1,state);ps.setString(2,"uncertain".equals(state)?"dispatch_uncertain":null);ps.setObject(3,attempt);
             ps.setTimestamp(4,Timestamp.from(claimed.command().dispatchedAt()));ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-        return !"pending".equals(state);
+        return true;
     }
     private static boolean retry(WorkItemEvent admitted) {
         return admitted.control() != null && Objects.equals(admitted.control().resumeBuildGeneration(), admitted.generation());
@@ -187,7 +195,7 @@ public class WorkRunDispatcher {
         RunCommand.ExecuteWorkRun command=prepared.command().sentAt(reserve(c,new Reservation(claim.itemId(),attempt,prepared,target)));
         markClaimed(c,attempt,command);
         store.appendDecision(c,history,item.controlled(controlOf(c,item,command)).withMilestone("BUILD_DISPATCH_CLAIMED"),"build-claim:"+attempt);
-        return new Claimed(command,target);
+        return new Claimed(command, target, WorkDispatch.stage(c, WorkDispatch.Kind.BUILD, attempt));
     }
     /** The row still waits and the item still runs this attempt; a stale row is refused, never dispatched. */
     private boolean claimable(Connection c,UUID attempt,WorkItemEvent item) throws SQLException {

@@ -73,7 +73,7 @@ class FactoryDrainQueryIT extends FactoryQueueFixture {
     @Test
     void onlyAnOutstandingCloseSendNeedsDraining() throws Exception {
         String history = Files.readString(repositoryRoot().resolve("docs/HISTORY.md")).replace("\r\n", "\n");
-        String section = history.substring(history.indexOf("### Draining restart requests after V187"));
+        String section = history.substring(history.indexOf("### Draining restart requests after V191"));
         query = section.split("```sql\n")[1].split("```")[0];
         before.putAll(counts());
         executeWith("""

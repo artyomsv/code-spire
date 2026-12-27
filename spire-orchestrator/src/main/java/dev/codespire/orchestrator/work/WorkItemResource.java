@@ -49,7 +49,6 @@ public class WorkItemResource {
                 :transitions.resume(id,input.expectedRevision(),input.readmit());
         return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
     }
-    /** Retry land and Stop on an item land handed to the operator (spec §7.6): both audited, so both need a note. */
     public record LandCommand(long expectedRevision,String note) {}
     @POST @Path("/{id}/retry-land") @RolesAllowed("spire-admin")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -60,9 +59,9 @@ public class WorkItemResource {
     }
     @POST @Path("/{id}/stop-land") @RolesAllowed("spire-admin")
     @Consumes(MediaType.APPLICATION_JSON)
-    public jakarta.ws.rs.core.Response stopLand(@PathParam("id") String id,LandCommand input) {
-        String subject=landOperator(input);
-        var result=control.stopLand(new WorkItemControl.LandRequest(id,input.expectedRevision(),subject,input.note()));
+    public jakarta.ws.rs.core.Response stopLand(@PathParam("id") String id, WorkStopInput input) {
+        if (input == null) throw new BadRequestException("A stop command is required");
+        WorkItemTransitions.Outcome result = control.stopLand(input.request(id, identity));
         return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
     }
     /** The verified operator a land command is recorded under; the revision is checked again under the item lock. */
@@ -78,7 +77,7 @@ public class WorkItemResource {
      *     decision from an earlier attempt must not read as approval of the current one.
      * @param gateArtifact what the gate binds: the head for land, so two approvals of one phase read apart
      * @param gateChannel where the resolver answered; a dashboard resolver is an OIDC subject, see {@link View#operators}
-     * @param operator the operator of a land command (Stop land, Retry land) or of a raise of the limits, null on any other entry
+     * @param operator the operator of a command (Stop, Retry land) or of a raise of the limits, null on any other entry
      * @param note the note that command carried
      * @param raise what a raise of the limits changed, null on any other entry
      */
@@ -124,12 +123,12 @@ public class WorkItemResource {
                        /** The latest land attempt of this generation (M4 land, spec §7.10); null until land is approved. */
                        LandView land,
                        /**
-                        * The operators this history names (gate resolvers, land command operators) as they last signed
+                        * The operators this history names (gate resolvers, command operators) as they last signed
                         * in, so the screen shows a name and not a subject. Never an email: the directory keeps none.
                         */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
-                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
+                       boolean generated, boolean pushObservedAfterStop, WorkRefusalAnswers.RefusalDecision refusalDecision,
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
                        FactoryQueueView.Place queue, Costs costs,
                        /** The item waits for the factory's own next step, so no person is asked for anything. */
@@ -246,7 +245,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs());
+                item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs());
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {

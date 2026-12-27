@@ -139,7 +139,7 @@ class WorkSendRaceIT extends WorkStepsFixture {
                 isSentAgain(second, sent.get().runId(), attempt);
                 Future<?> sweep = pool.submit(queueRows::rearmNeverRan);
 
-                waitsForTheSecondSend(second, sweep, "UPDATE work_run_effect e SET state='pending'%");
+                waitsForTheSecondSend(second, sweep, "UPDATE work_run_effect e SET state=CASE%");
             } finally {
                 second.rollback();
             }

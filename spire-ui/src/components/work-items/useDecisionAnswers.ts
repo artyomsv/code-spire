@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as approvalsApi from './approvalsApi';
+import { refreshWorkItem } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 
 /** Which answer is on its way: Approve or Retry (true), Reject or Stop (false), Revise, Accept unverified or Deliver. */
@@ -61,6 +62,7 @@ export function useDecisionAnswers(itemId: string, gateKey: string | null, onDec
     attempt.current = decision; setAnswering(kind); setAnswerError('');
     try {
       await run(decision.key);
+      refreshWorkItem(client, itemId);
       if (live.current) onDecided(done);
     } catch (failure) { await refused(failure); }
     finally { if (live.current) setAnswering(null); }

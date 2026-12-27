@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.WorkLimitRaise;
 import dev.codespire.contract.work.WorkSteps;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.factory.BuildDefaults;
@@ -127,6 +128,24 @@ class WorkPlanRestartIT extends WorkStepsFixture {
         assertEquals(before, store.history(id));
     }
 
+    @Test void aRestartKeepsTheBuildAndTheRepairsAnAdminGranted() throws Exception {
+        String id = building("two-runs", 299, 2);
+        var grant = new WorkLimitRaise(1, false, null, null, "TEST-admin", "TEST-one more build", null, 5);
+        transitions.underLock(id, (connection, history, current) -> {
+            store.appendDecision(connection, history, current.raised(grant, current.admittedLimits()), "TEST-raise");
+            return null;
+        });
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var before = store.load(id);
+        var outcome = control.resume(id, "TEST-admin", request(id));
+        assertEquals(200, outcome.status(), outcome.reason());
+        var waiting = store.load(id);
+        assertEquals(grant, waiting.raise());
+        assertEquals(before.repairsLeft(), waiting.repairsLeft());
+        assertEquals(3, waiting.policy().limits().maxRunsPerItem());
+        assertEquals(before.admittedLimits(), waiting.admittedLimits());
+    }
+
     @Test void changedStoredPlanCannotFallBackToRegeneration() throws Exception {
         String id = building("autonomous", 293, 2);
         control.suspend(id, "tracker", "TEST-takeover", "900123", null);
@@ -148,10 +167,10 @@ class WorkPlanRestartIT extends WorkStepsFixture {
                 INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state,permit,request)
                 VALUES (?,?,?,?,'proposing',?,?)
                 """, last().work().buildAttemptId(), id, last().work().generation(), last().runId(), new byte[]{1}, new byte[]{2});
-        assertEquals("publication_unconfirmed", control.resume(id, "TEST-admin", request).reason());
+        assertEquals("readmission_publication_unconfirmed", control.resume(id, "TEST-admin", request).reason());
         var startOver = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.START_OVER, request.expectedRevision(),
                 request.binding(), request.note());
-        assertEquals("publication_unconfirmed", control.resume(id, "TEST-admin", startOver).reason());
+        assertEquals("readmission_publication_unconfirmed", control.resume(id, "TEST-admin", startOver).reason());
         assertEquals("suspended", store.load(id).workflowStatus());
     }
 }
