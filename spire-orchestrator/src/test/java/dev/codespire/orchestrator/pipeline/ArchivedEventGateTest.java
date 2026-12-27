@@ -304,8 +304,7 @@ class ArchivedEventGateTest {
                 return List.of(new DomainEvent.ReviewRequested("TESTSHA", "UPDATED"));
             }
         };
-        saga.closes = TestPullRequestClose.of(saga.lifecycle, projection,
-                new dev.codespire.orchestrator.review.run.NoReviewRunCancellation(), new FakeCloseReads());
+        saga.closes = TestPullRequestClose.of(saga.lifecycle, projection);
         saga.repositoryAccounts = new dev.codespire.orchestrator.repository.RepositoryAccounts() {
             @Override
             public Optional<ScmProvider> resolve(java.util.UUID repositoryId, ProviderRole role) {

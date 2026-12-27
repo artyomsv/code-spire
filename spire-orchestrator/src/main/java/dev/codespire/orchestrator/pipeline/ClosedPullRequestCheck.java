@@ -24,26 +24,26 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * Ends the reviews whose close webhook was lost (artyomsv/code-spire#777). A forge does not send a failed delivery
+ * Finds the reviews whose close webhook was lost (artyomsv/code-spire#777). A forge does not send a failed delivery
  * again, so such a review stayed open for ever and every restart of it failed on a branch that was gone.
  *
  * <p>Once per hour, each repository's list of open pull requests is read, and a stored open review that is not in it is
- * read alone: only that answer ends a review, through {@link PullRequestClose#found}. A list that failed or was cut
- * short says nothing, and one repository's failure never stops the others. A forge that cannot list them is left alone.
- * An account that the forge refuses for too many requests is asked nothing more in this check, and other accounts go on.
+ * read alone: only that answer sends the close ({@link FoundPullRequestCloses}). A list that failed or was cut short
+ * says nothing, and one repository's failure never stops the others. A forge that cannot list them is left alone. An
+ * account that the forge refuses for too many requests is asked nothing more in this check, and other accounts go on.
  *
- * <p>Two orchestrators may do this at once: the second finds the review ended and changes nothing.
+ * <p>Two orchestrators may do this at once: a close that comes twice changes nothing the second time.
  */
 @ApplicationScoped
 public class ClosedPullRequestCheck {
 
     private static final Logger LOG = Logger.getLogger(ClosedPullRequestCheck.class);
 
-    /** Pull requests read alone per pass; the next pass goes on after the last of them. */
+    /** Pull requests read alone per account and pass; the next pass goes on after the last of them. */
     static final int READS = 100;
     static final String FOUND = "found by the hourly check";
 
@@ -57,21 +57,29 @@ public class ClosedPullRequestCheck {
     ProviderClients clients;
 
     @Inject
-    PullRequestClose closes;
+    FoundPullRequestCloses closes;
 
     /**
-     * The next check goes on after this review: the one read last, or the one before the first that a rate limit kept
-     * from its answer. In memory: after a restart the first check begins at the start of the list again.
+     * For each account, the last review it had an answer for, or a failure other than a rate limit: its next check goes
+     * on after that one. Each account has its own, so one with a rate limit holds back no other. In memory: after a
+     * restart the first check begins at the start of the list again.
      */
-    private final AtomicReference<String> cursor = new AtomicReference<>("");
+    private final Map<UUID, String> cursors = new ConcurrentHashMap<>();
 
     private record Repository(UUID id, RepoRef repo) {
     }
 
-    /** A stored open review that is not in its repository's list, and the account whose reader can ask for it. */
-    private record Missing(OpenReview review, UUID account, PullRequestLander reader) {
+    /** A stored open review that is not in its repository's list, and the reader that can ask for it. */
+    private record Missing(OpenReview review, PullRequestLander reader) {
         String reviewId() {
             return review.reviewId();
+        }
+    }
+
+    /** One pass: the accounts with a rate limit, and what each account must read alone. */
+    private record Pass(Set<UUID> limited, Map<UUID, List<Missing>> missing) {
+        void add(UUID account, List<Missing> found) {
+            missing.computeIfAbsent(account, ignored -> new ArrayList<>()).addAll(found);
         }
     }
 
@@ -80,26 +88,24 @@ public class ClosedPullRequestCheck {
     void check() {
         Map<Repository, List<OpenReview>> stored = reads.openReviews().stream().collect(Collectors.groupingBy(
                 review -> new Repository(review.repositoryId(), review.repo()), LinkedHashMap::new, Collectors.toList()));
-        Set<UUID> limited = new HashSet<>();
-        List<Missing> missing = new ArrayList<>();
-        stored.forEach((repository, reviews) -> missing.addAll(missingFrom(repository, reviews, limited)));
-        readNext(missing, limited);
+        Pass pass = new Pass(new HashSet<>(), new LinkedHashMap<>());
+        stored.forEach((repository, reviews) -> findMissing(repository, reviews, pass));
+        pass.missing().forEach((account, missing) -> readNext(account, missing, pass.limited()));
     }
 
-    private List<Missing> missingFrom(Repository repository, List<OpenReview> stored, Set<UUID> limited) {
+    private void findMissing(Repository repository, List<OpenReview> stored, Pass pass) {
         UUID asked = null;
         try {
             Optional<ScmProvider> account = accounts.resolve(repository.id(), ProviderRole.REVIEWER);
-            if (account.isEmpty() || limited.contains(account.orElseThrow().id())) return List.of();
+            if (account.isEmpty() || pass.limited().contains(account.orElseThrow().id())) return;
             asked = account.orElseThrow().id();
-            return notListed(repository, stored, account.orElseThrow());
+            pass.add(asked, notListed(repository, stored, account.orElseThrow()));
         } catch (RuntimeException failure) {
-            if (!limitReached(asked, failure, limited)) {
+            if (!limitReached(asked, failure, pass.limited())) {
                 // The reason only, never the exception: a forge error carries a part of its authenticated response.
                 LOG.warnf("repository %s: its open pull requests could not be read (%s); the next check tries again",
                         repository.repo().full(), ChecksReader.reasonOf(failure));
             }
-            return List.of();
         }
     }
 
@@ -114,7 +120,7 @@ public class ClosedPullRequestCheck {
                 yield List.of();
             }
             case COMPLETE -> stored.stream().filter(review -> !open.numbers().contains(review.prId()))
-                    .map(review -> new Missing(review, account.id(), reader)).toList();
+                    .map(review -> new Missing(review, reader)).toList();
         };
     }
 
@@ -129,44 +135,41 @@ public class ClosedPullRequestCheck {
     }
 
     /**
-     * Reads at most {@link #READS}, in one order over all repositories, after the cursor and around the end. The cursor
-     * stops before the first review that a rate limit kept from its answer, so the next check begins with it; any other
-     * failure is passed over, or a review that always fails would hold the others.
+     * Reads at most {@link #READS} with one account, in one order over its repositories, after its cursor and around the
+     * end. A rate limit ends it before the cursor moves, so the next check begins with the review that was refused; any
+     * other failure is passed over, or a review that always fails would hold the others.
      */
-    private void readNext(List<Missing> missing, Set<UUID> limited) {
+    private void readNext(UUID account, List<Missing> missing, Set<UUID> limited) {
         int read = 0;
-        boolean kept = false;
-        for (Missing one : inOrder(missing)) {
-            if (read == READS) break;
-            if (!limited.contains(one.account())) {
-                read++;
-                readAlone(one, limited);
-            }
-            kept |= limited.contains(one.account());
-            if (!kept) cursor.set(one.reviewId());
+        for (Missing one : inOrder(account, missing)) {
+            if (read == READS || limited.contains(account)) break;
+            readAlone(account, one, limited);
+            if (!limited.contains(account)) cursors.put(account, one.reviewId());
+            read++;
         }
         if (read < missing.size()) {
-            LOG.infof("%d reviews are not in their lists of open pull requests; %d were read now, the rest in later checks",
-                    missing.size(), read);
+            LOG.infof("account %s: %d reviews are not in their lists of open pull requests; %d were read now, the rest in"
+                    + " later checks", account, missing.size(), read);
         }
     }
 
-    private List<Missing> inOrder(List<Missing> missing) {
-        String last = cursor.get();
+    private List<Missing> inOrder(UUID account, List<Missing> missing) {
+        String last = cursors.getOrDefault(account, "");
         return missing.stream().sorted(Comparator
                 .comparing((Missing one) -> one.reviewId().compareTo(last) <= 0).thenComparing(Missing::reviewId)).toList();
     }
 
-    private void readAlone(Missing missing, Set<UUID> limited) {
+    private void readAlone(UUID account, Missing missing, Set<UUID> limited) {
         OpenReview review = missing.review();
         try {
-            PullRequestClose.Seen seen = closes.seen(review.reviewId());
-            Optional<CloseReason> ended = PullRequestClose.reasonOf(
+            FoundPullRequestCloses.Asked asked = closes.before(review.repositoryId(), review.reviewId());
+            Optional<CloseReason> ended = FoundPullRequestCloses.reasonOf(
                     missing.reader().phaseOf(review.repo(), review.prId()));
-            if (ended.isPresent()) closes.found(seen, ended.orElseThrow(), FOUND);
+            if (ended.isPresent()) closes.send(asked, ended.orElseThrow(), FOUND);
         } catch (RuntimeException failure) {
-            if (!limitReached(missing.account(), failure, limited)) {
-                LOG.warnf("review %s: its pull request could not be read or closed (%s); a later check tries again",
+            if (!limitReached(account, failure, limited)) {
+                LOG.warnf("review %s: its pull request could not be read, or its close not sent (%s); a later check tries"
+                                + " again",
                         review.reviewId(), ChecksReader.reasonOf(failure));
             }
         }

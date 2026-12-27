@@ -146,7 +146,7 @@ class ReviewRerunRoundLockTest {
         assertTrue(fetches.isEmpty(), fetches.toString());
     }
 
-    /** A close found by a read held the lock while this Re-run waited: no round starts after it. */
+    /** A close held the lock while this Re-run waited: no round starts after it, and nothing is deleted. */
     @Test
     void aPullRequestThatEndedWhileTheRerunWaitedStartsNoRound() {
         whileWaiting = () -> prState = "MERGED";
@@ -157,6 +157,7 @@ class ReviewRerunRoundLockTest {
         assertEquals(409, refused.getResponse().getStatus());
         assertEquals(List.of("lock " + REVIEW_ID), steps, "no reset, no request and no fetch");
         assertTrue(restartCalls.isEmpty(), restartCalls.toString());
+        assertTrue(clearedClaims.isEmpty(), "the worker claims are kept: " + clearedClaims);
     }
 
     private ReviewRerunService service() {

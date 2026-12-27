@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.scm.RepoRef;
-import dev.codespire.orchestrator.readmodel.PullRequestEnd;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -15,9 +14,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** What a close that no webhook reported needs from the review rows (artyomsv/code-spire#777). Only reads. */
+/** What the end of a pull request needs from the review rows (artyomsv/code-spire#777). Only reads. */
 @ApplicationScoped
 public class PullRequestCloseReads {
+
+    /** The history line the saga writes for every report of an open pull request. */
+    static final String REPORT = "PullRequestEventReceived";
+    /** The history line of a close, and the last thing a close writes. */
+    static final String CLOSE = "PullRequestClosed";
 
     private static final String OPEN_REVIEWS = """
             SELECT repository_id, review_id, workspace, slug, pr_id FROM review_status
@@ -26,9 +30,11 @@ public class PullRequestCloseReads {
             """;
 
     private static final String FIND = """
-            SELECT s.archived_at IS NOT NULL AS archived,
+            SELECT s.pr_state, s.status,
                    (SELECT COALESCE(MAX(e.seq), 0) FROM review_event e
-                     WHERE e.review_id = s.review_id AND e.type = ?) AS last_report
+                     WHERE e.review_id = s.review_id AND e.type = ?) AS last_report,
+                   (SELECT COALESCE(MAX(e.seq), 0) FROM review_event e
+                     WHERE e.review_id = s.review_id AND e.type = ?) AS last_close
               FROM review_status s WHERE s.review_id = ?
             """;
 
@@ -39,8 +45,22 @@ public class PullRequestCloseReads {
     record OpenReview(UUID repositoryId, String reviewId, RepoRef repo, long prId) {
     }
 
-    /** A review's row: whether it is archived, and the place of the last report in its history (0 for none). */
-    record Row(boolean archived, long lastReport) {
+    /**
+     * A review's row.
+     *
+     * @param lastReport the place of the last {@link #REPORT} in its history (0 for none)
+     * @param lastClose  the place of the last {@link #CLOSE} in its history (0 for none)
+     */
+    record Row(String prState, String status, long lastReport, long lastClose) {
+
+        /** Whether a close to {@code state} was done to its end, and the pull request was not reported since. */
+        boolean endedAs(String state) {
+            return state.equals(prState) && lastClose > lastReport;
+        }
+
+        boolean showsCancelled() {
+            return "cancelled".equals(status);
+        }
     }
 
     /** Every review whose pull request is stored as open, without the archived ones and those with no repository. */
@@ -62,14 +82,15 @@ public class PullRequestCloseReads {
     Optional<Row> find(String reviewId) {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(FIND)) {
-            statement.setString(1, PullRequestEnd.REPORT);
-            statement.setString(2, reviewId);
+            statement.setString(1, REPORT);
+            statement.setString(2, CLOSE);
+            statement.setString(3, reviewId);
             try (ResultSet rows = statement.executeQuery()) {
-                return rows.next() ? Optional.of(new Row(rows.getBoolean("archived"), rows.getLong("last_report")))
-                        : Optional.empty();
+                return rows.next() ? Optional.of(new Row(rows.getString("pr_state"), rows.getString("status"),
+                        rows.getLong("last_report"), rows.getLong("last_close"))) : Optional.empty();
             }
         } catch (SQLException failure) {
-            throw new IllegalStateException("The last report of " + reviewId + " could not be read", failure);
+            throw new IllegalStateException("The end of the pull request of " + reviewId + " could not be read", failure);
         }
     }
 }

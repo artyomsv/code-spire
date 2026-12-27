@@ -98,15 +98,32 @@ public class ReviewLifecycleService {
         }
         eventStore.append(reviewId, nextSequence, envelopes);
 
-        for (EventEnvelope envelope : envelopes) {
-            // keyed by streamId (= reviewId) for per-PR ordering on cs.events.
-            // Awaits the broker ack: a failed publish throws so the caller sees it
-            // (saga -> cs.dlq, REST -> 5xx) instead of the read model silently
-            // diverging from the appended event log.
-            KafkaSends.sendAndAwait(events, envelope.streamId(), envelope,
-                    envelope.eventType() + " for " + envelope.streamId());
-        }
+        envelopes.forEach(this::publish);
         return newEvents;
+    }
+
+    /**
+     * Keyed by streamId (= reviewId) for per-PR ordering on cs.events. Awaits the broker ack: a failed publish throws so
+     * the caller sees it (saga -> cs.dlq, REST -> 5xx) instead of the read model silently diverging from the appended
+     * event log.
+     */
+    private void publish(EventEnvelope envelope) {
+        KafkaSends.sendAndAwait(events, envelope.streamId(), envelope,
+                envelope.eventType() + " for " + envelope.streamId());
+    }
+
+    /**
+     * Publishes the stored cancel again when it is the review's last event and carries {@code reason}. For a close that
+     * is repeated because its first try failed: the append may have been stored and its publish lost, and the aggregate
+     * then answers "nothing" to the same command (artyomsv/code-spire#777).
+     */
+    public void publishCancelAgain(String reviewId, String reason) {
+        List<EventEnvelope> history = eventStore.load(reviewId);
+        if (history.isEmpty()) return;
+        EventEnvelope last = history.getLast();
+        if (last.payload() instanceof DomainEvent.ReviewCancelled cancelled && reason.equals(cancelled.reason())) {
+            publish(last);
+        }
     }
 
     private ReviewState fold(List<EventEnvelope> history) {

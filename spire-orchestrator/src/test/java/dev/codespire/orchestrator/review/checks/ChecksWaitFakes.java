@@ -2,12 +2,13 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.IntegrationEvent.CloseReason;
 import dev.codespire.orchestrator.TestRepositoryProjection;
 import dev.codespire.orchestrator.factory.FixTargets;
+import dev.codespire.orchestrator.pipeline.FoundPullRequestCloses;
 import dev.codespire.orchestrator.pipeline.PullRequestAuthors;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.readmodel.CheckCounts;
-import dev.codespire.orchestrator.readmodel.PullRequestEnd;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
@@ -15,6 +16,7 @@ import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** What the check-wait tests record, and the read model that records it; the real one opens a database. */
 abstract class ChecksWaitFakes {
@@ -45,6 +47,10 @@ abstract class ChecksWaitFakes {
     Runnable duringHeader;
     /** The revival headers written, as {@code head#round}. */
     final List<String> headers = new ArrayList<>();
+    /** The last report of the pull request that was handled. */
+    long lastReport = 1;
+    /** The closes sent, as {@code report:reason:how}. */
+    final List<String> sentCloses = new ArrayList<>();
     /** The heads whose worker claims a revival cleared, in order. */
     final List<String> clearedClaims = new ArrayList<>();
 
@@ -139,6 +145,21 @@ abstract class ChecksWaitFakes {
         return counts.scope() == null ? said : said + " " + counts.scope();
     }
 
+    /** The real one reads the review row and sends on Kafka. */
+    FoundPullRequestCloses recordingCloses() {
+        return new FoundPullRequestCloses() {
+            @Override
+            public Asked before(UUID repositoryId, String reviewId) {
+                return new Asked(repositoryId, reviewId, lastReport);
+            }
+
+            @Override
+            public void send(Asked asked, CloseReason reason, String how) {
+                sentCloses.add(asked.lastReport() + ":" + reason + ":" + how);
+            }
+        };
+    }
+
     AutomaticRestartSettings restartSettings() {
         return new AutomaticRestartSettings() {
             @Override
@@ -179,14 +200,6 @@ abstract class ChecksWaitFakes {
             @Override
             public boolean archived(String reviewId) {
                 return archived;
-            }
-
-            @Override
-            public PullRequestEnd.Outcome endPullRequest(PullRequestEnd end) {
-                prState = end.state();
-                history.add("PullRequestClosed");
-                historyDetails.add(end.detail());
-                return PullRequestEnd.Outcome.ENDED;
             }
         };
     }

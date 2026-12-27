@@ -1,11 +1,15 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.IntegrationEvent.CloseReason;
-import dev.codespire.contract.lifecycle.ReviewState;
-import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
+import dev.codespire.contract.event.IntegrationEvent.FoundClose;
+import dev.codespire.contract.event.IntegrationEvent.PullRequestClosed;
+import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.TestRepositoryProjection;
-import dev.codespire.orchestrator.readmodel.PullRequestEnd;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
+import dev.codespire.orchestrator.pipeline.PullRequestCloseReads.Row;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.orchestrator.review.run.ReviewRunCancellation;
@@ -14,57 +18,78 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** A close that no webhook reported ends the review that was seen, and nothing newer (artyomsv/code-spire#777). */
+/** What a close does, reported by a webhook or found by a read, once and repeated (artyomsv/code-spire#777). */
 class PullRequestCloseTest {
 
-    private static final String REVIEW = "github:TEST-owner/TEST-repo#7";
-    private static final String HEAD = "a".repeat(40);
-    private static final String NEXT_HEAD = "b".repeat(40);
-    private static final String HOW = "TEST-how";
+    private static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
+    private static final String REVIEW = ReviewIds.reviewId(REPO, 7);
+    private static final PullRequestClosed REPORTED = new PullRequestClosed(REPO, 7, CloseReason.MERGED);
+    private static final PullRequestClosed FOUND =
+            new PullRequestClosed(REPO, 7, CloseReason.MERGED, new FoundClose(1, "TEST-how"));
 
-    private final InMemoryLifecycle lifecycle = new InMemoryLifecycle(REVIEW, HEAD);
     private final FakeCloseReads reads = new FakeCloseReads();
-    /** Every write in order: states, "answering" marks, history lines and stopped runs. */
-    private final List<String> written = new ArrayList<>();
-    /** What the one write of a found close answers. */
-    private PullRequestEnd.Outcome outcome = PullRequestEnd.Outcome.ENDED;
-    private final List<PullRequestEnd> ends = new ArrayList<>();
+    /** Every step in order: the lock, the cancel, the states, the "answering" marks, the stopped runs, the lines. */
+    private final List<String> steps = new ArrayList<>();
+    /** Whether a run is going on, which a cancel ends. */
+    private boolean reviewing = true;
+    private boolean runsFail;
     private PullRequestClose closes;
 
     @BeforeEach
     void wire() {
-        closes = TestPullRequestClose.of(lifecycle, projection(), runs(), reads);
+        reads.row = new Row("OPEN", "reviewing", 1, 0);
+        closes = TestPullRequestClose.of(lifecycle(), projection(), runs());
+        closes.reads = reads;
+        closes.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                assertEquals(REVIEW, reviewId);
+                steps.add("lock");
+                return work.get();
+            }
+        };
+    }
+
+    private ReviewLifecycleService lifecycle() {
+        return new ReviewLifecycleService() {
+            @Override
+            public List<DomainEvent> handle(String reviewId, RecordCommand command) {
+                if (!reviewing) return List.of();
+                reviewing = false;
+                String reason = ((RecordCommand.CancelReview) command).reason();
+                steps.add("cancel " + reason);
+                return List.of(new DomainEvent.ReviewCancelled(reason));
+            }
+
+            @Override
+            public void publishCancelAgain(String reviewId, String reason) {
+                steps.add("publish again " + reason);
+            }
+        };
     }
 
     private ReviewProjection projection() {
         return new TestRepositoryProjection() {
             @Override
             public void setPrState(String reviewId, String state) {
-                written.add(state);
-            }
-
-            @Override
-            public PullRequestEnd.Outcome endPullRequest(PullRequestEnd end) {
-                ends.add(end);
-                written.add("end");
-                return outcome;
+                steps.add(state);
             }
 
             @Override
             public void setAnswering(String reviewId, boolean answering) {
-                written.add("answering " + answering);
+                steps.add("answering " + answering);
             }
 
             @Override
             public void appendEvent(String reviewId, String lane, String type, String detail) {
-                written.add(type + ": " + detail);
+                steps.add(type + ": " + detail);
             }
         };
     }
@@ -73,7 +98,8 @@ class PullRequestCloseTest {
         return new ReviewRunCancellation() {
             @Override
             public void close(String reviewId) {
-                written.add("runs stopped");
+                if (runsFail) throw new IllegalStateException("TEST-broker is down");
+                steps.add("runs stopped");
             }
 
             @Override
@@ -83,136 +109,100 @@ class PullRequestCloseTest {
         };
     }
 
-    private void push(String head) {
-        lifecycle.handle(REVIEW, new RecordCommand.RequestReview(head, "TEST-push", false));
-        lifecycle.recorded().clear();
+    /**
+     * The state before the runs: a run admitted between the two is refused by the state, or it is live and stopped. The
+     * line last: it says that the close is complete.
+     */
+    @Test
+    void aCloseEndsTheReviewInThisOrder() {
+        closes.close(REPORTED);
+        assertEquals(List.of("lock", "cancel MERGED", "MERGED", "answering false", "runs stopped",
+                "PullRequestClosed: merged"), steps);
     }
 
     @Test
-    void aMergedPullRequestEndsItsReview() {
-        assertTrue(closes.found(closes.seen(REVIEW), CloseReason.MERGED, HOW));
-        assertEquals(ReviewState.Status.CANCELLED, lifecycle.currentState(REVIEW).status());
-        assertEquals(List.of(new PullRequestEnd(REVIEW, "MERGED", 1, "merged, TEST-how")), ends);
-        assertEquals(List.of("end", "runs stopped"), written, "the runs are stopped after the state is stored");
+    void aFoundCloseSaysHowItWasFound() {
+        closes.close(FOUND);
+        assertEquals("PullRequestClosed: merged, TEST-how", steps.getLast());
+        assertEquals("cancel MERGED", steps.get(1));
     }
 
     @Test
     void aPullRequestClosedWithoutAMergeIsClosed() {
-        assertTrue(closes.found(closes.seen(REVIEW), CloseReason.DECLINED, HOW));
-        assertEquals(List.of(new PullRequestEnd(REVIEW, "CLOSED", 1, "closed (declined), TEST-how")), ends);
+        closes.close(new PullRequestClosed(REPO, 7, CloseReason.DECLINED));
+        assertTrue(steps.contains("CLOSED"), steps.toString());
+        assertEquals("PullRequestClosed: closed (declined)", steps.getLast());
     }
 
-    /** The state before the runs: a run admitted between the two is refused by the state, or it is live and stopped. */
+    /** The report may be a reopening, which the forge's older answer does not know. Nothing is cancelled either. */
     @Test
-    void theWebhooksCloseWritesTheStateBeforeItStopsTheRuns() {
-        closes.reported(REVIEW, CloseReason.MERGED);
-        assertEquals(List.of(new RecordCommand.CancelReview("MERGED")), lifecycle.recorded());
-        assertEquals(List.of("MERGED", "answering false", "PullRequestClosed: merged", "runs stopped"), written);
-    }
-
-    /** A completed review has no run to end; its badge, its history and its reply runs still follow the close. */
-    @Test
-    void aReviewWithNoRunIsClosedWithNoCommand() {
-        lifecycle.handle(REVIEW, new RecordCommand.CancelReview("TEST-ended"));
-        lifecycle.recorded().clear();
-        assertTrue(closes.found(closes.seen(REVIEW), CloseReason.MERGED, HOW));
-        assertTrue(lifecycle.recorded().isEmpty(), lifecycle.recorded().toString());
-        assertEquals(List.of("end", "runs stopped"), written);
+    void aFoundCloseOlderThanTheLastReportEndsNothing() {
+        reads.row = new Row("OPEN", "reviewing", 5, 0);
+        assertTrue(closes.isLate(FOUND));
+        closes.close(FOUND);
+        assertTrue(steps.isEmpty(), steps.toString());
     }
 
     @Test
-    void aRoundThatStartedSinceKeepsItsRun() {
-        PullRequestClose.Seen seen = closes.seen(REVIEW);
-        push(NEXT_HEAD);
-        assertFalse(closes.found(seen, CloseReason.MERGED, HOW));
-        assertTrue(lifecycle.currentState(REVIEW).isReviewing());
-        assertTrue(written.isEmpty(), written.toString());
+    void aFoundCloseOfAReviewWithNoRowEndsNothing() {
+        reads.row = null;
+        closes.close(new PullRequestClosed(REPO, 7, CloseReason.MERGED, new FoundClose(0, "TEST-how")));
+        assertTrue(steps.isEmpty(), steps.toString());
     }
 
-    /** A push accepted between the state read and the command: the aggregate refuses the command, so nothing is closed. */
+    /** The control: a webhook's close was sent in order, so it is never late. */
     @Test
-    void aRoundAcceptedInsideTheCloseKeepsItsRun() {
-        InMemoryLifecycle racing = new InMemoryLifecycle(REVIEW, HEAD);
-        ReviewState before = racing.currentState(REVIEW);
-        racing.handle(REVIEW, new RecordCommand.RequestReview(NEXT_HEAD, "TEST-push", false));
-        closes.lifecycle = new dev.codespire.orchestrator.lifecycle.ReviewLifecycleService() {
-            @Override
-            public ReviewState currentState(String reviewId) {
-                return before;
-            }
-
-            @Override
-            public List<dev.codespire.contract.event.DomainEvent> handle(String reviewId, RecordCommand command) {
-                return racing.handle(reviewId, command);
-            }
-        };
-        assertFalse(closes.found(closes.seen(REVIEW), CloseReason.MERGED, HOW));
-        assertTrue(racing.currentState(REVIEW).isReviewing());
-        assertTrue(written.isEmpty(), written.toString());
+    void aWebhooksCloseIsNeverLate() {
+        reads.row = new Row("OPEN", "reviewing", 5, 0);
+        assertFalse(closes.isLate(REPORTED));
+        reads.row = null;
+        assertFalse(closes.isLate(REPORTED));
     }
 
-    /** The report may be a reopening, which the forge's older answer does not know. */
+    /** Found twice, or found and then reported: one line, one cancel. */
     @Test
-    void aReportSinceTheReadClosesNothing() {
-        PullRequestClose.Seen seen = closes.seen(REVIEW);
-        reads.lastReport++;
-        assertFalse(closes.found(seen, CloseReason.MERGED, HOW));
-        assertTrue(lifecycle.recorded().isEmpty());
-        assertTrue(written.isEmpty(), written.toString());
+    void aCloseOfAnEndedReviewDoesNothing() {
+        reviewing = false;
+        reads.row = new Row("MERGED", "cancelled", 1, 2);
+        closes.close(REPORTED);
+        closes.close(FOUND);
+        assertEquals(List.of("lock", "lock"), steps);
     }
 
-    /** The write itself saw a newer report, so it wrote nothing and no run is stopped. */
+    /** Reopened, and closed again: the old line does not count. */
     @Test
-    void aReportDuringTheCloseStopsNoRun() {
-        outcome = PullRequestEnd.Outcome.MOVED_ON;
-        assertFalse(closes.found(closes.seen(REVIEW), CloseReason.MERGED, HOW));
-        assertEquals(List.of("end"), written);
+    void aCloseAfterAReopeningIsDone() {
+        reads.row = new Row("MERGED", "reviewing", 3, 2);
+        closes.close(REPORTED);
+        assertEquals("PullRequestClosed: merged", steps.getLast());
     }
 
+    /** A run that slipped in after the close is still ended, with no second line. */
     @Test
-    void anArchivedReviewStaysFrozen() {
-        reads.archived = true;
-        assertFalse(closes.found(closes.seen(REVIEW), CloseReason.MERGED, HOW));
-        assertTrue(lifecycle.recorded().isEmpty());
-        assertTrue(written.isEmpty(), written.toString());
+    void aRunOfAnEndedReviewIsStillEnded() {
+        reads.row = new Row("MERGED", "reviewing", 1, 2);
+        closes.close(REPORTED);
+        assertEquals(List.of("lock", "cancel MERGED", "MERGED", "answering false", "runs stopped"), steps);
     }
 
+    /** The first try stopped half way: the state is stored and the line is not, so the second one finishes. */
     @Test
-    void aReviewWithNoRowIsLeftAlone() {
-        reads.registered = false;
-        assertFalse(closes.found(closes.seen(REVIEW), CloseReason.MERGED, HOW));
-        assertTrue(lifecycle.recorded().isEmpty());
-        assertTrue(written.isEmpty(), written.toString());
+    void aHalfDoneCloseIsFinishedByItsRedelivery() {
+        runsFail = true;
+        assertThrows(IllegalStateException.class, () -> closes.close(REPORTED));
+        assertFalse(steps.contains("PullRequestClosed: merged"), "no line while a step is left");
+        steps.clear();
+        runsFail = false;
+        reads.row = new Row("MERGED", "cancelled", 1, 0);
+        closes.close(REPORTED);
+        assertEquals(List.of("lock", "MERGED", "answering false", "runs stopped", "PullRequestClosed: merged"), steps);
     }
 
-    /** A second orchestrator, or the webhook that came after all: the review is ended, so the caller is done with it. */
+    /** The cancel was stored and its publish failed: the review does not show it, so it is published again. */
     @Test
-    void aReviewThatEndedBeforeIsEnded() {
-        outcome = PullRequestEnd.Outcome.ENDED_BEFORE;
-        assertTrue(closes.found(closes.seen(REVIEW), CloseReason.MERGED, HOW));
-        assertEquals(List.of("end", "runs stopped"), written);
-    }
-
-    @Test
-    void theCloseHoldsTheReviewsRoundLock() {
-        List<String> locked = new ArrayList<>();
-        closes.rounds = new ReviewRoundLock() {
-            @Override
-            public <T> T holding(String reviewId, Supplier<T> work) {
-                locked.add(reviewId);
-                assertTrue(written.isEmpty(), "nothing is written before the lock is held");
-                return work.get();
-            }
-        };
-        closes.found(closes.seen(REVIEW), CloseReason.MERGED, HOW);
-        assertEquals(List.of(REVIEW), locked);
-    }
-
-    @Test
-    void onlyAMergeOrACloseIsAnEnd() {
-        assertEquals(Optional.of(CloseReason.MERGED), PullRequestClose.reasonOf(PullRequestPhase.MERGED));
-        assertEquals(Optional.of(CloseReason.DECLINED), PullRequestClose.reasonOf(PullRequestPhase.CLOSED));
-        assertEquals(Optional.empty(), PullRequestClose.reasonOf(PullRequestPhase.OPEN));
-        assertEquals(Optional.empty(), PullRequestClose.reasonOf(PullRequestPhase.UNKNOWN));
+    void aCancelThatNobodyHeardIsPublishedAgain() {
+        reviewing = false;
+        closes.close(REPORTED);
+        assertEquals(List.of("lock", "publish again MERGED", "MERGED"), steps.subList(0, 3));
     }
 }

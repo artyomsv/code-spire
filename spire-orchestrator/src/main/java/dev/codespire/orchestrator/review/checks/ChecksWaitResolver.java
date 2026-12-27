@@ -4,7 +4,7 @@ import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.event.IntegrationEvent.CloseReason;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
-import dev.codespire.orchestrator.pipeline.PullRequestClose;
+import dev.codespire.orchestrator.pipeline.FoundPullRequestCloses;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 
 import dev.codespire.orchestrator.settings.AutomaticRestart;
@@ -15,8 +15,10 @@ import org.jboss.logging.Logger;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Reads a waiting head's checks and acts on {@link ChecksWaitDecision}. Reached two ways: a {@code check_suite} or
@@ -26,8 +28,8 @@ import java.util.UUID;
  *
  * <p>A wait whose run is no longer the review's is dropped without a read: the aggregate no longer reviews that head
  * in that round (a close cancelled it, a newer commit or a re-run replaced it) or the review was archived. A read that
- * finds the pull request merged or closed ends the review as its lost webhook would have, and starts nothing
- * (artyomsv/code-spire#777).
+ * finds the pull request merged or closed sends the close that its webhook should have reported, starts nothing and
+ * keeps the wait: the close cancels the run, and the next read drops the wait (artyomsv/code-spire#777).
  *
  * <p>A skipped run is read again the same two ways ({@link #reconsider}): a failed check that passes on a CI re-run of
  * the same commit reviews that head again ({@link SkippedRunRevival}), with no person in the loop.
@@ -73,9 +75,15 @@ public class ChecksWaitResolver {
     @Inject
     ChecksRecheckStore rechecks;
 
-    /** Ends the review of a pull request that a read finds merged or closed. */
+    /** Sends the close of a pull request that a read finds merged or closed. */
     @Inject
-    PullRequestClose closes;
+    FoundPullRequestCloses closes;
+
+    /**
+     * Each review's run whose pull request the last readable answer said had ended. Its close is on the way, so a later
+     * read that fails must not start it on the timeout.
+     */
+    private final Map<String, ChecksWait.Run> ended = new ConcurrentHashMap<>();
 
     /** Whether a skipped head is reviewed again at all (Settings → General). */
     @Inject
@@ -110,20 +118,22 @@ public class ChecksWaitResolver {
             drop(wait);
             return;
         }
-        PullRequestClose.Seen seen = closes.seen(wait.reviewId(), wait.round());
+        FoundPullRequestCloses.Asked asked = closes.before(wait.repositoryId(), wait.reviewId());
         Instant askedAt = Instant.now();
         ChecksVerdict verdict = reader.read(wait);
-        Optional<CloseReason> ended = endOf(verdict);
-        if (ended.isPresent()) {
-            if (closes.found(seen, ended.orElseThrow(), FOUND)) drop(wait);
+        Optional<CloseReason> end = endOf(verdict);
+        if (end.isPresent()) {
+            ended.put(wait.reviewId(), wait.run());
+            closes.send(asked, end.orElseThrow(), FOUND);
             return;
         }
+        if (verdict.kind() != ChecksVerdict.Kind.UNREADABLE) ended.remove(wait.reviewId());
         readFailures.record(wait.run(), verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? verdict.reason() : null);
         conflicts.record(wait.run(), verdict.merge(), askedAt);
         switch (ChecksWaitDecision.decide(wait, verdict, Instant.now())) {
             case KEEP_WAITING -> keepWaiting(wait, verdict);
             case START -> start(wait, verdict);
-            case START_UNFINISHED -> outcomes.startUnfinished(wait, verdict.missing(), verdict.asked());
+            case START_UNFINISHED -> startUnfinished(wait, verdict);
             case SKIP -> {
                 boolean skipped = outcomes.skip(wait, verdict.failed(), verdict.asked());
                 if (skipped) progress.skipped(wait.run(), verdict.counts());
@@ -134,7 +144,15 @@ public class ChecksWaitResolver {
     /** How the pull request ended, as the read says; a read that failed says nothing of it. */
     private static Optional<CloseReason> endOf(ChecksVerdict verdict) {
         return verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? Optional.empty()
-                : PullRequestClose.reasonOf(verdict.phase());
+                : FoundPullRequestCloses.reasonOf(verdict.phase());
+    }
+
+    private void startUnfinished(ChecksWait wait, ChecksVerdict verdict) {
+        if (wait.run().equals(ended.get(wait.reviewId()))) {
+            keepWaiting(wait, verdict);
+        } else {
+            outcomes.startUnfinished(wait, verdict.missing(), verdict.asked());
+        }
     }
 
     /**
@@ -195,6 +213,7 @@ public class ChecksWaitResolver {
     /** Drops the row only as it was read: a claim another resolver made since is its recovery intent and stays. */
     private void drop(ChecksWait wait) {
         waits.drop(wait);
+        ended.remove(wait.reviewId());
         LOG.infof("review %s: dropped the wait on %s; the review no longer waits on that head", wait.reviewId(),
                 wait.head());
     }

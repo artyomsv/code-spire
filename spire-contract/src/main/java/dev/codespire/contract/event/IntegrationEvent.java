@@ -136,8 +136,26 @@ public sealed interface IntegrationEvent {
         }
     }
 
-    /** Triggers the cancel saga (ADR-013). */
-    record PullRequestClosed(RepoRef repo, long prId, CloseReason reason) implements IntegrationEvent {
+    /**
+     * Triggers the cancel saga (ADR-013). {@code found} is null for a close that a webhook reported, and in every message
+     * from before it existed.
+     */
+    record PullRequestClosed(RepoRef repo, long prId, CloseReason reason, FoundClose found) implements IntegrationEvent {
+
+        /** A close that a webhook reported. */
+        public PullRequestClosed(RepoRef repo, long prId, CloseReason reason) {
+            this(repo, prId, reason, null);
+        }
+    }
+
+    /**
+     * A close that no webhook reported: a read of the forge found it (artyomsv/code-spire#777).
+     *
+     * @param lastReport the place in the review's history of the last {@code PullRequestEventReceived} before the forge
+     *                   was asked (0 for none). A later one, a reopening for example, makes this close too late
+     * @param how        how it was found, for the review's history
+     */
+    record FoundClose(long lastReport, String how) {
     }
 
     /**

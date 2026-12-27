@@ -24,7 +24,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The hourly check ends a review only on a complete list and the pull request's own answer (artyomsv/code-spire#777). */
+/** The hourly check sends a close only on a complete list and the pull request's own answer (artyomsv/code-spire#777). */
 class ClosedPullRequestCheckTest {
 
     private static final RepoRef FIRST = new RepoRef("TEST-owner", "TEST-first");
@@ -64,17 +64,16 @@ class ClosedPullRequestCheckTest {
                 return forge();
             }
         };
-        check.closes = new PullRequestClose() {
+        check.closes = new FoundPullRequestCloses() {
             @Override
-            public Seen seen(String reviewId) {
+            public Asked before(UUID repositoryId, String reviewId) {
                 steps.add("seen " + reviewId);
-                return new Seen(reviewId, 1, 1);
+                return new Asked(repositoryId, reviewId, 1);
             }
 
             @Override
-            public boolean found(Seen seen, CloseReason reason, String how) {
-                steps.add("closed " + seen.reviewId() + " " + reason + " " + how);
-                return true;
+            public void send(Asked asked, CloseReason reason, String how) {
+                steps.add("closed " + asked.reviewId() + " " + reason + " " + how);
             }
         };
     }
@@ -272,7 +271,24 @@ class ClosedPullRequestCheckTest {
         steps.clear();
         refused.clear();
         check.check();
-        assertEquals(List.of("read 2", "read 3", "read 4", "read 1"), readAlone());
+        assertEquals(List.of("read 2", "read 4", "read 1", "read 3"), readAlone());
+    }
+
+    /** Neither a limited account nor one with more failures than a pass reads holds back a third one. */
+    @Test
+    void eachAccountIsReadOnItsOwn() {
+        RepoRef third = new RepoRef("TEST-owner", "TEST-third");
+        stored(FIRST, 1);
+        refused.add(1L);
+        for (long number = 2; number <= ClosedPullRequestCheck.READS + 2; number++) stored(SECOND, number);
+        stored(third, 500);
+        for (RepoRef repo : List.of(FIRST, SECOND, third)) lists.put(repo, complete());
+        phases.put(500L, PullRequestLander.PullRequestPhase.MERGED);
+        check.check();
+        assertEquals(List.of("closed TEST-review-0500 MERGED found by the hourly check"), closed());
+        steps.clear();
+        check.check();
+        assertTrue(readAlone().contains("read " + (ClosedPullRequestCheck.READS + 2)), "the second account goes on");
     }
 
     /** The control: any other failure is passed over, or a review that always fails would hold the others. */
