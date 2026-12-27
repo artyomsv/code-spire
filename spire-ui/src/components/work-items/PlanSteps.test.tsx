@@ -79,7 +79,7 @@ it('tells a viewer that the build results are for an administrator', async () =>
     plan: { text: 'TEST', sha256: 'b'.repeat(64), comment: null, steps } });
   vi.spyOn(preparationApi, 'workSteps').mockRejectedValue(new Error('403: '));
   const artifact = { sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://example.test', projectId: 'TEST', issueId: '1' }, issueKey: '1', link: 'https://example.test/1' } };
-  render(<DraftArtifact part="plan" item={{ id: 'TEST-item', generation: 1,
+  render(<DraftArtifact part="plan" item={{ id: 'TEST-item', generation: 1, workflowStatus: 'active',
     events: [{ sequence: 1, type: 'DRAFT_ARTIFACT_WRITTEN', reason: 'TEST', occurredAt: '1970-01-01T00:00:00Z', generation: 1 }],
     preparation: { specification: artifact, plan: artifact, baseBranch: 'main', baseCommit: 'd'.repeat(40), harness: 'TEST', model: 'TEST', registeredBy: 'TEST', bindingVersion: 6 } }} />,
   { wrapper: queryWrapper() });

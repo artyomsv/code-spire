@@ -8,7 +8,7 @@ import { workDraft, type WorkDraftView, type WrittenPlan } from './workDraftApi'
 import { queuePlace } from './workQueue';
 import { draftVersion, workKeys } from './workQueries';
 
-type DraftItem = Pick<WorkItemDetail, 'id' | 'generation' | 'events' | 'preparation' | 'queue'>;
+type DraftItem = Pick<WorkItemDetail, 'id' | 'generation' | 'workflowStatus' | 'events' | 'preparation' | 'queue'>;
 
 /** The plan for a reader: one step at a time, with what was built for it. The decision panel shows it in full instead. */
 function ReadPlan({ item, plan }: { item: DraftItem; plan: WrittenPlan }) {

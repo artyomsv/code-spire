@@ -20,7 +20,7 @@ const view = (text: string, comment: DraftComment | null = null): WorkDraftView 
   ticketLink: TICKET,
 });
 const written = (sequence: number) => ({ sequence, type: 'DRAFT_ARTIFACT_WRITTEN', reason: 'TEST-written', occurredAt: '1970-01-01T00:00:00Z', generation: 1 });
-const item = (...sequences: number[]) => ({ id: 'TEST-item', generation: 1, events: sequences.map(written) });
+const item = (...sequences: number[]) => ({ id: 'TEST-item', generation: 1, workflowStatus: 'active', events: sequences.map(written) });
 
 function Feed() {
   useWorkItemChanges();
