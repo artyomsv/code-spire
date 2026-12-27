@@ -137,7 +137,7 @@ final class ReviewListPages {
         static Filter scope(ReviewListQuery query) {
             List<String> conditions = new ArrayList<>(archiveChoice(query).conditions());
             List<String> values = new ArrayList<>();
-            if (query.openOnly()) {
+            if (query.pullRequests() == ReviewListQuery.PullRequests.OPEN) {
                 conditions.add(OPEN_OR_ARCHIVED);
             }
             if (query.repository() != null) {

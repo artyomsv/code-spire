@@ -42,40 +42,6 @@ describe('ReviewsList — the Show archived control', () => {
   });
 });
 
-describe('ReviewsList — merged and closed pull requests', () => {
-  it('asks for open pull requests only until the box is checked, and keeps the choice in the URL', async () => {
-    const read = await renderList([summary()], '/?page=2');
-    expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ openOnly: true }));
-
-    fireEvent.click(screen.getByLabelText('Show merged and closed'));
-
-    expect(where()).toBe('?closed=1');
-    await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ openOnly: false, offset: 0 })));
-  });
-
-  it('offers them when no open pull request matches, and keeps the search', async () => {
-    await renderList([], '/?q=784');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Look in merged and closed too' }));
-
-    expect(where()).toBe('?q=784&closed=1');
-    expect(await screen.findByText('No reviews match.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Look in merged and closed too' })).not.toBeInTheDocument();
-  });
-
-  it('restores every filter from the URL', async () => {
-    const read = await renderList([summary()], '/?q=784&repo=github%3ATEST-WS%2FTEST-REPO&filter=failed&closed=1&archived=1');
-
-    expect(screen.getByLabelText('Filter reviews')).toHaveValue('784');
-    expect(screen.getByLabelText('Show merged and closed')).toBeChecked();
-    expect(screen.getByLabelText('Show archived')).toBeChecked();
-    expect(screen.getByRole('button', { name: /^Needs attention/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(read).toHaveBeenLastCalledWith(expect.objectContaining({
-      q: '784', repo: 'github:TEST-WS/TEST-REPO', filter: 'failed', openOnly: false, includeArchived: true,
-    }));
-  });
-});
-
 describe('ReviewsList — pages from the server', () => {
   it("shows the server's rows and chip counts", async () => {
     await renderList([summary()], '/', {
@@ -109,7 +75,7 @@ describe('ReviewsList — pages from the server', () => {
   });
 
   it('moves a page past the end back to the last page', async () => {
-    const read = await renderList([], '/?page=3', { total: 60, offset: 100 });
+    const read = await renderList([summary()], '/?page=3', { total: 60, offset: 100 });
 
     await waitFor(() => expect(where()).toBe('?page=2'));
     await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 })));

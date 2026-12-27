@@ -160,7 +160,8 @@ class ChecksConflictsTest {
     }
 
     private ReviewSummary row() {
-        return projection.listPage(new ReviewListQuery(new PageParams(0, 1), null, head, false, false, null)).items().getFirst();
+        return projection.listPage(new ReviewListQuery(new PageParams(0, 1), null, head, false,
+                ReviewListQuery.PullRequests.ANY_STATE, null)).items().getFirst();
     }
 
     private boolean detailWaitsOnConflict() {

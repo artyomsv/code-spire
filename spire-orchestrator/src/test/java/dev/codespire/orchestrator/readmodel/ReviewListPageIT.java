@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.readmodel;
 
+import dev.codespire.orchestrator.readmodel.ReviewListQuery.PullRequests;
 import dev.codespire.orchestrator.web.PageParams;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -127,7 +128,7 @@ class ReviewListPageIT {
     @Test
     void openOnlyLeavesOutMergedAndClosedPullRequests() throws Exception {
         String marker = marker();
-        Map<String, Long> before = openOnly(null, false).counts();
+        Map<String, Long> before = openLive(null).counts();
         String open = seed(marker, "completed");
         String merged = seed(marker, "completed");
         String closed = seed(marker, "failed");
@@ -136,13 +137,13 @@ class ReviewListPageIT {
         sql("UPDATE review_status SET pr_state = 'CLOSED' WHERE review_id = ?", closed);
         sql("UPDATE review_status SET pr_state = 'MERGED', archived_at = now() WHERE review_id = ?", archived);
 
-        ReviewPage answer = openOnly(marker, false);
+        ReviewPage answer = openLive(marker);
         assertEquals(List.of(open), idsOf(answer));
         assertEquals(1, answer.total());
         assertEquals(before.get("all") + 1, answer.counts().get("all"));
         assertEquals(before.get("completed") + 1, answer.counts().get("completed"));
         assertEquals(before.get("failed"), answer.counts().get("failed"));
-        assertEquals(Set.of(open, archived), Set.copyOf(idsOf(openOnly(marker, true))));
+        assertEquals(Set.of(open, archived), Set.copyOf(idsOf(openAndArchived(marker))));
         assertEquals(Set.of(open, merged, closed), Set.copyOf(idsOf(live(new PageParams(0, 50), null, marker))));
     }
 
@@ -187,22 +188,26 @@ class ReviewListPageIT {
 
     /** A page of live reviews only, as the list asks by default. */
     private ReviewPage live(PageParams page, ReviewChip chip, String search) {
-        return projection.listPage(new ReviewListQuery(page, chip, search, false, false, null));
+        return projection.listPage(new ReviewListQuery(page, chip, search, false, PullRequests.ANY_STATE, null));
     }
 
     /** A page that includes archived reviews, as Show archived asks. */
     private ReviewPage withArchived(PageParams page, ReviewChip chip, String search) {
-        return projection.listPage(new ReviewListQuery(page, chip, search, true, false, null));
+        return projection.listPage(new ReviewListQuery(page, chip, search, true, PullRequests.ANY_STATE, null));
     }
 
     /** A page of open pull requests, as the list asks before Show merged and closed. */
-    private ReviewPage openOnly(String search, boolean includeArchived) {
-        return projection.listPage(new ReviewListQuery(new PageParams(0, 50), null, search, includeArchived, true, null));
+    private ReviewPage openLive(String search) {
+        return projection.listPage(new ReviewListQuery(new PageParams(0, 50), null, search, false, PullRequests.OPEN, null));
+    }
+
+    private ReviewPage openAndArchived(String search) {
+        return projection.listPage(new ReviewListQuery(new PageParams(0, 50), null, search, true, PullRequests.OPEN, null));
     }
 
     private ReviewPage inRepository(String key, String search, boolean includeArchived) {
-        return projection.listPage(new ReviewListQuery(new PageParams(0, 50), null, search, includeArchived, false,
-                key));
+        return projection.listPage(new ReviewListQuery(new PageParams(0, 50), null, search, includeArchived,
+                PullRequests.ANY_STATE, key));
     }
 
     private static String marker() {

@@ -10,15 +10,22 @@ import java.util.Objects;
  * @param chip            the chosen chip, or null for All
  * @param search          a plain-text search, or null for none
  * @param includeArchived archived rows are in scope: in the page, the total, the counts and the repositories
- * @param openOnly        only open pull requests (a draft is open) are in scope, beside the archived rows that
- *                        {@code includeArchived} adds: an archived row is shown whatever its pull request's state
+ * @param pullRequests    which live reviews are in scope, by the state of their pull request
  * @param repository      the key of the one repository in scope ({@link ReviewPage.Repository}), or null for all
  */
 public record ReviewListQuery(PageParams page, ReviewChip chip, String search, boolean includeArchived,
-                              boolean openOnly, String repository) {
+                              PullRequests pullRequests, String repository) {
+
+    /** Narrows live reviews only: an archived one that {@code includeArchived} adds is in scope whatever its state. */
+    public enum PullRequests {
+        ANY_STATE,
+        /** A draft is open. */
+        OPEN
+    }
 
     public ReviewListQuery {
         Objects.requireNonNull(page, "page");
+        Objects.requireNonNull(pullRequests, "pullRequests");
         search = trimmedOrNull(search);
         repository = trimmedOrNull(repository);
     }

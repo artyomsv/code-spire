@@ -5750,3 +5750,14 @@ Worth remembering:
 - **An item's control names the last run, not the one that is delivered.** The dispatch of a fix replaces it, and a failed fix leaves it there. A check of the ownership then refused every later merge.
 - **A value that waits for a person gets old.** Read it again when the person has answered, not only when the question was made.
 - **A restart keeps the id of the attempt it ended.** A result that came later looked current and was thrown away with its time. Ask for the state of the attempt, not only for its id.
+
+## 2026-12-27 — Reviews opens on open pull requests (artyomsv/code-spire#786)
+
+The Reviews page held every pull request, so the ones that need work were hard to find. It now holds live reviews of open pull requests, drafts included, until "Show merged and closed" is ticked.
+An archived review follows "Show archived" alone, whatever the state of its pull request. `GET /api/reviews` takes `openOnly`, false when absent, so other callers get every state as before. No migration.
+The back link of a review page returns to the list with its filters, the search boxes have a clear button, and the "Closed" filter is named "Stopped". Not tried in a running stack (docs/UNVERIFIED.md).
+
+Worth remembering:
+
+- **"No result" is a degraded review's outcome.** It was the first new name of that filter, and such a review counts under Needs attention. Look for the words on the other screens before you name a filter.
+- **Rows on screen can be of the query before.** While the next page is read, a link made from the address leads to a list that does not hold the row.

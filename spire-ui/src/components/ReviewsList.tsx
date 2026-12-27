@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router';
 import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewSummary } from '../api';
@@ -74,10 +74,15 @@ export default function ReviewsList() {
   const rows = page?.items ?? NO_ROWS;
   // A failure while the window leaves for a login or a logout is that departure, not something to report.
   const error = read.error && !isLeavingForAuth() ? read.error.message : null;
-  // Placeholder rows are the last page's, so an empty one says nothing about the page being read.
-  const loading = error === null && (page === undefined || (read.isPlaceholderData && rows.length === 0));
+  // Without rows, only a settled total of zero says that nothing matches: placeholder data is the last page's, and a
+  // page past the end is about to move back.
+  const loading = error === null && rows.length === 0 && settledTotal !== 0;
 
-  const open = (r: ReviewSummary) => navigate(`/r/${r.workspace}/${r.slug}/${r.pr}`, fromList(search));
+  // The query of the rows on screen. While the next page is read they are still the last one's, and so is the way back.
+  const shownSearch = useRef(search);
+  useEffect(() => { if (!read.isPlaceholderData) shownSearch.current = search; }, [read.isPlaceholderData, search]);
+
+  const open = (r: ReviewSummary) => navigate(`/r/${r.workspace}/${r.slug}/${r.pr}`, fromList(shownSearch.current));
 
   return (
     <section className="content" id="view-list">
@@ -88,10 +93,8 @@ export default function ReviewsList() {
         filter={list.filter}
         onFilterChange={list.setFilter}
         counts={page?.counts ?? NO_COUNTS}
-        showClosed={list.closed}
-        onShowClosedChange={list.setClosed}
-        showArchived={list.archived}
-        onShowArchivedChange={list.setArchived}
+        closed={{ on: list.closed, onChange: list.setClosed }}
+        archived={{ on: list.archived, onChange: list.setArchived }}
       />
 
       <div className="tablewrap">

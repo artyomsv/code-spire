@@ -342,7 +342,7 @@ export interface ReviewPageParams {
   /** The search, trimmed; empty means none. */
   q: string;
   includeArchived: boolean;
-  /** Leaves out merged and closed pull requests; an archived row stays when `includeArchived` adds it. */
+  /** Leaves out live reviews of merged and closed pull requests; an included archived review keeps any state. */
   openOnly: boolean;
   /** The key of the one repository to show; empty means all. */
   repo: string;

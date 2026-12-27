@@ -28,6 +28,17 @@ it('returns to the list with the filters it was opened from', async () => {
   expect(screen.getByRole('link', { name: '← All reviews' })).toHaveAttribute('href', '/reviews?q=TEST&closed=1');
 });
 
+it('returns to the query of the row on screen while another one is still read', async () => {
+  renderAt('/reviews?closed=1');
+  await screen.findByText('#1');
+  vi.mocked(api.fetchReviewPage).mockReturnValue(new Promise(() => {}));
+
+  fireEvent.click(screen.getByLabelText('Show merged and closed'));
+  fireEvent.click(screen.getByText('#1'));
+
+  expect(screen.getByRole('link', { name: '← All reviews' })).toHaveAttribute('href', '/reviews?closed=1');
+});
+
 it('goes to the plain list from a review opened by its own address', () => {
   renderAt('/r/TEST-WS/TEST-REPO/1');
 
