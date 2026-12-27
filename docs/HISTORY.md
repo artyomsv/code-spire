@@ -5640,17 +5640,19 @@ The checks found these faults worth remembering:
 ## 2026-12-27 — A lost close webhook no longer keeps a review open (artyomsv/code-spire#777)
 
 GitHub does not send a failed webhook again. When the "closed" one was lost, the review stayed open for ever, and each automatic restart failed on a branch that was gone. Now the
-orchestrator reads the open pull requests of each GitHub repository once per hour and ends the reviews whose pull request is merged or closed. A review that waits for checks sees it in the read
-that it makes anyway. The webhook and both reads use one class (`PullRequestClose`). docs/CONTRACT.md, "A close that no webhook reported", has the rules, and docs/UNVERIFIED.md has what did not run live.
+orchestrator reads the open pull requests of each GitHub repository. By default it does this once an hour. For a review whose pull request is merged or closed it sends the event that the webhook would have sent. A review that waits for checks sees it in the read
+that it makes anyway, and sends the same event. docs/CONTRACT.md, "A close that no webhook reported", has the rules, and docs/UNVERIFIED.md has what did not run live.
 
 The bell no longer shows a review of a merged or closed pull request that failed or gave no usable result: its Re-run is refused, so nobody could act on the row. The second one also came back after it was dismissed, because the close changed its time.
 
-No migration and nothing to do at an update. `SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` changes the interval, and `off` stops the check. The first check after an update can end many old reviews: 100 per hour at most.
+No migration and nothing to do at an update. `SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` changes the interval, and `off` stops the check. Each pass reads at most 100 missing pull requests for each account, so many old reviews can end in the first passes after an update.
+While an old orchestrator still runs beside a new one, the old one reads the new event but not its guard against a late answer. A pull request that is opened again in that short time could then be closed. The next push opens it.
 
 Worth remembering:
 
+- **Send the event, do not copy its effect.** The first two versions ended the review from the read itself, beside the ordered line of the webhook events. Each repair (a lock, a transaction, a round check) left another gap between two writes. As an event in that line, a found close needs one comparison and no lock against the reports.
 - **A list of what is open is no proof of what is closed.** A pull request can move between two pages while they are read. The one that is missing is asked for alone.
-- **An answer is older than the act on it.** A pull request can be opened again between the read and the write. So the round and the last report are noted before the question, and compared under the lock.
-- **Do not write first and take it back later.** The first version stored "closed", looked for a new report, and stored "open" again. A fault between the two left an open pull request closed for good. Now one transaction locks the row, looks, and then writes.
-- **What a check looks for must stay until the check is complete.** The check looks for open reviews. The state was stored first, so a fault after it hid the unfinished rest from every later check.
-- **A read can know the answer and still fail.** GitHub said "merged", and then the read of the deleted base branch failed and took that answer with it.
+- **An answer is older than the act on it.** A pull request can be opened again between the question and the act. So the last report is noted before the question, and compared before the first step.
+- **"Done" and "half done" need a mark.** The history line is written last. With it, a repeat does nothing. Without it, a repeat does every step again.
+- **A read can know the answer and still fail.** GitHub said "merged", and then the read of the deleted base branch, or an error of the checks, took that answer with it.
+- **One slow account must not hold the others.** Each account has its own place in the list and its own limit.

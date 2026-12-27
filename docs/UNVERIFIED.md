@@ -4053,16 +4053,17 @@ filter, the counts, the row and the bell against a test database, and the banner
 
 ## A lost close webhook (artyomsv/code-spire#777)
 
-A review whose "closed" webhook was lost is ended by the hourly check, or by the wait for checks. Tests cover the rules with fakes, the GitHub list with WireMock and the
-two statements on a test database. Not proven live:
+A review whose "closed" webhook was lost is ended by an event that the hourly check or the wait for checks sends. Tests cover the rules with fakes, the GitHub reads with WireMock and the
+two statements on a test database. No test sends the event through a real broker and reads it back. Not proven live:
 
 - **The hourly check on a real repository.** Stop the gateway, merge a pull request that has a review, and start the gateway again. Within the interval (`spire.review.closed-check-interval`,
   shorten it for the test) the review must be merged, and its history must say "merged, found by the hourly check".
-- **A round that waits for checks.** Do the same while the review is `waiting_for_checks`. The next read must end it, and no run may start.
+- **A round that waits for checks.** Do the same while the review is `waiting_for_checks`. The next read must send the close, the round must end, and no run may start.
 - **A restart that is planned.** A failed review of a merged pull request keeps its restart until that is due. It then ends, because the pull request is not open, and the bell shows no row. Tests cover the parts, not the chain.
 - **GitHub only.** GitLab and Bitbucket reviews stay open after a lost close.
 - **A lost "reopened" webhook** is not found. The review stays closed until the next push or a new event.
-- **A push during the close.** A push whose review starts at once does not take the round lock. The aggregate and the write under the row's lock guard that moment. A test with two real connections shows it for a reopening; the round is shown with fakes only.
-- **A reopening in the middle of a close.** The run is ended before the state is decided. When the pull request is reported again between the two, it stays open, but its run is cancelled: a Re-run or the next push reviews it.
-- **An orchestrator that stops inside a close,** after it stored the end, does not stop the harness runs of that review. They run to their own end. A later check does not see the review as open. A fault of the database before that leaves the review open, and the next check ends it.
-- **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, and the next check begins with the first review that was kept back.
+- **A close that fails half way** goes to the dead letters, as a webhook's does, and its replay finishes it. When the state was already stored, the hourly check does not see the review any more, so only the replay does. Tests repeat the close with fakes.
+- **A timeout after a restart of the orchestrator.** That a waiting pull request was found ended is kept in memory. When the orchestrator restarts, the close is not handled yet, and the first read after the 60 minutes fails, a run can start. The close then cancels it.
+- **A cancel that is shown late.** The status of a review follows `cs.events`, a second line. A cancel of a round that was closed can be shown after a reopening started the next round. This is so for each close, a webhook's too, and was so before.
+- **A partial GraphQL answer.** That GitHub gives the pull request beside an error of its checks is assumed from the GraphQL rules, not seen.
+- **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, its next pass begins with the review that was refused, and other accounts go on.

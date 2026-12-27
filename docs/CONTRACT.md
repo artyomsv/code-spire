@@ -1101,7 +1101,7 @@ Every event (integration or domain) is wrapped:
 |---|---|---|
 | `PullRequestEventReceived` | `spire-gateway` | repo, prId, action(`OPENED`/`UPDATED`), title, description, sourceBranch, targetBranch, **diffRefs{baseSha,startSha,headSha}** (populate what the provider gives), author{**providerUserId,username,displayName**}, htmlUrl |
 | `AuthorReplied` | `spire-gateway` | repo, prId, reviewId, **threadRef**, commentId, text, author{providerUserId,username} |
-| `PullRequestClosed` | `spire-gateway` | repo, prId, reason(`MERGED`/`DECLINED`) — triggers the cancel saga (ADR-013); for a pull request a work item delivered, also the land observation (M4 land §7.8). A forge does not send a failed delivery again: on GitHub the hourly check and the wait for checks find a lost one (below, "A close that no webhook reported") |
+| `PullRequestClosed` | `spire-gateway` | repo, prId, reason(`MERGED`/`DECLINED`) — triggers the cancel saga (ADR-013); for a pull request a work item delivered, also the land observation (M4 land §7.8). `found` (null for a webhook's close and in older messages) = lastReport, how: the orchestrator sends the same event for a close that a read of the forge found, because a forge does not send a failed delivery again (below, "A close that no webhook reported") |
 | `ManualCommandReceived` | `spire-gateway` | repo, prId, command(`review`/…), args, author{providerUserId,username} — parsed from a `/command` PR comment; the saga maps `review` → `RequestReview{force=true}` |
 | `PushReceived` *(P3)* | `spire-gateway` | repo, ref, commits[] |
 | `ChecksChanged` | `spire-gateway` | repo, headCommit — a GitHub `check_suite` (completed) or final `status` on the Reviewer webhook. Only wakes the reviews waiting on that head (review waits for CI, V121); the orchestrator's own read of the checks decides |
@@ -1177,8 +1177,8 @@ Every event (integration or domain) is wrapped:
 | Command | Guard → Emits |
 |---|---|
 | `RequestReview{commit,trigger,force}` | new commit → `ReviewRequested`; if newer run active → also `ReviewSuperseded`; `force=true` bypasses the reviewed-commit idempotency (FR-12). The triggers `rerun_full` (the dashboard's Re-run as full review) and `retarget` (the target branch changed) start the round count again (round-aware re-review slice 4; `review_status.round_base`) |
-| `CancelReview{reason}` | REVIEWING → `ReviewCancelled` (from `PullRequestClosed` or an operator action; a close that a forge read found uses `SkipReview`) |
-| `SkipReview{commit,round,reason}` | commit==current AND round==the current round → `ReviewCancelled{reason}` (review waits for CI: the head's checks failed; reason `CHECKS_FAILED`, projected as `skipped`; a skip for a replaced head → no-op). A close that a forge read found ends its run with the same command and the reason `MERGED` or `DECLINED`, projected as `cancelled`. A skipped head whose checks later read green is reviewed again by `ReviveReview` (below; ADR-047, amended 2026-12-10) |
+| `CancelReview{reason}` | REVIEWING → `ReviewCancelled` (from `PullRequestClosed` or an operator action) |
+| `SkipReview{commit,round,reason}` | commit==current AND round==the current round → `ReviewCancelled{reason}` (review waits for CI: the head's checks failed; reason `CHECKS_FAILED`, projected as `skipped`; a skip for a replaced head → no-op). A skipped head whose checks later read green is reviewed again by `ReviveReview` (below; ADR-047, amended 2026-12-10) |
 | `ReviveReview{commit,round,reason}` | status==CANCELLED AND the reason the run ended with == reason (`CHECKS_FAILED`) AND commit==current AND round==the current round → `ReviewRequested{commit,"checks-passed"}`; anything else (an operator's stop, a close, a newer commit or round, a revival already made) → no-op. The state folds the reason of the `ReviewCancelled` that ended the current run (`cancelReason`), cleared by the next `ReviewRequested`, and the trigger of the `ReviewRequested` that started it (`runTrigger`) |
 | `RestartReview{commit,round}` | status==FAILED AND commit==current AND round==the current round → `ReviewRequested{commit,"auto-restart"}`; anything else (a Re-run, a newer commit, a restart already made) → no-op. Sent only by the restart the saga scheduled: a refusal ends a run as FAILED too, and only the saga knows why (ADR-016, amended 2026-12-12) |
 | `RecordReviewOutcome{commit,findingsCount,summaryDigest}` | commit==current → `ReviewOutcomeRecorded` (aggregate keeps only a digest, not the findings) |
@@ -1325,20 +1325,26 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 
 ### A close that no webhook reported (artyomsv/code-spire#777)
 
-`PullRequestClose` is the one place that ends a review for a merge or a close: the run is cancelled, `pr_state` is set, "answering" ends, the
-history gets `PullRequestClosed`, and the review's harness runs are stopped. The webhook calls `reported`. Two reads call `found`, and the history line then says which one it was:
+A read of the forge that finds a pull request merged or closed ends nothing itself. It sends the event that the webhook would have sent: a `RepositoryDelivery` (kind `REVIEWER`) with
+`PullRequestClosed` on `cs.repository-integration` (`FoundPullRequestCloses`). The key is the review id, as for the pushes and the reopenings, so one ordered line handles them all and nothing comes in between. Two reads send it:
 
 - **The hourly check** (`ClosedPullRequestCheck`, `spire.review.closed-check-interval`, default `1h`, first after 3 minutes). For each repository with a stored open review it reads the
-  list of open pull requests with the reviewer's account. A review that is not in the list is read alone, and only the answer merged or closed ends it. A list that failed or was
-  cut short (over 30 pages of 100) ends nothing. One check reads at most 100 pull requests alone, and the next goes on after the last of them. An account that the forge refuses for too many
-  requests is asked nothing more in that check, and the next check begins with the first review that this kept back. All pages of one list have 2 minutes together, and one pull request has 30 seconds.
-- **The wait for checks** (`ChecksWaitResolver`). The read of the checks already says how the pull request is, so this costs no request. Merged or closed ends the review and drops the wait, and
-  no run starts. The checks and the target branch's requirements of an ended pull request are not asked for, so they cannot fail that read. A read that failed never ends a review.
+  list of open pull requests with the reviewer's account. A review that is not in the list is read alone, and only the answer merged or closed sends the close. A list that failed or was
+  cut short (more than 3,000 open pull requests) sends nothing. Each pass reads at most 100 pull requests alone for each account, and that account's next pass goes on after the last of them. An account that the forge refuses for too many
+  requests is asked nothing more in that pass, its next pass begins with the review that was refused, and other accounts go on. All pages of one list have 2 minutes together, and one pull request has 30 seconds.
+- **The wait for checks** (`ChecksWaitResolver`). The read of the checks already says how the pull request is, so this costs no request. Merged or closed sends the close and starts no
+  run. The wait stays: the close cancels the round, and the next read drops the wait. If the event is lost, the next read sends it again. The one GraphQL query still asks for the checks, but for an ended pull request they are not looked at, an error that is only about them does not fail the read, and the
+  target branch's requirements are not asked for. A read that failed never sends a close, and the timeout starts no run that an earlier read found ended.
 
-`found` acts only on the review that was there before the forge was asked. It holds the review's round lock and compares the round and the last `PullRequestEventReceived` in the
-history. A new round or a new report (a reopening, for example) ends nothing, and the next read decides. The state, the end of
-"answering" and the history line are one transaction (`PullRequestEnd`), decided under the lock of the review's row; the harness runs are stopped after it. A Re-run looks at the state again under the round lock, so it starts no round after a found close. The webhook takes no lock, as before. GitHub only: another forge answers `UNSUPPORTED` and is left
-alone. A lost "reopened" webhook is not found.
+**A late answer.** `found.lastReport` is the place of the last `PullRequestEventReceived` in the review's history, read before the forge was asked. The consumer compares it with the review's last report before it does
+anything. When they differ (a reopening or a push was handled since), nothing is ended and nothing is cancelled, and no work item hears of it.
+
+**What a close does** (`PullRequestClose`, for both kinds): the run is cancelled, `pr_state` is set, "answering" ends, the review's harness runs are stopped, and last the history gets `PullRequestClosed`, with how it was found. Each step can be repeated. The
+history line says that the close is complete: a second close with the same state and no newer report writes no second line and sends no second cancel, but a redelivery or a dead-letter replay of a close that stopped half way does all steps again. A cancel that was
+stored but not published is then published again. The close holds the review's round lock, and a Re-run reads the state again under it before it deletes or starts anything.
+
+A found close of a pull request that a work item delivered is also its land observation, as the webhook's is. Its `deliveryId` (`found-close:<reviewId>:<lastReport>:<reason>`) is the same for each repeat and another one after a new report, so an item takes it once.
+GitHub only: another forge answers `UNSUPPORTED` and is left alone. A lost "reopened" webhook is not found.
 
 ## 8. Context-aggregation policy
 
