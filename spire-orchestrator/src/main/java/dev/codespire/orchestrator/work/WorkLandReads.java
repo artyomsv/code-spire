@@ -45,7 +45,6 @@ public class WorkLandReads {
             return null;
         }
     }
-<<<<<<< HEAD
     /** Reconcile an old review repair against its destination before locking the item. */
     boolean reviewedHeadUnchanged(WorkItemEvent item, WorkSourceRegistry.Source source) {
         var execution = item.progress().execution();
@@ -59,7 +58,7 @@ public class WorkLandReads {
         }
     }
 
-=======
+
     /** One of the two is null. */
     record Head(Outcome refused,String sha) {}
 
@@ -73,7 +72,6 @@ public class WorkLandReads {
         if(pullRequest==null || pullRequest.headSha()==null)return new Head(new Outcome(503,"retry_land_head_unavailable",item),null);
         return new Head(null,pullRequest.headSha());
     }
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     /** The merger's observed handle; null when neither account can say. */
     String mergerHandle(WorkItemEvent item,String providerUserId) {
         Optional<ScmProvider> account=readingAccount(item.repositoryId());

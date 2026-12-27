@@ -40,13 +40,9 @@ class WorkRunWorkerBuildLaneTest {
             @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution) { return HeldClaim.claimed(List.of()); }
             @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) { return false; }
             @Override public void buildResult(RunResult result) { stored.add(result); }
-<<<<<<< HEAD
             @Override List<RunResult> pendingParked() { return List.of(); }
-            @Override public List<RunResult> pendingResults() { return List.of(); }
-=======
             @Override List<RunResult> pendingResults(UnsentRows chosen) { return List.of(); }
             @Override boolean isUnsent(String id) { return false; }
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         };
         worker.claims = new RunClaimStore() {
             @Override public boolean taken(String id, String slot) { return false; }

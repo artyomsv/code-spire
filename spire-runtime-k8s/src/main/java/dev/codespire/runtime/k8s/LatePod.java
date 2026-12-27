@@ -81,19 +81,15 @@ final class LatePod {
         }
         String namespace = config.namespace();
         Target target = new Target(unit.runId(), kind);
-<<<<<<< HEAD
-        try {
+        if (kind == LatePublisher.OBSERVE) try {
             client.network().v1().networkPolicies().inNamespace(namespace)
                     .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
         } catch (KubernetesClientException exists) {
-            if ((kind != LatePublisher.PERMITTED && kind != LatePublisher.OBSERVE) || exists.getCode() != HttpURLConnection.HTTP_CONFLICT) {
+            if (exists.getCode() != java.net.HttpURLConnection.HTTP_CONFLICT) {
                 throw exists;
             }
         }
         if (kind == LatePublisher.PERMITTED || kind == LatePublisher.OBSERVE) {
-=======
-        if (kind == LatePublisher.PERMITTED) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             teardown.deleteSecret(target.secretName());
         }
         client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit, store)).create();

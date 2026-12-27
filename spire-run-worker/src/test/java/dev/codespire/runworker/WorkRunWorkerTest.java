@@ -12,9 +12,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-<<<<<<< HEAD
-class WorkRunWorkerTest extends WorkWorkerFixture {
-=======
 /** Discriminating worker decisions; persistence and containers have separate real integration proofs. */
 class WorkRunWorkerTest {
     final RunCommand.ExecuteWorkRun command=HeldRunLauncherTest.COMMAND;
@@ -53,6 +50,8 @@ class WorkRunWorkerTest {
         @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,null,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
         @Override public void buildResult(RunResult result){events.add("build-result");whenStored.run();pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
+        @Override List<RunResult> pendingParked(){return List.of();}
+        @Override List<Held> parkedDue(){return List.of();}
         @Override List<RunResult> pendingResults(UnsentRows chosen){return FakeDeclinedPermits.ofChosen(pending,chosen);}
         @Override boolean isUnsent(String id){return pending.stream().anyMatch(result->result.runId().equals(id));}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
@@ -101,7 +100,6 @@ class WorkRunWorkerTest {
     @BeforeEach void noHeldSecrets(){LiveSecrets.forget(command.runId());}
     @AfterEach void close(){worker.launcher.stopStreams();LiveSecrets.forget(command.runId());LiveSecrets.forget(command.runId()+WorkRunWorker.PUBLICATION_SECRETS);}
     void execute(){worker.execute(Message.of((RunCommand)command,()->{events.add("ack-command");return CompletableFuture.completedFuture(null);}),command).toCompletableFuture().join();}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     @Test void aCheckpointStartRetiresThePreviousHeldRunOnceReady(){
         alsoPresent="TEST-previous";
         var retry=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-previous",ready.head()),command.work());

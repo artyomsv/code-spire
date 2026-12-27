@@ -35,12 +35,8 @@ public class WorkReviewFixResource {
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-<<<<<<< HEAD
-                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind, boolean superseded) {}
-=======
                         boolean sameModel, Instant createdAt, String runId, String verification, String targetKind,
                         boolean superseded) {}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     /**
      * The item's review fix state and its rounds.

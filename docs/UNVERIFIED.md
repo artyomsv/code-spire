@@ -3875,7 +3875,6 @@ scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
 
-<<<<<<< HEAD
 ## Review repair publication refusals (2026-12-23)
 
 Live verification is pending. The forge fault on artyomsv/code-spire#648 has not been reproduced.
@@ -3914,7 +3913,7 @@ current head, replacement round ID and repair kind. Verify that the old round is
 the generation and earlier charges remain intact and only one new repair starts. If blocked,
 record the reason and leave the proof pending. Do not readmit, delete rows or force the branch.
 Keep remote messages and credentials out of the evidence.
-=======
+
 ## Request use of a tracker scan (2026-12-24, artyomsv/code-spire#638)
 
 Proven in CI against WireMock and PostgreSQL only. No deployment has run V179, and no account window was measured before or
@@ -3936,7 +3935,6 @@ after. To close it, compare `forge_api_usage` of one bot account over comparable
   asked before each ticket, so one ticket with a long label history, at most 22 requests, can pass both numbers. It is counted per source: several sources on one account add up.
 - **What still counts as a failure at a rate limit:** the dispatch of a build, a verify, a land read and a gate answer. A specification or a
   plan, and the copy of a ticket as a task, wait. For a build the item then waits as `tracker_rate_limited` or is stopped, and the scan moves only the first on.
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
 ## Work-item subscription prices
 

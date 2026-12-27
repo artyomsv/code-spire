@@ -109,13 +109,8 @@ public enum RunFailureCause {
     /** The push gate refused the change. It refuses the same tree the same way (ADR-037). */
     GATE_REFUSED(false, true, "The change was not allowed to be pushed"),
 
-<<<<<<< HEAD
     /** The forge refused the push. Even a temporary refusal never authorizes a new build. */
-    PUSH_REJECTED(false, true),
-=======
-    /** The forge rejected the push for a reason that is not a stale parent. It will reject it again. */
     PUSH_REJECTED(false, true, "The forge rejected the push"),
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     /**
      * A network, DNS or TLS fault prevented a definitive response. Delivery may be unknown.
@@ -182,62 +177,7 @@ public enum RunFailureCause {
      * throwing, and a writer that selected it would be recording "we did not look", which is
      * exactly what FR-F9 forbids.
      */
-<<<<<<< HEAD
-    UNCLASSIFIED(false, true);
-
-    /**
-     * Every alias that maps onto a value, from the vocabularies that reach the wire.
-     *
-     * <p>The harness names a failure in its own terms and the publisher in its own; both are older
-     * than this set and neither should be forced to adopt it, because each is meaningful inside its
-     * own module. The translation belongs here, where the wire vocabulary is defined.
-     */
-    private static final Map<String, RunFailureCause> ALIASES = Map.ofEntries(
-            // spire-harness FailureCause: the agent's own words for "ran, did not deliver".
-            Map.entry("PROVIDER_ERROR", MODEL_UNAVAILABLE),
-            Map.entry("NO_MODEL_RESPONSE", MODEL_UNAVAILABLE),
-            Map.entry("HARNESS_EXIT_NONZERO", AGENT_FAILED),
-            Map.entry("TIMED_OUT", AGENT_TIMEOUT),
-            Map.entry("OUT_OF_MEMORY", SANDBOX_LOST),
-            Map.entry("EVICTED", SANDBOX_LOST),
-            Map.entry("SANDBOX_UNREACHABLE", SANDBOX_LOST),
-            Map.entry("PUSH_GATE_REFUSED", GATE_REFUSED),
-            // spire-publisher outcome JSON.
-            // Held publication failed its authority/head gate after the build already ran.
-            // Repeating the same permit cannot repair either refusal; measured usage still counts.
-            Map.entry("PUBLICATION_PERMIT_EXPIRED", GATE_REFUSED),
-            Map.entry("PERMITTED_HEAD_UNAVAILABLE", GATE_REFUSED),
-            // M4 land fix: the item branch moved after approval, read before the push; a stale parent by name.
-            Map.entry("REMOTE_HEAD_MOVED", NON_FAST_FORWARD),
-            // M4 land fix: the permit's merged base tip cannot excuse the base's paths, so the gate cannot pass it.
-            Map.entry("BASE_TIP_UNAVAILABLE", GATE_REFUSED),
-            // The agent left conflict marks of the init's base merge, so the gate published nothing.
-            Map.entry("MERGE_UNRESOLVED", GATE_REFUSED),
-            Map.entry("PUSH_FAILED", PUSH_TRANSPORT_FAILED),
-            // These classify the reported fault only. Held publication still reconciles the
-            // original outcome before deciding whether the commit reached the branch.
-            Map.entry("REFUSAL_UNRESOLVED", PUSH_REJECTED),
-            Map.entry("MOVEMENT_UNRESOLVED", NON_FAST_FORWARD),
-            Map.entry("TRANSPORT_UNRESOLVED", PUSH_TRANSPORT_FAILED),
-            // An unchanged head alone has no more specific cause than PUBLISHER_FAILED.
-            Map.entry("REMOTE_HEAD_UNCHANGED", WORKER_FAILED),
-            Map.entry("HANDOFF_LOST", CHECKPOINT_MISSING),
-            Map.entry("PUBLISHER_FAILED", WORKER_FAILED),
-            Map.entry("VERIFY_PREPARE_FAILED", CLONE_FAILED));
-
-    /**
-     * Canonical names and aliases in one lookup.
-     *
-     * <p>{@code toUnmodifiableMap} throws on a duplicate key, so an alias that shadows a canonical
-     * name fails at class initialisation rather than quietly winning at runtime.
-     */
-    private static final Map<String, RunFailureCause> BY_WIRE_VALUE = Stream.concat(
-                    Stream.of(values()).map(cause -> Map.entry(cause.name(), cause)),
-                    ALIASES.entrySet().stream())
-            .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
-=======
     UNCLASSIFIED(false, true, "The run failed for a reason this version does not know");
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     private final boolean retryable;
 

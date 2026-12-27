@@ -86,11 +86,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
     }
 
-<<<<<<< HEAD
-    /** The item's run limit ends the loop; a Recheck at the same limit hands over again and retains both decisions. */
-=======
-    /** The item's repair limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+    /** The item's repair limit ends the loop; a Recheck at the same limit hands over again and retains both decisions. */
     @Test void anItemLimitEndsTheLoop() throws Exception {
         String id=delivered(61);repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-1);
         RunCommand.ExecuteWorkRun fix=firstBatch(id);pushed(id,fix,built(id,fix,FIXED));

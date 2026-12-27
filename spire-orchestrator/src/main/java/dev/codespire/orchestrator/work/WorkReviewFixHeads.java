@@ -69,9 +69,6 @@ final class WorkReviewFixHeads {
         }
     }
 
-<<<<<<< HEAD
-    private static void bind(PreparedStatement ps, WorkItemEvent item, String head) throws SQLException {
-=======
     /**
      * Whether the head may get no batch. A conflict is answered only by a round that merged this base commit, so an earlier
      * round for something else keeps it from its repair only while that round may still push. One that a round for another
@@ -151,7 +148,6 @@ final class WorkReviewFixHeads {
 
     /** Binds the head to the first three parameters. */
     static void bind(PreparedStatement ps, WorkItemEvent item, String head) throws SQLException {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         ps.setString(1, item.workItemId());
         ps.setLong(2, item.generation());
         ps.setString(3, head);

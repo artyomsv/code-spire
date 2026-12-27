@@ -1235,16 +1235,10 @@ public class FactoryRunProjection {
         // glance. The worker relabels the killed agent's exit to CANCELLED for exactly this reason;
         // writing FAILED here threw that away and told whoever stopped the run that it broke.
         String status = cause == RunFailureCause.CANCELLED ? CANCELLED : FAILED;
-<<<<<<< HEAD
-        update("UPDATE factory_run SET status = ?, failure_cause = ?, failure_detail = ?, ended_at = now(), unpublished_attempt_id = ?"
-                        + " WHERE run_id = ? AND " + LIVE,
-                failed.runId(), status, cause.name(), detail, failed.unpublishedAttemptId(), failed.runId());
-=======
         update("UPDATE factory_run SET status = ?, failure_cause = ?, failure_detail = ?, failure_facts = ?,"
-                        + " cancelled_before_start = ?, ended_at = now() WHERE run_id = ? AND " + LIVE,
+                        + " unpublished_attempt_id = ?, cancelled_before_start = ?, ended_at = now() WHERE run_id = ? AND " + LIVE,
                 failed.runId(), status, cause.name(), detail, RunFailure.toJson(failed.facts()),
-                cause == RunFailureCause.CANCELLED && RunFailureFacts.orNone(failed.facts()).saysBeforeStart(), failed.runId());
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+                failed.unpublishedAttemptId(), cause == RunFailureCause.CANCELLED && RunFailureFacts.orNone(failed.facts()).saysBeforeStart(), failed.runId());
     }
 
     /** Keeps the producer's own spelling readable when this version does not know it. */
@@ -1429,38 +1423,6 @@ public class FactoryRunProjection {
     }
 
     public Optional<RunView> find(String runId) {
-<<<<<<< HEAD
         return new FactoryRunReader(dataSource).find(runId);
-=======
-        // The credential names WHO paid for this run and how it is billed. Its secret is never
-        // selected here; the label, type and auth mode are the operator metadata that name the key.
-        String sql = """
-                SELECT r.run_id, r.status, r.pushed_ref, r.blocked_changes, r.failure_cause, r.failure_detail, r.failure_facts, r.unit_id,
-                       r.pr_url, r.pr_error, r.agent_started_at, r.kind, r.harness, r.model, r.provider_type,
-                       r.workspace, r.slug, r.subject, r.attempt, r.base_branch, r.base_commit, r.branch, r.pushed_as,
-                       r.review_id, r.review_round, r.finding_ref, r.task_summary, r.started_at, r.ended_at,
-                       r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
-                       r.step_index, w.step_total, r.held_in, r.held_why, r.held_host, r.asked_store_id,
-                       h.label AS credential_label, h.type AS credential_type, h.auth_mode AS credential_auth_mode
-                  FROM factory_run r
-                  LEFT JOIN harness_credential h ON h.id = r.harness_credential_id
-                  LEFT JOIN work_item w ON w.id = r.work_item_id
-                 WHERE r.run_id = ?
-                """;
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, runId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return Optional.empty();
-                }
-                // PgJDBC keeps each PreparedStatement's ResultSet independent. The spend query
-                // deliberately shares this connection without advancing or replacing rs.
-                RunSpend spend = RunSpendReader.read(c, runId);
-                return Optional.of(RunViewRows.read(rs, spend));
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to read run " + runId, e);
-        }
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 }

@@ -42,12 +42,8 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
-<<<<<<< HEAD
-            "WorkReviewFixResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource");
-=======
-            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
+            "WorkReviewFixResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
             "WorkItemReviewResource", "WorkLimitRaiseResource");
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     /** A call or a method reference: the class at the start of {@code SlotRows.open(}, {@code A.Nested.of(} and {@code A::read}. */
@@ -57,11 +53,7 @@ class WorkItemChangeCoverageTest {
     /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
-<<<<<<< HEAD
             "work_check_log_notice", "work_delivery_effect", "factory_run", "review_status", "llm_charge");
-=======
-            "work_check_log_notice", "factory_run", "llm_charge", "work_delivery_effect");
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
@@ -184,19 +176,10 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
-<<<<<<< HEAD
-        exempt.put("work_run_hold_outbox", "Hold insertion withdraws parked availability in the same transaction");
-        exempt.put("build_store", ACTION_ONLY);
-        exempt.put("build_store_selection", ACTION_ONLY);
-        exempt.put("work_verify_effect", QUEUE);
-        exempt.put("work_prepare_effect", QUEUE);
-=======
         List.of("work_verify_effect", "work_prepare_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
-        exempt.put("review_status", REVIEW + "; " + RETRY_GUARD);
         exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
                 + " screens show the list stored on work_item_gate and work_land_effect");
         exempt.put("review_deferred_finding", REVIEW);
@@ -222,21 +205,11 @@ class WorkItemChangeCoverageTest {
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
                 "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
-<<<<<<< HEAD
-                "work_phase_attempt",
-=======
                 "work_phase_attempt", "build_store_selection",
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-<<<<<<< HEAD
-                "app_setting", "dlq_entry",
-                // Delivery reaches the review projection through the command path only.
-                "review_thread", "review_event", "review_deferred_finding")) {
-=======
                 "app_setting", "dlq_entry")) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);

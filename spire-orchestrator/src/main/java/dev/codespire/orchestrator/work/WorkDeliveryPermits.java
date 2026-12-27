@@ -62,21 +62,14 @@ public class WorkDeliveryPermits {
         RunCommand.PublishWorkRun permitted = permitted(c, wanted);
         // Why the last permit came back stays named until the push: this one may come back too.
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,"
-<<<<<<< HEAD
-                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason=? THEN reason ELSE ? END WHERE attempt_id=?")) {
-=======
-                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason IN (?,?) THEN reason END WHERE attempt_id=?")) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason IN (?,?) THEN reason ELSE ? END WHERE attempt_id=?")) {
             // Without the build store: its keys must be gone when an admin deletes it, and this row stays.
             ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(permitted), AAD + effect.attempt()));
             ps.setTimestamp(2, Timestamp.from(permitted.permit().expiresAt()));
             ps.setString(3, WorkDeliveryStores.REASON);
-<<<<<<< HEAD
-            ps.setString(4, wanted.parked() == null ? null : "retry_dispatch_pending");
-=======
             ps.setString(4, WorkDeliveryStores.NOT_READY);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
-            ps.setObject(5, effect.attempt());
+            ps.setString(5, wanted.parked() == null ? null : "retry_dispatch_pending");
+            ps.setObject(6, effect.attempt());
             ps.executeUpdate();
         }
         return forDispatch(c, permitted);

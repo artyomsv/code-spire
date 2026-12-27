@@ -38,11 +38,11 @@ record ParkedOutbox(WorkRunStore store) {
             HeldBuildRows.lock(c, id);
             try (var ps = c.prepareStatement("""
                     SELECT * FROM runworker.work_run WHERE run_id=? AND state='parked'
-                      AND permit_id=? AND held_by=? AND NOT checkpoint_lost FOR UPDATE
+                      AND permit_id=? AND published_on=? AND NOT checkpoint_lost FOR UPDATE
                     """)) {
                 ps.setString(1, id);
                 ps.setObject(2, snapshot.permit().permit().deliveryAttemptId());
-                ps.setString(3, store.arm());
+                ps.setString(3, store.host.id());
                 try (var rows = ps.executeQuery()) {
                     if (rows.next()) {
                         var current = store.read(rows);
@@ -87,9 +87,9 @@ record ParkedOutbox(WorkRunStore store) {
         try (var c = store.dataSource.getConnection(); var ps = c.prepareStatement("""
                 SELECT run_id, parked_result FROM runworker.work_run
                 WHERE state='parked' AND parked_checked_at IS NOT NULL AND parked_sent_at IS NULL
-                  AND (checkpoint_lost OR held_by=?) ORDER BY checkpoint_lost DESC, parked_checked_at LIMIT 20
+                  AND (checkpoint_lost OR published_on=?) ORDER BY checkpoint_lost DESC, parked_checked_at LIMIT 20
                 """)) {
-            ps.setString(1, store.arm());
+            ps.setString(1, store.host.id());
             try (var rows = ps.executeQuery()) {
                 while (rows.next()) notices.add(store.decode(rows.getString(1), "parked", rows.getBytes(2), RunResult.class));
             }

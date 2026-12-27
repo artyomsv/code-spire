@@ -260,12 +260,8 @@ public class WorkReviewFixRows {
                             rs.getString(6), rs.getString(7), decodeTargets(id, rs.getBytes(8)),
                             leftStored == null ? List.of() : decode(leftStored, "work-review-fix-left:" + id,
                                     new TypeReference<List<WorkReviewFixPrompt.Left>>() {}),
-<<<<<<< HEAD
-                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13), rs.getBoolean(14)));
-=======
                             rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13),
                             rs.getBoolean(14)));
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
                 }
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

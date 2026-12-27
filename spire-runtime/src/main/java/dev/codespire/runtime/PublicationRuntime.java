@@ -183,11 +183,11 @@ public interface PublicationRuntime extends RunRuntime {
         return true;
     }
 
-<<<<<<< HEAD
     /** A hold can survive loss of the unit. Check the retained checkpoint before reporting availability. */
     default boolean publicationRetained(RunHandle handle, PublicationKey binding) {
         return publicationHeld(handle) && checkpointReadable(handle);
-=======
+    }
+
     /**
      * Whether this unit can be checked and published from its own disk. It may ask for more than {@link #checkpointReadable}:
      * an arm can need the ended containers of the build too.
@@ -196,7 +196,6 @@ public interface PublicationRuntime extends RunRuntime {
      */
     default boolean isWholeOnDisk(RunHandle handle) {
         return checkpointReadable(handle);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     /** Explicit release by the owning control plane; ordinary destroy must refuse held resources. */

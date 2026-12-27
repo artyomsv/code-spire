@@ -12,14 +12,19 @@ record ParkedPublication(WorkRunWorker worker) {
             var binding = new PublicationKey(current.execution().work().publicationKey());
             var retained = worker.localUnit(current.execution().runId())
                     .filter(handle -> publication.publicationRetained(handle, binding));
-            if (retained.isEmpty()) return ParkedOutbox.Storage.LOST;
+            if (retained.isEmpty()) {
+                return switch (worker.stored.ask(current.execution().runId())) {
+                    case THERE -> ParkedOutbox.Storage.RETAINED;
+                    case NO_ANSWER -> throw new IllegalStateException("Storage check unavailable");
+                    default -> ParkedOutbox.Storage.LOST;
+                };
+            }
             if (!current.parkedChecked()) publication.park(retained.orElseThrow());
             return ParkedOutbox.Storage.RETAINED;
         });
     }
 
     void flush() {
-        report(worker.store.pendingResults());
         report(worker.store.pendingParked());
     }
 
@@ -37,7 +42,8 @@ record ParkedPublication(WorkRunWorker worker) {
         try {
             var binding = new PublicationKey(parked.work().publicationKey());
             return worker.runtime instanceof PublicationRuntime publication && worker.localUnit(parked.runId())
-                    .filter(handle -> publication.publicationRetained(handle, binding)).isPresent();
+                    .filter(handle -> publication.publicationRetained(handle, binding)).isPresent()
+                    || worker.stored.ask(parked.runId()) == StoreAnswer.THERE;
         } catch (RuntimeException failure) {
             LOG.warnf(SafeFailure.of(failure), "run %s: parked storage check deferred (%s)", parked.runId(), failure.getClass().getSimpleName());
             return false;

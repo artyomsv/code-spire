@@ -606,9 +606,6 @@ the review run on the same model, the batch records it and the work item page wa
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
 the item over, and their `/fix` is refused only while a batch is fixing. A `/fix` queued first is waited for; if it
 pushes, the item is handed over. An item handed over, or taken over, keeps its pull request open, so it cannot be
-<<<<<<< HEAD
-re-admitted. A hand-off allows Recheck or Stop. A human takeover requires the operator to stop the item.
-=======
 re-admitted or resumed: the operator fixes the findings by hand, or stops it. An item handed over at one of its limits has
 one more way: an admin raises its limits ([Rule 4](#rule-4--policy-is-re-resolved-at-every-phase-transition)). The review is then
 read again, and a repair starts if it is still needed.
@@ -629,7 +626,6 @@ Every 2 minutes the factory looks at the pull requests of at most 20 items, so w
 - A merge always needs a new approval.
 - The page of the item says what the factory waits for, what it tried, and when a person must decide.
 - Not noticed: checks that are red in another way than before, and a run that failed for a cause that passed by itself, such as a rate limit. Use Recheck where it is offered.
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
 ## 8. The measurement loop
 

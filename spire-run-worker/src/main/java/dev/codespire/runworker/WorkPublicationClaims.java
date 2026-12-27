@@ -290,28 +290,19 @@ public class WorkPublicationClaims {
     /** @return false when the permit ended, or was cancelled or revoked, since {@link #isAllowedNow} was asked */
     private boolean publishing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-<<<<<<< HEAD
-                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now(),
+                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,permit_issued_at=?,published_on=?,
+                    publish_from=NULL,publisher_started_at=NULL,updated_at=now(),
                     parked_result=NULL, parked_sent_at=NULL, parked_checked_at=NULL
                 WHERE run_id=? AND permit_id IS NOT DISTINCT FROM ? AND NOT checkpoint_lost
                   AND state IN ('ready','parked') AND final_result IS NULL AND
-=======
-                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,permit_issued_at=?,published_on=?,
-                    publish_from=NULL,publisher_started_at=NULL,updated_at=now() WHERE run_id=? AND
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
                 """ + ALLOWED_NOW)) {
             ps.setBytes(1, store.encode(request.runId(), "permit", request.withStore(null)));
             ps.setObject(2, request.permit().deliveryAttemptId());
-<<<<<<< HEAD
-            ps.setString(3, request.runId());
-            ps.setObject(4, request.permit().parkedAttemptId());
-            bindAllowedNow(ps, 5, request);
-=======
             ps.setTimestamp(3, Timestamp.from(request.permit().issuedAt()));
             ps.setString(4, host.id());
             ps.setString(5, request.runId());
-            bindAllowedNow(ps, 6, request);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+            ps.setObject(6, request.permit().parkedAttemptId());
+            bindAllowedNow(ps, 7, request);
             return ps.executeUpdate() == 1;
         }
     }

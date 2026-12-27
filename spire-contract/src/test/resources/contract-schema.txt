@@ -75,11 +75,7 @@ VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBin
 
 # RunResult
 RunCredentialObserved(runId: java.lang.String, observedAt: java.time.Instant, numbers: java.util.Map<java.lang.String, java.lang.Double>)
-<<<<<<< HEAD
-RunFailed(runId: java.lang.String, cause: java.lang.String, detail: java.lang.String, retryable: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer, stepSummary: dev.codespire.contract.work.StepSummary, unpublishedAttemptId: java.util.UUID)
-=======
-RunFailed(runId: java.lang.String, cause: java.lang.String, detail: java.lang.String, retryable: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer, stepSummary: dev.codespire.contract.work.StepSummary, facts: dev.codespire.contract.event.RunFailureFacts)
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+RunFailed(runId: java.lang.String, cause: java.lang.String, detail: java.lang.String, retryable: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer, stepSummary: dev.codespire.contract.work.StepSummary, facts: dev.codespire.contract.event.RunFailureFacts, unpublishedAttemptId: java.util.UUID)
 RunFinished(runId: java.lang.String, pushedRef: java.lang.String, changedPaths: java.util.List<java.lang.String>, blocked: java.util.List<dev.codespire.contract.event.RunResult$BlockedChange>, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, agentUnobserved: boolean, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer, stepSummary: dev.codespire.contract.work.StepSummary)
 RunPublicationClaimed(runId: java.lang.String, deliveryAttemptId: java.util.UUID)
 RunPublicationParked(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, deliveryAttemptId: java.util.UUID, head: java.lang.String, reviewedHead: java.lang.String, available: boolean)

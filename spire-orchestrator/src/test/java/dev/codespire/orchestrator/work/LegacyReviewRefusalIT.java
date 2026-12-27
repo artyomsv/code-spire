@@ -80,9 +80,9 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
         reader.encryption = encryption;
         reader.mapper = mapper;
         reader.deliveries = delivery;
-        var restarted = new WorkReviewRecheck();
+        var restarted = new WorkPublicationRecheck();
         restarted.refusals = reader;
-        QuarkusMock.installMockForType(restarted, WorkReviewRecheck.class);
+        QuarkusMock.installMockForType(restarted, WorkPublicationRecheck.class);
         var paid = store.load(id);
         int revision = store.history(id).size();
         int sent = publications.size();

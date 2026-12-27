@@ -613,11 +613,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
-<<<<<<< HEAD
-                                   PublicationKey binding, UUID permit) {
-=======
                            PublicationKey binding, UUID permit) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         HostConfig host = hostConfigFor(spec, container);
 
         List<String> env = new ArrayList<>();
@@ -1020,7 +1016,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return resourceLabels(handle.runId()).stream().anyMatch(labels -> labels.containsKey(PUBLICATION_HOLD_LABEL));
     }
 
-<<<<<<< HEAD
     @Override
     public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
         // These stopped containers pin the handoff volume and supply the trusted mount layout for publishHeld.
@@ -1032,10 +1027,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return true;
     }
 
-    private List<Map<String, String>> resourceLabels(String runId) {
-=======
     List<Map<String, String>> resourceLabels(String runId) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         List<Map<String, String>> labels = new ArrayList<>();
         containersOf(runId).forEach(container -> labels.add(container.getLabels()));
         client.listVolumesCmd().withFilter("label", List.of(RUN_ID_LABEL + "=" + runId))
@@ -1064,81 +1056,17 @@ public final class DockerRunRuntime implements PublicationRuntime {
     public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId,
                                      RunUnitSpec publication, Consumer<String> lines,
                                      java.util.function.BooleanSupplier mayStart) {
-<<<<<<< HEAD
-        java.util.Objects.requireNonNull(permitId);
-        if (!handle.runId().equals(publication.runId())) {
-            throw new IllegalArgumentException("A publication must name its retained run");
-        }
         if (publication.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD"))
             return new DockerPublication(this).replay(new Observation(handle, binding, permitId, publication), lines);
-        requireHeld(handle, binding);
-        // This operation only resumes a publisher. Both original processes must have stopped,
-        // and its mounts must still be those of the trusted publisher, never the agent workspace.
-        for (String role : List.of(AGENT, PUBLISHER)) {
-            var state = client.inspectContainerCmd(containerOf(handle.runId(), role).orElseThrow()).exec().getState();
-            if (!"exited".equals(state.getStatus())) {
-                throw new IllegalStateException("Publication requires stopped build processes");
-            }
-        }
-        var original = client.inspectContainerCmd(containerOf(handle.runId(), PUBLISHER).orElseThrow()).exec();
-        if (!Set.copyOf(Arrays.asList(original.getHostConfig().getBinds()))
-                .equals(Set.copyOf(bindsFor(publication, publication.publisher())))) {
-            throw new IllegalArgumentException("Publication cannot change the retained publisher mounts");
-        }
-        String name = volumeName(handle.runId(), "publish-" + permitId);
-        String id;
-        try {
-            id = client.inspectContainerCmd(name).exec().getId();
-        } catch (NotFoundException absent) {
-            if (!mayStart.getAsBoolean()) return publicationCancelledBeforeStart(lines);
-            try {
-                id = createContainer(publication, publication.publisher(), DELIVERY, binding, permitId);
-            } catch (ConflictException raced) {
-                id = client.inspectContainerCmd(name).exec().getId();
-            }
-        }
-        var publisher = client.inspectContainerCmd(id).exec();
-        Map<String, String> labels = publisher.getConfig().getLabels();
-        if (!handle.runId().equals(labels.get(RUN_ID_LABEL))
-                || !binding.value().equals(labels.get(PUBLICATION_HOLD_LABEL))
-                || !permitId.toString().equals(labels.get(PUBLICATION_PERMIT_LABEL))) {
-            throw new IllegalStateException("The publisher instance does not match its permit");
-        }
-        if ("created".equals(publisher.getState().getStatus())) {
-            if (!mayStart.getAsBoolean()) return publicationCancelledBeforeStart(lines);
-            try {
-                client.startContainerCmd(id).exec();
-            } catch (NotModifiedException alreadyStarted) {
-                // Another observer of this same durable permit reached the same created instance.
-            }
-        }
-        // A cancel may have met a created-but-not-running container just before start. This
-        // second read closes that window; an already exited publisher is still read below.
-        if (!mayStart.getAsBoolean()) killQuietly(id);
-        try {
-            int exit = client.waitContainerCmd(id).exec(new WaitContainerResultCallback())
-                    .awaitStatusCode(PUBLISHER_DRAIN_SECONDS, TimeUnit.SECONDS);
-            logLinesOf(id).forEach(lines);
-            return Finalization.salvaged(exit, "publication exited " + exit);
-        } catch (RuntimeException | IOException unobserved) {
-            stopQuietly(id);
-            return Finalization.faulted("publication could not be observed; retained for recovery ("
-                    + unobserved.getClass().getSimpleName() + ")");
-        }
-=======
         // This caller keeps no mark, so nothing is asked about one.
         return diskPublication().publish(handle, new HeldPublish(binding, permitId, publication, lines, mayStart));
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
-<<<<<<< HEAD
     @Override
     public void reconcileHeld(Observation request, Consumer<String> lines) {
         new DockerPublication(this).probe(request, lines);
     }
 
-    private static Finalization publicationCancelledBeforeStart(Consumer<String> lines) {
-=======
     /** A build that a build store has is published without its unit ({@link DockerStoredPublication}). */
     @Override
     public Finalization publishHeld(RunHandle handle, HeldPublish publish) {
@@ -1175,7 +1103,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     static Finalization publicationCancelledBeforeStart(Consumer<String> lines) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         lines.accept("{\"event\":\"failed\",\"cause\":\"PUBLICATION_CANCELLED\",\"detail\":\"The publisher was not started\"}");
         return Finalization.faulted("publication was cancelled before its publisher started");
     }

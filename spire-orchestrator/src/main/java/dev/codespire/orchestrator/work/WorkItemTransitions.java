@@ -22,7 +22,6 @@ public class WorkItemTransitions {
     @Inject DataSource dataSource;
     @Inject WorkClock clock;
     @Inject WorkLandReads forge;
-    @Inject WorkReviewRecheck recheck;
     @Inject WorkPhaseCapability capability;
     @Inject WorkArtifacts artifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
@@ -30,6 +29,7 @@ public class WorkItemTransitions {
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
     @Inject WorkReviewRecheck recheck;
+    @Inject WorkPublicationRecheck publicationRecheck;
     @Inject WorkRetryStores retryStores;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
@@ -66,12 +66,8 @@ public class WorkItemTransitions {
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
         WorkItemEvent item=require(id);
-<<<<<<< HEAD
-        return advance(id,expectedRevision,observe(item),readmit,null,item);
-=======
         if(!readmit && WorkReviewRecheckHistory.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
-        return advance(id,expectedRevision,observe(item),readmit,null);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+        return advance(id,expectedRevision,observe(item),readmit,null,item);
     }
 
     Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
@@ -172,7 +168,7 @@ public class WorkItemTransitions {
 
     private Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result,WorkItemEvent seen) {
         // The revision and full observed item are checked again under lock.
-        boolean unchanged = !readmit && expected > 0 && WorkReviewRecheck.unchanged(seen, observed, forge);
+        boolean unchanged = !readmit && expected > 0 && WorkPublicationRecheck.unchanged(seen, observed, forge);
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
@@ -249,8 +245,8 @@ public class WorkItemTransitions {
                     history=store.history(id);
                 }
                 if (seen != null && !readmit && expected > 0) {
-                    var outcome = recheck.transition(c, new WorkReviewRecheck.Transition(history, store, expected),
-                            new WorkReviewRecheck.Evidence(facts(history), observed, next, unchanged));
+                    var outcome = publicationRecheck.transition(c, new WorkPublicationRecheck.Transition(history, store, expected),
+                            new WorkPublicationRecheck.Evidence(facts(history), observed, next, unchanged));
                     if (outcome != null) return outcome;
                 }
                 next=decide(c,new Decision(history,next,"transition:"+UUID.randomUUID()));

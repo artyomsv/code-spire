@@ -90,20 +90,9 @@ final class LatePublish {
             end = PublishEnd.notStarted(STOPPED);
             return;
         }
-<<<<<<< HEAD
-        try {
-            end = runtime.publish(handle, outcome::accept);
-        } catch (RuntimeException e) {
-            end = PublishEnd.unread("The publisher could not be observed");
-        }
-        WorkerStopped.check(observer::isAbandoned); // The wait for this publisher may have been interrupted.
-        if (end.state() == PublishEnd.State.ENDED && !answered()) {
-            end = PublishEnd.unread("the publisher ended and did not say how");
-=======
         end = followed(() -> runtime.publish(handle, store, outcome::accept), outcome, observer);
         if (held && end.state() == PublishEnd.State.UNREAD && isAllowed(observer)) {
             gateAgain(observer);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
     }
 

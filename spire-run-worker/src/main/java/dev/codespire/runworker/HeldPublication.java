@@ -1,8 +1,8 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
@@ -45,11 +45,6 @@ final class HeldPublication {
         this.results = new PublicationResults(worker.failures);
     }
 
-<<<<<<< HEAD
-    private enum Operation { INITIAL, RECOVERY }
-    private record Observation(WorkRunStore.Held held, RunHandle handle, RunUnitSpec spec, RepairLog log) {}
-
-=======
     /** Whether there may be a publisher at work. When not, nothing of this call was started, and nothing keeps it here. */
     boolean isAsked() {
         return isAsked;
@@ -110,31 +105,23 @@ final class HeldPublication {
     }
 
     /** The caller has the run in hand, for a permit as for a recovery, until its answer is sent. */
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     void publish(WorkRunStore.Held held, RunHandle handle) {
-        run(held, handle, Operation.INITIAL);
+        publish(held, handle, false);
     }
 
-    void recover(WorkRunStore.Held held, RunHandle handle) {
-        run(held, handle, Operation.RECOVERY);
-    }
-
-    private void run(WorkRunStore.Held held, RunHandle handle, Operation operation) {
+    void publish(WorkRunStore.Held held, RunHandle handle, boolean recovery) {
         String id = held.execution().runId();
         holdSecrets(held);
         // Register the retained handle before publisher creation so control can find this run again.
         worker.registry.register(id, held.execution().execution().harness(), handle, RunNotes.IGNORING);
         boolean isLeft = false;
         try {
-<<<<<<< HEAD
-            Optional<RunResult> result = observed(held, handle, operation);
-            if (result.isPresent()) {
-                record(held, handle, result.orElseThrow());
+            if (held.permit().permit().reviewFix()) {
+                observeRepair(held, handle, recovery);
+                return;
             }
-=======
             Optional<RunResult> result = observed(held, handle);
             result.ifPresent(end -> worker.store.terminal(finalOf(held, end)));
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         } catch (WorkerStopped stopped) {
             // The row stays 'publishing' and its lease ages: the next worker observes the same publisher, if there can be one.
             isLeft = isAsked;
@@ -156,10 +143,6 @@ final class HeldPublication {
                 () -> worker.failures.scrubForPublication(held.execution().execution(), held.permit()));
     }
 
-<<<<<<< HEAD
-    /** Paid usage and publication evidence are durable before any deletion or send. */
-    private void record(WorkRunStore.Held held, RunHandle handle, RunResult observed) {
-=======
     /** Paid usage and publication evidence are durable before any send, and {@link #cleanUp} comes after both. */
     private RunResult finalOf(WorkRunStore.Held held, RunResult observed) {
         RunResult result = isStopped(held) ? worker.cancelledResult(held.execution(), observed) : observed;
@@ -245,20 +228,7 @@ final class HeldPublication {
      * @param giveBack changes the row, or says that this permit may not go back; then its claim stays
      */
     private Optional<RunResult> givenBack(WorkRunStore.Held held, String reason, Predicate<RunCommand.PublishWorkRun> giveBack) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         String id = held.execution().runId();
-<<<<<<< HEAD
-        boolean isStopped = worker.cancelled(id) || worker.store.revoked(held.execution());
-        // Only the leased repair protocol reports INTERNAL after reading the original head back.
-        if (!isStopped && held.permit().permit().reviewFix() && observed instanceof RunResult.RunFailed failed
-                && "PUSH_REJECTED".equals(failed.cause()) && "INTERNAL".equals(failed.detail())) {
-            if (worker.store.park(held)) new ParkedPublication(worker).check(held, publication);
-            return;
-        }
-        RunResult result = isStopped ? worker.cancelledResult(held.execution(), observed) : observed;
-        if (!worker.store.finish(result.withPayer(held.execution().execution().payer()), held.permit().permit().deliveryAttemptId())) return;
-        worker.releasePublished(worker.store.find(id).orElseThrow(), publication);
-=======
         if (isStopped(held)) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
@@ -269,18 +239,11 @@ final class HeldPublication {
         LOG.warnf("run %s: the publisher could not get the build (%s); nothing was pushed, and the build waits", id, reason);
         LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
         return Optional.empty();
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     /** What the publisher did, or empty while nobody can say: its claim then stays recoverable. */
-    private Optional<RunResult> observed(WorkRunStore.Held held, RunHandle handle, Operation operation) {
+    private Optional<RunResult> observed(WorkRunStore.Held held, RunHandle handle) {
         String id = held.execution().runId();
-<<<<<<< HEAD
-        RunCommand.PublishWorkRun permit = held.permit();
-        RunUnitSpec spec = worker.successors.publication(held.unit(), held.execution(), permit);
-        boolean repair = permit.permit().reviewFix();
-        RunUnitSpec requested = repair && operation == Operation.RECOVERY ? observation(spec) : spec;
-=======
         Earlier earlier = earlierOf(held, handle);
         if (earlier == Earlier.NOT_KNOWN) {
             return unseen(held);
@@ -292,29 +255,11 @@ final class HeldPublication {
         // With no link the store is to blame. A publisher that is only read was there a moment ago, and needs no link.
         String cause = earlier == Earlier.A_PUBLISHER ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
         Publisher publisher = earlier == Earlier.A_PUBLISHER ? onlyToRead(held) : publisherOf(held);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         PublisherOutcome outcome = new PublisherOutcome();
-<<<<<<< HEAD
-        WorkerStopped.check(() -> worker.registry.isAbandoned(id)); // The claim may have waited minutes for a check.
-        Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle,
-                new PublicationKey(held.execution().work().publicationKey()), permit.permit().deliveryAttemptId(), requested,
-                repair ? new RepairLog(outcome)::accept : outcome::accept, () -> worker.publicationAllowed(held.execution())
-                        && (!repair || worker.store.find(id).filter(row -> "publishing".equals(row.state())
-                            && permit.equals(row.permit())).isPresent())));
-        return interpret(new Observation(held, handle, requested, new RepairLog(outcome)), end, operation);
-    }
-
-    private Optional<RunResult> interpret(Observation observation, Finalization end, Operation operation) {
-        var held = observation.held();
-        var permit = held.permit();
-        boolean repair = permit.permit().reviewFix();
-        var outcome = observation.log().outcome();
-=======
         HeldPublish publish = new HeldPublish(keyOf(held), held.permit().permit().deliveryAttemptId(), publisher.unit(),
                 outcome::accept, startOf(held, publisher, earlier));
         WorkerStopped.check(worker.registry::isStopping);
         Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle, publish));
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(PublicationResults.finished(held, outcome.pushedRef().orElseThrow(), List.of()));
         }
@@ -330,13 +275,98 @@ final class HeldPublication {
                     ? unseen(held) : givenBack(held, NOT_MADE,
                             permit -> worker.declined.giveBack(permit, cause));
         }
+        if (!end.salvaged()) {
+            // A restarted publisher may already have written remotely. Keep its claim
+            // recoverable until the actual log/exit is observed, even if cancel raced it.
+            return Optional.empty();
+        }
+        return endedWithoutAPush(held, outcome);
+    }
+
+    private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, PublisherOutcome outcome) {
+        String said = outcome.failureCause().orElse(""); // The last one: an end that nobody read adds its own after it.
+        if (publication.takesBackPermits() && (STORE_UNAVAILABLE.equals(said) || NOT_READY.equals(said))) {
+            String cause = NOT_READY.equals(said) ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
+            return givenBack(held, outcome.failureDetail(), permit -> worker.declined.giveBack(permit, cause));
+        }
+        return Optional.of(results.failed(held, outcome.failureCause().orElse("Publication was not observed") + ": "
+                + outcome.failureDetail(), outcome.pushed()));
+    }
+
+    // A stop finds a permit that may still go back, or a publisher that may push. A mark in the row comes first: until it is
+    // committed the stop waits, and when it fails nothing was started. A stop during the commit starts nothing either; the claim
+    // stays then, as with the mark of an arm, which nobody can look at.
+    private HeldStart startOf(WorkRunStore.Held held, Publisher publisher, Earlier earlier) {
+        return new HeldStart(() -> publisher.mayStart() && worker.publicationAllowed(held.execution()),
+                () -> (publication.unitOutlivesItsWork() || worker.places.starts(held.permit(), () -> !worker.registry.isStopping()))
+                        && worker.registry.unlessStopping(this::asks),
+                () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK, this::asks);
+    }
+
+    private static PublicationKey keyOf(WorkRunStore.Held held) {
+        return new PublicationKey(held.execution().work().publicationKey());
+    }
+
+    private record Observation(WorkRunStore.Held held, RunHandle handle, RunUnitSpec spec, RepairLog log) {}
+
+    private void observeRepair(WorkRunStore.Held held, RunHandle handle, boolean recovery) {
+        String id = held.execution().runId();
+        var permit = held.permit();
+        var publisher = recovery ? onlyToRead(held) : publisherOf(held);
+        var spec = recovery ? observation(publisher.unit()) : publisher.unit();
+        var log = new RepairLog(new PublisherOutcome());
+        WorkerStopped.check(worker.registry::isStopping);
+        Finalization end;
+        if (recovery) {
+            // Recovery can read an earlier writer or the branch, but can never create a writer.
+            asks();
+            end = publication.publishHeld(handle, keyOf(held), permit.permit().deliveryAttemptId(), spec,
+                    log::accept, () -> worker.publicationAllowed(held.execution()));
+        } else {
+            var start = startOf(held, publisher, Earlier.NOTHING);
+            var guarded = new HeldStart(() -> start.allowed().getAsBoolean() && worker.store.find(id)
+                    .filter(row -> "publishing".equals(row.state()) && permit.equals(row.permit())).isPresent(),
+                    start.marked(), start.mayBeMade(), start.found());
+            end = publication.publishHeld(handle, new HeldPublish(keyOf(held), permit.permit().deliveryAttemptId(),
+                    spec, log::accept, guarded));
+        }
+        WorkerStopped.check(() -> worker.registry.isAbandoned(id));
+        if (!recovery && end.salvaged() && log.outcome().failureCause()
+                .filter(cause -> STORE_UNAVAILABLE.equals(cause) || NOT_READY.equals(cause)).isPresent()) {
+            endedWithoutAPush(held, log.outcome());
+            return;
+        }
+        interpret(new Observation(held, handle, spec, log), end, recovery).ifPresent(result -> {
+            if (!isStopped(held) && result instanceof RunResult.RunFailed failed
+                    && "PUSH_REJECTED".equals(failed.cause()) && "INTERNAL".equals(failed.detail())) {
+                if (worker.store.park(held)) new ParkedPublication(worker).check(held, publication);
+            } else {
+                worker.store.finish(finalOf(held, result), permit.permit().deliveryAttemptId());
+            }
+        });
+    }
+
+    private Optional<RunResult> interpret(Observation observation, Finalization end, boolean recovery) {
+        var held = observation.held();
+        var permit = held.permit();
+        boolean repair = permit.permit().reviewFix();
+        var outcome = observation.log().outcome();
+        if (outcome.pushedRef().isPresent() && !outcome.refused()) {
+            return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));
+        }
+        if (outcome.refused()) {
+            return Optional.of(finished(held, null, outcome.blocked()));
+        }
+        if (outcome.failureCause().filter("PUBLICATION_CANCELLED"::equals).isPresent()) {
+            return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
+        }
         String cause = repair ? observation.log().cause() : outcome.failureCause().orElse("PUBLISHER_FAILED");
         if (repair && (!outcome.publicationReported() || switch (cause) {
             case "PUBLISHER_FAILED", "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
             default -> false;
         })) {
             // Never start another writer, even if the runtime lost the original instance.
-            if (operation != Operation.RECOVERY || !end.salvaged()) return Optional.empty();
+            if (!recovery || !end.salvaged()) return Optional.empty();
             // Without an end report a stalled creator could still start under this permit.
             if ("PUBLISHER_FAILED".equals(cause) && java.time.Instant.now().isBefore(permit.permit().expiresAt())) {
                 return Optional.empty();
@@ -348,7 +378,6 @@ final class HeldPublication {
             // recoverable until the actual log/exit is observed, even if cancel raced it.
             return Optional.empty();
         }
-<<<<<<< HEAD
         return Optional.of(failure(held, cause, outcome.failureDetail()));
     }
 
@@ -395,32 +424,10 @@ final class HeldPublication {
         return held.permit().permit().reviewFix() && ("PUSH_REJECTED".equals(mapped)
                 || "CHECKPOINT_MISSING".equals(mapped) || "CLONE_FAILED".equals(mapped))
                 ? failed.unpublished(held.permit().permit().deliveryAttemptId()) : failed;
-=======
-        return endedWithoutAPush(held, outcome);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
-    private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, PublisherOutcome outcome) {
-        String said = outcome.failureCause().orElse(""); // The last one: an end that nobody read adds its own after it.
-        if (publication.takesBackPermits() && (STORE_UNAVAILABLE.equals(said) || NOT_READY.equals(said))) {
-            String cause = NOT_READY.equals(said) ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
-            return givenBack(held, outcome.failureDetail(), permit -> worker.declined.giveBack(permit, cause));
-        }
-        return Optional.of(results.failed(held, outcome.failureCause().orElse("Publication was not observed") + ": "
-                + outcome.failureDetail(), outcome.pushed()));
-    }
-
-    // A stop finds a permit that may still go back, or a publisher that may push. A mark in the row comes first: until it is
-    // committed the stop waits, and when it fails nothing was started. A stop during the commit starts nothing either; the claim
-    // stays then, as with the mark of an arm, which nobody can look at.
-    private HeldStart startOf(WorkRunStore.Held held, Publisher publisher, Earlier earlier) {
-        return new HeldStart(() -> publisher.mayStart() && worker.publicationAllowed(held.execution()),
-                () -> (publication.unitOutlivesItsWork() || worker.places.starts(held.permit(), () -> !worker.registry.isStopping()))
-                        && worker.registry.unlessStopping(this::asks),
-                () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK, this::asks);
-    }
-
-    private static PublicationKey keyOf(WorkRunStore.Held held) {
-        return new PublicationKey(held.execution().work().publicationKey());
+    private static RunResult finished(WorkRunStore.Held held, String pushedRef, List<RunResult.BlockedChange> blocked) {
+        return new RunResult.RunFinished(held.execution().runId(), pushedRef, held.ready().changedPaths(), blocked,
+                held.ready().tokenUsage(), false, List.of());
     }
 }

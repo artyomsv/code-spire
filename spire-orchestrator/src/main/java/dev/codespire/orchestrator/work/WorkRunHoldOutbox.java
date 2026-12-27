@@ -42,7 +42,6 @@ final class WorkRunHoldOutbox {
                 || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone()) && UNPUBLISHED_HAND_OFFS.contains(item.reason());
     }
 
-<<<<<<< HEAD
     /** Only the hand-off of this exact delivery can leave its build parked. Stop and readmission always revoke. */
     static void afterDecision(Connection c, WorkItemEvent item) throws SQLException {
         if ("READMITTED".equals(item.milestone())) {
@@ -81,15 +80,12 @@ final class WorkRunHoldOutbox {
         }
     }
 
-    private static final String HOLD_EACH_RUN = """
-=======
     /** Whether the item waits for higher limits, so its builds are kept for a while. */
     static boolean stoppedAtLimit(WorkItemEvent item) {
         return "stopped".equals(item.workflowStatus()) && "policy_cap_reached".equals(item.reason());
     }
 
     private static final String INSERT = """
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             INSERT INTO work_run_hold_outbox(run_id,work_item_id,generation,build_attempt_id,preparation_binding)
             SELECT run_id,work_item_id,generation,attempt_id,preparation_binding FROM work_run_effect
             WHERE preparation_binding IS NOT NULL""";
@@ -101,6 +97,7 @@ final class WorkRunHoldOutbox {
      * event that leaves the item over, so a row that exists is left as it is.
      */
     static void holdRunsOf(Connection connection, String workItemId) throws SQLException {
+        withdrawOffers(connection, workItemId);
         insert(connection, HOLD_EACH_RUN + " ON CONFLICT DO NOTHING", workItemId);
     }
 
@@ -110,17 +107,18 @@ final class WorkRunHoldOutbox {
      * ticket of a build whose hold was missed gets it sent again.
      */
     static void holdRunsAgainOf(Connection connection, String workItemId) throws SQLException {
+        withdrawOffers(connection, workItemId);
         insert(connection, HOLD_EACH_RUN + " ON CONFLICT (run_id) DO UPDATE SET created_at=now()", workItemId);
     }
 
-<<<<<<< HEAD
-    private static void insert(Connection connection, String sql, String workItemId) throws SQLException {
+    private static void withdrawOffers(Connection connection, String workItemId) throws SQLException {
         try (var ps = connection.prepareStatement(
                 "UPDATE work_delivery_effect SET parked_available=false WHERE work_item_id=? AND parked_available")) {
             ps.setString(1, workItemId);
             ps.executeUpdate();
         }
-=======
+    }
+
     /**
      * One build of an item that goes on: the next build does not start from it, because its host was away for too long. Without
      * this its work would stay on that host until the item ends.
@@ -140,7 +138,6 @@ final class WorkRunHoldOutbox {
     }
 
     private static void insert(Connection connection, String sql, String id) throws SQLException {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, id);
             statement.executeUpdate();

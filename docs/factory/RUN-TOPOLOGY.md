@@ -934,12 +934,11 @@ again; a claim that is gone, lost, or whose pod no node can mount ends it as `HA
 cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
 held unit at each sweep. `destroy` refuses a held unit.
 
-<<<<<<< HEAD
 For a review repair, explicit Stop or revocation terminates a running publisher even when the watchdog
 would spare it. If the writer's answer is unknown, recovery waits for the writer to end and uses a
 separate `-observe` pod for the branch read. The writer's permit mark stays in place. Recovery never
 creates another writer for this repair attempt.
-=======
+
 **The copy in the build store** (artyomsv/code-spire#682, ADR-053). The gate's Secret then also has a signed link that writes one object, the
 build's data key, and `SPIRE_STORE_BUDGET_SECONDS`: the publish timeout, less one minute and less what was used before the pod was
 made. `SPIRE_STORE_UNTIL_EPOCH_SECONDS` gives the same end as a moment, for a pod that starts late; the earlier one counts. The upload runs in a
@@ -1014,7 +1013,6 @@ without it. It never looks for a publisher and never makes one. A worker does th
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The Kubernetes arm says `PUBLISHER_NOT_READY` for a publisher that it did not start, when the policy was not in place in 20 seconds, or in 5 for one that reads the disk (`LatePolicy`). Both give the permit back, and only the first blames the store. The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
 permit does it, the next permit before it is claimed.
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's

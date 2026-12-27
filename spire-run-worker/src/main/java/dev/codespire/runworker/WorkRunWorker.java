@@ -48,11 +48,8 @@ public class WorkRunWorker {
     @Inject StopDeadline deadline;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
     final ActiveWork<String> active=new ActiveWork<>();
-<<<<<<< HEAD
-=======
     final UnsentAnswers answers=new UnsentAnswers(this,active);
     final PermitHandBack handBacks=new PermitHandBack(this);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     /** Keys a publication's own credential apart from the build's, under the same run id. */
     static final String PUBLICATION_SECRETS=":publication";
 
@@ -125,49 +122,29 @@ public class WorkRunWorker {
         return result;
     }
 
-<<<<<<< HEAD
-    public void publish(RunCommand.PublishWorkRun request) {
-        if(!(runtime instanceof PublicationRuntime publication))return;
-        if (request.permit().reviewFix() && store.find(request.runId())
-                .filter(row -> "publishing".equals(row.state()) && request.withStore(null).equals(row.permit())).isPresent()) {
-            acknowledgeClaim(request);
-            return;
-        }
-        if (request.permit().reviewFix() && !Instant.now().isBefore(request.permit().expiresAt())) {
-            if (publications.expireUnclaimed(request)) flushResults();
-            return;
-        }
-        Optional<RunHandle> unit=localUnit(request.runId());
-        if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
-        if(!active.enterAlone(request.runId()))return;
-=======
     TakenPermit taken(RunCommand.PublishWorkRun request) {return handBacks.taken(request);} // From the control channel.
     public void publish(RunCommand.PublishWorkRun request) {handBacks.publication(new PermitTries(this,request)).run();}
 
     /** No try is made once a publisher may push. */
     void publish(PermitTries tries,HeldPublication held) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         try {
-<<<<<<< HEAD
-            stored.learn(request.runId(),request.store());
-            if (!new StoredWork(this).isUnanswered(request)) claimed(request, publication, unit.orElseThrow());
-        } finally {active.leave(request.runId());}
-        flushResults();
-=======
+            var request = tries.request();
+            if (request.permit().reviewFix()) {
+                if (store.find(request.runId()).filter(row -> "publishing".equals(row.state())
+                        && request.withStore(null).equals(row.permit())).isPresent()) {
+                    acknowledgeClaim(request);
+                    return;
+                }
+                if (!Instant.now().isBefore(request.permit().expiresAt())) {
+                    if (publications.expireUnclaimed(request)) flushResults();
+                    return;
+                }
+            }
             if(tries.untilAnswered(()->tries.mayClaim() && answered(tries,held),()->!held.isAsked()))held.cleanUp(tries.request().runId());
             else if(tries.mustGoBack())handBacks.handBack(tries);
         } finally {tries.keepAnswer();handBacks.ends(held);} // After a failure nobody knows what its publisher did.
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
-<<<<<<< HEAD
-    private void claimed(RunCommand.PublishWorkRun request, PublicationRuntime publication, RunHandle unit) {
-        if (request.permit().parkedAttemptId() != null && !publication.publicationRetained(unit,
-                new PublicationKey(request.permit().work().publicationKey()))) return;
-        if(!publications.claim(request)) {
-            LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
-            return;
-=======
     /** @return whether this worker claimed the permit and did not give it back. In a stop a failure is a no, until a publisher may push. */
     private boolean answered(PermitTries tries,HeldPublication held) {
         String id=tries.request().runId();
@@ -180,21 +157,7 @@ public class WorkRunWorker {
             LOG.warnf(WithoutText.of(failure),"run %s: its publication failed in the stop, before a publisher was asked for",id);
             tries.failed();
             return false;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
-<<<<<<< HEAD
-        var current = store.find(request.runId()).orElseThrow();
-        if ("publishing".equals(current.state()) && request.withStore(null).equals(current.permit())) {
-            if (request.permit().reviewFix()) acknowledgeClaim(request);
-            new HeldPublication(this, publication).publish(current, unit);
-        }
-    }
-
-    /** Do not spend the permit waiting for Kafka. Redelivery reads the committed claim again. */
-    private void acknowledgeClaim(RunCommand.PublishWorkRun request) {
-        results.send(new dev.codespire.contract.event.RunPublicationClaimed(request.runId(),
-                request.permit().deliveryAttemptId()));
-=======
     }
 
     /** The caller entered the run as active, and this leaves it. The answer is as in {@link #answered}. */
@@ -206,6 +169,7 @@ public class WorkRunWorker {
             isClaimed=!elsewhere.isLeftToItsHost(request) && !new StoredWork(this).isUnanswered(request) && claimed(tries,held,unit);
         } finally {active.leave(request.runId());}
         if(!isClaimed && registry.isStopping())return false; // The hand-back sends it.
+        if (isClaimed && request.permit().reviewFix()) new ParkedPublication(this).flush();
         tries.sendAnswer(); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         return isClaimed;
     }
@@ -220,6 +184,10 @@ public class WorkRunWorker {
             if(!publications.claim(request,tries)) {publications.logRefusal(request);return false;}
             WorkRunStore.Held run=store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row"));
             if(handBacks.endsAfterTheClaim(tries))return false; // Last: the claim and the read may have taken long, and a link to the build can take the time of the stop.
+            if (request.permit().reviewFix()) {
+                if (!"publishing".equals(run.state()) || !request.withStore(null).equals(run.permit())) return false;
+                acknowledgeClaim(request);
+            }
             held.publish(run,unit);
         } catch(RuntimeException failure) {
             if(!handBacks.mayGoBack(held)) {if(!held.isAsked()){tries.failed();handBacks.givesUp(tries);}throw failure;} // Here, where no other thread of this worker has the run.
@@ -229,7 +197,11 @@ public class WorkRunWorker {
             return false; // A build that waits still is declined next, and one of another worker is left alone.
         }
         return !handBacks.mayGoBack(held) || !handBacks.gaveBack(tries);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+    }
+
+    private void acknowledgeClaim(RunCommand.PublishWorkRun request) {
+        results.send(new dev.codespire.contract.event.RunPublicationClaimed(request.runId(),
+                request.permit().deliveryAttemptId()));
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -238,58 +210,9 @@ public class WorkRunWorker {
         if(!(runtime instanceof PublicationRuntime publication))return;
         Optional<Instant> horizon=leases.staleBefore(Duration.ofSeconds(staleAfterSeconds));
         if(horizon.isEmpty())return;
-<<<<<<< HEAD
-        for(var held:store.unfinished()) {
-            String id=held.execution().runId();
-            if(registry.isExecuting(id) || !active.enterAlone(id))continue;
-            try {
-                var unit=localUnit(id);
-                if("publishing".equals(held.state())) {
-                    if ((unit.isPresent() || held.permit().permit().reviewFix()) && store.claimPublicationRecovery(id, horizon.orElseThrow())) {
-                        var current = store.find(id).orElseThrow();
-                        if ("publishing".equals(current.state()) && held.permit().equals(current.permit()))
-                            new HeldPublication(this, publication).recover(current, unit.orElseGet(() -> new RunHandle(id, id)));
-                    }
-                } else if ("parked".equals(held.state())) {
-                    if (cancelled(id) || store.revoked(held.execution())) {
-                        store.dropParked(held, failures.of(held.execution().execution(), "CANCELLED",
-                                "The parked build was cancelled and queued for release").withUsage(held.ready().tokenUsage())
-                                .withPayer(held.execution().execution().payer()));
-                    } else {
-                        new ParkedPublication(this).check(held, publication);
-                    }
-                } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
-                    unit.ifPresent(publication::cancel);
-                    store.cancelReady(cancelledResult(held.execution(),held.ready()));
-                } else if("building".equals(held.state()) && held.updatedAt().isBefore(horizon.orElseThrow())) {
-                    var lease=leases.find(id);
-                    if(lease.isPresent() && !lease.orElseThrow().preserved()
-                            && !lease.orElseThrow().heartbeatAt().isBefore(horizon.orElseThrow()))continue;
-                    // Death before the ready commit is uncertainty, never permission to rebuild.
-                    // Stop any remaining compute; preserve its held workspace and report unknown usage.
-                    unit.ifPresent(publication::cancel);
-                    store.abandonBuild(failures.of(held.execution().execution(),RunFailureCause.SALVAGE_FAILED.name(),
-                            "The worker stopped before recording build readiness; its unpublished workspace is retained"));
-                }
-            } catch(RuntimeException failure) {
-                LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
-            } finally {active.leave(id);}
-        }
-        dropFromDisk(publication);
-        for(var held:store.awaitingRelease()) {
-            // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
-            try {
-                if(held.terminal() instanceof RunResult.RunFailed)
-                    releaseRetired(held.execution().runId(),held.execution().work().publicationKey(),publication);
-                else releasePublished(held,publication);
-            }
-            catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
-        }
-=======
         new UnfinishedWork(this,publication).settle(horizon.orElseThrow());
         HeldRemovals removals=new HeldRemovals(this,publication);
         removals.owed();
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         flushResults();
         try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
         catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
@@ -340,54 +263,16 @@ public class WorkRunWorker {
      * Another worker may send it before: the rows of a check and a permit protect them, whoever has the build in its registry.
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
-<<<<<<< HEAD
-    public void flushResults() {
-        new ParkedPublication(this).flush();
-        for(var unanswered:declined.unreported())if(results.report(unanswered))declined.reported(unanswered);
-    }
-
-    /**
-     * Removes a retired build's workspace, then records it removed: a failure leaves the removal owed. The daemon
-     * lists units by their containers, so a teardown that stopped after removing them leaves volumes no unit names;
-     * the hold is asked by run id, as {@link #releasePublished} does (second review of PR #184, M-3).
-     */
-    private void releaseRetired(String id,String publicationKey,PublicationRuntime publication) {
-        if(!users.endChecks(id,HeldBuildUsers.LIMIT) || registry.isStopping())return; // The removal stays owed.
-        RunHandle handle=unitOf(id);
-        if(publication.publicationHeld(handle)){publication.destroyHeld(handle,new PublicationKey(publicationKey));store.released(id);}
-        // No unit here: gone when this worker's arm held it. Another arm's worker cannot see it, and records nothing.
-        else if(!store.releasedWhenGone(id))return;
-        leases.release(id);
-        LiveSecrets.forget(id);
-        LiveSecrets.forget(id+PUBLICATION_SECRETS);
-    }
-
-    void releasePublished(WorkRunStore.Held held,PublicationRuntime publication) {
-        if(!(held.terminal() instanceof RunResult.RunFinished finished) || finished.pushedRef()==null
-                || finished.agentUnobserved())return;
-        String id=held.execution().runId();
-        RunHandle handle=unitOf(id);
-        if(publication.publicationHeld(handle))publication.destroyHeld(handle,new PublicationKey(held.execution().work().publicationKey()));
-        else if(localUnit(id).isPresent())throw new IllegalStateException("Published resources no longer carry their expected hold");
-        store.released(id);
-        leases.release(id);
-        LiveSecrets.forget(id);
-        LiveSecrets.forget(id+PUBLICATION_SECRETS);
-    }
-=======
-    public void flushResults() {answers.send(UnsentRows.SOME);}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+    public void flushResults() {answers.send(UnsentRows.SOME);new ParkedPublication(this).flush();}
 
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}
 
-<<<<<<< HEAD
     Optional<RunHandle> localUnit(String id) {
         return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
     }
-=======
+
     HeldUnits units() {return new HeldUnits(runtime,stored);}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     boolean cancelled(String id) {return registry.wasCancelled(id) || claims.taken(id,RunDispatcher.CANCEL_SLOT);}
 
@@ -406,11 +291,6 @@ public class WorkRunWorker {
         var held=store.find(command.runId());
         if(held.isEmpty() || !held.orElseThrow().execution().work().equals(command.work()))return;
         registry.cancel(command.runId());
-<<<<<<< HEAD
-        if(runtime instanceof PublicationRuntime publication)
-            localUnit(command.runId()).filter(publication::publicationHeld).ifPresent(publication::cancelRequested);
-=======
         units().cancel(command.runId());
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 }

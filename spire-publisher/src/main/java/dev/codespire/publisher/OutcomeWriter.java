@@ -210,14 +210,13 @@ public final class OutcomeWriter {
     }
 
     public void failed(String cause, String detail) {
-<<<<<<< HEAD
         String safe = switch (cause) {
             case "PUSH_REJECTED", "REFUSAL_UNRESOLVED" -> refusalCategory(detail);
             case "PUSH_FAILED", "PUSH_TRANSPORT_FAILED" -> "The forge connection failed";
             case "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED" -> "The destination changed or disappeared";
             default -> scrub.clean(detail);
         };
-        write(entry("event", "failed", "cause", cause, "detail", safe));
+        write(entry("event", "failed", "cause", cause, "detail", safe, "pushedBefore", hasPushed.get()));
     }
 
     private static String refusalCategory(String detail) {
@@ -225,9 +224,6 @@ public final class OutcomeWriter {
             case "INTERNAL", "POLICY", "ACCESS" -> detail;
             case null, default -> "UNKNOWN";
         };
-=======
-        write(entry("event", "failed", "cause", cause, "detail", scrub.clean(detail), "pushedBefore", hasPushed.get()));
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     private static List<Map<String, String>> describe(List<ChangedPath> paths) {

@@ -99,7 +99,7 @@ final class HeldPublication {
     }
 
     Finalization replay(String run, Consumer<String> lines) {
-        var call = new Call(lines, () -> false, System.nanoTime() + config.publishWindow().toNanos());
+        var call = new Call(lines, new HeldStart(() -> false, () -> false), System.nanoTime() + config.publishWindow().toNanos(), false);
         return observed(new LatePod.Target(run, LatePublisher.PERMITTED), call);
     }
 
@@ -169,15 +169,9 @@ final class HeldPublication {
             return Optional.of(Finalization.faulted(NOT_OURS));
         }
         try {
-<<<<<<< HEAD
             anchors.markPermit(runId, permit.id(), UnitAnchor.permitOf(permit.anchor())
                     .map(UnitAnchor.ExpectedMark::spent).orElseGet(UnitAnchor.ExpectedMark::unmarked));
-            pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
-                    LatePublisher.PERMITTED);
-=======
-            anchors.markPermit(runId, permit.id());
             pods.create(unit, LatePublisher.PERMITTED);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         } catch (KubernetesClientException notMade) {
             PublishEnd end = pods.withdrawn(target,
                     "the publisher pod could not be created: " + ApiServerFault.describe(notMade));

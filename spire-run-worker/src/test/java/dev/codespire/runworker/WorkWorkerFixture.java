@@ -63,13 +63,16 @@ abstract class WorkWorkerFixture {
                     permit.permit().deliveryAttemptId(), ready.head(), permit.permit().expectedRemoteHead(), available));
         }
         @Override public void dropParked(Held row, RunResult result) { terminal(result); }
-        @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
+        @Override List<RunResult> pendingResults(UnsentRows chosen){return FakeDeclinedPermits.ofChosen(pending,chosen);}
+        @Override boolean isUnsent(String id){return !pending.isEmpty();}
+        @Override void nameBeforeRemoval(UnnamedBuild build) {}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
-        @Override public void released(String id){events.add("released");}
-        @Override public List<Held> unfinished(){return List.of(find(command.runId()).orElseThrow());}
+        @Override public boolean released(String id){return events.add("released");}
+        @Override List<Held> parkedDue(){return List.of();}
+        @Override public List<Held> unfinished(Instant stale){return List.of(find(command.runId()).orElseThrow());}
         @Override public List<Held> awaitingRelease(){return awaiting;}
         @Override public boolean claimPublicationRecovery(String id,Instant stale){return permitAllowed;}
-        @Override public void abandonBuild(RunResult.RunFailed result){terminal(result);}
+        @Override public boolean abandonBuild(RunResult.RunFailed result,Instant stale,Runnable stop){stop.run();terminal(result);return true;}
         // Answered here: a launch that creates a unit records it, and the parent would open a database.
         @Override public void recordUnit(String id,String unitId){events.add("record-unit");}
         // Answered for the same reason: a launch saves its topology just before creating.
@@ -79,7 +82,7 @@ abstract class WorkWorkerFixture {
     };
     final WorkspaceLeases leases=new WorkspaceLeases(){
         @Override public boolean take(String id){return leaseAvailable;}
-        @Override public void preserve(String id){events.add("preserve");}
+        @Override public boolean preserve(String id){return events.add("preserve");}
         @Override public void release(String id){events.add("release-lease");}
         @Override public Optional<Instant> staleBefore(Duration duration){return Optional.of(Instant.now().minusSeconds(60));}
         @Override public Optional<Lease> find(String id){return Optional.empty();}
@@ -136,8 +139,8 @@ abstract class WorkWorkerFixture {
     @BeforeEach void wire(){
         // No check runs in these cases; HeldBuildUsersTest and HeldBuildClaimsTest prove the rule on a real database.
         worker.users=new HeldBuildUsers(){@Override boolean endChecks(String id,Duration limit){return true;}};
-        worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed){state="publishing";permit=request.withStore(null);}return permitAllowed;}};
-        worker.declined=declined;worker.stored=builds;
+        worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request,PermitTries tries){publicationClaims++;tries.ownsTheClaim(permitAllowed);if(permitAllowed){state="publishing";}return permitAllowed;}};
+        worker.hand=new WorkInHand();worker.elsewhere=new NothingElsewhere();worker.host=TestHosts.of(runtime,TestHosts.APPLICATION);worker.declined=declined;worker.stored=builds;
         worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.claims=new RunClaimStore(){@Override public boolean taken(String id,String slot){return cancelled;}};
         worker.launcher=new RunLauncher(){@Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution,RunObserver observer,Consumer<RunUnitSpec> saved){

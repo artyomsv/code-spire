@@ -84,14 +84,9 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         assertEquals("checks", batchColumn(id, 2, "target_kind"));
         assertEquals("handed", batchColumn(id, 2, "state"));
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
-<<<<<<< HEAD
-        assertEquals("maxRunsPerItem", decide(id, READY).detail());
+        assertEquals("maxRepairsPerItem", decide(id, READY).detail());
         assertEquals(3, fixResource.get(id).rounds().size());
         assertTrue(fixResource.get(id).rounds().get(1).superseded());
-=======
-        assertEquals("maxRepairsPerItem", decide(id, READY).detail());
-        assertEquals(2, fixResource.get(id).rounds().size());
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         dispatcher.drain();
         assertEquals(commands, heldCommands.size());
         assertEquals(1, store.load(id).progress().runs());

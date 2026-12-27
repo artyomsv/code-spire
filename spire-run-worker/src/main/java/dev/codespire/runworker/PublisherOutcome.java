@@ -125,7 +125,7 @@ public final class PublisherOutcome {
         if (node == null || !node.isObject()) {
             return;
         }
-<<<<<<< HEAD
+        evidence.accept(node);
         // A publisher can report a generic finish/close error after a terminal refusal.
         if ("PUSH_REJECTED".equals(failureCause)) return;
         report(node);
@@ -150,9 +150,6 @@ public final class PublisherOutcome {
     }
 
     private void report(JsonNode node) {
-=======
-        evidence.accept(node);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         switch (node.path("event").asText("")) {
             case "checkpoint" -> checkpoint(node);
             case "pushed" -> {

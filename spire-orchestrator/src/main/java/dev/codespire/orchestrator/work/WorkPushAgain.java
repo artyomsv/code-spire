@@ -54,7 +54,6 @@ public class WorkPushAgain {
         var selection = selection(facts, source);
         if (selection == null) return null;
         WorkReviewFixRows.lock(c, selection.review());
-        WorkReviewFixRows.withdrawStale(c, selection.review());
         return candidate(c, selection, QUERY + " FOR UPDATE OF d,f FOR SHARE OF r,s");
     }
 
@@ -100,7 +99,7 @@ public class WorkPushAgain {
         var reviewed = item.progress().execution();
         var offer = selection.candidate().offer();
         var checkpoint = selection.candidate().checkpoint();
-        if (WorkReviewFixRows.manualFixLive(c, review)) return null;
+        if (WorkReviewFixRows.manualFixHolds(c, review)) return null;
         try (var ps = c.prepareStatement(sql)) {
             ps.setObject(1, offer.parkedAttemptId());
             ps.setString(2, item.workItemId());

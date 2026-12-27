@@ -17,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 class ParkedOutboxTest extends WorkStoreFixture {
+    @Inject RunHost host;
+
     @Test void aNewPermitMustConsumeTheExactParkedAttemptOnce() {
         var command = prepared();
         var ready = ready(command);
@@ -42,7 +44,8 @@ class ParkedOutboxTest extends WorkStoreFixture {
         restarted.dataSource = dataSource;
         restarted.mapper = mapper;
         restarted.encryption = encryption;
-        restarted.runtime = runtime;
+        restarted.host = host;
+        restarted.leases = leases;
         restarted.leases = leases;
         var afterRestart = new WorkPublicationClaims();
         afterRestart.dataSource = dataSource;
@@ -143,11 +146,19 @@ class ParkedOutboxTest extends WorkStoreFixture {
         assertTrue(store.pendingResults().contains(ready));
     }
 
-    @Test void anUnfinishedPageRotatesEvenWhenNoRowsFinish() {
-        for (int i = 0; i < 21; i++) prepared();
+    @Test void aParkedPageRotatesEvenWhenNoRowsFinish() {
+        for (int i = 0; i < 21; i++) {
+            var command = prepared();
+            var ready = ready(command);
+            store.buildResult(ready);
+            var permit = permit(command, command.work(), ready.head(), Instant.now().minusSeconds(1), Instant.now().plusSeconds(60))
+                    .permit().onExistingBranch("a".repeat(40), null).forReviewFix();
+            assertTrue(publications.claim(new RunCommand.PublishWorkRun(command.runId(), permit, "TEST")));
+            assertTrue(store.park(store.find(command.runId()).orElseThrow()));
+        }
         var visited = new HashSet<String>();
         for (int i = 0; i < 2; i++)
-            store.unfinished().forEach(row -> visited.add(row.execution().runId()));
+            store.parkedDue().forEach(row -> visited.add(row.execution().runId()));
         assertTrue(visited.containsAll(ids));
     }
 

@@ -71,13 +71,9 @@ public class WorkReviewFixes {
             if (!WorkReview.reviewAuto(item)) return new WorkItemTransitions.Outcome(409, "review_fix_not_auto", item);
             // Taken before the person's /fix is looked for and held until the batch's row commits (FixRunDispatcher).
             WorkReviewFixRows.lock(c, request.reviewId());
-<<<<<<< HEAD
-            if (WorkReviewFixHeads.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
-            WorkReviewFixRows.withdrawStale(c, request.reviewId());
-            if (WorkReviewFixRows.manualFixLive(c, request.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
-=======
             if (WorkReviewFixRows.manualFixHolds(c, request.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+            WorkReviewFixHeads.release(c, item, head);
+            if (WorkReviewFixHeads.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
             ReviewFixFindings.Snapshot open = findings.read(c, request.reviewId(), request.rule());
             if (!open.postedAt(head, request.runToken())) return new WorkItemTransitions.Outcome(409, "review_changed", item);
             if (open.blocking().isEmpty()) return new WorkItemTransitions.Outcome(409, "review_unblocked", item);
@@ -96,13 +92,8 @@ public class WorkReviewFixes {
     WorkItemTransitions.Outcome checks(Connection c, List<EventEnvelope> history, WorkReviewCheckRepair repair) throws SQLException, IOException {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent item = facts.getLast();
-<<<<<<< HEAD
-        String head = item.progress().execution().head();
-        if (repair.cause() == CheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
-=======
         WorkReviewCheckRepair.Place place = place(c, history, repair);
         if (repair.cause() == WorkReviewCheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, repair.evidence().logs());
         if (!repair.startsAt(place)) {

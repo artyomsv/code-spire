@@ -139,20 +139,12 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return config.publishWindow();
     }
 
-<<<<<<< HEAD
     @Override public void cancelRequested(RunHandle handle) {
         teardown.cancel(handle.runId(), new UnitTeardown.Sessions(publishing, attachments), PermitSparing.Reason.EXPLICIT);
     }
 
     @Override public void cancel(RunHandle handle) {
         teardown.cancel(handle.runId(), new UnitTeardown.Sessions(publishing, attachments), PermitSparing.Reason.WATCHDOG);
-=======
-    /** Pods and Secrets go, the marked anchor stays, a permit's publisher pod is left ({@link UnitTeardown#cancel}). */
-    @Override
-    public void cancel(RunHandle handle) {
-        publishing.forget(handle.runId());
-        teardown.cancel(handle.runId(), () -> attachments.closeAll(handle.runId()));
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     /** Its create reads the unit's cancel mark between its steps, so a cancel must set it for any unit. */
@@ -250,7 +242,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     @Override public void reconcileHeld(Observation request, Consumer<String> lines) {
-        held.reconcile(new HeldUnits.Request(request.handle(), request.binding(), request.permitId(), request.spec()), lines);
+        held.reconcile(request, lines);
     }
 
     @Override public void destroyHeld(RunHandle handle, PublicationKey binding) {
