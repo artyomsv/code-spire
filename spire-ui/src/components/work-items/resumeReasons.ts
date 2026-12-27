@@ -13,7 +13,7 @@ export const RESUME_REASONS = {
   plan_steps_unconfirmed: 'The saved step count could not be verified against the approved plan.',
   resume_continue: 'An administrator chose Continue on the current head.',
   land_ownership_unconfirmed: 'The delivery could not be tied to this item, generation and branch. Check the pull request.',
-  land_checks_required: 'Wait for checks to pass on this commit. A changed head needs at least one completed forge check.',
+  land_checks_required: 'Wait for the checks on this commit. The factory did not verify a changed head, so at least one check must succeed on it. Skipped and neutral checks do not count. If this repository has no checks, merge the pull request by hand.',
   land_review_required: 'Check for a completed review on this commit and clear blocking findings before approving.',
   explicit_land_answer_required: 'Use the dashboard or the tracker command for the new land decision.',
   review_request_pending: 'Waiting to start a fresh review. Check the reviewer account and pull request state.',

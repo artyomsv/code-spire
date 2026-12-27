@@ -3,7 +3,7 @@ export const LAND_REASON_TEXTS: Record<string, string> = {
   landed: 'The pull request was merged, and the item is complete.',
   pr_closed_by_human: 'Someone closed the pull request without merging it, so the item stopped.',
   land_head_moved: 'The pull request changed after its merge was approved. Retry land to decide on what is there now, or stop.',
-  land_checks_timeout: 'The checks on the pull request did not finish in time. Look at them on GitHub, then retry land or stop.',
+  land_checks_timeout: 'The checks on the pull request did not finish in time, or none succeeded on a commit that the factory did not verify. Look at them on GitHub, then retry land or stop.',
   land_checks_not_code: 'A check failed for a reason a code change cannot fix, such as a cancelled or stale run. Look at it on GitHub, then retry land or stop.',
   land_blocked: 'GitHub requires something only a person can give, such as an approving review or a resolved conversation. The Land step names what was found. Give it on GitHub, then retry land or stop.',
   land_pr_draft: 'The pull request is a draft, so GitHub will not merge it. Mark it ready for review, then retry land or stop.',

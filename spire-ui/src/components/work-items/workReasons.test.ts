@@ -225,6 +225,23 @@ it('human_takeover names no action', () => {
   expect(workReason('human_takeover')).not.toMatch(/resume/i);
 });
 
+describe('a review that waits, and a land without a proof (artyomsv/code-spire#774)', () => {
+  it.each(['reviewer_not_collaborator', 'reviewer_request_unprocessable', 'reviewer_login_unknown'])(
+    'says that the reviewer is asked again: %s', reason => {
+      expect(workReason(reason)).toContain('asks again within 10 minutes');
+    });
+
+  it.each(['request_reviewers_unsupported', 'factory_account_unavailable'])('has a text for %s', reason => {
+    expect(workReason(reason)).not.toBe(reason);
+  });
+
+  it('says which checks prove a commit that the factory did not verify', () => {
+    expect(workReason('land_checks_required')).toContain('at least one check must succeed');
+    expect(workReason('land_checks_required')).toContain('Skipped and neutral checks do not count');
+    expect(workReason('land_checks_timeout')).toContain('none succeeded');
+  });
+});
+
 describe('raise limits (artyomsv/code-spire#755)', () => {
   it.each(['policy_cap_reached', 'review_fix_item_limit_reached', 'review_fix_conflict_limit_reached', 'land_item_limit_reached'])(
     'names Raise limits for every limit reason: %s', reason => {
