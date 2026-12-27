@@ -14,8 +14,8 @@ class WorkContinuedLandIT extends WorkContinuedLandFixture {
     @jakarta.inject.Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
 
     @Test void aNewReviewRoundOfTheSameHeadStopsTheApproval() throws Exception {
-        String asked = atLandGate();
-        var gate = continueLand(asked, HEAD).gate();
+        String id = atLandGate();
+        var gate = continueLand(id, HEAD).gate();
         startRound();
         var answer = transitions.answer(gate.id(), gate.version(), "TEST-early", true, null, "TEST-land-admin");
         assertEquals("land_review_required", answer.reason());
