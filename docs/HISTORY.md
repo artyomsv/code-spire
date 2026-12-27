@@ -5586,7 +5586,7 @@ The review found these faults worth remembering:
 ## 2026-12-27 — A run moves when its first node is full (artyomsv/code-spire#763)
 
 On Kubernetes the pod of the agent must be on the node of its small proxy pod. When that node had no room for it, the run waited 11 minutes and failed, also when another node was free. Now the pods are made again on another node after 60 seconds without room, at most two times.
-Then they go back to any node and wait there (`PairStart`, `NodeSearch`, `PairRemoval`). The whole wait does not grow. A run does not move when a disk of its own already has this node, or when less than 80 seconds are left. When the disk has another node, the pods go to that node. docs/factory/RUN-TOPOLOGY.md §6B.3 has the rules, and docs/UNVERIFIED.md has what did not run live.
+Then they go back to any node and wait there (`PairStart`, `NodeSearch`, `PairRemoval`). The whole wait does not grow. A run does not move when a disk of its own already has this node, or when less than 80 seconds are left. When the disk has another node, the pods go to that node. One start makes 7 new pairs of pods at most. docs/factory/RUN-TOPOLOGY.md §6B.3 has the rules, and docs/UNVERIFIED.md has what did not run live.
 
 No setting, no migration and no new right in the cluster: at an update there is nothing to do.
 
@@ -5599,4 +5599,6 @@ The checks found these faults worth remembering:
 - **A second look only makes the gap smaller.** The scheduler can write the node of the disk after it. "The disk has a node" was read as "stay", also when that was another node, and the run then waited for nothing. Compare the two nodes.
 - **Keep time for the way back.** A pair that leaves out a node can find no other one, and it needs time to see that and to go back.
 - **A wait that is asked for again must not begin again.** A web pod without room started the 120 seconds for a missing proxy image from zero each time, so the run held its slot for 12 minutes.
+- **A rule for a node must be checked as long as it holds.** Three reviews found a rule that nobody looked at again: a node left out, pods bound to the node of the disk, an ended search. One table now has all states (`NodeRule`), and a test walks through every one.
+- **Read the clock after the slow step.** The time for a new pair was read before the old pods were removed, and the removal can take a minute.
 - **Start a clock where the old code started it.** The time of the proxies began before their pods were made, so a slow API server took a part of it.

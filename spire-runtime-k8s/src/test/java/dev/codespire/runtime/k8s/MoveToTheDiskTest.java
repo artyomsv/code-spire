@@ -119,4 +119,38 @@ class MoveToTheDiskTest {
         assertEquals(handle(RUN), creating.get(30, TimeUnit.SECONDS));
         assertEquals(NODE_A, onlyNode(next));
     }
+
+    /** It waits there while the claim names that node, and it is free as soon as the claim does not. */
+    @Test
+    void aProxyPodWhoseDiskLosesItsNodeGoesToAnyNode() throws Exception {
+        CompletableFuture<RunHandle> creating = createWithItsDiskOnTheNodeItLeft();
+        Pod bound = unit.refuse(UnitNames.proxyPod(RUN), MovingUnit.FULL);
+        assertEquals(NODE_A, onlyNode(bound));
+        MovingUnit.pause(4_500);
+        assertEquals(bound.getMetadata().getUid(), unit.proxyPod().getMetadata().getUid(), "the proxy pod was made again");
+
+        unit.takeBackTheNodeOfTheDisk();
+
+        Pod free = unit.placeProxy(NODE_B, IP_C);
+        unit.awaitNew(UnitNames.unitPod(RUN));
+        unit.runAgent(NODE_B);
+        assertEquals(handle(RUN), creating.get(30, TimeUnit.SECONDS));
+        assertEquals(List.of(), avoided(free));
+    }
+
+    /** The proxy pod fits on the disk's node and the unit pod does not. Node B was never full, only the wrong one. */
+    @Test
+    void aUnitPodWhoseDiskLosesItsNodeLeavesThatNode() throws Exception {
+        CompletableFuture<RunHandle> creating = createWithItsDiskOnTheNodeItLeft();
+        unit.placeProxy(NODE_A, IP_C);
+        unit.refuseUnitPod();
+
+        unit.takeBackTheNodeOfTheDisk();
+
+        Pod next = unit.placeProxy(NODE_B, IP_B);
+        unit.awaitNew(UnitNames.unitPod(RUN));
+        unit.runAgent(NODE_B);
+        assertEquals(handle(RUN), creating.get(30, TimeUnit.SECONDS));
+        assertEquals(List.of(NODE_A), avoided(next));
+    }
 }

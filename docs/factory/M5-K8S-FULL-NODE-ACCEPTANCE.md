@@ -6,7 +6,7 @@ It ran three times on 2026-12-27 on the operator's machine. All times are UTC.
 
 - **Cluster:** kind with three nodes (a control plane with its taint and two workers), Calico, local-path disks that wait for the first pod.
 - **Set-up:** the chart with one run worker and three build slots, a stand-in agent, no model. A filler pod left 170m CPU on a node: enough for the proxy pod (100m), and not for the unit pod (300m).
-- **First run,** 00:33 to 01:11, commit `0722faaad`. **Second run,** 01:16 to 01:33, commit `09ee8b9c7`, after the repairs of the first review. **Third run,** 02:44 to 02:59, commit `7a478a748`, after the repairs of the second review. After that commit only documents changed.
+- **First run,** 00:33 to 01:11, commit `0722faaad`. **Second run,** 01:16 to 01:33, commit `09ee8b9c7`, after the repairs of the first review. **Third run,** 02:44 to 02:59, commit `7a478a748`, after the repairs of the second review. After that commit the third review found that a rule for a node was not checked again. Those repairs came after the third live run, and no live run has them (below).
 
 | Case | Run | Result | What was seen |
 |---|---|---|---|
@@ -29,6 +29,7 @@ It ran three times on 2026-12-27 on the operator's machine. All times are UTC.
 
 ## What the proof did not cover
 
+- The repairs of the third review: a removal that uses up the time, and pods at the node of their disk when the disk loses that node. A table test over all states and a mock API server cover them.
 - That a scheduler makes such a late choice for the disk by itself: in the case above a person wrote it.
 - The disk's node is full too, and the way to that node after both moves. A mock API server tests them.
 - A missing proxy image across moves, and the last 80 seconds of the time limit. Unit tests and a mock API server cover them.

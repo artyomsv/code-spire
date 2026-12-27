@@ -7,6 +7,7 @@ import static dev.codespire.runtime.k8s.MovingUnit.NODE_B;
 import static dev.codespire.runtime.k8s.MovingUnit.avoided;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.EgressPolicy;
@@ -60,6 +61,23 @@ class MoveWithASlowProxyTest {
 
         assertEquals(handle(RUN), creating.get(30, TimeUnit.SECONDS));
         assertEquals(List.of(NODE_A), avoided(second));
+    }
+
+    /** No web pod can have a node before its proxy pod has one, so that time is not held against the node. */
+    @Test
+    void theTimeOfTheWebPodBeginsWhenTheProxyPodHasItsNode() throws Exception {
+        MovingUnit unit = new MovingUnit(client, withWeb(), MovingUnit.config(50, 9));
+        CompletableFuture<RunHandle> creating = unit.create();
+        unit.refuse(UnitNames.webPod(RUN), MovingUnit.FULL);
+        MovingUnit.pause(7_500);
+        unit.placeProxy(NODE_A, IP_A);
+        MovingUnit.pause(5_500);
+
+        assertNotNull(unit.proxyPod(), "the proxy pod was removed too early");
+        assertEquals(NODE_A, unit.proxyPod().getSpec().getNodeName(), "the unit moved too early");
+        unit.placeProxy(NODE_B, IP_B);
+        startOnNodeB(unit);
+        assertEquals(handle(RUN), creating.get(30, TimeUnit.SECONDS));
     }
 
     /** The limit is 10 s here and the proxies start after 8 s: the move comes after about 11 s, not after 18 s. */

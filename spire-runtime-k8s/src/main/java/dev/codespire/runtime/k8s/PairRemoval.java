@@ -62,26 +62,37 @@ final class PairRemoval {
         boolean isForTheUnitPod() {
             return UnitNames.unitPod(runId()).equals(full().pod());
         }
+
+        boolean staysHere(String diskNode) {
+            return request.search().staysHere(diskNode, request.end());
+        }
     }
 
     /**
-     * Nothing is removed when the pod got a node in the meantime, or is about to. The unit pod alone is, when its disk got
-     * this node just before the delete: a new unit pod must then start beside the same proxies. A disk on another node is
-     * no reason to stay: when it is tied to that node, or not made yet, the unit can never start here. Network storage that
-     * is bound could be mounted here too, but the claim does not show that, so it is followed as well.
+     * Nothing is removed when the pod got a node in the meantime, or when its unit gains nothing by leaving. The unit pod
+     * alone is, when that became so just before the delete, as when its disk got this node: a new unit pod must then start
+     * beside the same proxies. Only the unit pod makes the scheduler choose a node for the disk, so only then the claim is
+     * read again.
+     *
+     * <p>A disk on another node is a reason to leave: when it is tied to that node, or not made yet, the unit can never
+     * start here. Network storage that is bound could be mounted here too, but the claim does not show that, so it is
+     * followed as well.
      */
     Removed removed(Request request) {
         Removal removal = new Removal(request, deadline(System.nanoTime(), request.end()));
-        if (!isRemovedWithoutANode(removal)) {
-            return Removed.NOTHING;
+        Removed seen = withoutTheRefusedPod(removal);
+        if (seen.part() == Part.NOTHING) {
+            return seen;
         }
         awaitGone(removal.full().pod(), removal);
-        String diskNode = diskNode(removal);
-        if (removal.isForTheUnitPod() && diskNode != null && request.search().isAt(diskNode)) {
-            return new Removed(Part.THE_UNIT_POD, diskNode);
+        if (removal.isForTheUnitPod()) {
+            seen = new Removed(Part.ALL_PODS, diskNode(removal));
+            if (removal.staysHere(seen.diskNode())) {
+                return new Removed(Part.THE_UNIT_POD, seen.diskNode());
+            }
         }
         removeEveryPod(removal);
-        return new Removed(Part.ALL_PODS, diskNode);
+        return seen;
     }
 
     private void removeEveryPod(Removal removal) {
@@ -100,29 +111,25 @@ final class PairRemoval {
         return Math.min(end, now + GONE_WAIT.toNanos());
     }
 
-    private boolean isRemovedWithoutANode(Removal removal) {
+    /** Deletes the refused pod, unless it got a node or its unit stays. The answer has what the claim said just before. */
+    private Removed withoutTheRefusedPod(Removal removal) {
         String name = removal.full().pod();
         while (true) {
             Pod pod = read(name, removal.deadline());
-            if (pod == null) {
-                return true;
+            if (pod != null && FullNodeWait.unplaced(pod).isEmpty()) {
+                return Removed.NOTHING;
             }
-            if (FullNodeWait.unplaced(pod).isEmpty() || staysHere(removal)) {
-                return false;
+            String diskNode = diskNode(removal);
+            if (pod != null && removal.staysHere(diskNode)) {
+                return Removed.NOTHING;
             }
-            if (within(removal.deadline(), "could not delete the pod " + name, () -> isDeletedAsRead(pod))) {
-                return true;
+            if (pod == null
+                    || within(removal.deadline(), "could not delete the pod " + name, () -> isDeletedAsRead(pod))) {
+                return new Removed(Part.ALL_PODS, diskNode);
             }
             failWhenOver(name, removal);
             UnitStart.pause(name);
         }
-    }
-
-    /** With a disk its node decides. Without one the unit may leave until its search has ended. */
-    private boolean staysHere(Removal removal) {
-        NodeSearch search = removal.request().search();
-        String diskNode = diskNode(removal);
-        return diskNode == null ? !search.mayLeaveAFullNode() : search.isAt(diskNode);
     }
 
     /**

@@ -705,25 +705,36 @@ must follow it. So P can be on a node with no room for U, while another node has
   bind at once. The claim is read before U is deleted and again when U is gone. When it got P's node in between, P and W
   stay, and only U is made again beside them.
 - When the claim's node is not P's node, U can never start beside P if the disk is tied to its node or is not made yet. The
-  scheduler can write that node after both reads. The arm then makes the pods again with P bound to the claim's node (`In` on
-  `metadata.name`). This counts as a move, and it is also done one time when the two moves are used or when the pods went back. When the claim's node is full, the pods wait
-  there, and they do not move in a circle. Network storage that is already bound could also be mounted on another node. The
-  claim does not show that, and the Role may not read volumes, so the arm follows the annotation there too.
+  scheduler can write that node after both reads. The arm then makes the pods again with P bound to the claim's node
+  (`In` on `metadata.name`). Network storage that is already bound could also be mounted on another node. The claim does
+  not show that, and the Role may not read volumes, so the arm follows the annotation there too.
 - The new P has a required node affinity that leaves out the full node, by `metadata.name`. That is the value of
   `spec.nodeName`. The hostname label can be another one, and the chart's Role may not read nodes.
 - The new pods are made only when the old ones are gone, because the names are the same and U holds P's address. The
   anchor, the Secrets, the policies and the claim stay. The policies select by label, so they hold for the new pods, and
   each new pod runs its own seal. The cancel mark is read before and after the new P is made.
-- A unit moves at most two times (`NodeSearch.MAX_MOVES`). When the last node is full too, or when no other node takes
-  the new P for 20 seconds (one node, or storage that is tied to a node), the pods are made once more with no node left
-  out, and they stay there. So a node that was full at first can still take them.
+- A P that leaves out nodes or is bound to one node has a rule. The rule is checked at each refusal that lasts (20 seconds
+  for P, 60 for U and W), and the claim is read again. A rule that can not help any more is dropped. The table has every
+  state (`NodeRule`; `NodeRuleTest` walks through all of them):
+
+  | The present pods | The claim names no node | The claim names P's node | The claim names another node |
+  |---|---|---|---|
+  | Free, and nodes can still be left out | U or W refused: leave out P's node. With too little time: stay | Stay | Go to that node |
+  | Leaves out nodes | U or W refused: leave out one more node, two at most. P refused, both used, or too little time: go back to any node | Stay | Go to that node |
+  | Bound to the disk's node | The same as the line above | Stay | Go to that node |
+  | Free again, after the way back | Stay | Stay | Go to that node |
+
+  The pods follow the disk two times at most. After that a pair with a rule goes back to any node, and a free pair stays.
+  The way back ends the search for other nodes. So one create makes **at most 7 new pairs** after the first one: two that
+  leave out a node, one way back, and two times one that follows the disk with one way back.
+- A free pair that waits can still start when room comes on its node. When only U was removed and the pair then stays, U
+  alone is made again. That is not a new pair, and it happens at most one time in 60 seconds.
 - The whole wait does not grow. The agent's limit (start timeout + seal deadline + init timeout, 11 minutes by default)
-  begins once, and the moves use a part of it. A move that leaves out a node needs 80 seconds: 20 to see that no other
-  node takes P, and 60 to start after the way back. The move to the claim's node needs the same 80 while a move that
-  leaves out a node is still possible. After two moves 60 are enough. With less time left the pods stay and wait.
-  A P that no node takes goes back until 20 seconds before the end, because it can never start where it may go.
-  This is decided at the moment of the move. At its end the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts
-  with "no node with room was found" and has the scheduler's message.
+  begins once, and the moves use a part of it. A pair that leaves out a node needs 80 seconds: 20 to see that no other
+  node takes P, and 60 to start after the way back. This time is read again when the old pods are gone, because their
+  removal can be slow. With less left the new pair goes to any node at once. In the last 60 seconds no refused U or W moves
+  the unit. A refused P goes back until 20 seconds before the end, because it can start nowhere under its rule. At its end
+  the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts with "no node with room was found" and has the scheduler's message.
 - A missing image of P fails the unit after 120 seconds, as before. This time goes on when P is made again or when W has no
   room, and it ends when the container starts.
 - The start timeout of the first P and W begins when their pods are created, as before. A slow create takes nothing from it.

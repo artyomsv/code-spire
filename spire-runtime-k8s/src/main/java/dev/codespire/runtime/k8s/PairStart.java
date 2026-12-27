@@ -75,16 +75,17 @@ final class PairStart {
         failIfCancelled(attempt.runId());
     }
 
+    /** @param diskNode the node of the unit's disk, or null when it has none */
     private static void leave(Attempt attempt, NodeFullException full, String diskNode) {
         String runId = attempt.runId();
         String left = attempt.search().node();
-        switch (attempt.search().leave(diskNode)) {
+        switch (attempt.search().leave(diskNode, attempt.time().end())) {
             case ANOTHER_NODE -> LOG.info("run {}: the node {} does not take the pod {}, so the unit's pods are made again "
                     + "on another node. The scheduler says: {}", runId, left, full.pod(), full.getMessage());
             case THE_NODE_OF_THE_DISK -> LOG.info("run {}: the unit's disk is on the node {}, so the unit's pods are made "
                     + "again there. The scheduler says about {}: {}", runId, diskNode, full.pod(), full.getMessage());
-            case ANY_NODE -> LOG.info("run {}: no other node with room was found for the pod {}, so the unit's pods go back "
-                    + "to any node and wait there. The scheduler says: {}", runId, full.pod(), full.getMessage());
+            case ANY_NODE -> LOG.info("run {}: the pod {} got no node, so the unit's pods are made again and may go to "
+                    + "any node. The scheduler says: {}", runId, full.pod(), full.getMessage());
         }
     }
 
@@ -126,8 +127,8 @@ final class PairStart {
         Supplier<Pod> agent = () -> start.awaitAgent(runId, time.forTheAgent(search.roomBesideIt(time::end)));
         createUnitPod(attempt.unit(), proxies);
         while (placed(attempt, agent).isEmpty()) {
-            LOG.info("run {}: the disk of the pod {} got a node while that pod was removed, so the pod is made again beside "
-                    + "the same proxies", runId, UnitNames.unitPod(runId));
+            LOG.info("run {}: the pod {} is made again beside the same proxies, because its unit gains nothing by "
+                    + "leaving their node", runId, UnitNames.unitPod(runId));
             failIfCancelled(runId);
             createUnitPod(attempt.unit(), proxies);
             failIfCancelled(runId);

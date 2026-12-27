@@ -204,6 +204,13 @@ final class MovingUnit {
                         .addToAnnotations("volume.kubernetes.io/selected-node", node).endMetadata().build());
     }
 
+    /** The disk could not be made on that node, and the storage takes the choice back. */
+    void takeBackTheNodeOfTheDisk() {
+        client.persistentVolumeClaims().inNamespace(NAMESPACE).withName(UnitNames.handoffClaim(runId))
+                .edit(claim -> new PersistentVolumeClaimBuilder(claim).editMetadata()
+                        .removeFromAnnotations("volume.kubernetes.io/selected-node").endMetadata().build());
+    }
+
     void bind(String name, String node) {
         client.pods().inNamespace(NAMESPACE).withName(name)
                 .edit(pod -> new PodBuilder(pod).editSpec().withNodeName(node).endSpec().build());

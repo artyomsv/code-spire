@@ -14,8 +14,6 @@ import org.junit.jupiter.api.Test;
 /** How long a unit waits for room before it moves, with the start timeout of an installation. Nothing sleeps. */
 class NodeSearchTest {
 
-    private static final String NODE_C = "test-node-c";
-
     private final NodeSearch search = new NodeSearch(Duration.ofSeconds(300));
 
     /** The seconds without a node after which this wait gives up, or -1 for never. */
@@ -40,9 +38,13 @@ class NodeSearchTest {
         return MovingUnit.avoided(search.placed(PodFixtures.proxyPod()));
     }
 
-    private void leave(String node) {
-        search.at(node);
-        assertEquals(NodeSearch.Way.ANOTHER_NODE, search.leave(null));
+    private NodeRule.Way leaveWith(long seconds) {
+        return search.leave(null, endIn(seconds).getAsLong());
+    }
+
+    private void leaveNodeA() {
+        search.at(MovingUnit.NODE_A);
+        assertEquals(NodeRule.Way.ANOTHER_NODE, leaveWith(600));
     }
 
     @Test
@@ -52,118 +54,82 @@ class NodeSearchTest {
         assertEquals(60, secondsOf(search.roomBesideIt(endIn(600))));
     }
 
-    /** 60 s to start, and before them the 20 s that show that no other node takes the proxy pod. */
+    /** The new pair could not start in what is left, and its own failure would hide why the unit has no node. */
     @Test
-    void aUnitDoesNotLeaveOutANodeWhenThereIsNoTimeToGoBack() {
+    void nothingMovesInTheLastMinute() {
         search.at(MovingUnit.NODE_A);
-
-        assertEquals(60, secondsOf(search.roomBesideIt(endIn(150))));
-        assertEquals(-1, secondsOf(search.roomBesideIt(endIn(130))));
-    }
-
-    /** With a start timeout of 50 s both times are a fifth of it: 10 s without room, and 10 + 10 s for the move. */
-    @Test
-    void aShortStartTimeoutShortensBothTimes() {
-        NodeSearch fast = new NodeSearch(Duration.ofSeconds(50));
-        fast.at(MovingUnit.NODE_A);
-
-        assertEquals(10, secondsOf(fast.roomBesideIt(endIn(35))));
-        assertEquals(-1, secondsOf(fast.roomBesideIt(endIn(25))));
-    }
-
-    /** That pair leaves out no node, so it needs no time to find out that no other one takes it. */
-    @Test
-    void aUnitThatUsedItsMovesNeedsOnlyTheTimeOfAStart() {
-        leave(MovingUnit.NODE_A);
-        leave(MovingUnit.NODE_B);
-        search.at(NODE_C);
 
         assertEquals(60, secondsOf(search.roomBesideIt(endIn(130))));
         assertEquals(-1, secondsOf(search.roomBesideIt(endIn(110))));
     }
 
-    /** Room can come free on every node, also on one that was left, so the last pair may go to all of them. */
+    /** 60 s to start, and before them the 20 s that show that no other node takes the proxy pod. */
     @Test
-    void afterTheLastMoveThePairGoesBackToAnyNodeAndStays() {
-        leave(MovingUnit.NODE_A);
-        leave(MovingUnit.NODE_B);
-        search.at(NODE_C);
-        assertTrue(search.mayLeaveAFullNode());
+    void aUnitDoesNotLeaveOutANodeWhenThereIsNoTimeToGoBack() {
+        search.at(MovingUnit.NODE_A);
 
-        assertEquals(NodeSearch.Way.ANY_NODE, search.leave(null));
-
-        assertEquals(List.of(), leftOut());
-        assertFalse(search.mayLeaveAFullNode());
+        assertFalse(search.staysHere(null, endIn(90).getAsLong()));
+        assertTrue(search.staysHere(null, endIn(70).getAsLong()));
     }
 
+    /** The removal of the old pods used up what was left, so the new pair must not leave out a node. */
     @Test
-    void aNodeThatIsNotKnownCannotBeLeft() {
-        assertEquals(-1, secondsOf(search.roomBesideIt(endIn(600))));
+    void aPairThatIsMadeLateGoesToAnyNodeAtOnce() {
+        search.at(MovingUnit.NODE_A);
+
+        assertEquals(NodeRule.Way.ANY_NODE, leaveWith(70));
+
+        assertEquals(List.of(), leftOut());
+        search.at(MovingUnit.NODE_A);
+        assertTrue(search.staysHere(null, endIn(600).getAsLong()), "the search began again");
+    }
+
+    /** With a start timeout of 50 s each time is a fifth of it, 10 s. */
+    @Test
+    void aShortStartTimeoutShortensEveryTime() {
+        NodeSearch fast = new NodeSearch(Duration.ofSeconds(50));
+        fast.at(MovingUnit.NODE_A);
+
+        assertEquals(10, secondsOf(fast.roomBesideIt(endIn(25))));
+        assertEquals(-1, secondsOf(fast.roomBesideIt(endIn(15))));
+        assertFalse(fast.staysHere(null, endIn(25).getAsLong()));
+        assertTrue(fast.staysHere(null, endIn(15).getAsLong()));
     }
 
     /** A proxy pod that may go to every node waits, as it always did. */
     @Test
     void onlyAProxyPodThatMayNotGoEverywhereIsTakenAway() {
         assertEquals(-1, secondsOf(search.roomForTheProxy(endIn(600))));
-        leave(MovingUnit.NODE_A);
+        leaveNodeA();
 
         assertEquals(20, secondsOf(search.roomForTheProxy(endIn(600))));
         assertEquals(List.of(MovingUnit.NODE_A), leftOut());
     }
 
-    /** The removal of the old pods takes a part of the 80 s that a move needs, and the way back must still be open. */
+    /** It can start nowhere, so going back late is never worse than staying. */
     @Test
     void aProxyPodThatNoNodeTakesMayGoBackLate() {
-        leave(MovingUnit.NODE_A);
+        leaveNodeA();
 
         assertEquals(20, secondsOf(search.roomForTheProxy(endIn(50))));
         assertEquals(-1, secondsOf(search.roomForTheProxy(endIn(30))), "nothing starts in the last seconds");
     }
 
-    /** The unit pod can be deleted by somebody else. The new pair must not leave out a node, because it cannot go back. */
+    /** The disk can lose its node, so a refusal there counts too, and the claim is then read again. */
     @Test
-    void aPairThatIsMadeAgainAfterTheWayBackMayStillGoToAnyNode() {
-        leave(MovingUnit.NODE_A);
-        assertEquals(NodeSearch.Way.ANY_NODE, search.leave(null));
+    void aPairAtTheNodeOfTheDiskIsStillWatched() {
         search.at(MovingUnit.NODE_B);
-
-        assertEquals(NodeSearch.Way.ANY_NODE, search.leave(null));
-
-        assertEquals(List.of(), leftOut());
-    }
-
-    /** Its unit could start nowhere else. */
-    @Test
-    void aProxyPodThatMustBeWhereTheDiskIsWaitsThere() {
-        search.at(MovingUnit.NODE_B);
-
-        assertEquals(NodeSearch.Way.THE_NODE_OF_THE_DISK, search.leave(MovingUnit.NODE_A));
-
+        long end = endIn(600).getAsLong();
+        assertEquals(NodeRule.Way.THE_NODE_OF_THE_DISK, search.leave(MovingUnit.NODE_A, end));
         assertEquals(MovingUnit.NODE_A, MovingUnit.onlyNode(search.placed(PodFixtures.proxyPod())));
-        assertEquals(-1, secondsOf(search.roomForTheProxy(endIn(600))));
-    }
 
-    /** Each pair on the disk's node is a move, so a disk that changes its node again and again moves nothing for ever. */
-    @Test
-    void afterTheLastMoveThePairStaysAtTheNodeOfTheDisk() {
-        leave(MovingUnit.NODE_A);
-        search.at(MovingUnit.NODE_B);
-        search.leave(MovingUnit.NODE_A);
+        assertEquals(20, secondsOf(search.roomForTheProxy(endIn(600))));
+        assertTrue(search.staysHere(MovingUnit.NODE_A, end));
+        assertFalse(search.staysHere(null, end));
+
         search.at(MovingUnit.NODE_A);
-
-        assertEquals(-1, secondsOf(search.roomBesideIt(endIn(600))));
-    }
-
-    /** The scheduler can write the disk's node after the pair went back, and that pair could then never start. */
-    @Test
-    void aPairThatWentBackMayStillFollowItsDiskOnce() {
-        search.leave(null);
-        search.at(MovingUnit.NODE_B);
         assertEquals(60, secondsOf(search.roomBesideIt(endIn(600))));
-
-        search.leave(MovingUnit.NODE_A);
-        search.at(MovingUnit.NODE_A);
-
-        assertEquals(-1, secondsOf(search.roomBesideIt(endIn(600))));
+        assertTrue(search.staysHere(MovingUnit.NODE_A, end));
+        assertFalse(search.staysHere(null, end));
     }
 }
