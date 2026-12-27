@@ -56,7 +56,7 @@ export function WorkflowStatus({ status, queue }: WorkflowStatusProps) {
 function useWorkItemPage(list: ListParams<string>) {
   const { offset, repo, q, clampTo } = list;
   const filter = filterById(list.filter);
-  const query = useQuery({
+  const query = useQuery<WorkItemPage>({
     queryKey: workKeys.list({ filterId: filter.id, offset, repo, q }),
     queryFn: workRead(() => getWorkItems({ offset, limit: PAGE_SIZE, statuses: filter.statuses, repo, q: q || undefined })),
     // While only the words change, the last page stays: without its banner the search box would move under the typing.
