@@ -69,7 +69,9 @@ abstract class WorkStepsFixture extends WorkSpecRunFixture {
      */
     void twoRunsProfile() {
         Map<String, WorkPolicyRegistry.Pin> mapping = new HashMap<>();
-        profiles.forEach((name, profile) -> mapping.put("TEST-" + name, new WorkPolicyRegistry.Pin(profile.id(), 1)));
+        // Retain the plan approval profile installed by the draft fixture for Start over.
+        policies.get(repository).mappings().forEach((name, profile) ->
+                mapping.put(name, new WorkPolicyRegistry.Pin(profile.id(), profile.version())));
         mapping.put("TEST-two-runs", new WorkPolicyRegistry.Pin(stepsProfile("two-runs", "auto", 2).id(), 1));
         mapping.put("TEST-three-runs", new WorkPolicyRegistry.Pin(stepsProfile("three-runs", "auto", 3).id(), 1));
         mapping.put("TEST-build-approve", new WorkPolicyRegistry.Pin(stepsProfile("build-approve", "approve", 5).id(), 1));

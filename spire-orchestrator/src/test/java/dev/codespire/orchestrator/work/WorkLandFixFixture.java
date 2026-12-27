@@ -15,7 +15,7 @@ import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-abstract class WorkLandFixFixture extends WorkLandFixture {
+abstract class WorkLandFixFixture extends WorkContinuedLandFixture {
     static final String FIXED="f".repeat(40),PERSON="900123";
     @Inject WorkGateChannels channels;
     @Inject dev.codespire.encryption.EncryptionService encryption;
@@ -30,11 +30,6 @@ abstract class WorkLandFixFixture extends WorkLandFixture {
     }
 
     String itemBranch() {return heldCommands.getFirst().execution().branch();}
-    RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();drainFix();
-        assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
-        return heldCommands.getLast();
-    }
     /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
     UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
         saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9));
@@ -74,12 +69,6 @@ abstract class WorkLandFixFixture extends WorkLandFixture {
         assertEquals(head,item.gate().artifact(),"the new land gate is on the fixed head");
         return permit;
     }
-    String latestEffect(String id,String column) throws SQLException {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(
-                "SELECT "+column+" FROM work_land_effect WHERE work_item_id=? ORDER BY created_at DESC LIMIT 1")) {
-            ps.setString(1,id);try(ResultSet rs=ps.executeQuery()){assertTrue(rs.next(),"no land effect");return rs.getString(1);}
-        }
-    }
     void handedAtLand(String id,String reason) {
         WorkItemEvent item=store.load(id);
         assertEquals("land",item.phase());assertEquals("awaiting_input",item.workflowStatus());assertEquals(reason,item.reason());
@@ -91,7 +80,6 @@ abstract class WorkLandFixFixture extends WorkLandFixture {
     void fixAttempts(int attempts) {
         landSettings.save(repository,new LandSettings.Input(0,"merge","comment",attempts),"TEST-land-admin");
     }
-    long pullRequestsOpened() {return forge.countRequestsMatching(postRequestedFor(urlPathEqualTo("/repos/"+scope+"/pulls")).build()).getCount();}
     IntegrationEvent.RepositoryActivity onGitHub(String id,String kind,String sender,String mergedBy) {
         WorkItemEvent item=store.load(id);
         return new IntegrationEvent.RepositoryActivity(sources.get(source).orElseThrow().repository(),kind,sender,"refs/heads/"+item.control().branch(),

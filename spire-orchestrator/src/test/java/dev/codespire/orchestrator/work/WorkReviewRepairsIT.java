@@ -36,20 +36,21 @@ class WorkReviewRepairsIT extends WorkReviewFixFixture {
         assertEquals(2,item.progress().runs(),"a repair is no build of the plan");assertEquals(1,item.progress().repairs());
     }
 
-    /** A new generation spends the same repairs, so the total of an item stays bounded, whoever starts it again. */
+    /** Continue keeps the repairs spent before takeover. */
     @Test void aResumedItemKeepsTheRepairsItUsed() throws Exception {
         String id=delivered(61);repairsUsed(id,REPAIRS_USED);
         control.suspend(id,"scm","TEST-person-push-"+UUID.randomUUID(),"900123",FIXED);
         assertEquals("suspended",store.load(id).workflowStatus());
-        var resumed=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",HEAD);
+        tip(id, FIXED);
+        var preview = previews.preview(id);
+        var resumed = control.resume(id, "TEST-operator", new WorkItemControl.ResumeRequest(
+                ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-note"));
         assertEquals(200,resumed.status(),resumed.reason());
         WorkItemEvent item=store.load(id);
-        assertEquals(2,item.generation());assertNull(item.progress().execution());assertEquals(REPAIRS_USED,item.progress().repairs());
-        // The next build drops the old one too, so the resume itself says whether it started clean.
+        assertEquals(1,item.generation());assertEquals(FIXED,item.progress().execution().head());assertEquals(REPAIRS_USED,item.progress().repairs());
         WorkItemEvent resume=store.history(id).stream().map(event->(WorkItemEvent)event.payload())
                 .filter(event->RESUMED.equals(event.milestone())).findFirst()
                 .orElseThrow(()->new AssertionError("no "+RESUMED+" event on "+id));
-        assertNull(resume.progress().execution());assertNull(resume.progress().attemptId());
         assertEquals(REPAIRS_USED,resume.progress().repairs());assertEquals(1,resume.progress().runs());
     }
 

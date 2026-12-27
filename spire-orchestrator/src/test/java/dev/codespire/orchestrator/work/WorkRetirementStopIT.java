@@ -46,7 +46,7 @@ class WorkRetirementStopIT extends WorkStopFixture {
         String url = "/api/work-items/" + itemId;
         for (var command : List.of(new WorkItemResource.Resume(view.revision(), false),
                 new WorkItemResource.Resume(view.revision(), true),
-                new WorkItemResource.Resume(view.revision(), true, null, true))) {
+                new WorkItemResource.Resume(view.revision(), true, null, true, null, null))) {
             given().contentType("application/json").body(command).post(url + "/resume").then().statusCode(409);
         }
         given().contentType("application/json").queryParam("expectedRevision", view.revision())

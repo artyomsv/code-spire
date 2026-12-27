@@ -64,9 +64,7 @@ public class WorkLandRetry {
         if (history.size() != retry.request().expected()) return new Outcome(409, "work_item_changed", item);
         if (!WorkItemLifecycle.landHandedOver(item) || item.progress().execution() == null) return new Outcome(409, "retry_land_unavailable", item);
         if (!Objects.equals(retry.head(), item.progress().execution().head())) return new Outcome(409, "land_head_moved", item);
-        // Land approval is the only land mode that merges; a policy that no longer asks for it has nothing to retry.
-        boolean approves = selection.selected() != null && "approve".equals(selection.effective().get(WorkPolicy.Phase.LAND));
-        return approves ? null : new Outcome(409, "retry_land_unavailable", item);
+        return WorkContinuedLand.authorized(selection, history) ? null : new Outcome(409, "retry_land_unavailable", item);
     }
 
     /**

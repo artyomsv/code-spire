@@ -24,6 +24,23 @@ class WorkLandDecisionTest {
         var progress=WorkProgress.empty().start(UUID.randomUUID(),"land",Instant.EPOCH).withExecution(execution);
         return item.decision(1,item.authority(),selection,"land","active","phase_started","PHASE_STARTED",null,progress);
     }
+    @Test void continuedLandNeedsANewGateEvenUnderAutomaticPolicy() {
+        for (String mode : List.of("approve", "auto_if_green", "off")) {
+            var item = atLand(mode, 1);
+            UUID decision = UUID.randomUUID();
+            var next = WorkItemLifecycle.enter(item, item, 7, false, Instant.EPOCH, true, decision,
+                    WorkItemLifecycle.EntryMode.CONTINUED_LAND);
+            if ("off".equals(mode)) {
+                assertEquals("land_off", next.reason());
+                assertNull(next.gate());
+            } else {
+                assertEquals("waiting_approval", next.workflowStatus());
+                assertEquals(decision, next.gate().id());
+                assertEquals(item.progress().execution().head(), next.gate().artifact());
+            }
+        }
+    }
+
     @Test void landedCompletesTheItem(){
         var item=atLand("approve",1);var next=WorkItemLifecycle.landed(item,landing(42));
         assertEquals("complete",next.phase());assertEquals("completed",next.workflowStatus());assertEquals("landed",next.reason());

@@ -51,10 +51,15 @@ class WorkLandFixRecoveryIT extends WorkLandFixFixture {
         assertEquals("policy_cap_reached",latestEffect(id,"note"));
         noAttemptLeftStarted(id);
     }
-    @Test void aFixWhosePushFailsIsHanded() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void aFixWhosePushFailsIsHanded(boolean resumed) throws Exception {
         String id=approved();openAt(HEAD,"unstable","failure");land.drain();
+        if (resumed) resumeFix(id, MOVED, dispatchedFix());
         RunCommand.ExecuteWorkRun fix=dispatchedFix();UUID attempt=built(id,fix,FIXED);
         delivery.advance(attempt);
+        assertEquals(resumed ? MOVED : HEAD, publications.getLast().permit().expectedRemoteHead());
+        if (resumed) tip(id, "6".repeat(40)); // Worker reports the lost lease as a failed push.
         saga.on(new RunResult.RunFinished(fix.runId(),null,List.of(),List.of(),Map.of("INPUT",7L),false, List.of()));
         delivery.advance(attempt);
         handedAtLand(id,"land_fix_stopped");

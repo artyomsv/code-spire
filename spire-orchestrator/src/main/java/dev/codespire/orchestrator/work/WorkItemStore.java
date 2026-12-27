@@ -30,6 +30,11 @@ public class WorkItemStore {
     @Inject WorkItemTitles titles;
     @Inject dev.codespire.orchestrator.readmodel.LandThreads landThreads;
     @Inject WorkIdleItems idle;
+    @Inject WorkStepAssembly steps;
+
+    WorkStepAssembly.Retry retry(Connection c, WorkItemEvent item) throws SQLException {
+        return steps.retry(c, item);
+    }
 
     private static void validateId(String id) {
         if (!validId(id)) throw new IllegalArgumentException("Invalid work item id");
@@ -229,7 +234,7 @@ public class WorkItemStore {
         projectEffects(c, item, revision);
     }
 
-    private static void invalidate(Connection c, WorkItemEvent item) throws SQLException {
+    private void invalidate(Connection c, WorkItemEvent item) throws SQLException {
         boolean prEnded = Set.of("WORK_ITEM_LANDED", "PULL_REQUEST_CLOSED").contains(item.milestone());
         boolean takenOver = Set.of("HUMAN_TAKEOVER", "WORK_ITEM_RETIRED").contains(item.milestone());
         boolean withdrawn = takenOver || WorkItemStop.rejected(item) || WorkItemStop.COMMANDS.contains(item.milestone());
@@ -247,7 +252,10 @@ public class WorkItemStore {
             }
         }
         if (withdrawn) withdraw(c, item);
-        if ((prEnded || takenOver) && !WorkItemStop.byOperator(item)) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
+        if ("HUMAN_TAKEOVER".equals(item.milestone()) && WorkStepAssembly.ordinaryBuild(item)) {
+            // No delivery permit exists for a parked predecessor. Revoke the interrupted worker as usual.
+            WorkRunHoldOutbox.holdExcept(c, item.workItemId(), steps.retry(c, item).checkpointRun());
+        } else if ((prEnded || takenOver) && !WorkItemStop.byOperator(item)) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
         else if (WorkRunHoldOutbox.dropsItsBuilds(item)) WorkRunHoldOutbox.holdRunsOf(c, item.workItemId());
     }
 
@@ -297,7 +305,11 @@ public class WorkItemStore {
     }
 
     private void projectProgress(Connection c, WorkItemEvent item) throws SQLException {
-        try(PreparedStatement ps=c.prepareStatement("UPDATE work_item SET slot_reserved=? WHERE id=?")) {
+        try(PreparedStatement ps=c.prepareStatement("""
+                UPDATE work_item SET slot_reserved=?, resumed_fix_review_id=CASE
+                  WHEN phase IN ('build','verify','deliver') AND workflow_status IN ('active','waiting_approval','awaiting_input')
+                  THEN resumed_fix_review_id END WHERE id=?
+                """)) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();
         }
         drafts.project(c,item);

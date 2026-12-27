@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** What the review fix loop's tests share (artyomsv/code-spire#623): a posted review, a batch's run, its push, its hand-off. */
-abstract class WorkReviewFixFixture extends WorkLandFixture {
+abstract class WorkReviewFixFixture extends WorkContinuedLandFixture {
     static final String FIXED="f".repeat(40),SECOND="9".repeat(40);
     @Inject WorkReviewFixRows reviewFixes;
     @Inject WorkReviewFixResource fixResource;
@@ -71,6 +71,7 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         reviews.recordPosted(review,head,"TEST-summary", null);
         domain.on(completed);
     }
+    @Override
     RunCommand.ExecuteWorkRun dispatchedFix() {
         int before=heldCommands.size();drainFix();
         if(heldCommands.size()==before)drainFix(); // The first pass may only have asked for the cancel of a stale /fix.

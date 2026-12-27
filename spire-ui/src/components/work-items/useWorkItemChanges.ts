@@ -34,7 +34,7 @@ export function workRead<T>(read: () => Promise<T>) {
 }
 
 /** Reads that ask the forge, not the database: no notice covers them, and re-reading them spends its rate limit. */
-const FORGE_READS = new Set<unknown>(['tracker', 'evidence']);
+const FORGE_READS = new Set<unknown>(['tracker', 'evidence', 'resume-preview']);
 
 /**
  * Follows `/api/ws/work-items` (docs/superpowers/specs/2026-10-28-live-data-design.md §3.3, §4.3): a notice re-reads
