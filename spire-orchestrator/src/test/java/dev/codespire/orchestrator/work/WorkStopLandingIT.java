@@ -32,6 +32,17 @@ class WorkStopLandingIT extends WorkLandFixture {
         openAt(HEAD,"clean",null);now.set(start.plusSeconds(120));land.drain();
         assertEquals(0,merges());assertEquals("refused",effect(id,"state"));
     }
+    @Test void recoveredMergeRejectsThePreviousSender() throws Exception {
+        approved();
+        openAt(HEAD, "clean", null);
+        merge(merged());
+        branchAt(HEAD, 204);
+        interruptFirstClaim(WorkDispatch.Kind.MERGE);
+        assertThrows(IllegalStateException.class, land::drain);
+        land.drain();
+        assertEquals(1, merges());
+    }
+
     @Test void stopAfterTheLandClaimWinsBeforeTheMergeCall() throws Exception {
         String id = approved();
         openAt(HEAD, "clean", null);

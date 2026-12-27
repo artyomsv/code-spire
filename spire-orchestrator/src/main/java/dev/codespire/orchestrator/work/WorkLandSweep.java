@@ -165,10 +165,11 @@ public class WorkLandSweep {
         WorkItemTransitions.Observation observed = observedTicket(effect, item);
         if (observed == null) return;
         String method = LandSettings.wire(target.method());
-        String refused = approval.claim(effect, method, observed);
+        UUID token = UUID.randomUUID();
+        String refused = approval.claim(effect, method, token, observed);
         if (LAND_POLICY_CHANGED.equals(refused)) { hand(effect, LAND_POLICY_CHANGED, null); return; }
         if (refused != null) return;
-        if (sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.MERGE, effect.item(), effect.generation(), effect.id())))
+        if (sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.MERGE, effect.item(), effect.generation(), effect.id(), token)))
             sendMerge(effect, target, method);
     }
 

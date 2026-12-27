@@ -227,9 +227,9 @@ public class WorkLandEffects {
      * Commits {@code uncertain} with the method sent, on the caller's connection and under its item lock, so a
      * recovery on a later pass records what was sent and not the setting saved then.
      */
-    static boolean claimMerge(Connection c, Effect effect, String method) throws SQLException {
-        return execute(c, "UPDATE work_land_effect SET state='uncertain',reason='awaiting_send',method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?",
-                method, effect.id(), effect.state()) == 1;
+    static boolean claimMerge(Connection c, Effect effect, String method, UUID token) throws SQLException {
+        return execute(c, "UPDATE work_land_effect SET state='uncertain',reason='awaiting_send',send_claim=?,method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?",
+                token, method, effect.id(), effect.state()) == 1;
     }
 
     void retryUnconfirmed(Effect effect) {

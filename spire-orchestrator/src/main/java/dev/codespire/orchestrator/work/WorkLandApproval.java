@@ -10,6 +10,7 @@ import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.UUID;
 import javax.sql.DataSource;
 
 /**
@@ -32,8 +33,8 @@ public class WorkLandApproval {
      * @return null when claimed; {@link WorkLandSweep#LAND_POLICY_CHANGED} when the approval no longer stands; any
      *     other reason leaves the row for the next pass
      */
-    String claim(Effect effect, String method, WorkItemTransitions.Observation observed) {
-        return claimed(effect, observed, c -> WorkLandEffects.claimMerge(c, effect, method));
+    String claim(Effect effect, String method, UUID token, WorkItemTransitions.Observation observed) {
+        return claimed(effect, observed, c -> WorkLandEffects.claimMerge(c, effect, method, token));
     }
 
     /**

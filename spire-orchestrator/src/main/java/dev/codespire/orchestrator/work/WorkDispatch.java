@@ -44,16 +44,13 @@ class WorkDispatch {
 
         String update(boolean restoreWait) {
             String reason = restoreWait ? "COALESCE(wait_reason,?),wait_reason=NULL" : "?";
-            return "UPDATE " + table + " SET state=?,reason=" + reason + " WHERE "
+            return "UPDATE " + table + " SET state=?,reason=" + reason
+                    + (this == MERGE ? ",updated_at=now()" : "") + " WHERE "
                     + (this == MERGE ? "effect_id" : "attempt_id") + "=? AND work_item_id=? AND generation=? AND state=?";
         }
     }
 
-    record Coordinates(Kind kind, String id, long generation, UUID attempt, UUID token) {
-        Coordinates(Kind kind, String id, long generation, UUID attempt) {
-            this(kind, id, generation, attempt, null);
-        }
-    }
+    record Coordinates(Kind kind, String id, long generation, UUID attempt, UUID token) {}
 
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
@@ -72,34 +69,26 @@ class WorkDispatch {
 
     /** A crash before authorization leaves proof that neither external write was sent. */
     void recoverDelivery() {
-        reset("""
-                UPDATE work_delivery_effect SET state=CASE state WHEN 'publishing' THEN 'pending' ELSE 'pushed' END,reason=wait_reason,wait_reason=NULL
-                WHERE state IN ('publishing','proposing') AND reason='awaiting_send'
-                """);
+        recoverUnsent(Kind.PUSH);
+        recoverUnsent(Kind.PROPOSE);
     }
 
     void recoverMerge() {
-        reset("""
-                UPDATE work_land_effect SET state='checking',reason=NULL,updated_at=now()
-                WHERE state='uncertain' AND reason='awaiting_send'
-                """);
-    }
-
-    private void reset(String sql) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.executeUpdate();
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        recoverUnsent(Kind.MERGE);
     }
 
     /** Only the exact, still unconsumed claim read by this sweep can be withdrawn. */
     void recoverUnsent(Kind kind) {
         List<Coordinates> pending = new ArrayList<>();
-        String sql = "SELECT work_item_id,generation,attempt_id,send_claim FROM " + kind.table
-                + " WHERE state='uncertain' AND reason='awaiting_send' ORDER BY created_at LIMIT 20";
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) pending.add(new Coordinates(kind, rs.getString(1), rs.getLong(2),
-                    rs.getObject(3, UUID.class), rs.getObject(4, UUID.class)));
+        String key = kind == Kind.MERGE ? "effect_id" : "attempt_id";
+        String sql = "SELECT work_item_id,generation," + key + ",send_claim FROM " + kind.table
+                + " WHERE state=? AND reason='awaiting_send' ORDER BY created_at LIMIT 20";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, kind.state);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) pending.add(new Coordinates(kind, rs.getString(1), rs.getLong(2),
+                        rs.getObject(3, UUID.class), rs.getObject(4, UUID.class)));
+            }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         for (Coordinates row : pending) change(row, Action.RECOVER);
     }
@@ -107,7 +96,7 @@ class WorkDispatch {
     private enum Action { AUTHORIZE, MISSED, RECOVER }
 
     boolean authorize(Coordinates send) {
-        return change(send, Action.AUTHORIZE);
+        return send.token() != null && change(send, Action.AUTHORIZE);
     }
 
     void missed(Coordinates send) {
@@ -122,21 +111,28 @@ class WorkDispatch {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 WorkItemTransitions.lockItem(c, id);
+                boolean delivery = kind == Kind.PUSH || kind == Kind.PROPOSE;
+                if (delivery) WorkDelivery.lockItemRow(c, id);
                 WorkItemEvent item = (WorkItemEvent) store.history(id).getLast().payload();
                 boolean current = generation == item.generation() && "active".equals(item.workflowStatus())
                         && kind.matches(item.phase()) && attempt.equals(item.progress().attemptId());
-                String sql = kind.update(kind == Kind.PUSH && action == Action.AUTHORIZE && current) + switch (action) {
+                boolean restoreWait = current && ((delivery && action == Action.RECOVER)
+                        || (kind == Kind.PUSH && action == Action.AUTHORIZE));
+                String sql = kind.update(restoreWait) + switch (action) {
                     case AUTHORIZE, RECOVER -> " AND reason='awaiting_send'";
                     case MISSED -> " AND reason IS DISTINCT FROM 'awaiting_send'";
                 };
-                boolean fenced = action == Action.RECOVER || send.token() != null;
-                if (fenced) sql += " AND send_claim IS NOT DISTINCT FROM ?";
+                sql += " AND send_claim IS NOT DISTINCT FROM ?";
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
-                    String state = action == Action.AUTHORIZE ? kind.state : "pending";
+                    String state = action == Action.AUTHORIZE ? kind.state : switch (kind) {
+                        case MERGE -> "checking";
+                        case PROPOSE -> "pushed";
+                        default -> "pending";
+                    };
                     String reason = switch (action) {
                         case AUTHORIZE -> null;
                         case MISSED -> kind == Kind.PUSH ? "publication_dispatch_missed" : null;
-                        case RECOVER -> "dispatch_resolved_never_ran";
+                        case RECOVER -> delivery || kind == Kind.MERGE ? null : "dispatch_resolved_never_ran";
                     };
                     ps.setString(1, current ? state : "refused");
                     ps.setString(2, current ? reason : "work_item_invalidated");
@@ -144,9 +140,9 @@ class WorkDispatch {
                     ps.setString(4, id);
                     ps.setLong(5, generation);
                     ps.setString(6, kind.state);
-                    if (fenced) ps.setObject(7, send.token());
+                    ps.setObject(7, send.token());
                     if (ps.executeUpdate() != 1) return false;
-                    if (action == Action.RECOVER && kind != Kind.VERIFY) releaseQueued(c, send);
+                    if (action == Action.RECOVER && (kind == Kind.BUILD || kind == Kind.DRAFT)) releaseQueued(c, send);
                     return current;
                 }
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

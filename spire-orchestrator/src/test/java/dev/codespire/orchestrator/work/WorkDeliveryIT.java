@@ -201,7 +201,35 @@ class WorkDeliveryIT extends WorkDeliveryFixture {
         assertItemFirst(id,attempt);
     }
 
+    @jakarta.inject.Inject WorkDispatch sends;
+
+    @Test void recoveryLocksItemBeforeTakingDeliveryAndReplacesPushClaim() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        interruptFirstClaim(WorkDispatch.Kind.PUSH);
+        assertThrows(IllegalStateException.class, () -> delivery.advance(attempt));
+        assertItemFirst(id, attempt, sends::recoverDelivery);
+        delivery.advance(attempt);
+        assertEquals(1, permits.size());
+    }
+
+    @Test void recoveredProposalRejectsThePreviousSender() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        delivery.advance(attempt);
+        publisherFinished(id);
+        forge.stubFor(post(urlPathEqualTo(pulls())).willReturn(okJson(proposed(false))));
+        interruptFirstClaim(WorkDispatch.Kind.PROPOSE);
+        assertThrows(IllegalStateException.class, () -> delivery.advance(attempt));
+        delivery.drain();
+        forge.verify(1, postRequestedFor(urlPathEqualTo(pulls())));
+    }
+
     private void assertItemFirst(String id,UUID attempt) throws Exception {
+        assertItemFirst(id, attempt, () -> delivery.advance(attempt));
+    }
+
+    private void assertItemFirst(String id, UUID attempt, Runnable action) throws Exception {
         try(var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
             var blocker=dataSource.getConnection()) {
             blocker.setAutoCommit(false);
@@ -211,7 +239,7 @@ class WorkDeliveryIT extends WorkDeliveryFixture {
                     ps.setString(1,id);
                     try(var rows=ps.executeQuery()){assertTrue(rows.next());pid=rows.getInt(1);}
                 }
-                var advance=pool.submit(()->delivery.advance(attempt));
+                var advance=pool.submit(action);
                 org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15)).until(()->
                         advance.isDone() || count("SELECT count(*) FROM pg_stat_activity WHERE ?=ANY(pg_blocking_pids(pid))",pid)>0);
                 assertFalse(advance.isDone());

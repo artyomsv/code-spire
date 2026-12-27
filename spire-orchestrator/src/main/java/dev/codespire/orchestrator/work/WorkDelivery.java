@@ -44,9 +44,7 @@ public class WorkDelivery {
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
     record Effect(UUID attempt,String item,long generation,String run,String state,Instant expires,byte[] request) {}
     /** @param kept a land fix's pull request, which the push updated: delivery completes on it and opens none (M4 land) */
-    record Claim(RunCommand.PublishWorkRun permit,PullRequestSink sink,PullRequestSink.NewPullRequest request,PullRequestRef kept) {
-        Claim(RunCommand.PublishWorkRun permit,PullRequestSink sink,PullRequestSink.NewPullRequest request) {this(permit,sink,request,null);}
-    }
+    record Claim(RunCommand.PublishWorkRun permit,PullRequestSink sink,PullRequestSink.NewPullRequest request,PullRequestRef kept, UUID token) {}
     public boolean available(WorkItemEvent item,String phase) {
         WorkExecution execution=item.progress().execution();
         if(execution==null)return false;
@@ -128,7 +126,7 @@ public class WorkDelivery {
         Claim claim=QuarkusTransaction.requiringNew().call(()->claim(before,observed));
         if(claim==null)return;
         if(claim.permit()!=null) {
-            var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt());
+            var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt(), claim.token());
             if (!sends.authorize(send)) return;
             RunLaunch.Outcome sent=transport.publish(claim.permit());
             if(sent instanceof RunLaunch.DefiniteMiss)sends.missed(send);
@@ -144,7 +142,7 @@ public class WorkDelivery {
             return;
         }
         if ("pushed".equals(before.state())
-                && !sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.PROPOSE, before.item(), before.generation(), before.attempt()))) return;
+                && !sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.PROPOSE, before.item(), before.generation(), before.attempt(), claim.token()))) return;
         try {
             PullRequestRef opened="proposing".equals(before.state())
                     ?claim.sink().findByHead(observed.source().repository(),claim.request().headBranch(),claim.request().baseBranch()).orElse(null)
@@ -199,19 +197,23 @@ public class WorkDelivery {
                     "draft_pr".equals(item.policy().effective().get(WorkPolicy.Phase.DELIVER)));
             if(request!=null && request.draft() && !sink.supportsDrafts()){stopLocked(c,history,item,effect,"draft_pr_unsupported");return null;}
             if("pending".equals(effect.state())) {
-                return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix)),null,null);
+                UUID token = UUID.randomUUID();
+                return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix),token),null,null,null,token);
             }
+            UUID token = null;
             if("proposing".equals(effect.state())) {
                 // A land fix's row holds the pull request its push updated: completing delivery on it is all that is left.
                 if(fix==null)request=mapper.readValue(encryption.decrypt(effect.request(),"work-delivery-request:"+effect.attempt()),PullRequestSink.NewPullRequest.class);
             }
             else if("pushed".equals(effect.state())) {
-                try(PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state='proposing',request=?,reason=CASE WHEN ? THEN 'awaiting_send' END WHERE attempt_id=?")) {
+                if (fix == null) token = UUID.randomUUID();
+                try(PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state='proposing',request=?,send_claim=?,reason=CASE WHEN ? THEN 'awaiting_send' END WHERE attempt_id=?")) {
                     // A proposing row must hold its request (V70); a land fix holds the pull request it updates instead.
-                    ps.setBytes(1,encode(request==null?fix.pullRequest():request,"work-delivery-request:"+effect.attempt()));ps.setBoolean(2,fix==null);ps.setObject(3,effect.attempt());ps.executeUpdate();
+                    ps.setBytes(1,encode(request==null?fix.pullRequest():request,"work-delivery-request:"+effect.attempt()));
+                    ps.setObject(2,token);ps.setBoolean(3,fix==null);ps.setObject(4,effect.attempt());ps.executeUpdate();
                 }
             } else return null;
-            return new Claim(null,sink,request,fix==null?null:fix.pullRequest());
+            return new Claim(null,sink,request,fix==null?null:fix.pullRequest(),token);
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         catch(java.io.IOException failure){throw new IllegalStateException("Cannot persist work delivery",failure);}
     }
@@ -249,7 +251,7 @@ public class WorkDelivery {
     }
     // Takeover writes the item before the delivery. The aggregate advisory lock alone
     // does not serialize the row lock taken by the deferred activity trigger.
-    private void lockItemRow(Connection c,String item) throws SQLException {
+    static void lockItemRow(Connection c,String item) throws SQLException {
         try(var ps=c.prepareStatement("SELECT id FROM work_item WHERE id=? FOR NO KEY UPDATE")) {
             ps.setString(1,item);
             try(var rows=ps.executeQuery()) {
