@@ -28,13 +28,17 @@ abstract class WorkStoreFixture {
     @Inject dev.codespire.encryption.EncryptionService encryption;
     final List<String> ids = new ArrayList<>();
 
-    @AfterEach void deleteExactFixtures() throws Exception {
-        try(Connection c=dataSource.getConnection()) {
-            for(String id:ids) {
-                try(PreparedStatement ps=c.prepareStatement("DELETE FROM runworker.work_publication_revocation WHERE run_id=?")){ps.setString(1,id);ps.executeUpdate();}
-                try(PreparedStatement ps=c.prepareStatement("DELETE FROM runworker.work_run WHERE run_id=?")){ps.setString(1,id);ps.executeUpdate();}
-                try(PreparedStatement ps=c.prepareStatement("DELETE FROM runworker.run_claim WHERE run_id=?")){ps.setString(1,id);ps.executeUpdate();}
-                try(PreparedStatement ps=c.prepareStatement("DELETE FROM runworker.run_lease WHERE run_id=?")){ps.setString(1,id);ps.executeUpdate();}
+    @AfterEach
+    void deleteExactFixtures() throws SQLException {
+        try (Connection c = dataSource.getConnection()) {
+            for (String table : HeldBuildCase.TABLES) {
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM runworker." + table + " WHERE run_id=?")) {
+                    for (String id : ids) {
+                        ps.setString(1, id);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
             }
         }
     }

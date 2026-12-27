@@ -20,6 +20,24 @@ class ParkedOutboxTest extends WorkStoreFixture {
     @Inject RunHost host;
     @Inject DeclinedPermits declined;
 
+    @Test
+    void aReturnedPermitLeavesNoReportForTheNextWorkerTest() throws SQLException {
+        var command = prepared();
+        var ready = ready(command);
+        store.buildResult(ready);
+        var now = Instant.now();
+        var request = permit(command, command.work(), ready.head(), now.minusSeconds(1), now.plusSeconds(60));
+        var repair = request.withPermit(request.permit().onExistingBranch("a".repeat(40), null).forReviewFix());
+        assertTrue(publications.claim(repair));
+        assertTrue(declined.giveBack(repair, null));
+        var chosen = UnsentRows.of(List.of(command.runId()));
+        assertEquals(1, declined.unreported(chosen).size());
+
+        deleteExactFixtures();
+
+        assertTrue(declined.unreported(chosen).isEmpty());
+    }
+
     @Test void aNewPermitMustConsumeTheExactParkedAttemptOnce() {
         var command = prepared();
         var ready = ready(command);
