@@ -62,7 +62,7 @@ it('keeps the last rows and counts on screen while the next words are read', asy
   expect(screen.getByText('TEST-a-ticket')).toBeVisible();
   expectCounts(3, 0);
 
-  await act(async () => next.resolve({ ...page('TEST-a', 0), counts: { active: 3 } }));
+  await act(async () => next.resolve({ ...page('TEST-a', 0), counts: { all: 3, active: 3 } }));
   await screen.findByText('No work items match this search.');
   expect(screen.queryByText('TEST-a-ticket')).toBeNull();
   expectCounts(3, 0);
@@ -70,7 +70,7 @@ it('keeps the last rows and counts on screen while the next words are read', asy
 
 it('does not say that nothing matches before the server has answered the new words', async () => {
   const next = deferred<api.WorkItemPage>(), all = deferred<api.WorkItemPage>();
-  const none = { ...page('TEST-a', 0), counts: { active: 3 } };
+  const none = { ...page('TEST-a', 0), counts: { all: 3, active: 3 } };
   const read = vi.spyOn(api, 'getWorkItems').mockResolvedValueOnce(none).mockReturnValueOnce(next.promise).mockReturnValue(all.promise);
   show('?repo=TEST-a&q=TEST-none');
   await screen.findByText('No work items match this search.');
@@ -91,7 +91,7 @@ it('does not say that nothing matches before the server has answered the new wor
 });
 
 it('shows every waiting item from the banner, without the search', async () => {
-  const read = vi.spyOn(api, 'getWorkItems').mockResolvedValue({ ...page('TEST-a', 0), counts: { suspended: 3 } });
+  const read = vi.spyOn(api, 'getWorkItems').mockResolvedValue({ ...page('TEST-a', 0), counts: { all: 3, suspended: 3 } });
   show('?repo=TEST-a&filter=needs-you&q=TEST-none');
   await screen.findByText('3 items need you');
 
@@ -104,7 +104,7 @@ it('shows every waiting item from the banner, without the search', async () => {
 });
 
 it('searches again for words that are typed back right after the banner dropped them', async () => {
-  const read = vi.spyOn(api, 'getWorkItems').mockResolvedValue({ ...page('TEST-a', 0), counts: { suspended: 3 } });
+  const read = vi.spyOn(api, 'getWorkItems').mockResolvedValue({ ...page('TEST-a', 0), counts: { all: 3, suspended: 3 } });
   show('?repo=TEST-a&filter=needs-you&q=TEST-none');
   await screen.findByText('3 items need you');
 

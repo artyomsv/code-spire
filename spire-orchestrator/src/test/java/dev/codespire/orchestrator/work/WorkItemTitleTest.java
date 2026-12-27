@@ -127,7 +127,7 @@ class WorkItemTitleTest extends WorkItemTitleFixture {
         ObjectNode idle = discoverIdle();
         execute("UPDATE work_item SET title=decode('00','hex') WHERE id=?", itemId);
 
-        given().get("/api/work-items?repo=" + repository).then().statusCode(200)
+        given().get("/api/work-items?status=not_eligible&repo=" + repository).then().statusCode(200)
                 .body("items.id", equalTo(List.of(itemId))).body("items[0].title", nullValue())
                 .body("items[0].issueKey", equalTo("42"));
         given().get("/api/work-items/" + itemId).then().statusCode(200).body("title", nullValue());

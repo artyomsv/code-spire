@@ -48,7 +48,7 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
         JsonPath needs = list(NEEDS_PERSON);
         assertEquals(List.of(), needs.getList("items.id"));
         assertEquals(0, needs.getInt("total"));
-        assertEquals(Map.of("preparing", 1), needs.getMap("counts"));
+        assertEquals(Map.of("all", 1, "preparing", 1), needs.getMap("counts"));
         JsonPath preparing = list("active,preparing");
         assertEquals(List.of(id), preparing.getList("items.id"));
         assertEquals(List.of(true), preparing.getList("items.preparing"));
@@ -60,7 +60,7 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
         JsonPath needs = list(NEEDS_PERSON);
         assertEquals(List.of(id), needs.getList("items.id"));
         assertEquals(List.of(false), needs.getList("items.preparing"));
-        assertEquals(Map.of(status, 1), needs.getMap("counts"));
+        assertEquals(Map.of("all", 1, status, 1), needs.getMap("counts"));
         assertEquals(List.of(), list("active,preparing").getList("items.id"));
     }
 

@@ -48,7 +48,7 @@ class WorkItemListQuery {
                                 AND a.attempts > 0))""";
     /** The status an item is filtered and counted by: its workflow status, or {@link #PREPARING}. */
     static final String LIST_STATUS = "CASE WHEN " + UNDER_PREPARATION + " THEN '" + PREPARING + "' ELSE workflow_status END";
-    private static final String STATUSES = " AND (?::text[] IS NULL OR " + LIST_STATUS + " = ANY(?::text[]))";
+    private static final String STATUSES = " AND COALESCE(" + LIST_STATUS + " = ANY(?::text[]), workflow_status <> 'not_eligible')";
     private static final String ORDER = " ORDER BY updated_at DESC, id";
 
     @Inject
@@ -59,7 +59,7 @@ class WorkItemListQuery {
         String key = query.repository();
         boolean scoped = key != null && !key.isEmpty();
         UUID repository = scoped ? repositoryOf(key) : null;
-        if (scoped && repository == null) return new ListPage<>(List.of(), 0, page.offset(), page.limit(), Map.of());
+        if (scoped && repository == null) return new ListPage<>(List.of(), 0, page.offset(), page.limit(), Map.of("all", 0L));
         Array filter = query.statuses() == null ? null : connection.createArrayOf("text", query.statuses());
         Filters filters = new Filters(repository, filter);
         Map<String, Long> counts = counts(connection, filters);
@@ -149,8 +149,7 @@ class WorkItemListQuery {
         int bindAll(PreparedStatement query) throws SQLException {
             int next = bindScope(query);
             query.setArray(next, statuses);
-            query.setArray(next + 1, statuses);
-            return next + 2;
+            return next + 1;
         }
     }
 
@@ -173,6 +172,10 @@ class WorkItemListQuery {
                 while (rows.next()) counts.put(rows.getString(1), rows.getLong(2));
             }
         }
+        long all = counts.entrySet().stream()
+                .filter(entry -> !"not_eligible".equals(entry.getKey()))
+                .mapToLong(Map.Entry::getValue).sum();
+        counts.put("all", all);
         return counts;
     }
 

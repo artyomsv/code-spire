@@ -68,7 +68,7 @@ class WorkItemSearchIT extends WorkItemListFixture {
         String elsewhere = seed(otherSource, 4, "active");
         observe(elsewhere, new TicketTitle("TEST title", null, Set.of("TEST-same words")));
         UUID otherRepository = sources.get(otherSource).orElseThrow().repositoryId();
-        Map<String, Integer> counts = Map.of("active", 2, "awaiting_input", 1);
+        Map<String, Integer> counts = Map.of("all", 3, "active", 2, "awaiting_input", 1);
 
         search("same words").body("items.id", equalTo(List.of(waiting, active))).body("total", equalTo(2))
                 .body("counts", equalTo(counts));
@@ -89,7 +89,7 @@ class WorkItemSearchIT extends WorkItemListFixture {
 
         found("TEST-2");
         search("needle").body("items.id", equalTo(List.of(listed))).body("total", equalTo(1))
-                .body("counts", equalTo(Map.of("active", 1)));
+                .body("counts", equalTo(Map.of("all", 1, "active", 1)));
     }
 
     @Test
