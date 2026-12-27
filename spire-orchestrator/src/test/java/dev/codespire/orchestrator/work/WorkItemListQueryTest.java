@@ -1,14 +1,9 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.web.ListPage;
-import dev.codespire.worksource.*;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.ws.rs.BadRequestException;
-import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -18,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-reader", roles = "spire-viewer")
-class WorkItemListQueryTest extends WorkFixture {
+class WorkItemListQueryTest extends WorkItemListFixture {
     private record Expected(long total, List<String> ids, Map<String, Long> counts) {}
 
     @Test
@@ -58,7 +53,7 @@ class WorkItemListQueryTest extends WorkFixture {
     }
 
     private ListPage<WorkItemResource.View> list(int offset, String status) {
-        var params = new WorkItemResource.WorkItemListParams();
+        var params = new WorkItemListParams();
         params.offset = Integer.toString(offset);
         params.limit = "2";
         params.status = status;
@@ -80,31 +75,8 @@ class WorkItemListQueryTest extends WorkFixture {
     }
 
     private String seed(int number, String status, int seconds) throws Exception {
-        WorkSourceRegistry.Source current = sources.get(source).orElseThrow();
-        WorkIssueRef ref = new WorkIssueRef(current.type(), current.origin(), current.projectId(), "TEST-" + number);
-        WorkIssueLocation location = new WorkIssueLocation(ref, "TEST-" + number, issue.link().resolve(Integer.toString(number)));
-        CurrentLabel label = new CurrentLabel(LABEL, "900123", LabelEvent.Origin.AUDIT_TRAIL,
-                "TEST-event-" + number, CurrentLabel.Reason.ATTRIBUTED);
-        List<CurrentLabel> labels = status.equals("not_eligible") ? List.of() : List.of(label);
-        String id = store.reconcile(current, policies.get(repository).revision(),
-                new WorkEvidence(location, labels, null), "TEST-delivery-" + number);
-        assertNotNull(id);
-        extraItems.add(id);
-        WorkItemEvent item = store.load(id);
-        if (!status.equals(item.workflowStatus())) appendStatus(item, status);
-        assertEquals(status, store.load(id).workflowStatus());
+        String id = seed(source, number, status);
         executeWith("UPDATE work_item SET updated_at=? WHERE id=?", Timestamp.from(Instant.EPOCH.plusSeconds(seconds)), id);
         return id;
-    }
-
-    private void appendStatus(WorkItemEvent item, String status) {
-        WorkItemEvent next = WorkItemLifecycle.state(item, status, "TEST-state", "TEST-transition", null, item.progress());
-        QuarkusTransaction.requiringNew().run(() -> {
-            try (Connection connection = dataSource.getConnection()) {
-                store.appendDecision(connection, store.history(item.workItemId()), next, "TEST-list");
-            } catch (Exception failure) {
-                throw new IllegalStateException(failure);
-            }
-        });
     }
 }

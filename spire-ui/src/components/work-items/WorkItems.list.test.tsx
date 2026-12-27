@@ -119,7 +119,7 @@ it('names an item whose draft could not be started, with a way to it', async () 
 
 it('counts an item that the factory prepares as running and shows no band for it', async () => {
   const preparing = { ...item(), reason: 'specification_required', preparing: true };
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [preparing], total: 1, offset: 0, limit: 50, counts: { preparing: 1 } });
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [preparing], total: 1, offset: 0, limit: 50, counts: { all: 1, preparing: 1 } });
   showList();
   expect(await screen.findByText('Preparing')).toHaveClass('pill');
   expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
