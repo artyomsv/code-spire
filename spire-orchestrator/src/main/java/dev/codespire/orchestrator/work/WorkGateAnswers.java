@@ -140,7 +140,7 @@ public class WorkGateAnswers {
         // A delayed forge approval names a commit but cannot identify the new gate at that same commit.
         if (continued && answer.command().channel() == ResolveGate.Channel.PR_REVIEW)
             return new Outcome(409, "explicit_land_answer_required", current);
-        if (!WorkLandReads.owned(current, answer.observed().source())) return new Outcome(409, "land_ownership_unconfirmed", current);
+        if (continued && !WorkLandReads.owned(current, answer.observed().source())) return new Outcome(409, "land_ownership_unconfirmed", current);
         String failure = answer.landFailure();
         if (failure != null) return new Outcome("land_read_failed".equals(failure) ? 503 : 409, failure, current);
         if (!continued) return null;

@@ -107,13 +107,15 @@ public class WorkLandReads {
     String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source source) {
         boolean continued = WorkContinuedLand.continued(store.history(item.workItemId()));
         if (!continued && verified(item)) return null;
-        if (!owned(item, source)) return "land_read_failed";
-        LandState pr = readPullRequest(item, item.progress().execution().pullRequest().number());
+        WorkExecution execution = item.progress().execution();
+        // A failed fix leaves its own run as the item's control, so an ordinary land is not asked for its ownership.
+        if (continued ? !owned(item, source) : execution == null || execution.pullRequest() == null) return "land_read_failed";
+        LandState pr = readPullRequest(item, execution.pullRequest().number());
         if (continued) return approvalFailure(item, pr);
         if (pr == null) return "land_read_failed";
         // The sweep has its own answer to an ended or moved pull request, and to checks that failed or still run.
         boolean settled = pr.checks() == null || pr.checks().state() == PullRequestLander.Checks.PASSED;
-        boolean current = "open".equals(pr.state()) && item.progress().execution().head().equals(pr.headSha());
+        boolean current = "open".equals(pr.state()) && execution.head().equals(pr.headSha());
         return current && settled && !proven(item, pr) ? "land_checks_required" : null;
     }
 
