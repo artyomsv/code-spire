@@ -100,6 +100,7 @@ export default {
       'Once a minute it writes its count of forge API requests to `cs.forge-api-usage` (`ForgeApiUsageFlush`). That topic is not drawn.',
     ] },
     { h: 'Coupling to watch', wide: true, items: [
+      'When a repair push exhausts retries on an unchanged branch, the run worker sends `RunPublicationParked` on `cs.run-results` to the orchestrator. The review worker receives no new head at this point. See sheet 14 for the operator hand-off.',
       'The orchestrator deletes rows from this schema directly (claims and context blobs), on a re-run and on an unarchive.',
       'Each command carries the credentials it needs, encrypted by the orchestrator. Both services must hold the same Tink keyset.',
       'Context providers fail soft. A provider that finds nothing looks the same as a pull request with no context.',
