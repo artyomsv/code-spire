@@ -167,8 +167,8 @@ class M0WalkingSkeletonTest {
      * whichever host ran it — so diagnosing one meant {@code docker logs}, on a product whose run
      * screen exists to answer exactly that question.
      *
-     * <p>An unreachable base commit is the deterministic way in: {@code WorkspaceClone} refuses it
-     * by name, before any network work, so this asserts the channel rather than a transport mood.
+     * <p>An unreachable base commit makes the clone fail predictably. The worker should receive
+     * the safe detail from {@code CloneMain} without the commit named in the exception.
      */
     @Test
     void anInitFailureCarriesTheContainersOwnCause() throws Exception {
@@ -181,10 +181,9 @@ class M0WalkingSkeletonTest {
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, result, result.toString());
         assertTrue(failed.detail().contains("exit 1"),
                 "the exit code is the fact and must survive: " + failed.detail());
-        assertTrue(failed.detail().contains("CLONE_FAILED"),
-                "the container's own cause must reach the row: " + failed.detail());
-        assertTrue(failed.detail().contains("not reachable"),
-                "including its detail, which is what names the actual problem: " + failed.detail());
+        assertTrue(failed.detail().contains("CLONE_FAILED: The operation failed"),
+                "the container's cause and safe detail must reach the row");
+        assertFalse(failed.detail().contains(command.baseCommit()), "the clone exception identifies the commit");
         assertFalse(failed.detail().contains(TestOrigin.SECRET),
                 "a failure detail is rendered on a screen; the git credential must never be in it");
     }
