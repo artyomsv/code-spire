@@ -4050,3 +4050,17 @@ filter, the counts, the row and the bell against a test database, and the banner
   under "Needs you" with its reason, and leaves when a later try works.
 - **A sweep that does not run at all** leaves its items at `preparing`. Only a try that failed brings them back.
 - **The banner in a browser**, with a long title, on a narrow window and in both themes.
+
+## A lost close webhook (artyomsv/code-spire#777)
+
+A review whose "closed" webhook was lost is ended by the hourly check, or by the wait for checks. Tests cover the rules with fakes, the GitHub list with WireMock and the
+two statements on a test database. Not proven live:
+
+- **The hourly check on a real repository.** Stop the gateway, merge a pull request that has a review, and start the gateway again. Within the interval (`spire.review.closed-check-interval`,
+  shorten it for the test) the review must be merged, and its history must say "merged, found by the hourly check".
+- **A round that waits for checks.** Do the same while the review is `waiting_for_checks`. The next read must end it, and no run may start.
+- **A restart that is planned.** A failed review of a merged pull request keeps its restart until that is due. It then ends, because the pull request is not open, and the bell shows no row. Tests cover the parts, not the chain.
+- **GitHub only.** GitLab and Bitbucket reviews stay open after a lost close.
+- **A lost "reopened" webhook** is not found. The review stays closed until the next push or a new event.
+- **A push during the close.** A push whose review starts at once does not take the round lock. The aggregate, and a second look at the history, guard that moment; no test with two real connections shows it.
+- **An orchestrator that stops inside a close,** after it wrote the state, leaves no history line and does not stop the harness runs of that review. A later check does not see the review as open.

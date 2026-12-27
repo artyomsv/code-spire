@@ -5636,3 +5636,18 @@ The checks found these faults worth remembering:
 - **A rule for a node must be checked as long as it holds.** Three reviews found a rule that nobody looked at again: a node left out, pods bound to the node of the disk, an ended search. One table now has all states (`NodeRule`), and a test walks through every one.
 - **Read the clock after the slow step.** The time for a new pair was read before the old pods were removed, and the removal can take a minute.
 - **Start a clock where the old code started it.** The time of the proxies began before their pods were made, so a slow API server took a part of it.
+
+## 2026-12-27 — A lost close webhook no longer keeps a review open (artyomsv/code-spire#777)
+
+GitHub does not send a failed webhook again. When the "closed" one was lost, the review stayed open for ever, and each automatic restart failed on a branch that was gone. Now the
+orchestrator reads the open pull requests of each GitHub repository once per hour and ends the reviews whose pull request is merged or closed. A review that waits for checks sees it in the read
+that it makes anyway. The webhook and both reads use one class (`PullRequestClose`). docs/CONTRACT.md, "A close that no webhook reported", has the rules, and docs/UNVERIFIED.md has what did not run live.
+
+The bell no longer shows a failed review of a merged or closed pull request: its Re-run is refused, so nobody could act on the row.
+
+No migration and nothing to do at an update. `SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` changes the interval, and `off` stops the check. The first check after an update can end many old reviews: 100 per hour at most.
+
+Worth remembering:
+
+- **A list of what is open is no proof of what is closed.** A pull request can move between two pages while they are read. The one that is missing is asked for alone.
+- **An answer is older than the act on it.** A pull request can be opened again between the read and the write. So the round and the last report are noted before the question, and compared under the lock.
