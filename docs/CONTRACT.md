@@ -611,13 +611,20 @@ The attempt records a minimum round and requires completion on that head. A move
 the old verification and acceptance. Spending, approved drafts and the completed step chain survive.
 Before its first round the attempt reads the work branch again, because a review approval can come long after
 Continue. Another head starts no round: the item becomes `review / awaiting_input / review_fix_head_moved`. A branch
-that cannot be read leaves `review_request_pending`, and the next pass reads it again.
+that cannot be read leaves `review_request_pending`, and it is read again after one minute (`WorkContinuedReview.READ_PAUSE`).
+A stored review that is not this open pull request is seen first, and then the forge is not asked. The branch is read before the
+review's round lock is taken. Under the lock the review must have the round and the commit it had before the read, or no
+round starts: a push was registered meanwhile, and the next pass reads the branch again.
 
 **The request for the reviewer.** The factory asks the forge for the reviewer bot once per review attempt and pull
 request. Only an accepted request ends the asking. A refusal is stored with its time and asked again when it is 10
 minutes old (`WorkReviewerRequests`). While no review of this head is known, the item waits with the refusal as its
 reason: `reviewer_not_collaborator`, `reviewer_request_unprocessable`, `request_reviewers_unsupported`,
 `reviewer_login_unknown` or `factory_account_unavailable`. A fault of the forge is not a refusal: the next pass asks again.
+Nobody is asked after the bot posted for this head; after Continue only a round that this attempt accepts counts as posted.
+
+An accepted request does not start a review. The webhook of the pull request does, or a person who registers the pull
+request; after Continue the factory starts the round itself when the review is registered already.
 
 ## Land (M4 slice 2, ADR-048)
 
@@ -651,10 +658,13 @@ merge ("Automatic try", below). `POST /api/work-items/{id}/retry-land` and `…/
 
 **A head that the factory did not verify** (`WorkLandReads.proven`). A person's commit that Continue took over has no
 verify result. Such a head merges only when no check of the forge failed on it and at least one succeeded. No checks at all, and checks that
-ended only as skipped or neutral (`CheckSummary.inconclusive`), prove nothing. The rule is asked twice. The approval
-is refused `land_checks_required` when every check has ended and none succeeded. The merge waits as
-`waiting_checks`, up to the 6 hours below. An approval can come while checks run or after one failed: the sweep then
-waits or starts a land fix, as for every head. A verified head needs no forge check.
+ended only as skipped or neutral (`CheckSummary.inconclusive`), prove nothing. The rule is asked twice, at the
+approval and before the merge. At an ordinary land gate the approval is refused `land_checks_required` when every check
+has ended and none succeeded. It can come while checks run or after one failed: the sweep then waits or starts a land
+fix, as for every head. A land that continues after a takeover in `land` is stricter: its approval is refused
+`land_checks_required` until every reported check has passed. The merge waits as `waiting_checks`, up to the 6 hours
+below. A verified head needs no forge check. Only a continued land asks who owns the branch (`land_ownership_unconfirmed`):
+after a failed fix the item's control names the run of that fix, and an ordinary land must still be possible then.
 
 Wire changes, each through a wither or an enumerating constructor next to its record:
 

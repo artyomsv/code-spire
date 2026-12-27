@@ -575,7 +575,7 @@ Review uses the current work branch tip, including a person's push. A review app
 a fresh review decision. Once authorized, the reviewer gets a fresh request even for a previously
 reviewed commit. A clean review advances normally. Blocking findings follow the usual review fix
 rules. If the branch moved while the review decision waited, no review starts and the item waits for you. If the
-forge refuses to request the reviewer, the item says why and the factory asks again every 10 minutes. An exhausted build allowance still permits review, and fixes draw on the separate repair allowance.
+forge refuses to request the reviewer, the item says why and the factory asks again every 10 minutes. The request itself starts no review: the webhook of the pull request does. An exhausted build allowance still permits review, and fixes draw on the separate repair allowance.
 
 #### Choosing within the run limit
 

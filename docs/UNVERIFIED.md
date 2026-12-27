@@ -4027,8 +4027,10 @@ The follow-ups of artyomsv/code-spire#774 are proven against a simulated forge o
 - **A person's commit at land.** Continue at review on a commit of a person, in a repository where every check is
   skipped. Check that the approval is refused, that nothing merges, and that one successful check lets it through.
 - **A refused reviewer request.** Take the access of the reviewer account away, and check the reason on the item. Give
-  it back, and check that the next request comes within about 10 minutes and that the review starts. Nobody measured whether GitHub limits
-  such repeated requests.
+  it back, and check that the next request comes within about 10 minutes. The request starts no review: check that the webhook
+  of the pull request does. Nobody measured whether GitHub limits such repeated requests.
+- **A land after a failed fix** of a person's commit: Retry land after a land fix that failed, and a Recheck after a review
+  fix that failed. Check that the approval is accepted when a check succeeded.
 - **A branch that moves while a review decision waits** after Continue.
 - **A restart from a running check.** Check that the run worker ends the check and that its time is added once.
 - **`/approve` alone** on a real ticket for a merge after a takeover, and the reply with the complete command.

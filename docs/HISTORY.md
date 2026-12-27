@@ -5709,8 +5709,10 @@ repaired and tested in that pull request already. These were real, and are repai
 
 - A commit of a person that Continue took over at review could be merged in a repository without checks, and a land after a takeover counted a skipped check as a success. One rule
   now decides both: the factory verified the commit, or a check of the forge succeeded on it. It is asked at the approval and again at the merge.
-- When the forge refused to request the reviewer, the item waited for a review for ever and said nothing. It now names the refusal, and the factory asks again every 10 minutes.
+- When the forge refused to request the reviewer, the item waited for a review for ever and said nothing. It now names the refusal, and the factory asks again every 10 minutes
+  until the reviewer posted. The request starts no review, and the texts say so: the webhook of the pull request does.
 - A review that was approved long after Continue started at the head that was saved then, also when the branch had moved. Now the branch is read again, and a moved one goes to the operator.
+  The read is made before the round lock, at most once a minute while no round starts.
 - `/approve` alone on the ticket could approve a merge after a takeover. It now needs the complete command.
 - An item with a generated plan that was taken over while its build was checked had no choice in Resume. It can now go back to the plan or start over.
 
@@ -5724,5 +5726,6 @@ Worth remembering:
 
 - **"Passed" is not "succeeded".** GitHub lets a skipped check through, and an empty list of checks has no failure. Both are fine for a commit that was verified elsewhere, and neither says anything about one that was not.
 - **A refusal is an answer of today.** A person can repair its cause, so store its time with it and ask again.
+- **An item's control names the last run, not the one that is delivered.** The dispatch of a fix replaces it, and a failed fix leaves it there. A check of the ownership then refused every later merge.
 - **A value that waits for a person gets old.** Read it again when the person has answered, not only when the question was made.
 - **A restart keeps the id of the attempt it ended.** A result that came later looked current and was thrown away with its time. Ask for the state of the attempt, not only for its id.
