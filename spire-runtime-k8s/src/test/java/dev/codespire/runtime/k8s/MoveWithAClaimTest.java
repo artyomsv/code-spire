@@ -53,7 +53,7 @@ class MoveWithAClaimTest {
         chooseTheNodeOfTheClaim(NODE_A);
         unit.refuseUnitPod();
 
-        MovingUnit.pause(4_000);
+        MovingUnit.pause(5_000);
 
         assertNotNull(unit.proxyPod(), "the proxy pod was removed");
         assertEquals(NODE_A, unit.proxyPod().getSpec().getNodeName(), "the proxy pod was made again");

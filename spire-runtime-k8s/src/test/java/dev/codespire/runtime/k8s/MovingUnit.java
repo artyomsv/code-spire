@@ -42,6 +42,9 @@ final class MovingUnit {
 
     private static final Duration WAIT_FOR_POD = Duration.ofSeconds(20);
 
+    /** A unit then moves after 2 s without a node. */
+    private static final int START_SECONDS = 10;
+
     private final KubernetesClient client;
     private final MockUnits units;
     private final RunUnitSpec spec;
@@ -50,20 +53,24 @@ final class MovingUnit {
 
     /** @param initSeconds the create gives up this long, and 11 s more, after the first proxies started */
     MovingUnit(KubernetesClient client, RunUnitSpec spec, int initSeconds) {
+        this(client, spec, config(START_SECONDS, initSeconds));
+    }
+
+    MovingUnit(KubernetesClient client, RunUnitSpec spec, KubernetesRuntimeConfig config) {
         this.client = client;
         this.units = new MockUnits(client);
         this.spec = spec;
         this.runId = spec.runId();
-        this.config = config(initSeconds);
+        this.config = config;
     }
 
-    /** With a start timeout of 10 s a pod is without a node for 2 s before the unit moves. */
-    private static KubernetesRuntimeConfig config(int initSeconds) {
+    /** A pod is without a node for a fifth of the start timeout before the unit moves. */
+    static KubernetesRuntimeConfig config(int startSeconds, int initSeconds) {
         KubernetesRuntimeConfig base = PodFixtures.CONFIG;
         return new KubernetesRuntimeConfig(base.namespace(), base.publisherImage(), base.egressImage(),
                 base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(), base.dnsLabels(),
                 base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(), base.sealTimeout(),
-                Duration.ofSeconds(1), Duration.ofSeconds(10), Duration.ofSeconds(initSeconds),
+                Duration.ofSeconds(1), Duration.ofSeconds(startSeconds), Duration.ofSeconds(initSeconds),
                 base.agentRequestCpu(), base.agentRequestMemory(), base.nodeCanary());
     }
 

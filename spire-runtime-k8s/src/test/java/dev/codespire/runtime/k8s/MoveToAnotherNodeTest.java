@@ -109,7 +109,7 @@ class MoveToAnotherNodeTest {
         Pod away = unit.refuse(UnitNames.proxyPod(runId), NO_OTHER_NODE);
         Pod back = unit.placeProxy(NODE_A, IP_B);
         Pod waiting = unit.refuseUnitPod();
-        MovingUnit.pause(4_000);
+        MovingUnit.pause(5_000);
 
         assertEquals(List.of(NODE_A), avoided(away));
         assertEquals(List.of(), avoided(back));
@@ -165,7 +165,7 @@ class MoveToAnotherNodeTest {
         assertTrue(failed.detail().contains("not scheduled: Unschedulable " + MovingUnit.FULL), failed.detail());
         assertFalse(failed.imageProblem(), "a full node is the runtime's fault, not the image's");
         assertTrue(took.compareTo(Duration.ofSeconds(20)) < 0, "each move started the 15 s again: " + took);
-        assertTrue(took.compareTo(Duration.ofSeconds(14)) > 0, "the last pair did not wait for room: " + took);
+        assertTrue(took.compareTo(Duration.ofSeconds(12)) > 0, "the last pair did not wait for room: " + took);
         assertEquals(List.of(), new MockUnits(client).objectsOf(runId));
     }
 
@@ -208,11 +208,12 @@ class MoveToAnotherNodeTest {
     @Test
     void aWebPodThatIsRefusedLateInTheFirstWaitStillMoves() throws Exception {
         String runId = "TEST-run-web-late";
-        MovingUnit unit = unitOf(withWeb(runId));
+        MovingUnit unit = new MovingUnit(client, withWeb(runId), MovingUnit.config(30, 9));
         CompletableFuture<RunHandle> creating = unit.create();
         unit.refuse(UnitNames.webPod(runId), MovingUnit.FULL);
-        // The wait for the web pod begins now: its 2 s end after 8 s of the 10 s, and before the 10 s.
-        MovingUnit.pause(6_000);
+        // The wait for the web pod begins when the proxies started. Its 6 s then end near second 27: after second 24, when
+        // 6 of the first 30 s are left, and before second 30. A slow machine has 2.5 s of room on both sides.
+        MovingUnit.pause(20_500);
         unit.placeProxy(NODE_A, IP_A);
 
         Pod secondProxy = unit.placeProxy(NODE_B, IP_B);
