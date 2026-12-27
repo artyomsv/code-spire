@@ -1,5 +1,11 @@
 package dev.codespire.worksource.github;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.worksource.TicketTitle;
+import dev.codespire.worksource.WorkSource;
+import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -29,5 +35,28 @@ class GitHubListedIssuesTest extends GitHubWorkSourceFixture {
         for (var item : items.subList(2, items.size())) assertTrue(item.completeLabels().isEmpty());
         api.verify(1, getRequestedFor(urlEqualTo(listing(1))));
         api.verify(0, getRequestedFor(urlEqualTo(path)));
+    }
+
+    @Test void theListGivesTheTitleAlsoWhenItsLabelsAreUnknown() {
+        ObjectNode unlabelled = ticket().put("title", "TEST-listed title");
+        unlabelled.remove("labels");
+        ObjectNode untitled = ticket();
+        untitled.remove("title");
+        ArrayNode values = mapper.createArrayNode().add(ticket().put("title", "TEST-first title")).add(unlabelled)
+                .add(untitled).add(ticket().put("title", 42));
+        api.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(values.toString())));
+
+        List<WorkSource.ListedIssue> items = source.listedIssues(null).items();
+        Instant changed = Instant.parse("2026-09-13T12:00:00Z");
+        assertEquals(new TicketTitle("TEST-first title", changed), items.get(0).title());
+        assertEquals(new TicketTitle("TEST-listed title", changed), items.get(1).title());
+        assertNull(items.get(2).title());
+        assertNull(items.get(3).title());
+        api.verify(0, getRequestedFor(urlEqualTo(path)));
+    }
+
+    @Test void aReadTicketGivesItsTitleWithTheTimeOfItsLastChange() {
+        WorkSource.Fetch.Found found = assertInstanceOf(WorkSource.Fetch.Found.class, source.fetch(issue));
+        assertEquals(new TicketTitle("TEST-ticket", Instant.parse("2026-09-13T12:00:00Z")), found.ticket().observedTitle());
     }
 }

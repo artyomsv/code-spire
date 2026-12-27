@@ -3,12 +3,12 @@ import { apiFetch } from './auth';
 
 // The CI log limit (Settings -> General): how much of a failed job's log a check repair reads.
 
-/** `null` means the default, 256; a number from 16 to 4096 is the limit in KiB. */
+/** `null` means the default, 4096; a number from 16 to 4096 is the limit in KiB. */
 export interface CheckLogLimit {
   limitKib: number | null;
 }
 
-/** What the server reports: the limit, and whether a stored row is not a valid one (repairs then read 256 KiB). */
+/** What the server reports: the limit, and whether a stored row is not a valid one (repairs then read 4096 KiB). */
 export interface StoredCheckLogLimit extends CheckLogLimit {
   invalidStoredValue?: boolean;
 }

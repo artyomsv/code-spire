@@ -86,21 +86,30 @@ public class WorkReview {
     }
     /** The reviewer posted a result on the delivered head: end the round it answers, then complete, fix or wait. */
     private void posted(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
+        Posted posted=result(item,observed).orElse(null);
+        if(posted==null){waiting(item,"review_result_pending");return;}
+        if(fixRows.anyFixing(item.workItemId(),item.generation()) && !roundEnded(item,observed,posted))return;
+        if(!posted.clear()){blocked(item,observed,posted.rule());return;}
+        // Review spend already belongs to the existing reviewer ledger. Merely observing it is not another call.
+        transitions.complete(item.workItemId(),new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,
+                item.progress().execution().reviewed(observed.review())));
+    }
+    /** The whole result that the observed run posted on the item's head; empty when it is not one. */
+    Optional<Posted> result(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
         WorkExecution execution=item.progress().execution();
         var detail=reviews.loadDetail(observed.workspace(),observed.slug(),execution.pullRequest().number()).orElse(null);
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
-                || !"completed".equals(detail.status()) || detail.degraded()) {waiting(item,"review_result_pending");return;}
+                || !"completed".equals(detail.status()) || detail.degraded())return Optional.empty();
         BlockingRule rule=ruleOf(item,detail.id());
         // One read of the review: what blocks and what is open come from the same result, the posted run observed above.
         var open=fixFindings.read(detail.id(),rule);
-        if(!open.postedAt(execution.head(),observed.runToken())){waiting(item,"review_result_pending");return;}
-        if(fixRows.anyFixing(item.workItemId(),item.generation()) && !roundEnded(item,observed,new Posted(rule,open)))return;
-        if(!open.blocking().isEmpty()){blocked(item,observed,rule);return;}
-        // Review spend already belongs to the existing reviewer ledger. Merely observing it is not another call.
-        transitions.complete(item.workItemId(),new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,execution.reviewed(observed.review())));
+        return open.postedAt(execution.head(),observed.runToken())?Optional.of(new Posted(rule,open)):Optional.empty();
     }
     /** The findings of the posted review and the rule they were read under. */
-    private record Posted(BlockingRule rule,ReviewFixFindings.Snapshot open) {}
+    record Posted(BlockingRule rule,ReviewFixFindings.Snapshot open) {
+        /** Whether nothing in the review blocks the pull request. */
+        boolean clear() {return open.blocking().isEmpty();}
+    }
     /** @return false when the review or the item changed since it was observed; the next pass looks again */
     private boolean roundEnded(WorkItemEvent item,WorkReviewStatusReader.Observation observed,Posted posted) {
         var result=rounds.holding(observed.review(),()->transitions.underLock(item.workItemId(),(c,history,current)->{

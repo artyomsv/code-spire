@@ -21,7 +21,7 @@ function rereadAll(client: QueryClient) {
 
 /**
  * Follows `/api/ws/work-items` (docs/superpowers/specs/2026-10-28-live-data-design.md §3.3, §4.3): a notice re-reads
- * the named items, their drafts and their plan steps, every list page, since a change can move an item between
+ * the named items, their drafts, their plan steps and the review of their pull request, every list page, since a change can move an item between
  * filters, the build slots, since a change can start or end work, and the open and past decisions, since a gate is part
  * of its item. The server sends nothing on open and a socket that was down missed its notices, so every open re-reads
  * everything.
@@ -44,6 +44,7 @@ export function useWorkItemChanges({ enabled = true }: { enabled?: boolean } = {
         noticeLive(client, { queryKey: workKeys.drafts(id) });
         noticeLive(client, { queryKey: workKeys.steps(id) });
         noticeLive(client, { queryKey: workKeys.reviewFixes(id) });
+        noticeLive(client, { queryKey: workKeys.review(id) });
       }
     },
   });

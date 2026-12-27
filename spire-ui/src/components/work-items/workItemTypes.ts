@@ -21,6 +21,8 @@ export interface WorkItemSummary {
   repositoryId: string;
   repository: string;
   issueKey: string;
+  /** The ticket's title when the server last observed it; null until then, and absent from an older server. */
+  title?: string | null;
   trackerUrl: string;
   generation: number;
   phase: string;

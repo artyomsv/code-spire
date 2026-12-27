@@ -29,6 +29,8 @@ public class WorkItemTransitions {
     @Inject WorkGateAnswers answers;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
+    @Inject WorkReviewRecheck recheck;
+    @Inject WorkRetryStores retryStores;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
             this(source,policy,evidence,WorkArtifacts.Evidence.absent(),null);
@@ -36,9 +38,10 @@ public class WorkItemTransitions {
     }
     /**
      * {@code detail} names which rule refused a registration, for the one caller that must tell an
-     * operator what to change. Transitions that have no rule to name keep the two-argument form.
+     * operator what to change; {@code retryAt} is when a tracker that refused the read for its rate limit answers again.
      */
-    public record Outcome(int status,String reason,String detail,WorkItemEvent item) {
+    public record Outcome(int status,String reason,String detail,WorkItemEvent item,Instant retryAt) {
+        public Outcome(int status,String reason,String detail,WorkItemEvent item) { this(status,reason,detail,item,null); }
         public Outcome(int status,String reason,WorkItemEvent item) { this(status,reason,null,item); }
         /** The response body every operator-facing endpoint returns: the reason, and the rule when one refused. */
         public java.util.Map<String,String> body() {
@@ -63,7 +66,12 @@ public class WorkItemTransitions {
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
         WorkItemEvent item=require(id);
+<<<<<<< HEAD
         return advance(id,expectedRevision,observe(item),readmit,null,item);
+=======
+        if(!readmit && WorkReviewRecheckHistory.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
+        return advance(id,expectedRevision,observe(item),readmit,null);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
@@ -76,11 +84,9 @@ public class WorkItemTransitions {
                 Outcome refused=WorkReadmission.resumeRefusal(c,history,item);
                 if(refused!=null)return refused;
                 if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
-                var p=item.progress();
-                var fresh=new WorkProgress(null,null,null,false,null,p.runs(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),null);
                 var recorded=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
                 var next=item.decision(observed.policy().revision(),authority(observed.source()),select(observed,item),"intake",
-                        "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,fresh).readmit()
+                        "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,item.progress().usageOnly()).readmit()
                         .controlled(recorded.action(subject,note,head)).withMilestone("OPERATOR_RESUMED");
                 String expectedHead=item.progress().execution()!=null && item.progress().execution().pullRequest()!=null
                         ?item.progress().execution().head():item.preparation()==null?null:item.preparation().baseCommit();
@@ -188,7 +194,7 @@ public class WorkItemTransitions {
                     if(!"active".equals(item.workflowStatus()))return new Outcome(409,"item_not_active",item);
                     if(!validExecution(item,result,mode))return new Outcome(409,"phase_evidence_mismatch",item);
                 } else {
-                    Outcome refused=readmit?WorkReadmission.readmitRefusal(c,history,item):recheckRefusal(item);
+                    Outcome refused=readmit?WorkReadmission.readmitRefusal(c,history,item):WorkReviewRecheck.refusal(item);
                     if(refused!=null)return refused;
                 }
                 WorkPolicy.Selection selection=select(observed,readmit?null:item);
@@ -298,18 +304,6 @@ public class WorkItemTransitions {
     static WorkItemLifecycle.EntryMode entryMode(List<dev.codespire.contract.event.EventEnvelope> history) {
         return WorkStepLifecycle.entryMode(facts(history));
     }
-    /**
-     * Why a recheck may not continue this item: it stopped or is running, so only readmission may; or land handed it
-     * over, where only Retry land goes on, with a note and the verified head (A3). Null when it may.
-     */
-    private static Outcome recheckRefusal(WorkItemEvent item) {
-        if(Set.of("active","waiting_approval","not_eligible","stopped","failed","retired","suspended","completed").contains(item.workflowStatus()))
-            return new Outcome(409,"explicit_readmission_required",item);
-        if(WorkItemLifecycle.landHandedOver(item))return new Outcome(409,"retry_land_required",item);
-        // A plan whose every step was empty has nothing left to build: a recheck would start a step past its end.
-        if(WorkStepLifecycle.NO_CHANGE.equals(item.reason()))return new Outcome(409,"explicit_readmission_required",item);
-        return null;
-    }
     interface Locked {
         Outcome apply(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item) throws SQLException,java.io.IOException;
     }
@@ -330,6 +324,11 @@ public class WorkItemTransitions {
     private WorkItemEvent enter(WorkItemEvent item,long historySize,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode) {
         return WorkItemLifecycle.enter(item,store.load(item.workItemId()),historySize,approved,now,
                 capability.available(item,"intake".equals(item.phase())?"spec":item.phase()),UUID.randomUUID(),mode);
+    }
+
+    /** Whether {@code item} would begin its phase now, by the rules that enter it. Nothing is written. */
+    boolean begins(WorkItemEvent item,long historySize,Instant now,WorkItemLifecycle.EntryMode mode) {
+        return "active".equals(enter(item,historySize,false,now,mode).workflowStatus());
     }
 
     /** Outside a land fix a build proves a fresh checkpoint, which no pull request holds yet. */
@@ -407,6 +406,8 @@ public class WorkItemTransitions {
 
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
         String id = gateItem(command.gateId());
+        // Here and not under the lock, because this can ask a build store over the network. The gate stays open.
+        if (retryStores.refuses(id, command)) return new Outcome(503, WorkRetryStores.SILENT, require(id));
         Observation observed = observe(require(id));
         if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
             return new Outcome(503, "authority_changed_during_read", require(id));
@@ -477,7 +478,7 @@ public class WorkItemTransitions {
     public Observation observe(UUID sourceId, WorkIssueLocation issue) {
         WorkSourceRegistry.Source source=sources.get(sourceId).orElseThrow(()->new ServiceUnavailableException("Work source missing"));
         WorkPolicyRegistry.Policy policy=policies.get(source.repositoryId());
-        WorkEvidence evidence=source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null)
+        WorkEvidence evidence=source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null).orUnanswered()
                 :new WorkEvidence(issue,List.of(),"source_unavailable");
         return new Observation(source,policy,evidence);
     }
@@ -507,8 +508,8 @@ public class WorkItemTransitions {
         WorkItemEvent item=require(id);
         Observation observed=observe(item.sourceId(),item.issue());
         WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
-        if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
-        if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item);
+        if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),null,item,observed.evidence().retryAt());
+        if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item,prepared.retryAt());
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
@@ -553,9 +554,8 @@ public class WorkItemTransitions {
 
     public WorkPolicy.Selection select(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy,
                                        WorkEvidence evidence, WorkItemEvent item) {
-        return WorkPolicy.select(evidence.labels(),source.allowedActors(),policy.mappings(),policy.ceiling(),
-                item==null || item.admittedProfile()==null?null:item.admittedModes(),
-                item==null || item.admittedProfile()==null?null:item.admittedLimits());
+        return WorkPolicy.select(evidence.labels(),new WorkPolicy.Rules(source.allowedActors(),policy.mappings(),policy.ceiling()),
+                item==null?WorkPolicy.Admission.NONE:item.admission());
     }
 
     /** Same lock order as registration and intake: repository/account/source, policy, item. */

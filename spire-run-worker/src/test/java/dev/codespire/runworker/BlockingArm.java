@@ -59,6 +59,15 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     /** Runs inside each removal of a unit, before it takes effect. */
     volatile Runnable duringDestroy = () -> { };
 
+    /** Runs before a unit is there. */
+    volatile Runnable duringCreate = () -> { };
+
+    /** Runs when the units are listed. */
+    volatile Runnable duringTheList = () -> { };
+
+    /** Runs while the publisher of a permit works. */
+    volatile Runnable duringPublication = () -> { };
+
     private final Set<String> held = ConcurrentHashMap.newKeySet();
 
     private final Map<String, CountDownLatch> ends = new ConcurrentHashMap<>();
@@ -77,6 +86,9 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
         List.of(units, working, threads.keySet(), held, ends.keySet()).forEach(Set::clear);
         List.of(started, interrupted, touched).forEach(List::clear);
         duringDestroy = () -> { };
+        duringCreate = () -> { };
+        duringTheList = () -> { };
+        duringPublication = () -> { };
         synchronized (this) {
             mostAtOnce = 0;
         }
@@ -115,6 +127,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
 
     @Override
     public RunHandle create(RunUnitSpec spec) {
+        duringCreate.run();
         units.add(spec.runId());
         return new RunHandle(spec.runId(), "TEST-unit");
     }
@@ -138,6 +151,11 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     }
 
     @Override
+    public boolean hasLiveProcess(RunHandle handle) {
+        return false;
+    }
+
+    @Override
     public void cancel(RunHandle handle) {
         touched.add("cancel " + handle.runId());
         end(handle.runId());
@@ -157,6 +175,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
 
     @Override
     public List<RunHandle> discoverUnits() {
+        duringTheList.run();
         return units.stream().map(id -> new RunHandle(id, "TEST-unit")).toList();
     }
 
@@ -169,6 +188,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     public Finalization publishHeld(RunHandle handle, PublicationKey key, UUID permit, RunUnitSpec spec,
             Consumer<String> lines, BooleanSupplier mayStart) {
         touched.add("publish " + handle.runId());
+        duringPublication.run();
         lines.accept(PUSHED);
         return Finalization.salvaged(0, "TEST exited");
     }

@@ -23,10 +23,16 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunResult.RunFinished.class, name = "RunFinished"),
         @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
         @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved"),
-        @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable")
+        @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable"),
+        @JsonSubTypes.Type(value = RunWorkHeldElsewhere.class, name = "RunWorkHeldElsewhere")
 })
+<<<<<<< HEAD
 public sealed interface RunResult permits RunResult.RunStarted, RunPublicationClaimed, RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
         RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable {
+=======
+public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
+        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable, RunWorkHeldElsewhere {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     String runId();
 
@@ -92,7 +98,7 @@ public sealed interface RunResult permits RunResult.RunStarted, RunPublicationCl
                         String startFromHead, boolean empty, List<EgressAttempt> egress,
                         HarnessPayer payer, HeldIn heldIn) implements RunResult {
         public RunWorkReady {
-            egress = egressOrNone(egress);
+            egress = RunResultRules.egress(egress);
             RunResultRules.requireIdentity(runId, work, head);
             changedPaths = RunResultRules.paths(changedPaths);
             tokenUsage = RunResultRules.usage(tokenUsage);
@@ -186,10 +192,6 @@ public sealed interface RunResult permits RunResult.RunStarted, RunPublicationCl
         }
     }
 
-    private static List<EgressAttempt> egressOrNone(List<EgressAttempt> egress) {
-        return egress == null ? List.of() : List.copyOf(egress);
-    }
-
     /**
      * A finished run.
      *
@@ -243,14 +245,11 @@ public sealed interface RunResult permits RunResult.RunStarted, RunPublicationCl
 
         public RunFinished {
             Objects.requireNonNull(runId, "runId");
-            egress = egressOrNone(egress);
+            egress = RunResultRules.egress(egress);
             changedPaths = List.copyOf(Objects.requireNonNull(changedPaths, "changedPaths"));
             blocked = List.copyOf(Objects.requireNonNull(blocked, "blocked"));
             tokenUsage = RunResultRules.usage(tokenUsage);
-            if (pushedRef != null && !blocked.isEmpty()) {
-                throw new IllegalArgumentException(
-                        "a run cannot have both pushed and been refused: " + pushedRef + " / " + blocked);
-            }
+            RunResultRules.requireOneEnd(pushedRef, blocked);
         }
 
         /** Whether the harness reported usage at all. Never infer this from a count. */
@@ -313,11 +312,15 @@ public sealed interface RunResult permits RunResult.RunStarted, RunPublicationCl
      */
     record RunFailed(String runId, String cause, String detail, boolean retryable,
                      Map<String, Long> tokenUsage, List<EgressAttempt> egress,
+<<<<<<< HEAD
                      HarnessPayer payer, StepSummary stepSummary, java.util.UUID unpublishedAttemptId) implements RunResult {
 
         public RunFailed unpublished(java.util.UUID attempt) {
             return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, attempt);
         }
+=======
+                     HarnessPayer payer, StepSummary stepSummary, RunFailureFacts facts) implements RunResult {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
         /** A new failure that names no payer. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
@@ -329,17 +332,30 @@ public sealed interface RunResult permits RunResult.RunStarted, RunPublicationCl
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress, HarnessPayer payer) {
             this(runId, cause, detail, retryable, tokenUsage, egress, payer, null, null);
+<<<<<<< HEAD
+=======
+        }
+
+        /** A failure as it was before {@code facts}. */
+        public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
+                         List<EgressAttempt> egress, HarnessPayer payer, StepSummary stepSummary) {
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, null);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
 
         public RunFailed {
             Objects.requireNonNull(runId, "runId");
-            egress = egressOrNone(egress);
+            egress = RunResultRules.egress(egress);
             tokenUsage = RunResultRules.usage(tokenUsage);
+<<<<<<< HEAD
             if (cause == null || cause.isBlank()) {
                 throw new IllegalArgumentException("a failed run must name its cause");
             }
             detail = PushFailure.detail(cause, detail);
             if (RunFailureCause.of(cause) == RunFailureCause.PUSH_REJECTED) retryable = false;
+=======
+            RunResultRules.requireCause(cause);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
 
         /** Whether the harness reported usage at all. Never infer this from a count. */
@@ -349,22 +365,43 @@ public sealed interface RunResult permits RunResult.RunStarted, RunPublicationCl
 
         /** Rebuild carrying measured usage, enumerating the components once. */
         public RunFailed withUsage(Map<String, Long> usage) {
+<<<<<<< HEAD
             return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary, unpublishedAttemptId);
+=======
+            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary, facts);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFailed withEgress(List<EgressAttempt> attempts) {
+<<<<<<< HEAD
             return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary, unpublishedAttemptId);
+=======
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary, facts);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
 
         @Override
         public RunFailed withPayer(HarnessPayer member) {
+<<<<<<< HEAD
             return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary, unpublishedAttemptId);
+=======
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary, facts);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
 
         /** Rebuild carrying what the agent said it left, enumerating the components once. */
         public RunFailed withStepSummary(StepSummary summary) {
+<<<<<<< HEAD
             return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary, unpublishedAttemptId);
+=======
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary, facts);
+        }
+
+        /** Rebuild carrying what is known beside the cause, enumerating the components once. */
+        public RunFailed withFacts(RunFailureFacts known) {
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, known);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
     }
 }

@@ -6,8 +6,8 @@ import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
-import java.net.HttpURLConnection;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -35,6 +35,7 @@ final class LatePod {
     private final UnitStart start;
     private final UnitTeardown teardown;
     private final HandoffStore handoff;
+    private final LatePolicy policy;
 
     LatePod(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
         this.client = client;
@@ -42,16 +43,45 @@ final class LatePod {
         this.start = new UnitStart(client, config);
         this.teardown = new UnitTeardown(client, config.namespace());
         this.handoff = handoff;
+        this.policy = new LatePolicy(client, config.namespace(), LatePolicy.RENEW_WAIT);
+    }
+
+    /** The policy of a push or a gate, before {@link #create}. */
+    void openNetwork(UnitContext unit, LatePublisher kind) {
+        policy.open(unit, kind);
     }
 
     /**
-     * A permitted publication may be tried again after a pod that never started: its policy is still there, and its
-     * Secret may be. The policy is the same one, so it stays; the Secret is made again, because the permit's credential
-     * may be newer. The arm may not read a Secret, so it deletes by name first.
+     * The policy of a permitted publication, in a step of its own before {@link #create}: it can wait for an older one to
+     * go, and a permit is marked only after that. A worker that stops during the wait would leave a mark with no pod, and
+     * that reads as "may have pushed".
+     *
+     * @return why the policy is not there in time; then no publisher may be made. Empty when it is there
+     */
+    Optional<String> renewNetwork(UnitContext unit) {
+        return policy.renewed(unit);
+    }
+
+    /**
+     * Only after {@link #openNetwork} or {@link #renewNetwork}. A permitted publication may be tried again after a pod
+     * that never started or that could not read its build store. Its Secret may be there then, and it is made again,
+     * because the credential may be newer. The arm may not read a Secret, so it deletes by name first.
      */
     void create(UnitContext unit, LatePublisher kind) {
+        create(unit, kind, Map.of());
+    }
+
+    /**
+     * @param store what a gate that sends the build to a build store gets beside its environment. No other publisher may
+     *              have it: a permitted one starts days later and has no use for a link that writes
+     */
+    void create(UnitContext unit, LatePublisher kind, Map<String, String> store) {
+        if (kind != LatePublisher.GATE && !store.isEmpty()) {
+            throw new IllegalArgumentException("only the gate of a held build sends it to a build store");
+        }
         String namespace = config.namespace();
         Target target = new Target(unit.runId(), kind);
+<<<<<<< HEAD
         try {
             client.network().v1().networkPolicies().inNamespace(namespace)
                     .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
@@ -61,9 +91,12 @@ final class LatePod {
             }
         }
         if (kind == LatePublisher.PERMITTED || kind == LatePublisher.OBSERVE) {
+=======
+        if (kind == LatePublisher.PERMITTED) {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             teardown.deleteSecret(target.secretName());
         }
-        client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit)).create();
+        client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit, store)).create();
         client.pods().inNamespace(namespace).resource(PublisherPod.of(unit, handoff, kind)).create();
     }
 
@@ -105,9 +138,33 @@ final class LatePod {
     private void withdraw(Target target) {
         try {
             client.pods().inNamespace(config.namespace()).withName(target.podName())
-                    .withGracePeriod(KubernetesRunRuntime.STOP_GRACE.toSeconds()).delete();
+                    .withGracePeriod(UnitTeardown.STOP_GRACE.toSeconds()).delete();
         } finally {
             teardown.deleteSecret(target.secretName());
+        }
+    }
+
+    /**
+     * Takes a gate's pod and Secret away and waits until the pod is gone: one that is still there may hold the claim, and
+     * then a second could not start. A pod of a lost node stays for as long as nobody removes the node.
+     *
+     * @return why the pod is not known to be gone; empty when it is
+     */
+    Optional<String> removed(Target target) {
+        long deadline = System.nanoTime() + UnitTeardown.PARK_WAIT.toNanos();
+        try {
+            withdraw(target);
+            while (podOf(target.podName(), deadline) != null) {
+                if (System.nanoTime() > deadline) {
+                    return Optional.of("the first pod is still there after " + UnitTeardown.PARK_WAIT);
+                }
+                pause("interrupted while the pod " + target.podName() + " was removed");
+            }
+            return Optional.empty();
+        } catch (KubernetesClientException refused) {
+            return Optional.of("the first pod could not be removed: " + ApiServerFault.describe(refused));
+        } catch (RuntimeCallFailedException unknown) {
+            return Optional.of(unknown.getMessage());
         }
     }
 
@@ -142,12 +199,16 @@ final class LatePod {
                 throw new RuntimeCallFailedException("the publisher pod " + name + " did not end within "
                         + config.publishWindow());
             }
-            try {
-                Thread.sleep(POLL);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeCallFailedException("interrupted while the publisher pod " + name + " was at work");
-            }
+            pause("interrupted while the publisher pod " + name + " was at work");
+        }
+    }
+
+    private static void pause(String whenInterrupted) {
+        try {
+            Thread.sleep(POLL);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeCallFailedException(whenInterrupted);
         }
     }
 

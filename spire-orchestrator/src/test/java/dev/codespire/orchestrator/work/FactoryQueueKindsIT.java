@@ -8,10 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.work.FactoryOrder.Kind;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -81,6 +84,51 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         workerWithSlots(1);
         assertTrue(drafts.dispatch(EffectDrain.turn(attempt)));
         assertEquals(1, slotsInUse());
+    }
+
+    @Test
+    void aSpecificationGoesToTheWorkerThatItsRowNames() throws Exception {
+        String id = started("autonomous", 95);
+        workerWithSlots(1);
+        executeWith("UPDATE run_worker SET partitions='{4}'");
+
+        assertTrue(drafts.dispatch(EffectDrain.turn(store.load(id).progress().attemptId())));
+
+        assertEquals(new RunTarget("TEST-run-worker", 4), targets.get(draftRuns.getLast().runId()));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to='TEST-run-worker' AND dispatched_partition=4",
+                draftRuns.getLast().runId()));
+    }
+
+    @Test
+    void aSpecificationAsksForThePartitionsAfterItsReadsAndBeforeItsClaim() throws Exception {
+        UUID attempt = store.load(started("autonomous", 96)).progress().attemptId();
+        List<String> questions = new ArrayList<>();
+        QuarkusMock.installMockForType(TestTopics.asked(() -> questions.add(momentOfTheQuestion(96)), new KnownPartitions(PARTITIONS)), WorkTopic.class);
+        forge.resetRequests();
+
+        assertTrue(drafts.dispatch(turnOfAPass(attempt)));
+
+        assertEquals(List.of("after the ticket, outside the claim"), questions);
+    }
+
+    /** A rate limit ends by itself: it waits for the reset and is not one of the failed reads that stop an item. */
+    @Test
+    void aRateLimitedSpecificationWaitsForTheResetWithABound() throws Exception {
+        String id = started("autonomous", 94);
+        UUID attempt = store.load(id).progress().attemptId();
+        forge.stubFor(get(urlEqualTo(issuePath(94))).willReturn(aResponse().withStatus(429).withHeader("Retry-After", "600")));
+
+        for (int waits = 1; waits <= WorkRateWait.MAX_WAITS; waits++) {
+            assertFalse(drafts.dispatch(EffectDrain.turn(attempt)));
+            assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND waits=? AND deferrals=0 AND state='pending'"
+                    + " AND reason='tracker_rate_limited' AND retry_after BETWEEN now()+interval '9 minutes' AND now()+interval '11 minutes'", attempt, waits));
+        }
+        assertEquals("active", store.load(id).workflowStatus());
+
+        assertFalse(drafts.dispatch(EffectDrain.turn(attempt)));
+
+        assertState(store.load(id), "spec", "stopped", "tracker_rate_limit_persisted");
+        assertEquals("refused", effectState(attempt));
     }
 
     /** A draft that reaches its claim after a failed read is deferred, before the claim asks for a slot. */

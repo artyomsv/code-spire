@@ -14,6 +14,22 @@ it('does not offer to delete a place that open work items need, and says how man
   expect(region).toHaveTextContent('Newest build kept there:');
 });
 
+it('warns before a delete about an upload that no build recorded', async () => {
+  await open({ ...ON_S3, earlier: [{ ...EARLIER, newestSentAt: '2026-12-01T10:00:00Z' }] });
+  const region = screen.getByRole('region', { name: 'Earlier S3 places' });
+  expect(region).toHaveTextContent('may have left an object');
+  expect(region).not.toHaveTextContent('No build was ever kept there');
+  press(DELETE);
+  expect(screen.getByRole('dialog')).toHaveTextContent('Look into the bucket first');
+});
+
+it('says so, and warns of nothing, when no build was ever sent to a place', async () => {
+  await open({ ...ON_S3, earlier: [EARLIER] });
+  expect(screen.getByRole('region', { name: 'Earlier S3 places' })).toHaveTextContent('No build was ever kept there.');
+  press(DELETE);
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('Look into the bucket first');
+});
+
 it('shows no list when no place was selected before', async () => {
   await open(ON_S3);
   expect(screen.queryByRole('region', { name: 'Earlier S3 places' })).toBeNull();

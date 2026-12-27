@@ -118,6 +118,13 @@ final class RunResultSagaFixture {
     }
 
     private static void fakeTheRunEffects(RunResultSaga saga) {
+        // The real one reads run_cancel for each start.
+        saga.cancels = new RunCancels() {
+            @Override
+            public void started(String runId) {
+                // nothing: RunCancelsTest has the table, and RunResultSagaTest the call
+            }
+        };
         // Same reason, and the same trap arriving again with a new collaborator: RunCredentialFeedback
         // reads the run's row to find which pool member to mark, so leaving it null is an NPE and
         // leaving it real is a database call from a unit test.

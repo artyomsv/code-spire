@@ -22,6 +22,17 @@ class PublicationPermitLifetimeTest {
         assertEquals(ISSUED.plusSeconds(300), lifetime.expiryOf(ISSUED));
     }
 
+    /** Its publisher downloads the build first. A longer configured time is not cut. */
+    @Test
+    void aBuildInABuildStoreGetsFiveMinutesAtLeast() {
+        PublicationPermitLifetime lifetime = new PublicationPermitLifetime();
+        assertEquals(ISSUED.plusSeconds(300), lifetime.expiryOfStored(ISSUED));
+
+        lifetime.use(600);
+
+        assertEquals(ISSUED.plusSeconds(600), lifetime.expiryOfStored(ISSUED));
+    }
+
     @Test
     void theFloorAndTheCeilingAreAccepted() {
         assertDoesNotThrow(() -> PublicationPermitLifetime.verify(30));

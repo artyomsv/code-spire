@@ -108,13 +108,13 @@ class SalvageTest {
         // From the pod this arm made, not from the anchor: an anchor that cannot be read must not shorten it.
         String runId = "TEST-run-wait";
         RunUnitSpec spec = TestUnits.proxiedReview(runId);
-        UnitSalvage salvage = new UnitSalvage(client, PodFixtures.CONFIG, KubernetesRunRuntime.DRAIN_WINDOW);
+        UnitSalvage salvage = new UnitSalvage(client, PodFixtures.CONFIG, UnitSalvage.DRAIN_WINDOW);
 
         Duration wait = salvage.waitFor(UnitPod.of(new UnitContext(spec, PodFixtures.CONFIG, owner(runId)),
                 PodFixtures.PROXY_IP));
 
         Duration podDeadline = Duration.ofSeconds(UnitPod.deadlineSeconds(spec, PodFixtures.CONFIG));
-        assertEquals(podDeadline.plus(KubernetesRunRuntime.DRAIN_WINDOW), wait);
+        assertEquals(podDeadline.plus(UnitSalvage.DRAIN_WINDOW), wait);
     }
 
     @Test

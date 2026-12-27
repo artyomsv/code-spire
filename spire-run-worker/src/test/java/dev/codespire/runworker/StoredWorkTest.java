@@ -12,6 +12,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.contract.work.WorkPublicationPermit;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -66,6 +67,45 @@ class StoredWorkTest {
         assertEquals("ready", base.state);
         assertNull(base.terminal);
         assertEquals(List.of(FakeDeclinedPermits.reportOf(base.permit)), base.reported);
+    }
+
+    /** Such an arm publishes from the disk and from nowhere else, so its deliveries work as they did before the stores. */
+    @Test
+    void anArmThatKeepsItsDisksIsNeverHeldBackByASilentStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.canDrop = false;
+        base.runtime.diskUnread = new RuntimeCallFailedException("TEST the arm gives no answer");
+
+        base.worker.publish(base.permit);
+
+        assertEquals(1, base.publications);
+        assertEquals(0, base.builds.asked);
+        assertFalse(base.reported.contains(FakeDeclinedPermits.reportOf(base.permit)));
+    }
+
+    /** A store that is down holds up no build that is still on its disk. */
+    @Test
+    void aBuildThatIsStillOnTheDiskIsPublishedWithoutAskingTheStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.onDisk = true;
+
+        base.worker.publish(base.permit);
+
+        assertEquals(1, base.publications);
+        assertEquals(0, base.builds.asked);
+    }
+
+    /** A publisher cannot use such a disk, so the store decides. */
+    @Test
+    void aBuildThatIsNotWholeOnTheDiskWaitsForItsStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.onDisk = true;
+        base.runtime.isCut = true;
+
+        base.worker.publish(base.permit);
+
+        assertEquals(0, base.publications);
+        assertEquals("ready", base.state);
     }
 
     @Test
@@ -137,49 +177,25 @@ class StoredWorkTest {
     @Test
     void aReadyNamesTheStoreOnlyWhenTheStoreConfirmedIt() {
         base.execute();
-        assertNull(assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast()).heldIn());
+        assertEquals(HeldIn.disk(null).at(base.worker.host.id()),
+                assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast()).heldIn());
 
         base.builds.isConfirmed = true;
         base.execute();
 
-        assertEquals(HeldIn.store(FakeStoredBuilds.STORE),
+        assertEquals(HeldIn.store(FakeStoredBuilds.STORE).at(base.worker.host.placeOf(true)),
                 assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast()).heldIn());
     }
 
     @Test
-    void recoveryFreesTheDiskOfABuildThatTheStoreHas() {
-        base.builds.owedDrops = List.of(run);
-        base.builds.answer = StoreAnswer.THERE;
+    void aDiskThatCannotBeReadLeavesTheAnswerToTheStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.diskUnread = new RuntimeCallFailedException("TEST the arm gives no answer");
 
-        base.worker.recover();
+        base.worker.publish(base.permit);
 
-        assertTrue(base.events.contains("drop"));
-        assertEquals(List.of(run), base.builds.dropped);
-    }
-
-    /** The disk is the last other copy, so a store that lost the object, or says nothing, must not cost it. */
-    @Test
-    void theDiskStaysUnlessTheStoreSaysNowThatItHasTheBuild() {
-        base.builds.owedDrops = List.of(run);
-        for (StoreAnswer answer : List.of(StoreAnswer.MISSING, StoreAnswer.NO_ANSWER)) {
-            base.builds.answer = answer;
-
-            base.worker.recover();
-
-            assertFalse(base.events.contains("drop"), answer.name());
-        }
-    }
-
-    @Test
-    void aDiskThatWasNotFreedStaysOwed() {
-        base.builds.owedDrops = List.of(run);
-        base.builds.answer = StoreAnswer.THERE;
-        base.runtime.drops = false;
-
-        base.worker.recover();
-
-        assertTrue(base.events.contains("drop"));
-        assertTrue(base.builds.dropped.isEmpty());
+        assertEquals(0, base.publications);
+        assertEquals(1, base.builds.asked);
     }
 
     /** Fails before anything is made: from the base the retry would build without the commits it was asked to go on from. */
@@ -192,6 +208,44 @@ class StoredWorkTest {
 
         assertEquals(0, base.launches);
         assertEquals("RUNTIME_UNAVAILABLE", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
+    }
+
+    /** The cause opens the gate of the step, so that the next try can ask for another start. */
+    @Test
+    void aStepWhoseCheckpointAnotherArmHoldsHasLostIt() {
+        base.builds.answer = StoreAnswer.THERE;
+        base.builds.isForeign = true;
+
+        execute(retry().requiringCheckpoint());
+
+        assertEquals(0, base.launches);
+        assertEquals("CHECKPOINT_MISSING", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
+    }
+
+    /** A failed retry of a first build would fail its whole item. */
+    @Test
+    void aRetryWhoseCheckpointAnotherArmHoldsStartsFromTheBase() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.builds.isForeign = true;
+
+        execute(retry());
+
+        assertEquals(1, base.launches);
+        assertNull(base.launched.execution().startFromRunId());
+    }
+
+    /** The launch lists them again and fails with a cause. Without a result the build would be called abandoned later. */
+    @Test
+    void aBuildWhoseEarlierUnitCannotBeListedStillGetsAResult() {
+        base.runtime.canDrop = false;
+        base.runtime.unitsUnread = new RuntimeCallFailedException("TEST the list was refused");
+        base.buildResult = new RunResult.RunFailed(run, "RUNTIME_UNAVAILABLE", "TEST the list was refused", true, null, List.of());
+
+        execute(retry());
+
+        assertEquals(1, base.launches);
+        assertEquals("TEST-previous", base.launched.execution().startFromRunId());
+        assertEquals(base.buildResult, base.terminal);
     }
 
     @Test

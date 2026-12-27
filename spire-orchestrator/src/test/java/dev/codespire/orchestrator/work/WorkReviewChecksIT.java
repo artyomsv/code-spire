@@ -1,11 +1,13 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import java.util.List;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -61,11 +63,13 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         observer.advance(id);
         observer.advance(id);
         forge.verify(1, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
-        assertEquals(3, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(2, store.load(id).progress().repairs());
     }
 
     @Test void exhaustedLimitClosesThePushWithoutStartingAnotherRun() throws Exception {
-        String id = delivered(61, "autonomous-two-runs");
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
         var first = firstBatch(id);
         pushed(id, first, built(id, first, FIXED));
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
@@ -73,7 +77,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         observer.advance(id);
         handedAtReview(id, "review_fix_item_limit_reached", FIXED);
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
-        assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
+        assertEquals("maxRepairsPerItem", batchColumn(id, 2, "note"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
     }
@@ -162,6 +166,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         requires("TEST-passing");
         observer.advance(id);
         untouched(id);
+        noRepairDiagnostics();
     }
 
     @Test void aPullRequestClosedOnTheForgeIsNotRepaired() throws Exception {
@@ -186,6 +191,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals("active", item.workflowStatus());
         assertTrue(fixResource.get(id).rounds().isEmpty());
         assertEquals(1, item.progress().runs());
+        assertEquals(0, item.progress().repairs());
         assertEquals(1, heldCommands.size());
     }
 
@@ -227,6 +233,8 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         observer.advance(id);
         assertEquals("failed", runs.find(manual).orElseThrow().status());
         assertEquals("build", store.load(id).phase());
+        dispatchedFix();
+        assertEquals(List.of(manual), withdrawn, "its command may still be on the topic");
         assertEquals("checks", batchColumn(id, 1, "target_kind"));
     }
 
@@ -239,5 +247,26 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals("review", store.load(id).phase());
         assertEquals("active", store.load(id).workflowStatus());
         assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aMissingRequiredCheckStillHoldsTheGateWithoutReadingRepairDiagnostics() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        requires("TEST-types", "TEST-missing");
+        observer.advance(id);
+        untouched(id);
+        noRepairDiagnostics(11);
+    }
+
+    private void noRepairDiagnostics(int... failedGateChecks) {
+        // The gate lists /actions/runs to check whether a cancelled run was superseded.
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/jobs/.*")));
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/runs/.*")));
+        // The REST gate summarizes each counted failure even when a missing check keeps the gate pending.
+        String checks = "/repos/" + scope + "/check-runs/";
+        forge.verify(failedGateChecks.length, getRequestedFor(urlPathMatching(checks + ".*")));
+        for (int check : failedGateChecks) {
+            forge.verify(1, getRequestedFor(urlEqualTo(checks + check + "/annotations?per_page=5")));
+        }
     }
 }

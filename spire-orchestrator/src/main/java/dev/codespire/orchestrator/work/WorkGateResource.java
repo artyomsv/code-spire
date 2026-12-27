@@ -79,7 +79,7 @@ public class WorkGateResource {
         boolean available="land".equals(gate.phase()) && channels.approvalAvailable(item.repositoryId());
         return new View(itemId,issueKey,gate,available,
                 available?"A current human approval of the linked PR head may answer this land gate.":"PR review answers are unavailable for this forge or phase; use dashboard or tracker.",
-                gate.refusal()!=null?null:"/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact()));
+                gate.refusal()!=null?null:WorkGateCommand.line(gate,dev.codespire.worksource.SlashCommand.APPROVE));
     }
     @POST @Path("/{id}/answer") @RolesAllowed("spire-admin")
     public Response answer(@PathParam("id") UUID id,Answer input) {

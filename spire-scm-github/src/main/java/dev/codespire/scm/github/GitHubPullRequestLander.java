@@ -146,13 +146,22 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     private static LandState landState(JsonNode pull, CheckSummary checks) {
         boolean merged = pull.path("merged").asBoolean(false);
         JsonNode mergeable = pull.path("mergeable");
+        JsonNode draft = pull.path("draft");
         return new LandState(pull.path("state").asText(""), merged,
                 merged ? text(pull.path("merge_commit_sha")) : null,
                 merged ? text(pull.path("merged_by").path("id")) : null,
                 headOf(pull), pull.path("head").path("ref").asText(""), pull.path("base").path("ref").asText(""),
                 pull.path("base").path("sha").asText(""),
                 mergeable.isBoolean() ? Boolean.valueOf(mergeable.asBoolean()) : null,
-                text(pull.path("mergeable_state")), checks);
+                text(pull.path("mergeable_state")), checks, draft.isBoolean() ? Boolean.valueOf(draft.asBoolean()) : null);
+    }
+
+    /** {@link GitHubMergeBlocks}: each rule is read on its own, and one that cannot be read is named as unread. */
+    @Override
+    public MergeBlocks blocks(RepoRef repo, long pullRequest, LandState state) {
+        requirePullRequest(pullRequest);
+        return new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, pullRequest, state.baseBranch(), state.headSha()),
+                () -> readForReview(new ReviewRead(repo, pullRequest, state.headSha(), CheckScope.REQUIRED))).read();
     }
 
     @Override

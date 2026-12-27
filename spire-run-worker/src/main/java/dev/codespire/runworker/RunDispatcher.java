@@ -105,6 +105,21 @@ public class RunDispatcher {
     @Inject
     RunRegistry registry;
 
+    @Inject
+    WorkInHand hand;
+
+    @Inject
+    HeldElsewhere elsewhere;
+
+    @Inject
+    BuildLaneWork laneWork;
+
+    @Inject
+    RunWorkerStatusReporter status;
+
+    @Inject
+    OwedResults owed;
+
     /**
      * One ack budget for both publish paths.
      *
@@ -134,13 +149,30 @@ public class RunDispatcher {
             LOG.warn("nacking an unreadable run command; the failure strategy dead-letters it");
             return message.nack(new IllegalArgumentException("unreadable run command"));
         }
+        if (!hand.enter(command.runId())) {
+            // Neither claimed nor acked, so the broker gives the record to the next worker.
+            LOG.infof("run %s: this worker drains; the command is left for the next one", command.runId());
+            return RunExecution.DONE;
+        }
         // The run id on the MDC for the WHOLE handling, cancel and redelivery included: a cancel
         // and a redelivery are the two lines an operator most needs to find by run id.
         MDC.put(RUN_ID_MDC, command.runId());
+        boolean isListed = false;
         try {
+            // Before the list: the orchestrator would count a slot for an id that leaves it again, and give it away wrongly.
+            if (elsewhere.isGivenBack(message, command)) return RunExecution.DONE;
+            isListed = true;
+            // Told before the claim and until the result is sent: the orchestrator counts the slot of this worker by it.
+            laneWork.enter(command);
+            status.report();
             return handle(message, command);
         } finally {
             MDC.remove(RUN_ID_MDC);
+            hand.leave(command.runId());
+            if (isListed) {
+                laneWork.leave(command);
+                status.report();
+            }
         }
     }
 
@@ -202,6 +234,6 @@ public class RunDispatcher {
     }
 
     private RunLane lane() {
-        return new RunLane(claims, runtime, leases, registry, failures, results, transcript, resultAckSeconds);
+        return new RunLane(claims, runtime, leases, registry, failures, results, transcript, resultAckSeconds, owed);
     }
 }

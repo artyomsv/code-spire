@@ -1,23 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router';
-import { AlertTriangle, ListTodo } from 'lucide-react';
-import { getWorkItemRepositories, getWorkItems, type WorkItemPage, type WorkWorkflowStatus } from '../../api';
+import { useSearchParams } from 'react-router';
+import { ListTodo } from 'lucide-react';
+import { getWorkItems, type WorkItemPage, type WorkWorkflowStatus } from '../../api';
 import { canAdminister } from '../../auth';
 import { formatEventTime } from '../../format';
 import { useMe } from '../../hooks/useMe';
 import { PAGE_SIZE, useListParams, type ListParams } from '../../hooks/useListParams';
 import Pager from '../Pager';
-import RepositoryFilter from '../RepositoryFilter';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
-import { FILTERS, filterById, nextAction } from './workJourney';
-import { useTicketTitles } from './useTicketTitles';
+import { FILTERS, filterById } from './workJourney';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import type { QueuePlace } from './factoryQueueApi';
 import { queueText } from './workQueue';
 import { workKeys } from './workQueries';
 import BuildSlots from './BuildSlots';
+import WorkItemFilters from './WorkItemFilters';
 import WorkItemTable from './WorkItemTable';
 import DecisionPanel from './DecisionPanel';
 import PastDecisions from './PastDecisions';
@@ -32,15 +31,17 @@ const STATES = new Map(Object.entries({
   awaiting_input: { label: 'Awaiting input', tone: 'refused' },
   capability_unavailable: { label: 'Capability unavailable', tone: 'refused' },
   active: { label: 'Active', tone: 'reviewing' },
+  preparing: { label: 'Preparing', tone: 'reviewing' },
   waiting_approval: { label: 'Waiting for approval', tone: 'refused' },
   stopped: { label: 'Stopped', tone: 'cancelled' },
   suspended: { label: 'Suspended', tone: 'refused' },
   retired: { label: 'Retired', tone: 'cancelled' },
   completed: { label: 'Completed', tone: 'completed' },
   failed: { label: 'Failed', tone: 'failed' },
-} satisfies Record<WorkWorkflowStatus, { label: string; tone: string }>));
+} satisfies Record<WorkWorkflowStatus | 'preparing', { label: string; tone: string }>));
 
 interface WorkflowStatusProps {
+  /** `shownStatus` of the item. */
   status: string;
   /** The place of an item that waits for a build slot (`queuePlace`); it says more than "Active". */
   queue: QueuePlace | null;
@@ -52,20 +53,19 @@ export function WorkflowStatus({ status, queue }: WorkflowStatusProps) {
   return <span className={`pill ${state.tone}`}>{state.label}</span>;
 }
 
-function countOf(page: WorkItemPage | null, statuses: string[]): number | null {
-  if (!page?.counts) return null;
-  const counts = page.counts;
-  return (statuses.length ? statuses : Object.keys(counts)).reduce((sum, status) => sum + (counts[status] ?? 0), 0);
-}
-
 function useWorkItemPage(list: ListParams<string>) {
-  const { offset, repo, clampTo } = list;
+  const { offset, repo, q, clampTo } = list;
   const filter = filterById(list.filter);
   const query = useQuery({
-    queryKey: workKeys.list(filter.id, offset, repo),
-    queryFn: () => getWorkItems({ offset, limit: PAGE_SIZE, statuses: filter.statuses, repo }),
+    queryKey: workKeys.list({ filterId: filter.id, offset, repo, q }),
+    queryFn: () => getWorkItems({ offset, limit: PAGE_SIZE, statuses: filter.statuses, repo, q: q || undefined }),
+    // While only the words change, the last page stays: without its banner the search box would move under the typing.
+    placeholderData: (last, lastQuery) => {
+      const key = lastQuery?.queryKey;
+      return key && key[2] === filter.id && key[4] === repo && key[5] !== q ? last : undefined;
+    },
   });
-  const total = query.data?.total;
+  const total = query.isPlaceholderData ? undefined : query.data?.total;
   useEffect(() => { if (total !== undefined) clampTo(total); }, [total, clampTo]);
   return query;
 }
@@ -138,74 +138,59 @@ function WorkItemsHeader({ query, refresh }: HeaderProps) {
 interface ListProps {
   list: ListParams<string>;
   page: WorkItemPage | null;
-  titles: ReadonlyMap<string, string>;
-}
-
-function WorkFilters({ list, page, titles }: ListProps) {
-  const { filter, setFilter } = list;
-  const repositories = useQuery({
-    queryKey: workKeys.repositories(),
-    queryFn: getWorkItemRepositories,
-  });
-  const needs = countOf(page, filterById('needs-you').statuses);
-  const actions = page?.items.flatMap(row => {
-    const action = nextAction(row, list.repo);
-    return action ? [<span key={row.id} className="attn-item"> · <Link to={action.to}>{titles.get(row.id) ?? row.issueKey}: {action.label}</Link></span>] : [];
-  });
-  return <>
-    {needs !== null && needs > 0 && <div className="attn" role="region" aria-label="Needs you">
-      <AlertTriangle size={17} aria-hidden="true" />
-      <span className="grow"><b>{needs === 1 ? '1 item needs you' : `${needs} items need you`}</b>
-        {actions?.slice(0, 3)}</span>
-      {filter !== 'needs-you' && <button className="btn sm" type="button" onClick={() => setFilter('needs-you')}>Show them</button>}
-    </div>}
-    <div className="chips work-filters" role="group" aria-label="Filter work items">
-      <RepositoryFilter listed={repositories.data ?? []} chosen={list.repo} onChoose={list.setRepo} />
-      {FILTERS.map(entry => { const count = countOf(page, entry.statuses);
-        return <button key={entry.id} type="button" className={entry.id === filter ? 'chip on' : 'chip'} aria-pressed={entry.id === filter} onClick={() => setFilter(entry.id)}>
-          {entry.label}{count !== null && <span className="n">{count}</span>}</button>; })}
-    </div>
-    {repositories.error && <p className="prov-error" role="alert">{String(repositories.error)}</p>}
-  </>;
 }
 
 interface ResultsProps extends ListProps {
   loading: boolean;
+  /** The page on screen answers the words before these, so it cannot say that nothing matches. */
+  outdated: boolean;
   error: Error | null;
+  onRetry: () => void;
 }
 
-function WorkResults({ list, page, titles, loading, error }: ResultsProps) {
-  if (!page && !error) return <p className="prov-note" role="status" aria-busy="true">Loading work items…</p>;
+function emptyWords({ q, filter }: ListParams<string>) {
+  if (q) return { title: 'No work items match this search.', text: 'The search covers ticket numbers, titles and labels, within the chosen filter and repository.' };
+  if (filter !== 'all') return { title: 'No work items match this filter.', text: 'Choose another filter to see more items.' };
+  return { title: 'No work items yet.', text: 'Registered sources admit tickets after a scan or label event.' };
+}
+
+function WorkResults({ list, page, loading, outdated, error, onRetry }: ResultsProps) {
+  if ((!page && !error) || (outdated && page?.items.length === 0)) return <p className="prov-note" role="status" aria-busy="true">Loading work items…</p>;
   const rows = page?.items ?? [];
+  const empty = emptyWords(list);
   return <>
-    {error && <p className="prov-error" role="alert">{String(error)}</p>}
+    {error && <p className="prov-error" role="alert">
+      {String(error)}{' '}
+      <button className="btn-ghost sm" type="button" disabled={loading} onClick={onRetry}>Try again</button>
+    </p>}
     {page && <>
       {rows.length === 0 ? <div className="wh-empty">
         <div className="wh-empty-icon"><ListTodo size={22} aria-hidden="true" /></div>
-        <div className="wh-empty-title">{list.filter === 'all' ? 'No work items yet.' : 'No work items match this filter.'}</div>
-        <p className="wh-empty-text">{list.filter === 'all' ? 'Registered sources admit tickets after a scan or label event.' : 'Choose another filter to see more items.'}</p>
-      </div> : <WorkItemTable repo={list.repo} rows={rows} titles={titles} busy={loading} />}
-      <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />
+        <div className="wh-empty-title">{empty.title}</div>
+        <p className="wh-empty-text">{empty.text}</p>
+      </div> : <WorkItemTable repo={list.repo} q={list.q} rows={rows} busy={loading} />}
+      {/* The last page of other words: its total and its offset say nothing about the pages of these. */}
+      {!outdated && <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />}
     </>}
   </>;
 }
 
 export default function WorkItems() {
   const [params, setParams] = useSearchParams();
-  // A new filter closes the decision panel and past decisions, as it always did.
+  // A new filter closes the decision panel and past decisions, as it always did; a search leaves them open.
   const list = useListParams({ filters: FILTER_IDS, fallback: 'all', resetKeys: ['decide', 'history'] });
   const query = useWorkItemPage(list);
   const refresh = useRefresh();
   const page = query.data ?? null;
-  const titles = useTicketTitles(page?.items.map(row => row.id) ?? []);
   const deciding = params.get('decide');
   function without(key: string) { const next = new URLSearchParams(params); next.delete(key); setParams(next); }
 
   return <section className="content"><div className="card">
     <WorkItemsHeader query={query} refresh={refresh} />
-    <WorkFilters list={list} page={page} titles={titles} />
-    <WorkResults list={list} page={page} titles={titles} loading={query.isFetching} error={query.error} />
-    {deciding && <DecisionPanel key={deciding} itemId={deciding} title={titles.get(deciding) ?? null} onClose={() => without('decide')}
+    <WorkItemFilters list={list} page={page} />
+    <WorkResults list={list} page={page} loading={query.isFetching} outdated={query.isPlaceholderData} error={query.error}
+      onRetry={() => void query.refetch()} />
+    {deciding && <DecisionPanel key={deciding} itemId={deciding} title={null} onClose={() => without('decide')}
       onDecided={message => { refresh.setNotice(message); without('decide'); refresh.reread(); }} />}
     {params.get('history') && <PastDecisions onClose={() => without('history')} />}
   </div></section>;

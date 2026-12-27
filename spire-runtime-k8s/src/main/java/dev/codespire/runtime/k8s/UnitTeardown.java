@@ -26,7 +26,8 @@ import java.util.function.Consumer;
  */
 final class UnitTeardown {
 
-    private static final Duration DROP_FETCH_SECRET = Duration.ofSeconds(10);
+    static final Duration STOP_GRACE = Duration.ofSeconds(5); // The Docker arm's.
+    static final Duration DROP_FETCH_SECRET = Duration.ofSeconds(10);
 
     static final String CANCELLED_ANNOTATION = "dev.codespire/cancelled";
 
@@ -193,11 +194,11 @@ final class UnitTeardown {
      * nothing is listed.
      */
     void destroy(String runId) {
+        long deadline = System.nanoTime() + DESTROY_WAIT.toNanos();
         deleteSecrets(runId);
         client.configMaps().inNamespace(namespace).withName(UnitNames.anchor(runId))
                 .withPropagationPolicy(DeletionPropagation.FOREGROUND).delete();
         String digest = UnitNames.digest(runId);
-        long deadline = System.nanoTime() + DESTROY_WAIT.toNanos();
         while (true) {
             List<HasMetadata> left = listed(digest);
             if (left.isEmpty()) {
@@ -218,9 +219,9 @@ final class UnitTeardown {
      * stays: a unit that keeps a pod or a credential is not held.
      */
     void park(String runId) {
+        long deadline = System.nanoTime() + PARK_WAIT.toNanos();
         deleteSecrets(runId);
         String digest = UnitNames.digest(runId);
-        long deadline = System.nanoTime() + PARK_WAIT.toNanos();
         while (true) {
             List<HasMetadata> left = podsAndPolicies(digest);
             if (left.isEmpty()) {
@@ -273,7 +274,7 @@ final class UnitTeardown {
 
     private void deletePod(String name) {
         client.pods().inNamespace(namespace).withName(name)
-                .withGracePeriod(KubernetesRunRuntime.STOP_GRACE.toSeconds()).delete();
+                .withGracePeriod(STOP_GRACE.toSeconds()).delete();
     }
 
     private static boolean isMarked(ConfigMap anchor) {

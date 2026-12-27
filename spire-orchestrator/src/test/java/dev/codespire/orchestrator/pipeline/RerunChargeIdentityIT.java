@@ -113,8 +113,8 @@ class RerunChargeIdentityIT {
      * The retry counter must never be part of a paid call's identity.
      *
      * <p>{@code review_status.attempt} is the obvious column to reach for, and it is wrong in both
-     * directions: a re-run leaves it untouched (so it would fix nothing), while the ADR-016 auto-retry
-     * bumps it on the one path whose charges must COLLAPSE — the claims are kept, so the worker
+     * directions: a re-run puts it back to 1, the first run's number (so its charges would collide), while the ADR-016
+     * auto-retry bumps it on the one path whose charges must COLLAPSE — the claims are kept, so the worker
      * re-emits its persisted result and one paid call is dispatched twice. Folding it in would turn
      * silently lost charges into silently inflated ones.
      *
@@ -140,6 +140,33 @@ class RerunChargeIdentityIT {
                 "the fixture must actually have moved the counter, or this asserts nothing");
         assertEquals(1, callRefs(reviewId).size(),
                 "the retry counter is not the run identity — one paid call, charged once");
+    }
+
+    /**
+     * A Re-run starts with every try (artyomsv/code-spire#727), so both runs hold the same attempt numbers. Their
+     * charges stay apart, and an automatic retry inside the Re-run still adds none.
+     */
+    @Test
+    void aRerunThatStartsItsTriesAgainKeepsItsChargesApart() {
+        long pr = 9205L;
+        String reviewId = "review::TEST-RERUN-WS/TEST-RERUN-REPO#" + pr;
+        String commit = "TESTSHA9205";
+        projection.registerHeader(reviewId, new RepoRef("TEST-RERUN-WS", "TEST-RERUN-REPO"), pr,
+                "t", "a", "aid", "src", "dst", commit, "http://example.invalid/pr", "github",
+                "reviewing", 0);
+        requestReview(reviewId, commit, "OPENED");
+        saga.on(reviewGenerated(reviewId, commit).withRun(1));
+        bumpRetryCounter(reviewId);
+
+        requestReview(reviewId, commit, "rerun");
+        projection.markRerunStarted(reviewId, 2);
+        assertEquals(1, projection.currentAttempt(reviewId), "the Re-run starts with every try");
+        saga.on(reviewGenerated(reviewId, commit).withRun(2));
+        assertEquals(2, callRefs(reviewId).size(), "the first run's charges and the Re-run's");
+
+        bumpRetryCounter(reviewId);
+        saga.on(reviewGenerated(reviewId, commit).withRun(2));
+        assertEquals(2, callRefs(reviewId).size(), "the Re-run's automatic retry is the same paid call");
     }
 
     /** What {@code scheduleRetry} does to the row, without needing a provider to dispatch a real retry. */

@@ -226,6 +226,12 @@ class WorkReviewIT extends WorkPreparedFixture {
         execute("UPDATE review_status SET reconciliation_json='[{\"loc\":\"TEST-file\",\"msg\":\"TEST-finding\",\"sev\":\"nit\",\"status\":\"TEST-UNKNOWN\"}]' WHERE review_id=?",review);
         waiting(id,"review_evidence_unreadable");
     }
+    /** The count drops the whole list for one field of a wrong type, so this open blocker would count as none. */
+    @Test void aCarriedBlockerThatCannotBeDecodedCannotAuthorizeLand() throws Exception {
+        String id=delivered();reviewResult(id,"b".repeat(40),false,false);
+        execute("UPDATE review_status SET reconciliation_json='[{\"loc\":\"TEST-file\",\"msg\":\"TEST-finding\",\"sev\":\"critical\",\"status\":\"STILL_OPEN\",\"threadRef\":{}}]' WHERE review_id=?",review);
+        waiting(id,"review_evidence_unreadable");
+    }
     @Test void resolvedReconciliationEvidenceCanReachLand() throws Exception {
         String id=delivered();reviewResult(id,"b".repeat(40),false,false);
         execute("UPDATE review_status SET reconciliation_json='[{\"loc\":\"TEST-file\",\"msg\":\"TEST-finding\",\"sev\":\"nit\",\"status\":\"RESOLVED\"}]' WHERE review_id=?",review);

@@ -141,6 +141,11 @@ COPY --from=build --chown=1001:1001 /workspace/spire-${SERVICE}/build/quarkus-ap
 COPY --from=build --chown=1001:1001 /workspace/spire-${SERVICE}/LICENSE ./LICENSE
 COPY --from=build --chown=1001:1001 /workspace/NOTICE /workspace/LICENSING.md ./
 
+# How an operator lets the run worker finish its work before a stop (deploy/README.md). It is in all four services, because
+# they share this file, and only the run worker answers it. From the context, not from the build stage, which is made on a
+# Windows checkout too: .gitattributes keeps the script's line ends, and .dockerignore lets this one file of deploy/ in.
+COPY --chmod=0755 deploy/run-worker/spire-drain.sh /usr/local/bin/spire-drain
+
 USER 1001
 EXPOSE 8080
 

@@ -54,7 +54,7 @@ class GitHubCandidatePaginationTest {
 
     @Test void linkValuesSplitOnlyBetweenValues() {
         assertEquals(java.util.List.of("<a?x=1,2>; rel=\"next\"", " <b>; rel=\"p,q\""),
-                GitHubWorkSource.linkValues("<a?x=1,2>; rel=\"next\", <b>; rel=\"p,q\""));
+                GitHubPageLinks.linkValues("<a?x=1,2>; rel=\"next\", <b>; rel=\"p,q\""));
     }
 
     @Test void aPaginationRefusalKeepsItsOwnReason() {
@@ -114,22 +114,22 @@ class GitHubCandidatePaginationTest {
     }
 
     @Test void aLiteralNonAsciiRootIsTheSameAsItsUtf8Escapes() {
-        assertTrue(GitHubWorkSource.sameRoot("/caf%C3%A9/api/v3", "/caf\u00e9/api/v3"));
-        assertTrue(GitHubWorkSource.sameRoot("/caf\u00e9/api/v3", "/caf%c3%a9/%61pi/v3"));
-        assertFalse(GitHubWorkSource.sameRoot("/caf%C3%A8/api/v3", "/caf\u00e9/api/v3"));
-        assertFalse(GitHubWorkSource.sameRoot("/caf%C3%A9%2Fapi/v3", "/caf\u00e9/api/v3"));
+        assertTrue(GitHubPageLinks.sameRoot("/caf%C3%A9/api/v3", "/caf\u00e9/api/v3"));
+        assertTrue(GitHubPageLinks.sameRoot("/caf\u00e9/api/v3", "/caf%c3%a9/%61pi/v3"));
+        assertFalse(GitHubPageLinks.sameRoot("/caf%C3%A8/api/v3", "/caf\u00e9/api/v3"));
+        assertFalse(GitHubPageLinks.sameRoot("/caf%C3%A9%2Fapi/v3", "/caf\u00e9/api/v3"));
     }
 
     @Test void asciiPathEncodesOnlyNonAscii() {
-        assertEquals("/caf%C3%A9/%2f/a", GitHubWorkSource.asciiPath("/caf\u00e9/%2f/a"));
-        assertEquals("/%F0%9F%98%80", GitHubWorkSource.asciiPath("/\uD83D\uDE00"));
+        assertEquals("/caf%C3%A9/%2f/a", GitHubPageLinks.asciiPath("/caf\u00e9/%2f/a"));
+        assertEquals("/%F0%9F%98%80", GitHubPageLinks.asciiPath("/\uD83D\uDE00"));
     }
 
     @Test void onlyUnreservedEscapesAreDecoded() {
-        assertEquals("/api/v3", GitHubWorkSource.normalizeUnreserved("/%61%70%69/v3"));
-        assertEquals("/a-._~", GitHubWorkSource.normalizeUnreserved("/a%2d%2E%5f%7E"));
-        assertEquals("/a%2F%3Fb", GitHubWorkSource.normalizeUnreserved("/a%2f%3Fb"));
-        assertEquals("/a%zz%4", GitHubWorkSource.normalizeUnreserved("/a%zz%4"));
+        assertEquals("/api/v3", GitHubPageLinks.normalizeUnreserved("/%61%70%69/v3"));
+        assertEquals("/a-._~", GitHubPageLinks.normalizeUnreserved("/a%2d%2E%5f%7E"));
+        assertEquals("/a%2F%3Fb", GitHubPageLinks.normalizeUnreserved("/a%2f%3Fb"));
+        assertEquals("/a%zz%4", GitHubPageLinks.normalizeUnreserved("/a%zz%4"));
     }
 
     @ParameterizedTest

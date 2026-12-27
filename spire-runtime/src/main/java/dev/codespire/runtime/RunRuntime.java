@@ -2,6 +2,7 @@ package dev.codespire.runtime;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -114,6 +115,16 @@ public interface RunRuntime {
     }
 
     /**
+     * How long this arm may wait for removals in one run of this kind, before the run's result is known to anybody else: of
+     * a credential before the agent works, and of the unit in {@link #destroy}, or of what a held build does not keep. It is
+     * in no other window. A drain of the worker counts it. A review is a {@link LaneWork#DRAFT} here. Zero for an arm whose
+     * removals are single calls.
+     */
+    default Duration removalWindow(LaneWork work) {
+        return Duration.ZERO;
+    }
+
+    /**
      * {@link #salvage} for a unit nobody watches any more. The orphan watchdog calls it for one unit after another, so
      * an arm that can stop a running agent here does, and answers at once: no result of that agent can be read, and
      * waiting for its wall clock would let it spend meanwhile. The default waits, as {@link #salvage} does.
@@ -146,6 +157,14 @@ public interface RunRuntime {
     }
 
     /**
+     * How long after its unit was described an init container may still read a link that the description holds: the image
+     * pull and the clone. The default is the time that {@link #create} may take.
+     */
+    default Duration fetchWindow() {
+        return unitHoldWindow();
+    }
+
+    /**
      * The longest {@link #salvage} may hold its caller after the agent is gone: the window the
      * publisher is given to finish its final bundle on its own before it is stopped. The worker's
      * ack budget adds it to the run's wall clock, and reads it from the arm rather than from a
@@ -160,9 +179,18 @@ public interface RunRuntime {
      * not zero; such an arm is never asked to {@link #attach} to that unit's publisher. Blocks for at most that window.
      *
      * <p>An arm that published beside the agent (the default) does nothing.
+     *
+     * @param lateEnvironment what a held build's gate gets beside its own environment, so that it can send the build to a
+     *                        build store; empty when it sends nothing. It holds secrets that are not part of the unit: give
+     *                        them to that one container only, keep none, and log none
      */
-    default PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+    default PublishEnd publish(RunHandle handle, Map<String, String> lateEnvironment, Consumer<String> lines) {
         return PublishEnd.beside();
+    }
+
+    /** {@link #publish(RunHandle, Map, Consumer)} of a unit that sends nothing to a build store. */
+    default PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        return publish(handle, Map.of(), lines);
     }
 
     /**
@@ -202,5 +230,13 @@ public interface RunRuntime {
      */
     default ImageDescription describeImage(String image) {
         throw new UnsupportedOperationException(type() + " cannot read image metadata");
+    }
+
+    /**
+     * The longest that one {@link #describeImage} may take. A run asks once, before its unit exists, so this is in no other
+     * window. Zero for an arm that sets no limit to it.
+     */
+    default Duration describeWindow() {
+        return Duration.ZERO;
     }
 }

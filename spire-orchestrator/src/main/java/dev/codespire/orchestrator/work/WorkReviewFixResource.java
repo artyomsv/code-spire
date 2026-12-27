@@ -30,10 +30,17 @@ public class WorkReviewFixResource {
      * One batch: the round, the head the review held, what the batch was asked to fix, the last run that fixed it and the
      * last verify outcome inside the batch, the head the next review saw and how many targets it still holds, what the
      * fixer left, and why the item was handed over.
+     *
+     * @param superseded it no longer keeps its head from another round; a Recheck can set it and then start none
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
+<<<<<<< HEAD
                         boolean sameModel, Instant createdAt, String runId, String verification, String targetKind, boolean superseded) {}
+=======
+                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind,
+                        boolean superseded) {}
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     /**
      * The item's review fix state and its rounds.

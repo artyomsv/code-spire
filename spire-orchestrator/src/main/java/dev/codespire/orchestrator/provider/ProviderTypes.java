@@ -1,6 +1,9 @@
 package dev.codespire.orchestrator.provider;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Facts about provider types that need no client: which web host a forge's API answers on, which account kinds a
@@ -25,6 +28,40 @@ public final class ProviderTypes {
         if ("github".equals(type) && "https://github.com".equals(origin)) return "https://api.github.com";
         if ("bitbucket-cloud".equals(type) && "https://bitbucket.org".equals(origin)) return "https://api.bitbucket.org";
         return origin;
+    }
+
+    /** A comment id as the two forges below write it; anything else never becomes part of an address. */
+    private static final Pattern COMMENT_ID = Pattern.compile("[0-9]{1,20}");
+
+    /**
+     * The web address of one inline comment of a pull request, or null when there is none to give. {@code pullRequestUrl}
+     * is the address the forge reported. A GitLab thread is a discussion id, and its pages are addressed by note id,
+     * so a GitLab finding has no link of its own (docs/UNVERIFIED.md, "The review on the work item page").
+     */
+    public static String commentUrl(String type, String pullRequestUrl, String threadRef) {
+        String page = webLink(pullRequestUrl);
+        if (type == null || page == null || page.contains("#") || page.contains("?") || threadRef == null
+                || !COMMENT_ID.matcher(threadRef).matches()) {
+            return null;
+        }
+        String base = page.endsWith("/") ? page.substring(0, page.length() - 1) : page;
+        return switch (type) {
+            case "github" -> base + "#discussion_r" + threadRef;
+            case "bitbucket-cloud" -> base + "/_/diff#comment-" + threadRef;
+            default -> null;
+        };
+    }
+
+    /** {@code url} when it is an absolute http or https address, else null: it becomes a link on a screen. */
+    public static String webLink(String url) {
+        if (url == null) return null;
+        try {
+            URI address = new URI(url);
+            boolean web = "http".equalsIgnoreCase(address.getScheme()) || "https".equalsIgnoreCase(address.getScheme());
+            return web && address.getAuthority() != null ? url : null;
+        } catch (URISyntaxException notAnAddress) {
+            return null;
+        }
     }
 
     public static boolean supportsContext(String source, String account) {

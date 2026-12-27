@@ -101,7 +101,7 @@ class CancelTest {
 
         UnitNotStartedException stopped = assertInstanceOf(UnitNotStartedException.class, failureOf(creating));
 
-        assertEquals(KubernetesRunRuntime.CANCELLED_BEFORE_START, stopped.detail());
+        assertEquals(UnitCreate.CANCELLED_BEFORE_START, stopped.detail());
         assertNull(client.pods().inNamespace(NAMESPACE).withName(UnitNames.proxyPod(runId)).get(),
                 "the proxy pod, which holds the model credential, was left running");
     }
@@ -119,7 +119,7 @@ class CancelTest {
 
         UnitNotStartedException stopped = assertInstanceOf(UnitNotStartedException.class, failureOf(creating));
 
-        assertEquals(KubernetesRunRuntime.CANCELLED_BEFORE_START, stopped.detail());
+        assertEquals(UnitCreate.CANCELLED_BEFORE_START, stopped.detail());
         assertEquals(List.of(), units.podsOf(runId), "a cancelled unit's pods were left running");
     }
 }

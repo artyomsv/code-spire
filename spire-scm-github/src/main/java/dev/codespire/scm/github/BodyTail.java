@@ -30,6 +30,14 @@ final class BodyTail {
     private BodyTail() {
     }
 
+    static void closeQuietly(InputStream in) {
+        try {
+            in.close();
+        } catch (IOException ignored) {
+            // The answer is already decided by its status; a failed close changes nothing.
+        }
+    }
+
     /** The size is counted at the body's end; past the read cap it is what the host declared, or unknown. */
     static LogTail read(HttpResponse<InputStream> response, Ask ask) {
         LogTail tail = within(response.body(), ask);
@@ -55,12 +63,12 @@ final class BodyTail {
         try {
             return read.get(Math.max(0, ask.endNanos() - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
-            GitHubClient.closeQuietly(body);
+            closeQuietly(body);
             reader.interrupt();
             throw new GitHubApiException(408, "GET", ask.path(), "the body was not read within its deadline");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            GitHubClient.closeQuietly(body);
+            closeQuietly(body);
             throw new IllegalStateException("Interrupted reading GitHub API GET " + ask.path(), e);
         } catch (ExecutionException e) {
             throw new UncheckedIOException("GitHub API GET " + ask.path() + " I/O failure",

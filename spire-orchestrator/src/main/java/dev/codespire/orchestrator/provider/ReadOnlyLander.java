@@ -30,4 +30,9 @@ public final class ReadOnlyLander implements PullRequestLander {
     public ReviewChecks readForReview(ReviewRead read) {
         return lander.readForReview(read);
     }
+
+    @Override
+    public MergeBlocks blocks(RepoRef repo, long pullRequest, LandState state) {
+        return lander.blocks(repo, pullRequest, state);
+    }
 }

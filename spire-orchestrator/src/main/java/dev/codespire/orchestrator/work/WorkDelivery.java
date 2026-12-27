@@ -37,7 +37,7 @@ public class WorkDelivery {
     @Inject EncryptionService encryption;
     @Inject WorkLandFixes landFixes;
     @Inject WorkStepSummaries summaries;
-    @Inject WorkDeliveryStores deliveryStores;
+    @Inject WorkDeliveryReadiness readiness;
     @Inject WorkDeliveryPermits permits;
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
     record Effect(UUID attempt,String item,long generation,String run,String state,Instant expires,byte[] request) {}
@@ -145,10 +145,10 @@ public class WorkDelivery {
             }
         }
         WorkItemEvent item=store.load(effect.item());
-        // Before the evidence is read from the forge: a store may be down for hours, and each pass would read it again.
-        // Only while the item waits for this delivery: one that ended is refused below, whatever its store says.
+        // Before the evidence is read from the forge: a host or a store may be away for hours, and each pass would read it again.
+        // Only while the item waits for this delivery: one that ended is refused below, whatever they say.
         if("pending".equals(effect.state()) && "active".equals(item.workflowStatus()) && id.equals(item.progress().attemptId())
-                && deliveryStores.mustWait(id,effect.run()))return;
+                && readiness.mustWait(id,effect.run()))return;
         if("proposing".equals(effect.state()) && Set.of("suspended","retired").contains(item.workflowStatus())) {
             observeHeldProposal(effect,item);return;
         }

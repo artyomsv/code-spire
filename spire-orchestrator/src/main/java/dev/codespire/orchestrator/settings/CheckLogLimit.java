@@ -22,7 +22,7 @@ public class CheckLogLimit {
     /** {@code app_setting} key. No row means the default. */
     public static final String KEY = "factory.check-log-limit-kib";
 
-    public static final int DEFAULT_KIB = 256;
+    public static final int DEFAULT_KIB = 4096;
 
     /** What the reader took before the setting existed. */
     public static final int MIN_KIB = 16;

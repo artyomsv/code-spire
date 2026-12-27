@@ -9,6 +9,8 @@ import java.util.Objects;
 /**
  * What the Kubernetes arm needs from its deployment: where units run, which images carry the publisher and the
  * egress proxy, and how the cluster's network policy is proven before a unit starts.
+ *
+ * @param store where a build store is that is not on a public address, or null when no pod needs a way to one
  */
 public record KubernetesRuntimeConfig(String namespace, String publisherImage, String egressImage,
                                       List<String> sealCanaries, String apiCanary, String dnsAddress,
@@ -17,7 +19,8 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
                                       int sealRounds, Duration sealTimeout, Duration sealDeadline,
                                       Duration unitStartTimeout, Duration initTimeout,
                                       String agentRequestCpu, String agentRequestMemory, NodeCanary nodeCanary,
-                                      PublishSettings publish, List<String> agentAllowedCidrs) {
+                                      PublishSettings publish, List<String> agentAllowedCidrs,
+                                      StorePeer store) {
 
     private static final int MAX_PORT = 65_535;
 
@@ -52,7 +55,7 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
         agentAllowedCidrs = agentAllowedCidrs == null ? List.of() : List.copyOf(agentAllowedCidrs);
     }
 
-    /** With the default disk and publish timeout, and no private block for an agent. */
+    /** With the default disk and publish timeout, no private block for an agent, and no way to a private build store. */
     public KubernetesRuntimeConfig(String namespace, String publisherImage, String egressImage,
                                    List<String> sealCanaries, String apiCanary, String dnsAddress,
                                    String dnsNamespace, Map<String, String> dnsLabels,
@@ -62,7 +65,7 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
                                    String agentRequestCpu, String agentRequestMemory, NodeCanary nodeCanary) {
         this(namespace, publisherImage, egressImage, sealCanaries, apiCanary, dnsAddress, dnsNamespace, dnsLabels,
                 extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout, sealDeadline, unitStartTimeout, initTimeout,
-                agentRequestCpu, agentRequestMemory, nodeCanary, PublishSettings.DEFAULTS, List.of());
+                agentRequestCpu, agentRequestMemory, nodeCanary, PublishSettings.DEFAULTS, List.of(), null);
     }
 
     /** This config with another disk and publish timeout; every other component as it is. */
@@ -70,14 +73,23 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
         return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
                 dnsAddress, dnsNamespace, dnsLabels, extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout,
                 sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, nodeCanary, settings,
-                agentAllowedCidrs);
+                agentAllowedCidrs, store);
     }
 
     /** This config with the private blocks an agent's host list may reach, such as a package registry's. */
     public KubernetesRuntimeConfig withAgentAllowedCidrs(List<String> cidrs) {
         return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
                 dnsAddress, dnsNamespace, dnsLabels, extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout,
-                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, nodeCanary, publish, cidrs);
+                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, nodeCanary, publish, cidrs,
+                store);
+    }
+
+    /** This config with a way to a build store on a private address or in the cluster; null opens none. */
+    public KubernetesRuntimeConfig withStore(StorePeer peer) {
+        return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
+                dnsAddress, dnsNamespace, dnsLabels, extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout,
+                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, nodeCanary, publish,
+                agentAllowedCidrs, peer);
     }
 
     /** This config with another node canary; every other component as it is. */
@@ -85,7 +97,7 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
         return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
                 dnsAddress, dnsNamespace, dnsLabels, extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout,
                 sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, canary, publish,
-                agentAllowedCidrs);
+                agentAllowedCidrs, store);
     }
 
     /** The ranges the proxy pod may not reach, unless a deployment allows a narrower block inside one. */

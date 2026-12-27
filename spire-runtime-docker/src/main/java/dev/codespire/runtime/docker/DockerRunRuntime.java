@@ -5,8 +5,6 @@ import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.command.PullImageCmd;
 import com.github.dockerjava.api.command.PullImageResultCallback;
 import com.github.dockerjava.api.exception.NotFoundException;
-import com.github.dockerjava.api.exception.ConflictException;
-import com.github.dockerjava.api.exception.NotModifiedException;
 import com.github.dockerjava.api.model.AccessMode;
 import com.github.dockerjava.api.model.AuthConfig;
 import com.github.dockerjava.api.model.Bind;
@@ -23,6 +21,7 @@ import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
 import com.github.dockerjava.transport.DockerHttpClient;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.HostMount;
 import dev.codespire.runtime.Mount;
@@ -119,9 +118,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
     /** Grace between SIGTERM and SIGKILL when the drain window elapses. */
     private static final int STOP_GRACE_SECONDS = 5;
 
-    /** A fork bomb in an unconfined container exhausts the HOST pid_max, not just its own. */
-    static final long PIDS_LIMIT = 512;
-
     /** The one writable path every image has whatever it mounts. */
     static final String TMPFS_MOUNT = "/tmp";
 
@@ -170,6 +166,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
      */
     private final RegistryCredential registry;
 
+    private final long agentTaskLimit;
+
     /** The image a unit's egress proxy runs, built from deploy/egress unless the deployment names another. */
     public static final String DEFAULT_EGRESS_IMAGE = "spire-egress-proxy:latest";
 
@@ -185,7 +183,13 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     public DockerRunRuntime(RegistryCredential registry, String egressImage) {
+        this(registry, egressImage, TaskLimits.STANDARD);
+    }
+
+    /** @param agentTaskLimit how many processes and threads an agent or a check command may have */
+    public DockerRunRuntime(RegistryCredential registry, String egressImage, long agentTaskLimit) {
         this.registry = registry;
+        this.agentTaskLimit = agentTaskLimit;
         DefaultDockerClientConfig config = DefaultDockerClientConfig.createDefaultConfigBuilder().build();
         DockerHttpClient http = new ApacheDockerHttpClient.Builder()
                 .dockerHost(config.getDockerHost())
@@ -200,9 +204,18 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return client;
     }
 
+    public long agentTaskLimit() {
+        return agentTaskLimit;
+    }
+
     @Override
     public RuntimeType type() {
         return RuntimeType.DOCKER;
+    }
+
+    /** What this daemon calls itself. Empty when it gives no name, or another one each time. */
+    public Optional<String> daemonId() {
+        return DaemonId.of(() -> client.infoCmd().exec().getId());
     }
 
     /** A build here could download packages before its credential moved to a model proxy, and must still. */
@@ -531,7 +544,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .withNanoCPUs(spec.nanoCpus())
                 // Memory and CPU alone do not bound an unconfined agent. A fork bomb exhausts the
                 // host pid_max; a privilege escalation or a raw socket is available by default.
-                .withPidsLimit(PIDS_LIMIT)
+                .withPidsLimit(container == spec.agent() ? agentTaskLimit : TaskLimits.STANDARD)
                 .withSecurityOpts(List.of("no-new-privileges"))
                 .withCapDrop(Capability.ALL)
                 // salvage() must be able to read the exit code, and an auto-removed container has
@@ -600,7 +613,11 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
+<<<<<<< HEAD
                                    PublicationKey binding, UUID permit) {
+=======
+                           PublicationKey binding, UUID permit) {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         HostConfig host = hostConfigFor(spec, container);
 
         List<String> env = new ArrayList<>();
@@ -629,7 +646,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
      * treatment for opposite reasons: a unit volume may legitimately be writable, a HOST bind
      * never may.
      */
-    private List<Bind> bindsFor(RunUnitSpec spec, ContainerSpec container) {
+    List<Bind> bindsFor(RunUnitSpec spec, ContainerSpec container) {
         return bindsOf(spec.runId(), spec.hostMounts(), container);
     }
 
@@ -785,6 +802,11 @@ public final class DockerRunRuntime implements PublicationRuntime {
     @Override
     public void removeVerify(RunHandle handle, UUID attemptId) {
         new DockerVerifyUnits(this, client, networks).remove(handle, attemptId);
+    }
+
+    @Override
+    public List<UUID> verifiesHere(RunHandle handle) {
+        return new DockerVerifyUnits(this, client, networks).attemptsHere(handle);
     }
 
     /** The publication precondition, shared with verify: the hold matches and the build processes have stopped. */
@@ -998,6 +1020,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return resourceLabels(handle.runId()).stream().anyMatch(labels -> labels.containsKey(PUBLICATION_HOLD_LABEL));
     }
 
+<<<<<<< HEAD
     @Override
     public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
         // These stopped containers pin the handoff volume and supply the trusted mount layout for publishHeld.
@@ -1010,6 +1033,9 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     private List<Map<String, String>> resourceLabels(String runId) {
+=======
+    List<Map<String, String>> resourceLabels(String runId) {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         List<Map<String, String>> labels = new ArrayList<>();
         containersOf(runId).forEach(container -> labels.add(container.getLabels()));
         client.listVolumesCmd().withFilter("label", List.of(RUN_ID_LABEL + "=" + runId))
@@ -1018,10 +1044,17 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return labels;
     }
 
-    private void requireHeld(RunHandle handle, PublicationKey binding) {
+    void requireHeld(RunHandle handle, PublicationKey binding) {
+        requireOnly(binding, handle);
+        if (resourceLabels(handle.runId()).isEmpty()) {
+            throw new IllegalStateException("The retained resources do not match the publication binding");
+        }
+    }
+
+    /** Nothing of the run may be here, but nothing that is here may belong to another binding. */
+    void requireOnly(PublicationKey binding, RunHandle handle) {
         java.util.Objects.requireNonNull(binding);
-        List<Map<String, String>> resources = resourceLabels(handle.runId());
-        if (resources.isEmpty() || resources.stream()
+        if (resourceLabels(handle.runId()).stream()
                 .anyMatch(labels -> !binding.value().equals(labels.get(PUBLICATION_HOLD_LABEL)))) {
             throw new IllegalStateException("The retained resources do not match the publication binding");
         }
@@ -1031,6 +1064,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId,
                                      RunUnitSpec publication, Consumer<String> lines,
                                      java.util.function.BooleanSupplier mayStart) {
+<<<<<<< HEAD
         java.util.Objects.requireNonNull(permitId);
         if (!handle.runId().equals(publication.runId())) {
             throw new IllegalArgumentException("A publication must name its retained run");
@@ -1091,35 +1125,111 @@ public final class DockerRunRuntime implements PublicationRuntime {
             return Finalization.faulted("publication could not be observed; retained for recovery ("
                     + unobserved.getClass().getSimpleName() + ")");
         }
+=======
+        // This caller keeps no mark, so nothing is asked about one.
+        return diskPublication().publish(handle, new HeldPublish(binding, permitId, publication, lines, mayStart));
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
+<<<<<<< HEAD
     @Override
     public void reconcileHeld(Observation request, Consumer<String> lines) {
         new DockerPublication(this).probe(request, lines);
     }
 
     private static Finalization publicationCancelledBeforeStart(Consumer<String> lines) {
+=======
+    /** A build that a build store has is published without its unit ({@link DockerStoredPublication}). */
+    @Override
+    public Finalization publishHeld(RunHandle handle, HeldPublish publish) {
+        return DockerStoredPublication.isFor(publish.publication().publisher())
+                ? storedPublication().publish(handle, publish) : diskPublication().publish(handle, publish);
+    }
+
+    private DockerDiskPublication diskPublication() {
+        return new DockerDiskPublication(this, client);
+    }
+
+    private DockerStoredPublication storedPublication() {
+        return new DockerStoredPublication(this, client);
+    }
+
+    @Override
+    public Duration storedPublishWindow() {
+        return PULL_TIMEOUT.plus(DockerStoredPublication.WINDOW);
+    }
+
+    @Override
+    public boolean publisherGone(RunHandle handle, UUID permitId) {
+        return storedPublication().isGone(handle, permitId);
+    }
+
+    @Override
+    public boolean takesBackPermits() {
+        return true;
+    }
+
+    @Override
+    public void takeBackPermit(RunHandle handle, PublicationKey binding, UUID permitId) {
+        storedPublication().takeBack(new DockerStoredPublication.Permit(handle, binding, permitId));
+    }
+
+    static Finalization publicationCancelledBeforeStart(Consumer<String> lines) {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         lines.accept("{\"event\":\"failed\",\"cause\":\"PUBLICATION_CANCELLED\",\"detail\":\"The publisher was not started\"}");
         return Finalization.faulted("publication was cancelled before its publisher started");
     }
 
     @Override
     public void destroyHeld(RunHandle handle, PublicationKey binding) {
-        requireHeld(handle, binding);
-        // Explicit ownership is required even when only volumes survived a partial teardown.
-        // A daemon refusal is not success: callers retain cleanup work until every removal succeeds.
-        for (Container container : containersOf(handle.runId())) {
-            try {
-                client.removeContainerCmd(container.getId()).withForce(true).exec();
-            } catch (NotFoundException gone) { /* idempotent removal */ }
-        }
-        for (var volume : client.listVolumesCmd().withFilter("label", List.of(RUN_ID_LABEL + "=" + handle.runId()))
-                .exec().getVolumes()) {
-            try {
-                client.removeVolumeCmd(volume.getName()).exec();
-            } catch (NotFoundException gone) { /* idempotent removal */ }
-        }
-        networks.removeNetworks(handle.runId());
+        keptWork().removeAll(handle, binding);
+    }
+
+    private DockerKeptWork keptWork() {
+        return new DockerKeptWork(this, client, networks);
+    }
+
+    /** The containers and volumes are the whole unit, and the caller's row knows a build without them. */
+    @Override
+    public boolean unitOutlivesItsWork() {
+        return false;
+    }
+
+    /** A clone mounts the handoff volume alone, so the ended containers of the build may be gone. */
+    @Override
+    public boolean checkpointReadable(RunHandle handle) {
+        return keptWork().isCheckpointHere(handle);
+    }
+
+    @Override
+    public boolean isWholeOnDisk(RunHandle handle) {
+        return keptWork().isWhole(handle);
+    }
+
+    @Override
+    public boolean storeKeptWork(RunHandle handle, Map<String, String> environment, Consumer<String> lines) {
+        return keptWork().store(handle, environment, lines);
+    }
+
+    @Override
+    public Duration keepWindow() {
+        return DockerKeptWork.UPLOAD_WINDOW;
+    }
+
+    @Override
+    public boolean dropsKeptWork() {
+        return true;
+    }
+
+    @Override
+    public boolean dropKeptWork(RunHandle handle, PublicationKey binding) {
+        return keptWork().drop(handle, binding);
+    }
+
+    /** From the description of a unit to the end of its clone: the pull of the image, the clone, and time between them. */
+    @Override
+    public Duration fetchWindow() {
+        return PULL_TIMEOUT.plus(INIT_TIMEOUT).plusMinutes(5);
     }
 
     /**
@@ -1168,7 +1278,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         kill.quietly(containerId);
     }
 
-    private Optional<String> containerOf(String runId, String role) {
+    Optional<String> containerOf(String runId, String role) {
         return containerRecordOf(runId, role).map(Container::getId);
     }
 
@@ -1181,7 +1291,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .findFirst();
     }
 
-    private List<com.github.dockerjava.api.command.InspectVolumeResponse> volumesOf(String runId) {
+    List<com.github.dockerjava.api.command.InspectVolumeResponse> volumesOf(String runId) {
         var volumes = client.listVolumesCmd()
                 .withFilter("label", List.of(RUN_ID_LABEL + "=" + runId))
                 .exec()
@@ -1189,7 +1299,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return volumes == null ? List.of() : volumes;
     }
 
-    private List<Container> containersOf(String runId) {
+    List<Container> containersOf(String runId) {
         return client.listContainersCmd()
                 .withShowAll(true)
                 .withLabelFilter(Map.of(RUN_ID_LABEL, runId))
@@ -1206,7 +1316,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     /** Stops a container that outlived its wait; nothing to do if it exited in between. */
-    private void stopQuietly(String id) {
+    void stopQuietly(String id) {
         try {
             client.stopContainerCmd(id).withTimeout(STOP_GRACE_SECONDS).exec();
         } catch (RuntimeException alreadyGone) {

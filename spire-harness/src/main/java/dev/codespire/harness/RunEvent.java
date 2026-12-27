@@ -22,4 +22,10 @@ public sealed interface RunEvent {
     record StateChange(Instant at, String state, String detail) implements RunEvent {}
 
     record Usage(Instant at, UsageReport report) implements RunEvent {}
+
+    /**
+     * What the harness said of its own failure, whole and in one piece, so no part of one report is read beside a part of
+     * another. It is kept apart from the timeline: its text is not cut, and a viewer reads the timeline.
+     */
+    record Reported(Instant at, ReportedFailure failure) implements RunEvent {}
 }

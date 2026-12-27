@@ -19,16 +19,26 @@ public class WorkRunStore {
     @Inject ObjectMapper mapper;
     @Inject EncryptionService encryption;
     @Inject WorkspaceLeases leases;
-    /** Only for its name: a row says which arm holds its unit, and a worker of another arm leaves that unit alone. */
-    @Inject dev.codespire.runtime.RunRuntime runtime;
+    /** A row says which host holds its unit, and a worker of another one leaves that unit alone. */
+    @Inject RunHost host;
     @Inject HeldObjects objects;
 
+    /** @param publishedOn the host that claimed the last permit; null when none did, or an older worker */
     public record Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId,
                        String state, RunResult.RunWorkReady ready, RunResult terminal,
+<<<<<<< HEAD
                        RunCommand.PublishWorkRun permit, java.time.Instant updatedAt, boolean parkedChecked) {
         Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId, String state,
              RunResult.RunWorkReady ready, RunResult terminal, RunCommand.PublishWorkRun permit, java.time.Instant updatedAt) {
             this(execution, unit, unitId, state, ready, terminal, permit, updatedAt, false);
+=======
+                       RunCommand.PublishWorkRun permit, java.time.Instant updatedAt, String publishedOn) {
+        /** A row that names no host of a publication. */
+        public Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId, String state,
+                    RunResult.RunWorkReady ready, RunResult terminal, RunCommand.PublishWorkRun permit,
+                    java.time.Instant updatedAt) {
+            this(execution, unit, unitId, state, ready, terminal, permit, updatedAt, null);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
     }
 
@@ -57,11 +67,11 @@ public class WorkRunStore {
             c.setAutoCommit(false);
             // The start the command asked for, even when the build later starts from the base: that run is retired too.
             String start = execution.execution().startFromRunId();
-            if (start != null) HeldBuildRows.lock(c, start);
+            if (start != null) HeldBuildRows.lockForUse(c, host, start);
             if (!claimed(c, execution.runId())) { c.rollback(); return HeldClaim.REDELIVERED; }
             // Asked before this build's own row exists: it would be a successor itself.
             boolean taken = start != null && HeldBuildRows.isTaken(c, start);
-            List<UUID> checks = start == null || taken ? List.of() : HeldBuildRows.owedChecks(c, start);
+            List<UUID> checks = start == null || taken ? List.of() : HeldBuildRows.owedChecks(c, host, start);
             insert(c, execution, payload);
             if (taken) refuse(c, execution.runId());
             else if (execution.store() != null) objects.assign(c, execution);
@@ -80,14 +90,15 @@ public class WorkRunStore {
 
     private void insert(Connection c, RunCommand.ExecuteWorkRun execution, byte[] payload) throws SQLException {
         try (PreparedStatement insert = c.prepareStatement("""
-                INSERT INTO runworker.work_run(run_id,binding,execution,state,start_from_run_id,held_by)
-                VALUES (?,?,?,'building',?,?)
+                INSERT INTO runworker.work_run(run_id,binding,execution,state,start_from_run_id,held_by,held_on)
+                VALUES (?,?,?,'building',?,?,?)
                 """)) {
             insert.setString(1, execution.runId());
             insert.setString(2, execution.work().publicationKey());
             insert.setBytes(3, payload);
             insert.setString(4, execution.execution().startFromRunId());
-            insert.setString(5, arm());
+            insert.setString(5, host.arm());
+            insert.setString(6, host.id());
             insert.executeUpdate();
         }
     }
@@ -144,10 +155,21 @@ public class WorkRunStore {
                 """, encode(cancellation.runId(), "final", cancellation), cancellation.runId());
     }
 
+<<<<<<< HEAD
     public void terminal(RunResult result) {
         finish(result, null);
+=======
+    /** What a recovery may settle. Another arm can say nothing about a publication, and another host only that it is lost. */
+    public List<Held> unfinished(java.time.Instant staleBefore) {
+        List<Held> held = new ArrayList<>();
+        try (Connection c=dataSource.getConnection(); PreparedStatement ps=UnfinishedRows.unfinished(c, this, staleBefore)) {
+            try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
+        } catch(SQLException e){throw database(e);}
+        return List.copyOf(held);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
+<<<<<<< HEAD
     boolean finish(RunResult result, UUID attempt) {
         if (!(result instanceof RunResult.RunFinished || result instanceof RunResult.RunFailed))
             throw new IllegalArgumentException("A terminal result is required");
@@ -170,28 +192,18 @@ public class WorkRunStore {
     public List<Held> unfinished() { return recovery.unfinished(this); }
 
     /** The owed removals of this worker's arm. */
+=======
+    /** The owed removals that this worker can do or may record ({@link HeldHosts#MAY_BE_RECORDED_GONE}). */
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     public List<Held> awaitingRelease() {
         List<Held> held = new ArrayList<>();
         try(Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
-                "SELECT * FROM runworker.work_run WHERE release_pending AND held_by=? ORDER BY updated_at LIMIT 20")) {
-            ps.setString(1,arm());
+                "SELECT * FROM runworker.work_run WHERE release_pending AND "+HeldHosts.MAY_BE_RECORDED_GONE+" ORDER BY updated_at LIMIT 20")) {
+            ps.setString(1,host.id());ps.setString(2,host.armOfDropped());
             try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         }catch(SQLException e){throw database(e);}
         return List.copyOf(held);
     }
-    /**
-     * Records that nothing of a finished build is left, for a worker that found no unit to remove: only when this
-     * worker's arm is the one that held it. Another arm's worker cannot see the unit, so it records nothing.
-     *
-     * @return whether the row was marked
-     */
-    public boolean releasedWhenGone(String runId) {
-        return update("""
-                UPDATE runworker.work_run SET release_pending=false,released_at=now()
-                WHERE run_id=? AND final_result IS NOT NULL AND held_by=?
-                """,runId,arm())==1;
-    }
-    String arm() { return runtime.type().name(); }
 
     /**
      * Closes a held build a retried build replaced (M4). Its result is stored for the record and marked sent, so
@@ -207,37 +219,59 @@ public class WorkRunStore {
                 """, encode(runId, "final", result), runId) == 1;
     }
 
-    /** The kept work was removed: called only after the removal returned. */
-    public void released(String runId) {
-        update("UPDATE runworker.work_run SET release_pending=false,released_at=now() WHERE run_id=? AND final_result IS NOT NULL",runId);
+    /** Call it before the removal, or {@link #released} records nothing for a row of an older worker. */
+    void nameBeforeRemoval(UnnamedBuild build) { build.name(dataSource, host); }
+
+    /**
+     * Records that nothing of a finished build is left: called only after its removal returned, or when no unit was found.
+     * Only for a build of this worker's host, or one whose disk was dropped. A worker of another host finds nothing in
+     * either case, so it records nothing.
+     *
+     * @return whether the row was marked; when not, its lease stays too
+     */
+    public boolean released(String runId) {
+        return update("UPDATE runworker.work_run SET release_pending=false,released_at=now() WHERE run_id=? AND final_result IS NOT NULL AND "
+                +HeldHosts.MAY_BE_RECORDED_GONE,runId,host.id(),host.armOfDropped())==1;
     }
 
-    /** Only a stale/preserved owner can be replaced; the claimed publisher itself is never recreated. */
+    /**
+     * Only a stale/preserved owner can be replaced; the claimed publisher itself is never recreated. Under the build's
+     * lock, like the claim of a permit, so it cannot begin while a watchdog stops the build. The rule of the list is asked again.
+     */
     public boolean claimPublicationRecovery(String runId, java.time.Instant staleBefore) {
-        return update("""
-                INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,unit_id)
-                SELECT run_id,?,now(),unit_id FROM runworker.work_run WHERE run_id=? AND state='publishing'
-                ON CONFLICT(run_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),
-                    unit_id=EXCLUDED.unit_id,preserved_at=NULL
-                WHERE runworker.run_lease.preserved_at IS NOT NULL OR runworker.run_lease.heartbeat_at < ?
-                """, leases.ownerId(),runId,Timestamp.from(staleBefore))==1;
+        try {
+            return BuildTransaction.under(dataSource, c -> HeldBuildRows.lockForUse(c, host, runId), c ->
+                    UnfinishedRows.maySettle(c, this, runId, staleBefore) && changed(c, """
+                    INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,unit_id)
+                    SELECT run_id,?,now(),unit_id FROM runworker.work_run WHERE run_id=? AND state='publishing'
+                    ON CONFLICT(run_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),
+                        unit_id=EXCLUDED.unit_id,preserved_at=NULL
+                    WHERE runworker.run_lease.preserved_at IS NOT NULL OR runworker.run_lease.heartbeat_at < ?
+                    """, leases.ownerId(),runId,Timestamp.from(staleBefore))==1 && UnfinishedRows.namesThePublisher(c,host,runId));
+        } catch (SQLException e) { throw database(e); }
     }
 
-    public void abandonBuild(RunResult.RunFailed failure) {
-        update("""
-                UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now()
-                WHERE run_id=? AND state='building'
-                """,encode(failure.runId(),"final",failure),failure.runId());
+    /** @param stop runs only when the build is unfinished and {@link HeldBuildRows#MAY_BE_ABANDONED}; when it throws, the build stays as it was. A row that another worker is stopping is left to a later pass. */
+    public boolean abandonBuild(RunResult.RunFailed failure, java.time.Instant staleBefore, Runnable stop) {
+        byte[] result = encode(failure.runId(), "final", failure);
+        try {
+            return BuildTransaction.under(dataSource, c -> { }, c -> {
+                if (changed(c, "UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now() WHERE run_id=?"
+                        + " AND state='building' AND " + HeldBuildRows.MAY_BE_ABANDONED, result, failure.runId(),
+                        Timestamp.from(staleBefore), host.id(), Timestamp.from(staleBefore), Timestamp.from(staleBefore)) != 1) return false;
+                stop.run();
+                return true;
+            });
+        } catch (SQLException e) { throw database(e); }
     }
 
-    public List<RunResult> pendingResults() {
+    public List<RunResult> pendingResults() { return pendingResults(UnsentRows.SOME); }
+
+    List<RunResult> pendingResults(UnsentRows chosen) {
         List<RunResult> results = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
-                WHERE (ready_result IS NOT NULL AND ready_sent_at IS NULL)
-                   OR (final_result IS NOT NULL AND final_sent_at IS NULL)
-                ORDER BY updated_at LIMIT 20
-                """); ResultSet rows = ps.executeQuery()) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = chosen.prepared(c,
+                "SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run WHERE "
+                        + HeldBuildRows.UNSENT); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");
                 if (rows.getTimestamp("ready_sent_at") == null && rows.getBytes("ready_result") != null)
@@ -249,8 +283,13 @@ public class WorkRunStore {
         return List.copyOf(results);
     }
 
+<<<<<<< HEAD
     List<RunResult> pendingParked() {
         return new ParkedOutbox(this).pending();
+=======
+    boolean isUnsent(String runId) {
+        try (Connection c = dataSource.getConnection()) { return HeldBuildRows.isUnsent(c, runId, leases.ownerId()); } catch (SQLException e) { throw database(e); }
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     public void acknowledged(RunResult result) {
@@ -272,7 +311,11 @@ public class WorkRunStore {
                 decode(id, "ready", row.getBytes("ready_result"), RunResult.RunWorkReady.class),
                 decode(id, "final", row.getBytes("final_result"), RunResult.class),
                 decode(id, "permit", row.getBytes("permit"), RunCommand.PublishWorkRun.class),row.getTimestamp("updated_at").toInstant(),
+<<<<<<< HEAD
                 row.getTimestamp("parked_checked_at") != null);
+=======
+                row.getString("published_on"));
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     byte[] encode(String id, String slot, Object value) {
@@ -286,11 +329,21 @@ public class WorkRunStore {
         catch (java.io.IOException e) { throw new IllegalStateException("Cannot decode retained work", e); }
     }
 
+<<<<<<< HEAD
     int update(String sql, Object... args) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+=======
+    private int update(String sql, Object... args) {
+        try (Connection c = dataSource.getConnection()) { return changed(c, sql, args); }
+        catch (SQLException e) { throw database(e); }
+    }
+
+    private static int changed(Connection c, String sql, Object... args) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             for (int i=0;i<args.length;i++) ps.setObject(i+1,args[i]);
             return ps.executeUpdate();
-        } catch (SQLException e) { throw database(e); }
+        }
     }
 
     static IllegalStateException database(SQLException e) {

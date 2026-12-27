@@ -101,18 +101,35 @@ spire:
     # the merge base and every commit above it are whole, and fetches the whole history past 1600 (ShallowReviewClone).
     # 0 clones the whole history of every branch, as builds always do.
     review-clone-depth: ${SPIRE_RUN_REVIEW_CLONE_DEPTH:100}
+    # The memory (MiB) and CPU (millicores) limits of one agent, and of each check command (AgentLimits). The defaults fit
+    # an agent that edits text; a Java build needs more (deploy/README.md, "Builds that compile Java"). /tmp is charged
+    # to this memory. Under 1024 or 500 refuses startup. The chart sets both from runWorker.runs.limits.
+    agent-memory-mib: ${SPIRE_RUN_AGENT_MEMORY_MIB:4096}
+    agent-cpu-millis: ${SPIRE_RUN_AGENT_CPU_MILLIS:2000}
+    # The most processes and threads of the same containers, on Docker only. A Java build needs
+    # more than 512. All programs of a host share one number (kernel.pid_max), so nothing raises this by itself. Under 512 refuses startup on Docker.
+    agent-max-tasks: ${SPIRE_RUN_AGENT_MAX_TASKS:512}
     # The arm that places run units (M5): docker or kubernetes. No default, and unset refuses startup, so
     # no install changes arm by accident; the compose files and the dev and test profiles say docker.
     runtime: ${SPIRE_RUN_RUNTIME:}
+    # What this host is called in the rows of its builds (RunHost). Empty: the id of the Docker daemon, or the run
+    # namespace on Kubernetes. Set it for a daemon that has no id or a new one for each question (Podman), or that refuses
+    # the question, and when two hosts would have one name: cloned machines, or two clusters with one namespace name.
+    # No other host may have the same name. Without a name the worker refuses to start.
+    host-id: ${SPIRE_RUN_HOST_ID:}
     # Whether this worker serves the build lane (BuildLane): specification and plan runs, builds, /fix and verifies.
-    # on (default) or off; anything else refuses startup. All run workers share one consumer group there, and a
-    # build is kept where it ran: beside a Docker worker set off on the Kubernetes one, or a later step that the
-    # other arm takes cannot read the build before it.
+    # on (default) or off; anything else refuses startup. All run workers share one consumer group there. A check, a later
+    # step or a retry goes to a host that can read the build before it. Another arm never can, so beside a Docker worker
+    # off on the Kubernetes one keeps all builds on one arm.
     build-lane: ${SPIRE_RUN_BUILD_LANE:on}
     # How many factory runs this worker has in hand at once (BuildSlots): specification and plan runs, builds, /fix and
     # checks, each one slot for its whole time. Per instance, like the review slots. Under 1 refuses startup. Each
     # build is a full run unit, so the host or the cluster must have room for this many beside the reviews.
     build-concurrency: ${SPIRE_RUN_BUILD_CONCURRENCY:1}
+    # How many partitions cs.run-commands and cs.review-runs need (RunTopics). A partition is read by one worker, so a
+    # worker beyond this number gets no work. The worker creates or raises the topics before it reads them, and never
+    # lowers one: no broker can. 1 asks the broker nothing. Under 1 refuses startup.
+    topic-partitions: ${SPIRE_RUN_TOPIC_PARTITIONS:1}
     # How often this worker tells the orchestrator its slots (RunWorkerStatusReporter). The orchestrator stops counting
     # a worker after 90 s of silence, so this is not a setting.
     status-interval: 30s
@@ -154,6 +171,14 @@ spire:
         agent-cidrs: ${SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS:}
         # Extra blocks the proxy pod may never reach (pods or nodes on public addresses).
         denied-cidrs: ${SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS:}
+        # The way to a build store on a private address or in the cluster: cidr and port, or namespace, pod-labels
+        # (key=value, comma separated) and port. For the trusted pods of a unit only, never for an agent. The same rule: no
+        # whole private range. It holds no key and selects no store: the dashboard does.
+        store:
+          cidr: ${SPIRE_RUN_K8S_EGRESS_STORE_CIDR:}
+          namespace: ${SPIRE_RUN_K8S_EGRESS_STORE_NAMESPACE:}
+          pod-labels: ${SPIRE_RUN_K8S_EGRESS_STORE_POD_LABELS:}
+          port: ${SPIRE_RUN_K8S_EGRESS_STORE_PORT:}
       dns:
         namespace: ${SPIRE_RUN_K8S_DNS_NAMESPACE:kube-system}
         labels: ${SPIRE_RUN_K8S_DNS_LABELS:k8s-app=kube-dns}
@@ -222,18 +247,23 @@ spire:
     result-ack-seconds: ${SPIRE_RUN_RESULT_ACK_SECONDS:30}
     # How long a stopping worker may take to end its open read-only runs: it stops their units, sends
     # every worker_stopped report, then waits for the broker and for runs that report their own
-    # result, all within this one deadline (ReadOnlyRunShutdown). It must stay below the stop grace the
-    # process is given: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period
-    # are both 60 s. Above it, the process is killed in the middle of the reports. The messaging library then
-    # waits for the run pools (smallrye.messaging.worker below), and StopTime refuses to start when this budget
-    # and that wait do not fit in the 60 s together: with the shipped pools it must be below 53s.
+    # result, all within this one deadline (ReadOnlyRunShutdown). It must stay below the 90 s that
+    # the process gets for the stop itself: the chart's terminationGracePeriodSeconds less runWorker.drainSeconds, the
+    # terminationGracePeriodSeconds of its probes, and Compose's stop_grace_period. Above it, the process is killed
+    # in the middle of the reports. The messaging library then waits for the run pools (smallrye.messaging.worker below), and StopTime refuses to start when this budget
+    # and that wait do not fit in the 90 s together, with 30 s kept for the close of the Kafka clients: with the shipped pools it must be below 52.5s, and below 49.5s when
+    # drain-seconds is set.
     shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
+    # How long the pod of this worker may drain before it is stopped, in seconds. The chart sets it from
+    # runWorker.drainSeconds, which also is the time of the pod's preStop hook; nothing else may set it. Above 0 the
+    # worker refuses to start when its longest run could take longer (DrainTime). 0: nothing asks it to drain.
+    drain-seconds: ${SPIRE_RUN_DRAIN_SECONDS:0}
     # How long this worker may go without writing its lease heartbeat before it stops being live
     # (HeartbeatLiveness, artyomsv/code-spire#555). A sibling's watchdog reaps a lease older than
     # orphan-stale-after-seconds, so a worker that is up but cannot write the database must end first:
     # the worker refuses to start unless this + the time to notice it (the larger of 60 s of liveness
-    # probes and lease-heartbeat, how often the self-exit looks) + shutdown-budget + 60 s stop grace
-    # is below the stale horizon (300 + 60 + 45 + 60 = 465 < 600 by default).
+    # probes and lease-heartbeat, how often the self-exit looks) + shutdown-budget + 90 s stop grace
+    # is below the stale horizon (300 + 60 + 45 + 90 = 495 < 600 by default).
     heartbeat-liveness-limit: ${SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT:5m}
     # What the worker does itself past that limit: exit (stop through the normal shutdown with exit
     # code 3, so Compose's restart policy starts it again) or off (leave it to a liveness probe; the
@@ -288,6 +318,13 @@ smallrye:
 
 mp:
   messaging:
+    # For every producer that sets none of its own, in milliseconds. The library closes them one after the other when the
+    # worker stops. With the broker away each one that still has something to send waits this long, and twice this long at
+    # most. The library's 10 s for each most likely made a stop take 63 s (2026-12-25); with these values it took 36 s.
+    # A slow broker can lose what nobody waited for: a status, a transcript line. run-results-out keeps the 10 s.
+    connector:
+      smallrye-kafka:
+        close-timeout: 2000
     incoming:
       # Control rides its OWN topic, and that is the point rather than tidiness. run-commands-in is
       # blocking and has few slots -- a run holds one for its whole duration -- so a cancel
@@ -315,23 +352,24 @@ mp:
             records: 1
         max-queue-size-factor: 1
         throttled:
-          # 25 minutes. A permit's record waits for its publisher: on the cluster arm that is the unit start
-          # timeout, the seal deadline and the publish timeout (16 minutes at their defaults), and RunAckBudget
-          # adds 5 for the ack and refuses to start under that. A cancel needs far less, but not nothing:
+          # 30 minutes. A permit's record waits for its publisher: on the cluster arm that is the unit start
+          # timeout, the seal deadline and the publish timeout (16 minutes at their defaults). On Docker it is the
+          # wait for a check, the pull of the publisher image and the publication (3, 10 and 10 minutes).
+          # RunAckBudget adds 5 for the ack and refuses to start under that. A cancel needs far less, but not nothing:
           # the handler's work is a docker call with no timeout of its own, and the
           # moment an operator most needs to cancel runs is when the daemon is wedged -- which is
           # exactly when the connector's 60s default would age the record out and fail the channel,
           # taking out cancellation entirely. That is the outage this topic was created to remove,
           # arriving through a different door.
           unprocessed-record-max-age:
-            ms: 1500000
+            ms: 1800000
         value:
           deserializer: dev.codespire.runworker.RunCommandDeserializer
         # A control record nobody can read must not stop the ones behind it: a stuck control channel
         # means no run can be cancelled at all, which is the outage this task exists to remove.
         failure-strategy: ignore
-        # Latest, like the other work channels: a new group must not replay yesterday's cancels
-        # against runs that are long finished.
+        # Latest, unlike the channels that bring work: the group is new at each start of a worker, and
+        # must not replay yesterday's cancels against runs that are long finished.
         auto:
           offset:
             reset: latest
@@ -358,15 +396,28 @@ mp:
       run-commands-in:
         # A disabled channel is never subscribed, so this worker is no member of the build lane's group (BuildLane).
         enabled: ${spire.run.build-lane}
+        # WorkPartitions. By name: a listener that is found by the group's id is left out in silence when it is missing.
+        consumer-rebalance-listener:
+          name: run-commands
         connector: smallrye-kafka
         topic: cs.run-commands
         group:
           id: spire-run-worker
         value:
           deserializer: dev.codespire.runworker.RunCommandDeserializer
+        # Another worker may add partitions (RunTopics). A consumer that already runs sees them only when it asks the
+        # broker again, which is every 5 minutes by default.
+        metadata:
+          max:
+            age:
+              ms: 30000
+        # Earliest, for the reason of the review lane below. Under latest the first command of a new group was skipped when a
+        # worker drained or stopped before it had saved a place. A group whose place expired reads all that the topic still
+        # holds, and that does no harm: a claim refuses what ran, a cancel or a hold that a worker read refuses the run it
+        # names, and a check that nobody waits for is not begun (VerifyWait).
         auto:
           offset:
-            reset: latest
+            reset: earliest
         failure-strategy: dead-letter-queue
         dead-letter-queue:
           topic: cs.dlq
@@ -383,15 +434,16 @@ mp:
         #  - a threshold with room for one run's wall clock anyway, as the second line: the manual
         #    ack lands within milliseconds, but a claim-store outage delays it by however long the
         #    database takes to answer, and that must not become a dead consumer.
-        #    90 minutes: on Kubernetes a run that pushes adds its pods' starts and a publisher pod after its agent
-        #    (RunRuntime.publishWindow), 4740 s in all at the defaults. Docker needs less and shares the number.
+        #    105 minutes: on Kubernetes a held build adds its pods' starts and a gate pod after its agent, which may be made
+        #    twice (RunRuntime.publishWindow, PublicationRuntime.gateAgain), 5700 s in all at the defaults. A run that
+        #    pushes needs one such pod, and Docker none; they share the number.
         max:
           poll:
             records: 1
         max-queue-size-factor: 1
         throttled:
           unprocessed-record-max-age:
-            ms: 5400000
+            ms: 6300000
       # The review lane (harness reviews, step 4): its own topic and group, so a review never waits behind an hour-long
       # build for one of the build slots of the work channel above. Read exactly as that channel is -- acked on receipt by
       # ReviewRunDispatcher once the claim row is written, one record per poll, no prefetch, and a threshold RunAckBudget
@@ -403,6 +455,11 @@ mp:
           id: spire-run-worker-reviews
         value:
           deserializer: dev.codespire.runworker.RunCommandDeserializer
+        # As on the build lane above.
+        metadata:
+          max:
+            age:
+              ms: 30000
         # Earliest (review of PR #367). Under latest a review command sent before this group's first assignment, or
         # onto a partition added to scale, was skipped for ever while its row stayed queued and a retry answered
         # AlreadyQueued. Replaying from the start is safe: the execute claim drops a command already run, and a cancel
@@ -473,7 +530,8 @@ mp:
         dead-letter-queue:
           topic: cs.dlq
     outgoing:
-      # How many factory runs this worker takes at once, at start, every 30 s, and 0 when it stops.
+      # How many factory runs this worker takes at once, which ones it has and which partitions it reads: at start, every
+      # 30 s, at each change, and with 0 when it stops.
       run-worker-status-out:
         connector: smallrye-kafka
         topic: cs.run-worker-status
@@ -513,6 +571,11 @@ mp:
       run-results-out:
         connector: smallrye-kafka
         topic: cs.run-results
+        # Not the library's 1: that switches off the producer's idempotence. When the wait for a run's limit numbers ends with
+        # no answer, a retry inside the client could then put them behind the failure that needs them.
+        acks: all
+        # A result that is sent again (OwedResults) and the result of a refused run are waited for by nobody but this close.
+        close-timeout: 10000
         key:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         value:
@@ -567,6 +630,12 @@ mp:
 # one is what stops them starting, which surfaces as a connection refused rather than as config.
 "%test":
   quarkus:
+    kafka:
+      devservices:
+        # The broker of the shipped installs, not the Dev Service's own choice, which nobody deploys. TestBrokerTest holds
+        # the version against the chart and both compose files.
+        provider: redpanda
+        image-name: redpandadata/redpanda:v26.1.12
     oidc:
       # Build-time disable. `tenant-enabled: false` is NOT enough — the tenant still demands an
       # auth-server-url and the app fails to BOOT. Authorization itself stays ON: the suites carry a
@@ -586,6 +655,8 @@ mp:
   spire:
     run:
       runtime: docker
+      # So no test asks a daemon for its id when the application starts.
+      host-id: TEST-host-a
       publisher-image: spire-publisher:latest
       # Quoted: a bare OFF is YAML's boolean false, which no enum converts from.
       # Off: no CI runner holds the locally built model proxy image, and the proxied lane would fail every review suite.

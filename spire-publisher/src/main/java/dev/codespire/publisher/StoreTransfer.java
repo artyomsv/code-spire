@@ -145,5 +145,6 @@ final class StoreTransfer implements AutoCloseable {
     @Override
     public void close() {
         client.shutdownNow();
+        hop.end();
     }
 }

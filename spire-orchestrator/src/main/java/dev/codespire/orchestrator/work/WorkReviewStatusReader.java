@@ -1,10 +1,8 @@
 package dev.codespire.orchestrator.work;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.readmodel.ReviewEvidence;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -20,16 +18,13 @@ import javax.sql.DataSource;
 public class WorkReviewStatusReader {
     /** A review on its way: received, running, or waiting for its head's checks (V121). */
     static final Set<String> UNDER_WAY = Set.of("received", "reviewing", ChecksWaitStatus.WAITING);
-    private static final Set<String> SEVERITIES = Set.of("critical", "warning", "suggestion", "nit");
-    private static final Set<String> RECONCILED = Set.of("RESOLVED", "STILL_OPEN", "ACKNOWLEDGED", "SUPERSEDED", "UNCHANGED");
     /** The review waits for checks that cannot start: the forge runs none on a pull request that conflicts with its base. */
     static final String CONFLICT = "review_waits_on_conflict";
     private static final String QUERY = "SELECT rs.*, (SELECT w.conflicting FROM review_checks_wait w WHERE w.review_id=rs.review_id"
             + " AND w.head_commit=rs.commit_sha AND w.state='waiting') AS conflicting FROM review_status rs WHERE repository_id=? AND pr_id=?";
 
     @Inject DataSource dataSource;
-    @Inject EncryptionService encryption;
-    @Inject ObjectMapper mapper;
+    @Inject ReviewEvidence evidence;
 
     /**
      * @param reason why the review is not a result on the delivered head, or null when it is one
@@ -83,39 +78,7 @@ public class WorkReviewStatusReader {
     }
 
     private boolean evidenceReadable(ResultSet rs) throws SQLException {
-        String review = rs.getString("review_id");
-        String reconciliation = rs.getString("reconciliation_json");
-        return findingsReadable(rs.getString("findings_json"), review) && findingsReadable(rs.getString("open_findings_json"), review)
-                && (reconciliation == null || reconciliationReadable(reconciliation, review));
-    }
-
-    private boolean findingsReadable(String stored, String review) {
-        JsonNode entries = stored == null ? null : decoded(stored, review);
-        if (entries == null) return false;
-        for (JsonNode entry : entries) if (!finding(entry)) return false;
-        return true;
-    }
-
-    private boolean reconciliationReadable(String stored, String review) {
-        JsonNode entries = decoded(stored, review);
-        if (entries == null) return false;
-        for (JsonNode entry : entries)
-            if (!finding(entry) || !RECONCILED.contains(entry.path("status").asText())) return false;
-        return true;
-    }
-
-    private static boolean finding(JsonNode entry) {
-        return entry.isObject() && entry.path("loc").isTextual() && entry.path("msg").isTextual()
-                && SEVERITIES.contains(entry.path("sev").asText());
-    }
-
-    /** The stored list, or null when it is not one. A row written before encryption is read as it is. */
-    private JsonNode decoded(String stored, String review) {
-        String json;
-        try { json = encryption.decryptString(stored, review); } catch (RuntimeException legacy) { json = stored; }
-        try {
-            JsonNode array = mapper.readTree(json);
-            return array.isArray() ? array : null;
-        } catch (java.io.IOException | RuntimeException unreadable) { return null; }
+        return evidence.complete(new ReviewEvidence.Stored(rs.getString("review_id"), rs.getString("findings_json"),
+                rs.getString("open_findings_json"), rs.getString("reconciliation_json")));
     }
 }

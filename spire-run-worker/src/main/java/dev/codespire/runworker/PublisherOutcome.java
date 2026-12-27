@@ -80,6 +80,8 @@ public final class PublisherOutcome {
 
     private final StoreReport stored = new StoreReport();
 
+    private final PushEvidence evidence = new PushEvidence();
+
     private final Set<String> handoffRefusals = new LinkedHashSet<>();
 
     private final HandoffArtifact artifact;
@@ -123,6 +125,7 @@ public final class PublisherOutcome {
         if (node == null || !node.isObject()) {
             return;
         }
+<<<<<<< HEAD
         // A publisher can report a generic finish/close error after a terminal refusal.
         if ("PUSH_REJECTED".equals(failureCause)) return;
         report(node);
@@ -147,6 +150,9 @@ public final class PublisherOutcome {
     }
 
     private void report(JsonNode node) {
+=======
+        evidence.accept(node);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         switch (node.path("event").asText("")) {
             case "checkpoint" -> checkpoint(node);
             case "pushed" -> {
@@ -200,9 +206,14 @@ public final class PublisherOutcome {
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
     }
 
-    /** Whether a held build's gate said how it ended: a checkpoint, a refusal or a failure of its own. */
+    /** Whether a commit of this run reached the forge, or null when what the publisher said does not settle it. */
+    Boolean pushed() {
+        return evidence.pushed();
+    }
+
+    /** Whether a held build's gate said how it ended: a checkpoint, no build at all, a refusal or a failure of its own. */
     boolean gateAnswered() {
-        return checkpointHead != null || refused()
+        return checkpointHead != null || nothingToPublish || refused()
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
     }
 

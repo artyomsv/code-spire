@@ -10,6 +10,7 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** SCM read adapter. Diffs are fetched on demand and never persisted (ADR-011). */
@@ -53,6 +54,15 @@ public interface DiffSource {
      */
     default String fetchCompareDiff(RepoRef repo, String base, String head) {
         return null;
+    }
+
+    /**
+     * The files changed from the merge base of {@code base} and {@code head} up to {@code head}: each path with the forge's
+     * id of its content at {@code head}, or an empty string when it is gone there. A renamed file is under both names. Empty
+     * when the forge cannot give the whole list, so a caller never takes a part of it for all of it; a read that failed throws.
+     */
+    default Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
+        return Optional.empty();
     }
 
     /**
@@ -130,6 +140,32 @@ public interface DiffSource {
      */
     default List<String> fetchCiDefinitions(RepoRef repo, String commit) {
         return List.of();
+    }
+
+    /** Paths of tracked files at the exact commit for verifying related diagnostics. Null when unavailable or incomplete. */
+    default List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+        return null;
+    }
+
+    /**
+     * Discover current failed jobs in the exact check's execution without reading diagnostics or changing the gate.
+     * Unsupported sources have no expansion. An attempted lookup that cannot establish membership or finish
+     * returns incomplete evidence.
+     */
+    default RelatedFailures fetchRelatedFailures(RepoRef repo, String head, PullRequestLander.FailedCheck check) {
+        return RelatedFailures.NONE;
+    }
+
+    /** Name is untrusted. aggregated means the provider proves the original check aggregates this job. */
+    record RelatedJob(String name, String logRef, String runRef, boolean aggregated) {}
+
+    record RelatedFailures(List<RelatedJob> jobs, boolean complete) {
+        public static final RelatedFailures NONE = new RelatedFailures(List.of(), true);
+        public static final RelatedFailures INCOMPLETE = new RelatedFailures(List.of(), false);
+
+        public RelatedFailures {
+            jobs = List.copyOf(jobs);
+        }
     }
 
     /**

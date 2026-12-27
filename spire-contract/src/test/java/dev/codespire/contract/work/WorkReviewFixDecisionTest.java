@@ -138,7 +138,7 @@ class WorkReviewFixDecisionTest {
         assertNotNull(handed);
         assertEquals("review",handed.phase());assertEquals("review_fix_stopped",handed.reason());
         assertEquals(item.progress().execution(),handed.progress().execution(),"the reviewed head, never the batch's unpushed or unreviewed one");
-        assertEquals(verifying.progress().runs(),handed.progress().runs(),"the batch's run still counts");
+        assertEquals(1,handed.progress().repairs(),"the batch's repair still counts");assertEquals(verifying.progress().runs(),handed.progress().runs());
         assertNull(WorkItemLifecycle.landFixStopped(history,stopped),"a review fix is not a land fix");
     }
     @Test void onlyAStopInsideAReviewFixIsHanded(){
@@ -207,6 +207,7 @@ class WorkReviewFixDecisionTest {
             assertTrue(WorkReviewFixLifecycle.handedOver(hand));
             assertEquals(item.progress().execution(), hand.progress().execution());
             assertEquals(item.progress().runs(), hand.progress().runs());
+            assertEquals(item.progress().repairs(), hand.progress().repairs());
             assertEquals("stopped", WorkReviewFixLifecycle.stoppedByOperator(hand, List.of(item, hand)).workflowStatus());
         }
     }

@@ -81,7 +81,9 @@ public class WorkRunAssembly {
         boolean subscription=dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(item.preparation().payWith());
         var account=funding.account(c,source.repositoryId());
         // The model, the image, the price list, the spend gate and the seat or key, asked as a draft run asks them (RunFunding).
-        RunFunding.Funded funded=funding.fund(new RunFunding.Choice(in.harness(),in.model(),item.preparation().effort(),subscription));
+        // Every build of the item, a plan step, a retry and a fix included, runs in the image its approval bound.
+        RunFunding.Funded funded=funding.fund(new RunFunding.Choice(in.harness(),in.model(),item.preparation().effort(),subscription,
+                item.preparation().toolchain()),item.workItemId());
         String id=RunIds.of(source.scm(),in.workspace(),in.slug(),subject,1),branch=fix==null?DispatchRequestParser.RUN_BRANCH_PREFIX+subject:fix.branch();
         String baseBranch=fix==null?in.baseBranch():fix.branch(),baseCommit=fix==null?in.baseCommit():fix.approvedHead();
         long wall=Math.min(config.wallClockSeconds(),Math.subtractExact(item.policy().limits().maxWallClockSeconds(),item.progress().wallSeconds()));
@@ -90,7 +92,7 @@ public class WorkRunAssembly {
         java.util.Optional<dev.codespire.orchestrator.work.WorkVerifyHistory.Previous> previous=verifyHistory.lastNotPassed(c,item.workItemId(),item.generation())
                 .filter(p->fix==null || fix.runs().contains(p.runId()));
         String prompt=step!=null?in.prompt():fix==null
-                ?in.prompt()+previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.promptSection(p.verification())).orElse("")
+                ?in.prompt()+previous.map(p->verifyHistory.promptSection(c,p)).orElse("")
                 :in.prompt()+dev.codespire.orchestrator.work.WorkLandFixes.promptSection(fix)
                         +previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.landFixPromptSection(p.verification())).orElse("");
         RunCommand.ExecuteRun command=new RunCommand.ExecuteRun(id,source.repository(),FactoryCloneUrls.cloneUrl(source.scm(),account.baseUrl(),source.repository()),
@@ -104,7 +106,7 @@ public class WorkRunAssembly {
                 .paidWith(funded.member().payer());
         if(subscription)command=command.paidBySignIn();
         if(fix!=null)command=command.onExistingBranch(fix.baseBranch());
-        var resumable=previous.filter(p->fix==null && step==null && dev.codespire.orchestrator.work.WorkVerifyHistory.checkpointReadable(p.verification()));
+        var resumable=previous.filter(p->fix==null && step==null && verifyHistory.canStartFrom(c,p));
         if(resumable.isPresent())command=command.fromCheckpoint(resumable.orElseThrow().runId(),resumable.orElseThrow().head());
         if(step!=null && step.start().fromRunId()!=null)command=command.fromCheckpoint(step.start().fromRunId(),step.start().fromHead());
         var held=new RunCommand.ExecuteWorkRun(command,new dev.codespire.contract.work.WorkRunBinding(

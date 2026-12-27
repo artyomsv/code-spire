@@ -62,18 +62,35 @@ public class FixRuns {
      * <p>{@code DISPATCH_UNCERTAIN} is deliberately NOT excluded. That run may be executing, so
      * counting it is the fail-closed answer, and the two causes differ on precisely the question
      * this filter asks — whether anything happened.
+     *
+     * <p>A run that was cancelled before a worker started it did not happen either. A {@code /fix}
+     * that a review fix withdrew ends so: the worker refuses its command, and that result replaces
+     * the failed dispatch on the row. Only the worker's own word is taken for it, never a missing
+     * start: the start is a message of its own, and it can be lost for a run that did spend. So a
+     * run that an older worker cancelled counts.
      */
+    private static final String THAT_HAPPENED = """
+                   AND NOT (status = 'failed' AND failure_cause = 'DISPATCH_FAILED')
+                   AND NOT cancelled_before_start
+                """;
+
     private static final String COUNT_FOR_FINDING = """
                 SELECT count(*) FROM factory_run
                  WHERE kind = 'FIX' AND review_id = ? AND finding_ref = ?
-                   AND NOT (status = 'failed' AND failure_cause = 'DISPATCH_FAILED')
-                """;
+                """ + THAT_HAPPENED;
 
-    /** The same exclusion, for the same reason: see {@link #COUNT_FOR_FINDING}. */
     private static final String COUNT_FOR_REVIEW = """
                 SELECT count(*) FROM factory_run
                  WHERE kind = 'FIX' AND review_id = ?
-                   AND NOT (status = 'failed' AND failure_cause = 'DISPATCH_FAILED')
+                """ + THAT_HAPPENED;
+
+    /**
+     * With no exclusion, unlike {@link #COUNT_FOR_FINDING}: a run that did not land is no spending, but it has its id. A
+     * {@code /fix} that was withdrawn has a cancel at the worker too, which would refuse the next one under the same id.
+     */
+    private static final String IDS_OF_FINDING = """
+                SELECT count(*) FROM factory_run
+                 WHERE kind = 'FIX' AND review_id = ? AND finding_ref = ?
                 """;
 
     @Inject
@@ -98,7 +115,7 @@ public class FixRuns {
      * the attempt to 1 does.
      */
     public int nextAttempt(String reviewId, String findingRef) {
-        return forFinding(reviewId, findingRef) + 1;
+        return count(IDS_OF_FINDING, reviewId, findingRef) + 1;
     }
 
     /**

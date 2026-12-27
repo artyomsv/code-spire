@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.CheckAnnotation;
@@ -22,26 +23,36 @@ import static dev.codespire.orchestrator.work.WorkReviewChecks.Outcome.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkReviewChecksTest {
-    private static final int LOG_KIB = 256;
-    private static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
-    private static final String HEAD = "b".repeat(40);
-    private static final FailedCheck FAIL = check("build", "failure", "1");
+    static final int LOG_KIB = 256;
+    static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
+    static final String HEAD = "b".repeat(40);
+    static final FailedCheck FAIL = check("build", "failure", "1");
 
     private static FailedCheck check(String name, String conclusion, String logRef) {
         return new FailedCheck(name, conclusion, "", "", List.of(), logRef, null);
     }
 
-    private static FailedCheck annotated(String name, String logRef, String runRef) {
+    static FailedCheck annotated(String name, String logRef, String runRef) {
         return new FailedCheck(name, "failure", "", "", List.of(), logRef, runRef);
     }
 
     /** Only logs are read: a lookup of the head's checks would fail the test. */
     static class Fake implements DiffSource {
         List<FailedCheck> held = List.of(FAIL);
+        CheckScope scope = CheckScope.ALL;
         List<String> files = List.of("jobs:\n  build:\n  other:\n    name: type, check\n  test-1:\n  legacy:\n");
         LogTail tail = new LogTail("src/Main.ts:44 error TS2322: Type mismatch", true);
         List<CheckAnnotation> annotations = List.of();
+        RelatedFailures related = RelatedFailures.NONE;
         Set<String> reads = ConcurrentHashMap.newKeySet();
+        Set<FailedCheck> discoveries = ConcurrentHashMap.newKeySet();
+
+        @Override public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
+            assertEquals(REPO, repo);
+            assertEquals(HEAD, head);
+            discoveries.add(check);
+            return related;
+        }
 
         @Override public ScmType type() { throw new AssertionError(); }
         @Override public String apiHost() { throw new AssertionError(); }
@@ -71,7 +82,7 @@ class WorkReviewChecksTest {
             return read(Duration.ofSeconds(5));
         }
         WorkReviewChecks.Evidence read(Duration budget) {
-            return WorkReviewCheckRead.read(this, new WorkReviewCheckRead.Ask(REPO, HEAD, held, SecretScrub.none(), budget, LOG_KIB));
+            return WorkReviewCheckRead.read(this, new WorkReviewCheckRead.Ask(REPO, HEAD, held, SecretScrub.none(), budget, LOG_KIB, scope));
         }
     }
 

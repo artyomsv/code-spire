@@ -1,5 +1,6 @@
 package dev.codespire.objectstore;
 
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.Transferable;
@@ -46,6 +47,9 @@ public final class S3TestServer implements AutoCloseable {
 
     private static final Duration PAUSE = Duration.ofMillis(500);
 
+    /** A small object can be kept beside its name, so it would not show that the storage is back. */
+    private static final int TOO_LARGE_FOR_THE_NAMES = 64 * 1024;
+
     private static final String RIGHTS_FILE = "/etc/seaweedfs/s3.json";
 
     private final GenericContainer<?> server;
@@ -56,12 +60,24 @@ public final class S3TestServer implements AutoCloseable {
 
     /** Starts the server and makes the bucket. */
     public static S3TestServer start() {
-        GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse(IMAGE))
+        return started(server());
+    }
+
+    /** The same in this network of Docker, for a test whose store is called by containers of that network too. */
+    public static S3TestServer start(String network) {
+        return started(server().withNetworkMode(network));
+    }
+
+    private static GenericContainer<?> server() {
+        return new GenericContainer<>(DockerImageName.parse(IMAGE))
                 .withCommand("server", "-s3", "-s3.config=" + RIGHTS_FILE, "-ip.bind=0.0.0.0",
                         "-s3.autoCreateBucket=false")
                 .withCopyToContainer(Transferable.of(rights()), RIGHTS_FILE)
                 .withExposedPorts(PORT)
                 .waitingFor(Wait.forHttp("/healthz").forPort(PORT).withStartupTimeout(START_LIMIT));
+    }
+
+    private static S3TestServer started(GenericContainer<?> container) {
         container.start();
         S3TestServer started = new S3TestServer(container);
         try {
@@ -95,6 +111,39 @@ public final class S3TestServer implements AutoCloseable {
         return new StoreConnection(new StoreLocation(endpoint(), "", bucket, "TEST/builds", true), keys);
     }
 
+    /** From here it takes a connection and says nothing, as a store that hangs. Its objects stay. */
+    public void pause() {
+        DockerClientFactory.lazyClient().pauseContainerCmd(server.getContainerId()).exec();
+    }
+
+    /** Ends when it takes and gives an object again: that it answers at all does not show that. */
+    public void resume() {
+        DockerClientFactory.lazyClient().unpauseContainerCmd(server.getContainerId()).exec();
+        try (S3Client admin = admin()) {
+            Instant end = Instant.now().plus(START_LIMIT);
+            while (!isWhole(admin, end)) {
+                waitABit();
+            }
+        }
+    }
+
+    private static boolean isWhole(S3Client admin, Instant end) {
+        byte[] sent = new byte[TOO_LARGE_FOR_THE_NAMES];
+        try {
+            admin.putObject(request -> request.bucket(BUCKET).key("TEST-resumed"), RequestBody.fromBytes(sent));
+            int given = admin.getObjectAsBytes(request -> request.bucket(BUCKET).key("TEST-resumed")).asByteArray().length;
+            if (given != sent.length && Instant.now().isAfter(end)) {
+                throw new IllegalStateException("the S3 test server gave " + given + " bytes of an object of " + sent.length);
+            }
+            return given == sent.length;
+        } catch (SdkException e) {
+            if (Instant.now().isAfter(end)) {
+                throw e;
+            }
+            return false;
+        }
+    }
+
     @Override
     public void close() {
         server.stop();
@@ -105,7 +154,7 @@ public final class S3TestServer implements AutoCloseable {
         try (S3Client admin = admin()) {
             Instant end = Instant.now().plus(START_LIMIT);
             while (!isMade(admin, end)) {
-                pause();
+                waitABit();
             }
         }
     }
@@ -138,7 +187,7 @@ public final class S3TestServer implements AutoCloseable {
                 .build();
     }
 
-    private static void pause() {
+    private static void waitABit() {
         try {
             Thread.sleep(PAUSE);
         } catch (InterruptedException e) {

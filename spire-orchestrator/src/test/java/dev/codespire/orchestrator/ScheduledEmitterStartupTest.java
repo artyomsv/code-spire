@@ -3,6 +3,7 @@ package dev.codespire.orchestrator;
 import dev.codespire.orchestrator.pipeline.ReviewRetryScheduler;
 import dev.codespire.orchestrator.buildstore.BuildStoreBroadcast;
 import dev.codespire.orchestrator.work.WorkItemOutbox;
+import dev.codespire.orchestrator.factory.RunCancels;
 import dev.codespire.orchestrator.work.WorkRunHolds;
 import io.quarkus.scheduler.Scheduled;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ class ScheduledEmitterStartupTest {
             BuildStoreBroadcast.class, "send",
             WorkItemOutbox.class, "publish",
             WorkRunHolds.class, "drain",
+            RunCancels.class, "sweep",
             ReviewRetryScheduler.class, "dispatchDueRetries");
 
     @Test

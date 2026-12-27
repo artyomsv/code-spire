@@ -2,7 +2,6 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.AgentInternet;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.worksource.WorkSource;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -27,7 +26,7 @@ public class WorkDraftComments {
     static final String PLAN_HEAD = "Plan written by the factory";
     private static final String CLOSING = "\n\nApprove or revise it on the dashboard.";
 
-    @Inject WorkSourceEffects effects;
+    @Inject WorkTicketComments comments;
     @Inject WorkSourceRegistry sources;
 
     static String specification(String text, String sha256, UntrustedText.Markup markup) {
@@ -95,17 +94,15 @@ public class WorkDraftComments {
 
     /**
      * Enqueues the comment on the decision's own connection, so a decision that rolls back leaves no comment behind,
-     * and with an id derived from the attempt, so a redelivered result enqueues nothing new. A tracker that cannot
-     * comment gets none.
+     * and with an id derived from the attempt, so a redelivered result enqueues nothing new. The tracker is not read
+     * here, under the item's lock: the outbox builds its client when it sends the comment.
      *
      * @param written the item as the written artifact left it: its attempt names the run that wrote the artifact
-     * @param body the comment, in the markup of the item's tracker
+     * @param body the comment, in the markup of the item's tracker, and the commands for the decision it opens
      */
-    void enqueue(Connection c, WorkItemEvent written, Function<UntrustedText.Markup, String> body) throws SQLException {
-        boolean comments = sources.get(written.sourceId()).map(source -> sources.client(source).capabilities()
-                .contains(WorkSource.Capability.COMMENT)).orElse(false);
-        if (!comments) return;
-        effects.enqueueDraft(c, new WorkSourceEffects.DraftComment(written.workItemId(), written.progress().attemptId(),
+    void enqueue(Connection c, WorkItemEvent written, Function<UntrustedText.Markup, WorkSourceEffects.Intent> body) throws SQLException {
+        if (sources.get(written.sourceId()).isEmpty()) return;
+        comments.draft(c, new WorkTicketComments.Draft(written.workItemId(), written.progress().attemptId(),
                 body.apply(UntrustedText.Markup.of(written.issue().ref().type()))));
     }
 }

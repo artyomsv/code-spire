@@ -47,7 +47,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
     public static final String REVIEW_REF_PREFIX = "review:";
 
     private final GitHubClient client;
-    private final String brokeredBotLogin;
+    private final GitHubBotLogin login;
     private final GitHubReviewApi reviews;
     private final GitHubLabelApi labels;
     private final GitHubThreadResolver threads;
@@ -67,7 +67,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
      */
     public GitHubCommentSink(GitHubClient client, String botLogin) {
         this.client = client;
-        this.brokeredBotLogin = botLogin;
+        this.login = new GitHubBotLogin(client, botLogin);
         this.reviews = new GitHubReviewApi(client);
         this.labels = new GitHubLabelApi(client);
         this.threads = new GitHubThreadResolver(client);
@@ -75,7 +75,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
 
     @Override
     public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
-        return reviews.find(repo, prId, headCommit, review, botLogin());
+        return reviews.find(repo, prId, headCommit, review, login.toFindReviews());
     }
 
     @Override
@@ -90,7 +90,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
 
     @Override
     public Optional<String> dismissOwnChangesRequested(RepoRef repo, long prId, String message) {
-        return reviews.dismissChangesRequested(repo, prId, botLogin(), message);
+        return reviews.dismissChangesRequested(repo, prId, login.orEmpty(), message);
     }
 
     @Override
@@ -232,24 +232,6 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
     }
 
     /**
-     * Best-effort token-owner login, used only to label the bot's OWN turns in the follow-up prompt. A
-     * transient GitHub failure here (e.g. a 503) must not sink the whole reply, so it degrades to "" — the
-     * conversation is still answered, the prompt just doesn't distinguish the bot's prior messages.
-     */
-    private String botLogin() {
-        if (brokeredBotLogin != null && !brokeredBotLogin.isBlank()) {
-            return brokeredBotLogin; // brokered from the registry — no per-fetch lookup needed
-        }
-        try {
-            return client.getJson("/user").path("login").asText("");
-        } catch (RuntimeException transientFailure) {
-            LOG.log(System.Logger.Level.WARNING,
-                    "botLogin lookup failed — messages will not be attributed to the bot", transientFailure);
-            return "";
-        }
-    }
-
-    /**
      * Walks the PR REVIEW (inline) comments first — the common case, a reply nested under a
      * finding. When the root id never turns up there (it's a plain top-level PR comment, a
      * topLevel {@code AuthorReplied}), falls back to the issue-comment tail: the "thread" of a
@@ -257,7 +239,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
      */
     @Override
     public ThreadTranscript fetchThread(RepoRef repo, long prId, ThreadRef thread) {
-        String botLogin = botLogin();
+        String botLogin = login.orEmpty();
         if (isReviewRef(thread)) {
             return reviewTranscript(repo, prId, thread, botLogin);
         }

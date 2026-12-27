@@ -1,6 +1,7 @@
 package dev.codespire.publisher;
 
 import dev.codespire.workspace.PublishRepo;
+import java.util.HashMap;
 import org.eclipse.jgit.api.errors.GitAPIException;
 
 import java.io.IOException;
@@ -65,7 +66,12 @@ public final class PublisherMain {
 
     /** A held build whose agent has ended: the gate alone, in one pass ({@link EndedGate}). The policy stays held. */
     static void runHeldAfterTheAgent() throws Exception {
-        run(PublicationPolicy.Mode.HELD, PublisherMain::gateEnded);
+        GateUpload upload = GateUpload.startedNow(System.getenv());
+        run(PublicationPolicy.Mode.HELD, (config, held, outcome) -> gateEnded(new Gated(config, held, upload), outcome));
+    }
+
+    /** A held build whose agent has ended, and what its gate does for the build store. */
+    record Gated(PublisherConfig config, PublicationPolicy policy, GateUpload upload) {
     }
 
     /** One way to publish, as an exit code. */
@@ -100,10 +106,16 @@ public final class PublisherMain {
         }
     }
 
-    /** A permitted publication may read its build from the build store; nothing is pushed when it cannot be read. */
+    /**
+     * A permitted publication may read its build from the build store; nothing is pushed when it cannot be read. The
+     * download ends before the permit does, whenever this container started. Else a store that hangs would look like a
+     * permit that ran out, and that ends the delivery for good.
+     */
     static int publishPermitted(Map<String, String> env, Permitted publication, OutcomeWriter outcome) {
         PublisherConfig config = publication.config();
-        int fetched = StoredHandoff.fetchOrReport(env,
+        Map<String, String> limited = new HashMap<>(env);
+        limited.put(StoreBudget.UNTIL, String.valueOf(publication.permit().endOfReading().getEpochSecond()));
+        int fetched = StoredHandoff.fetchOrReport(limited,
                 new StoredHandoff.Wanted(publication.permit().head(), config.handoffDir()), outcome);
         return fetched != 0 ? fetched : publish(config, publication.permit(), outcome);
     }
@@ -151,6 +163,10 @@ public final class PublisherMain {
                 exitCode = 1;
             } else {
                 bundle.report(cycle.checkpoint(), outcome);
+                if (mode == PublicationPolicy.Mode.AUTOMATIC && watcher.sawNone()) {
+                    // Said, so a failed run can say that nothing was pushed. Silence can also be a lost log.
+                    outcome.nothingToPublish();
+                }
             }
         } catch (IOException | GitAPIException | InterruptedException | RuntimeException e) {
             // The process boundary: every failure that reaches here is reported on stdout as the
@@ -185,20 +201,22 @@ public final class PublisherMain {
     }
 
     /** {@link #publish} for a held build whose agent has ended: its checkpoint, and never a push. */
-    static int gateEnded(PublisherConfig config, PublicationPolicy held, OutcomeWriter outcome) {
+    static int gateEnded(Gated build, OutcomeWriter outcome) {
+        PublisherConfig config = build.config();
+        PublicationPolicy held = build.policy();
         if (held.mode() != PublicationPolicy.Mode.HELD) {
             throw new IllegalArgumentException("only a held publication is gated after its agent");
         }
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
                 Files.createTempDirectory("spire-publish-clone-"), config.credential());
-             StoreBundle bundle = StoreBundle.of(config, held, repo)) {
+             StoreBundle bundle = build.upload().bundleOf(config, held, repo)) {
             PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, held,
                     config.landingBranch());
             if (!EndedGate.gate(config.handoffDir(), cycle, outcome)) {
                 return 1;
             }
-            bundle.report(cycle.checkpoint(), outcome);
+            build.upload().run(bundle, cycle.checkpoint(), outcome);
             return 0;
         } catch (IOException | GitAPIException | RuntimeException e) {
             // The same process boundary as publish above.

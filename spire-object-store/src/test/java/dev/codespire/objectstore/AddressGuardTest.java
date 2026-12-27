@@ -1,6 +1,8 @@
 package dev.codespire.objectstore;
 
 import dev.codespire.secrets.NetworkAddresses;
+import java.net.URI;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -8,12 +10,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.time.Duration;
 import java.util.HexFormat;
+import java.util.concurrent.CountDownLatch;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AddressGuardTest {
@@ -92,6 +99,70 @@ class AddressGuardTest {
         assertDoesNotThrow(() -> check.requireAllowed(
                 new StoreLocation("http://s3.example.com", "", "test-bucket", "", false)));
         assertThrows(InvalidStoreException.class, () -> check.requireAllowed(location("http://s3.example.com")));
+    }
+
+    @Test
+    void aContainerGetsAnIpv4AddressWhenThereIsOne() throws UnknownHostException {
+        assertEquals(InetAddress.getByName(PRIVATE), addressFor("http", "fd00::1", PRIVATE));
+        assertEquals(InetAddress.getByName(PUBLIC), addressFor("https", "2001:db8::1", PUBLIC));
+        assertEquals(InetAddress.getByName("2001:db8::1"), addressFor("https", "2001:db8::1"));
+    }
+
+    @Test
+    void aContainerGetsNoAddressThatACallWouldRefuse() {
+        for (String[] refused : new String[][] {{"http", PUBLIC}, {"http", PRIVATE, PUBLIC}, {"http", "fd00::1"},
+                {"http", "127.0.0.1"}, {"https", "169.254.169.254"}, {"https", PUBLIC, "127.0.0.1"}}) {
+            ObjectStoreException failed = assertThrows(ObjectStoreException.class,
+                    () -> addressFor(refused[0], Arrays.copyOfRange(refused, 1, refused.length)));
+            assertEquals(StoreFault.ADDRESS_REFUSED, failed.fault(), String.join(" ", refused));
+        }
+    }
+
+    @Test
+    void anUnknownNameIsNotNamed() {
+        ObjectStoreException failed = assertThrows(ObjectStoreException.class, () ->
+                new StoreAddressCheck(AddressGuardTest::noAnswer).addressFor(URI.create("https://s3.example.com/TEST")));
+        assertEquals(StoreFault.UNREACHABLE, failed.fault());
+        assertFalse(failed.getMessage().contains("example"));
+        assertNull(failed.getCause());
+    }
+
+    /** Without the limit it would never answer, and a drain would have to wait for it. */
+    @Test
+    void aLookupThatHangsEndsAsAStoreThatIsNotReached() {
+        StoreAddressCheck hanging = new StoreAddressCheck(AddressGuardTest::hangs, Duration.ofMillis(50));
+
+        ObjectStoreException failed = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            return assertThrows(ObjectStoreException.class,
+                    () -> hanging.addressFor(URI.create("https://s3.example.com/TEST")));
+        });
+        assertEquals(StoreFault.UNREACHABLE, failed.fault());
+    }
+
+    /** A stop of the worker interrupts it, and what comes next must still see that. */
+    @Test
+    void anInterruptedLookupKeepsTheInterrupt() {
+        StoreAddressCheck hanging = new StoreAddressCheck(AddressGuardTest::hangs, Duration.ofSeconds(20));
+
+        Thread.currentThread().interrupt();
+        ObjectStoreException failed = assertThrows(ObjectStoreException.class,
+                () -> hanging.addressFor(URI.create("https://s3.example.com/TEST")));
+
+        assertTrue(Thread.interrupted());
+        assertEquals(StoreFault.UNREACHABLE, failed.fault());
+    }
+
+    private static InetAddress[] hangs(String host) {
+        try {
+            new CountDownLatch(1).await();
+        } catch (InterruptedException cancelled) {
+            Thread.currentThread().interrupt();
+        }
+        return new InetAddress[0];
+    }
+
+    private static InetAddress addressFor(String scheme, String... answers) {
+        return new StoreAddressCheck(host -> addresses(answers)).addressFor(URI.create(scheme + "://s3.example.com/TEST"));
     }
 
     private static InetAddress[] noAnswer(String host) throws UnknownHostException {

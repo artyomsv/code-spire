@@ -41,6 +41,8 @@ export interface EarlierPlace extends SavedPlace {
   waitingBuilds: number;
   /** When the newest build that was ever kept there finished; null when there was none. */
   newestKeptAt: string | null;
+  /** When the last run ended that may have left an object there, recorded or not; null when there was none. */
+  newestSentAt: string | null;
 }
 
 /** A store as the form sends it. Two empty keys mean the saved ones. */

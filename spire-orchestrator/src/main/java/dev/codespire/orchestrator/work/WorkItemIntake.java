@@ -41,6 +41,7 @@ public class WorkItemIntake {
                 || !source.projectId().equals(issue.ref().projectId())) return null;
         WorkPolicyRegistry.Policy policy = policies.get(source.repositoryId());
         WorkEvidence evidence = WorkEvidence.collect(() -> sources.client(source), issue, hint);
-        return store.reconcile(source, policy.revision(), evidence, deliveryId);
+        // A hint names who applied a label, so its item can say why the label was refused. Nothing else can stand in for the audit.
+        return store.reconcile(source, policy.revision(), hint == null ? evidence.orReadAgain() : evidence, deliveryId);
     }
 }

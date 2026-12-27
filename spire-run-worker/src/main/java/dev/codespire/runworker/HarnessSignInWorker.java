@@ -9,9 +9,11 @@ import io.quarkus.scheduler.Scheduled;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import io.smallrye.reactive.messaging.kafka.Record;
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
+import jakarta.interceptor.Interceptor;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.reactive.messaging.Channel;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
@@ -22,8 +24,10 @@ import org.jboss.logging.Logger;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
@@ -58,6 +62,8 @@ public class HarnessSignInWorker {
     @Inject SignInRuntime runtime;
     @Inject EncryptionService encryption;
     @Inject HarnessRegistry harnesses;
+    @Inject WorkInHand hand;
+    @Inject StopDeadline deadline;
 
     /** Keyed and AWAITABLE: a Record send answers a stage, which a bare Message send does not. */
     @Inject @Channel("harness-sign-in-results-out")
@@ -70,11 +76,15 @@ public class HarnessSignInWorker {
     /** The sign-ins this process claims and owns, and the step each one reached. */
     final SignInUnits units = new SignInUnits();
 
+    /** What the stop said and the broker has not answered yet, by sign-in. */
+    private final Map<String, CompletableFuture<?>> stopReports = new LinkedHashMap<>();
+
     private final Semaphore startPermits = new Semaphore(START_PERMITS);
 
     /**
      * Acks and hands the command on. No emit and no runtime call here, not even on a failure: an emit waits on the
      * broker and a runtime call on the cluster, and either holds the record this thread is answering for (§2c).
+     * Only a Start that a drain refuses is not acked: the broker gives it to the next worker.
      */
     @Incoming("harness-sign-in-commands-in")
     @Blocking(ordered = false)
@@ -89,7 +99,9 @@ public class HarnessSignInWorker {
         }
         try {
             switch (command) {
-                case HarnessSignInCommand.Start start -> submitStart(start);
+                case HarnessSignInCommand.Start start -> {
+                    if (!submitStart(start)) return CompletableFuture.completedFuture(null);
+                }
                 case HarnessSignInCommand.Cancel cancel -> threads.execute(reporting(cancel.signInId(), () -> cancel(cancel)));
             }
         } catch (RuntimeException failure) {
@@ -98,22 +110,49 @@ public class HarnessSignInWorker {
         return message.ack();
     }
 
-    /** A Start refused here says nothing: the orchestrator re-sends an unclaimed Start every 30 s. */
-    private void submitStart(HarnessSignInCommand.Start start) {
+    /**
+     * A Start refused here says nothing: the orchestrator re-sends an unclaimed Start every 30 s.
+     *
+     * @return false when the next worker is to have it, because this one drains
+     */
+    private boolean submitStart(HarnessSignInCommand.Start start) {
         if (units.isStopping()) {
             LOG.infof("sign-in %s not started: this worker is stopping", start.signInId());
-            return;
+            return true;
         }
         if (!startPermits.tryAcquire()) {
             LOG.warnf("sign-in %s not started: %d sign-ins are already starting here", start.signInId(), START_PERMITS);
-            return;
+            return true;
         }
-        SignInSession session = new SignInSession(parts(), start);
+        String name = inHandAs(start.signInId());
+        if (!hand.enter(name)) {
+            startPermits.release();
+            LOG.infof("sign-in %s: this worker drains; the command is left for the next one", start.signInId());
+            return false;
+        }
         try {
-            threads.execute(reporting(start.signInId(), () -> runHoldingPermit(session)));
+            SignInSession session = new SignInSession(parts(), start);
+            Runnable signIn = reporting(start.signInId(), () -> runHoldingPermit(session));
+            threads.execute(() -> runInHand(name, signIn));
         } catch (RuntimeException rejected) {
             startPermits.release();
+            hand.leave(name);
             throw rejected;
+        }
+        return true;
+    }
+
+    /** What {@link WorkInHand} calls a sign-in. */
+    static String inHandAs(String signInId) {
+        return "sign-in " + signInId;
+    }
+
+    /** Left last, after a failure was reported too. */
+    private void runInHand(String name, Runnable signIn) {
+        try {
+            signIn.run();
+        } finally {
+            hand.leave(name);
         }
     }
 
@@ -187,12 +226,16 @@ public class HarnessSignInWorker {
      * On SIGTERM (a deploy, a drain, a liveness kill): take no more Starts, cancel every owned unit and say so at once,
      * instead of after the heartbeat window. A start still creating its unit stops it once it owns it.
      */
-    void stop(@Observes ShutdownEvent event) {
+    void stop(@Observes @Priority(Interceptor.Priority.APPLICATION + 400) ShutdownEvent event) {
+        deadline.begin();
         units.stopAll();
         SignInParts parts = parts();
-        for (Map.Entry<String, SignInRuntime.Handle> unit : units.ownedUnits().entrySet()) {
-            SignInSession.stopOwned(parts, unit.getKey(), unit.getValue());
-        }
+        units.ownedUnits().forEach((id, unit) -> stopReports.put(id, SignInSession.stopOwned(parts, id, unit)));
+    }
+
+    /** After {@link ReadOnlyRunShutdown}, so that a broker that is away does not keep the reviews' units running. */
+    void awaitStopReports(@Observes @Priority(Interceptor.Priority.APPLICATION + 600) ShutdownEvent event) {
+        stopReports.forEach((id, sent) -> signInResults().await(id, sent, deadline.timeLeft()));
     }
 
     /**

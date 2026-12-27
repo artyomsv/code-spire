@@ -15,6 +15,7 @@ import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.HeldIn;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -120,18 +121,45 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
         assertNull(runs.find(plain.runId()).orElseThrow().publication().heldWhy());
     }
 
+    /** Only the run worker knows whether the disk has the build, so a silent store does not hold back the first permit. */
     @Test
-    void whileTheStoreIsSilentTheDeliveryWaitsAndGoesOnLater() throws Exception {
+    void aBuildInASilentStoreIsStillSentToTheRunWorkerThatMayHaveItOnDisk() throws Exception {
         UUID store = select("a");
         RunCommand.ExecuteWorkRun command = dispatch(55);
         UUID attempt = deliverable(command, store);
+        silent.add(store);
+
+        delivery.advance(attempt);
+
+        assertEquals(1, permits.size());
+        assertEquals(1, effects(attempt, "state = 'publishing' AND reason IS NULL"));
+        assertEquals(List.of(), bell(), "nothing waits for the store");
+        pushed(command);
+        delivery.advance(attempt);
+        assertEquals(1, effects(attempt, "state NOT IN ('pending', 'publishing', 'refused')"));
+        assertTrue(cancelled.isEmpty());
+    }
+
+    private void pushed(RunCommand.ExecuteWorkRun command) {
+        saga.on(new RunResult.RunFinished(command.runId(), "refs/heads/" + command.execution().branch(), List.of("TEST-result"),
+                List.of(), Map.of("INPUT", 7L), false, List.of()));
+    }
+
+    /** The run worker has no disk to publish from and gets no answer from the store. */
+    @Test
+    void afterTheRunWorkerGaveThePermitBackTheDeliveryWaitsForTheStoreAndGoesOnLater() throws Exception {
+        UUID store = select("a");
+        RunCommand.ExecuteWorkRun command = dispatch(55);
+        UUID attempt = deliverable(command, store);
+        delivery.advance(attempt);
         assertEquals(List.of(), bell(), "a delivery that waits for nothing");
+        saga.on(new RunWorkStoreUnavailable(command.runId(), attempt, permits.getLast().permit().issuedAt()));
         silent.add(store);
 
         delivery.advance(attempt);
         delivery.advance(attempt);
 
-        assertTrue(permits.isEmpty());
+        assertEquals(1, permits.size(), "no other permit was sent");
         assertTrue(cancelled.isEmpty());
         assertEquals(1, effects(attempt, "state = 'pending' AND reason = 'build_store_unavailable'"));
         assertEquals("active", store(command).workflowStatus());
@@ -140,10 +168,9 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
 
         silent.clear();
         delivery.advance(attempt);
-        assertEquals(1, permits.size());
+        assertEquals(2, permits.size());
         assertEquals(1, bell().size(), "the run worker may have no answer either");
-        saga.on(new RunResult.RunFinished(command.runId(), "refs/heads/" + command.execution().branch(), List.of("TEST-result"),
-                List.of(), Map.of("INPUT", 7L), false, List.of()));
+        pushed(command);
         delivery.advance(attempt);
         assertEquals(List.of(), bell());
         assertTrue(cancelled.isEmpty());
@@ -180,6 +207,32 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
         assertTrue(cancelled.isEmpty());
     }
 
+    /** Seen live on 2026-12-24: the bell named the silent store and the item said only that the phase has started. */
+    @Test
+    void theItemSaysThatItsDeliveryWaitsForTheStore() throws Exception {
+        UUID store = select("a");
+        RunCommand.ExecuteWorkRun command = dispatch(55);
+        UUID attempt = deliverable(command, store);
+        delivery.advance(attempt);
+        shownOnItem(command, null);
+
+        try (NoticeTap tap = NoticeTap.listen()) {
+            saga.on(new RunWorkStoreUnavailable(command.runId(), attempt, permits.getLast().permit().issuedAt()));
+            assertTrue(tap.drain(Duration.ofMillis(500)).contains(itemOf(command)), "an open page is not told");
+            shownOnItem(command, "build_store_unavailable");
+            delivery.advance(attempt);
+            assertFalse(tap.drain(Duration.ofMillis(500)).contains(itemOf(command)), "one more try changes nothing on the page");
+        }
+
+        silent.clear();
+        delivery.advance(attempt);
+        assertEquals(1, effects(attempt, "state = 'publishing'"));
+        shownOnItem(command, "build_store_unavailable"); // Until the push: the run worker may have no answer either.
+        pushed(command);
+        delivery.advance(attempt);
+        shownOnItem(command, null);
+    }
+
     /** Otherwise a store that never comes back keeps the bell on for work that nobody wants. */
     @Test
     void aDeliveryOfAnItemThatWasTakenOverDoesNotWaitForTheStore() throws Exception {
@@ -187,7 +240,7 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
         RunCommand.ExecuteWorkRun command = dispatch(55);
         UUID attempt = deliverable(command, store);
         control.suspend(itemOf(command), "tracker", "TEST-takeover", "900123", null);
-        execute("UPDATE work_delivery_effect SET state = 'pending', reason = NULL WHERE attempt_id = ?", attempt);
+        execute("UPDATE work_delivery_effect SET state = 'pending', reason = 'build_store_unavailable' WHERE attempt_id = ?", attempt);
         silent.add(store);
 
         delivery.advance(attempt);

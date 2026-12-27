@@ -1,23 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail } from '../../api';
+import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail, type WorkItemMilestone } from '../../api';
 import { formatEventTime } from '../../format';
 import SidePanel from '../SidePanel';
+import AutomaticRetry from './AutomaticRetry';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
 import WorkItemCost from './WorkItemCost';
+import RaiseLimits from './RaiseLimits';
+import { raisedText } from './raiseLimitsText';
 import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemRuns from './WorkItemRuns';
-import WorkItemSteps from './WorkItemSteps';
+import WorkItemSteps, { personName } from './WorkItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
-import { nextAction } from './workJourney';
+import { nextAction, shownStatus } from './workJourney';
 import { queuePlace } from './workQueue';
 import { workReason } from './workReasons';
+import { deliveredPullRequest } from './workReviewApi';
+import { safeHttpUrl } from '../../render';
 import { WorkflowStatus } from './WorkItems';
 
 function useItemActions(id: string, panel: string | null) {
@@ -36,6 +41,7 @@ function useItemActions(id: string, panel: string | null) {
     void client.invalidateQueries({ queryKey: workKeys.drafts(id) });
     void client.invalidateQueries({ queryKey: workKeys.steps(id), exact: true });
     void client.invalidateQueries({ queryKey: workKeys.reviewFixes(id), exact: true });
+    void client.invalidateQueries({ queryKey: workKeys.review(id) });
     void client.invalidateQueries({ queryKey: workKeys.allApprovals() });
   }
   function reread(message = '') { setNotice(message); invalidate(); }
@@ -73,30 +79,69 @@ function useDetail() {
 
 type DetailView = ReturnType<typeof useDetail> & { item: Detail };
 
+/** The title the server keeps; an item that no scan observed since V172 has none, so the ticket read below fills in. */
+function titleOf(item: Detail, tracker: DetailView['tracker']): string | null {
+  return item.title ?? tracker.value?.title ?? null;
+}
+
 function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) {
+  const pullRequest = safeHttpUrl(deliveredPullRequest(item)?.url);
   return <>
-    {/* The ticket title names the work; the key alone is a bare number on GitHub. The title comes
-        from the separate tracker read, which may fail on its own, so the key heads until it lands. */}
+    {/* The ticket title names the work; the key alone is a bare number on GitHub. */}
     <div className="work-head">
       <div className="grow">
-        <h2>{tracker.value ? tracker.value.title : item.issueKey}</h2>
+        <h2>{titleOf(item, tracker) ?? item.issueKey}</h2>
         <p className="prov-sub">{item.issueKey} · {item.repository}</p>
       </div>
       <div className="prov-actions">
         <a className="btn-ghost sm" href={item.trackerUrl} target="_blank" rel="noreferrer">Open ticket in tracker</a>
+        {pullRequest && <a className="btn-ghost sm" href={pullRequest} target="_blank" rel="noreferrer">Open pull request</a>}
         <button className="btn-ghost sm" type="button" onClick={() => { start(); reread(); }}>Refresh workflow</button>
         {!panel && feed.status === 'down' && <span className="chip warn">Live updates paused</span>}
       </div>
     </div>
-    {item.preparationHealth && <p className="prov-error" role="status">
+    {item.preparationHealth && item.preparing && <p className="factory-note" role="status">{workReason(item.preparationHealth.reason)}</p>}
+    {item.preparationHealth && !item.preparing && <p className="prov-error" role="status">
       The factory could not prepare this task: {workReason(item.preparationHealth.reason)}
       {item.preparationHealth.attempts > 1 ? ` (tried ${item.preparationHealth.attempts} times)` : ''}
     </p>}
   </>;
 }
 
-function Workflow({ item, tracker, notice, open, start, action, reread, invalidate }: DetailView) {
-  const next = nextAction(item);
+function takenOver(item: Detail) {
+  return item.workflowStatus === 'suspended' && item.reason === 'human_takeover';
+}
+
+function TakeoverNotice({ item }: { item: Detail }) {
+  return <p className="factory-note">
+    <strong>{item.control?.takeover?.login || item.control?.operator || 'Unknown actor'}</strong>
+    {item.control?.takeover?.action && ` ${item.control.takeover.action}`}
+    {item.control?.note && ` · ${item.control.note}`}
+  </p>;
+}
+
+/** What a person can do at the current step. */
+function CurrentActions({ item, open, start, action, reread, invalidate }: DetailView) {
+  // The list asks nobody while the factory prepares the task; here a person may still prepare it by hand first.
+  const next = nextAction({ ...item, preparing: false });
+  function changed(message: string | undefined, started: number) {
+    if (started === action.current) reread(message);
+    else invalidate();
+  }
+  return <>
+    <AutomaticRetry retry={item.automaticRetry} />
+    {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
+    {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
+    {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
+    {takenOver(item) && <TakeoverNotice item={item} />}
+    <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start} changed={changed} />
+    {/* Not keyed by the revision: a live update must not close the panel under a note that is being written. */}
+    <RaiseLimits key={item.id} item={item} started={start} changed={changed} />
+  </>;
+}
+
+function Workflow(view: DetailView) {
+  const { item, tracker, notice } = view;
   return <>
     {/* Generated specifications have no ticket digest to compare. */}
     {!item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
@@ -107,20 +152,21 @@ function Workflow({ item, tracker, notice, open, start, action, reread, invalida
         text that was prepared; prepare it again to use the edit.
         {tracker.value.composedRefusal && <> As it stands now it could not be prepared at all: {workReason(tracker.value.composedRefusal)}</>}</p>}
     <div className="work-status">
-      <WorkflowStatus status={item.workflowStatus} queue={queuePlace(item)} /><JourneyStrip item={item} />
+      <WorkflowStatus status={shownStatus(item)} queue={queuePlace(item)} /><JourneyStrip item={item} />
       <span>Total cost <WorkItemCost item={item} /></span>
       <span className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</span>
     </div>
     {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
     <RefusalEvidence item={item} />
-    <WorkItemSteps item={item} current={<>
-      {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
-      {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
-      {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
-      <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
-        changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
-    </>} />
+    <WorkItemSteps item={item} current={<CurrentActions {...view} />} />
   </>;
+}
+
+/** What happened, in words. A raise of the limits names who, both numbers and, when they were adopted, where they came from. */
+function historyText(item: Detail, event: WorkItemMilestone): string {
+  if (event.type === 'AUTOMATIC_RETRY') return workReason(event.reason);
+  if (event.type !== 'LIMITS_RAISED' || !event.raise) return `${event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: ${workReason(event.reason)}`;
+  return `Limits raised by ${personName(item, event.operator)}: ${raisedText(event.raise)}.${event.note ? ` ${event.note}` : ''}`;
 }
 
 function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
@@ -131,15 +177,16 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
       {tracker.error ? <p className="prov-error" role="alert">Tracker unavailable: {tracker.error}. The workflow above remains available.</p> :
         !tracker.value ? <p className="prov-note" role="status" aria-busy="true">Loading current tracker content…</p> : <>
           <p className="factory-note">Tracker status: {tracker.value.trackerStatus}</p>
+          {tracker.value.title !== titleOf(item, tracker) && <p className="factory-note">Title in the tracker now: {tracker.value.title}</p>}
           <p className="work-body">{tracker.value.body}</p>
         </>}
     </details>
     <details className="work-more"><summary>Full history</summary>
-      {item.control?.note && <p className="factory-note">Operator: {item.control.operator ?? 'Unknown actor'} · {item.control.note}</p>}
+      {!takenOver(item) && item.control?.note && <p className="factory-note">Operator: {item.control.operator ?? 'Unknown actor'} · {item.control.note}</p>}
       {item.control?.observedHead && <p className="factory-note mono">Observed head: {item.control.observedHead}</p>}
       <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
         <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
-        <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {workReason(event.reason)}</span>
+        <span>{historyText(item, event)}</span>
       </li>)}</ol>
     </details>
   </>;
@@ -159,7 +206,7 @@ export default function WorkItemDetail() {
       <ItemHeading {...view} item={item} />
       <Workflow {...view} item={item} />
       <ItemHistory item={item} tracker={tracker} />
-      {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={tracker.value?.title ?? null} onClose={close}
+      {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={titleOf(item, tracker)} onClose={close}
         onDecided={message => { close(); reread(message); }} />}
       {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>

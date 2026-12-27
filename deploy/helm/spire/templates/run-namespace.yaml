@@ -48,7 +48,7 @@ spec:
     {{- $keys := list "pods" "requests.cpu" "requests.memory" "limits.cpu" "limits.memory" "persistentvolumeclaims" "requests.storage" }}
     {{- range $key, $_ := $quota }}
     {{- if not (has $key $keys) }}
-    {{- fail (printf "runWorker.runs.quota has the key %q, which is not one of pods, requests.cpu, requests.memory, limits.cpu, limits.memory, persistentvolumeclaims and requests.storage. A --set of runWorker.runs.quota.limits.cpu makes a nested map and leaves limits.cpu unchanged: escape the dot (--set 'runWorker.runs.quota.limits\\.cpu=24') or use a values file." $key) }}
+    {{- fail (printf "runWorker.runs.quota has the key %q, which is not one of pods, requests.cpu, requests.memory, limits.cpu, limits.memory, persistentvolumeclaims and requests.storage. A --set of runWorker.runs.quota.limits.cpu makes a nested map and leaves limits.cpu unchanged: escape the dot (--set 'runWorker.runs.quota.limits\\.cpu=41') or use a values file." $key) }}
     {{- end }}
     {{- end }}
     {{- range $key := $keys }}

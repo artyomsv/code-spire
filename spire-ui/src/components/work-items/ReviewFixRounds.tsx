@@ -4,7 +4,8 @@ import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { workReviewFixes, type ReviewFixTarget, type ReviewFixView } from './workPreparationApi';
 import { workKeys } from './workQueries';
-import { workReason } from './workReasons';
+import { LIMITS, landNote } from './workJourney';
+import { roundReason, workReason } from './workReasons';
 import CheckLogWarning from './CheckLogWarning';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events'>;
@@ -17,12 +18,20 @@ const STATE_WORDS: Record<ReviewFixView['state'], string> = { fixing: 'fixing', 
 
 const isConflict = (target: ReviewFixTarget) => target.key === 'conflict';
 
+/** Why the round ended. A hand-off at a limit has the name of the limit as its note. */
+function reasonOf(reason: string, note: string | null): string {
+  return note && LIMITS[note] ? `${workReason(reason)} ${landNote(note)}` : roundReason(reason, note);
+}
+
 /** What the round counts: a round that repairs failed checks and a conflict in one run counts both. */
 function nounOf({ targetKind, targets }: ReviewFixView): string {
   if (targetKind === 'findings') return 'finding';
   if (targetKind === 'conflict') return 'conflict';
   return targets.some(isConflict) ? 'problem' : 'check';
 }
+
+/** A Recheck also sets a round aside when nothing starts after it, so only a later round of the same commit replaced it. */
+const isReplaced = (round: ReviewFixView, later: ReviewFixView[]) => round.superseded === true && later.some(next => next.reviewedHead === round.reviewedHead);
 
 const short = (sha: string | null) => sha ? sha.slice(0, 7) : null;
 
@@ -41,11 +50,12 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
   return <>
     {logNotice && <CheckLogWarning notice={logNotice} />}
     {made.length > 0 && <ol className="factory-runs" aria-label="Review fix rounds">
-      {made.map(round => <li key={round.id}><RoundDetails round={round} /></li>)}
+      {made.map((round, index) => <li key={round.id}><RoundDetails round={round} isReplaced={isReplaced(round, made.slice(index + 1))} /></li>)}
     </ol>}
   </>;
 }
 
+<<<<<<< HEAD
 function roundNote({ reason, note }: ReviewFixView): string | null {
   if (!note) return null;
   if (reason === 'review_fix_stopped' && (note === 'publication_failed' || !/^[a-z][a-z0-9_]*$/.test(note))) return null;
@@ -65,6 +75,9 @@ function roundNote({ reason, note }: ReviewFixView): string | null {
 function RoundDetails({ round }: { round: ReviewFixView }) {
   const note = roundNote(round);
   const legacyFailure = round.reason === 'review_fix_stopped' && round.note === 'publication_failed';
+=======
+function RoundDetails({ round, isReplaced }: { round: ReviewFixView; isReplaced: boolean }) {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
   const noun = nounOf(round);
   const count = round.targets.length;
   return <div>
@@ -74,10 +87,15 @@ function RoundDetails({ round }: { round: ReviewFixView }) {
     {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
     {round.verification && <> · verify {round.verification.toLowerCase()}</>}
     <Remaining round={round} />
+<<<<<<< HEAD
     {legacyFailure ? <p className="factory-note">{round.superseded
       ? 'The forge refused the repair push. Recheck confirmed the branch was still at the reviewed commit.'
       : 'Publication failed. Recheck and resume checks the run and branch before allowing a new repair within the item limits.'}</p>
       : round.reason && <p className="factory-note">{workReason(round.reason)}{note && <> ({note})</>}</p>}
+=======
+    {round.reason && <p className="factory-note">{reasonOf(round.reason, round.note)}</p>}
+    {isReplaced && <p className="factory-note">A later round replaced this one.</p>}
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
     <details><summary>{count} {noun}{count !== 1 && 's'} to fix</summary>
       <ul>{round.targets.map(target => <li key={target.number}>

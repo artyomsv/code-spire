@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkPreparation;
+import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import io.quarkus.test.junit.QuarkusTest;
@@ -104,7 +105,8 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertEquals(SECOND, item.gate().artifact());
         assertEquals(3, item.progress().calls());
         assertEquals(27, item.progress().wallSeconds());
-        assertEquals(3, item.progress().runs());
+        assertEquals(1, item.progress().runs());
+        assertEquals(2, item.progress().repairs());
     }
 
     private void threeRunsAndPushes(String id, Loop loop) throws Exception {
@@ -142,8 +144,8 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertEquals("UNVERIFIED", checks.verification());
     }
 
-    private String pushedCheckRepair(String profile) throws Exception {
-        String id = delivered(61, profile);
+    /** @return {@code id} */
+    private String pushedCheckRepair(String id) throws Exception {
         failedChecks(id);
         observer.advance(id);
         var repair = dispatchedFix();
@@ -156,7 +158,7 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
     }
 
     @Test void aSecondFailedHeadHasItsOwnLeaseAndBatch() throws Exception {
-        String id = pushedCheckRepair("autonomous-land");
+        String id = pushedCheckRepair(delivered(61));
         failedChecks(id);
         observer.advance(id);
         var next = dispatchedFix();
@@ -169,12 +171,14 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
     }
 
     @Test void aSecondFailureAtTheLimitClosesTheCheckRoundWithoutAnotherRun() throws Exception {
-        String id = pushedCheckRepair("autonomous-two-runs");
+        String id = delivered(61);
+        repairsUsed(id, WorkProgress.REPAIRS_PER_ITEM - 1);
+        pushedCheckRepair(id);
         failedChecks(id);
         observer.advance(id);
         handedAtReview(id, "review_fix_item_limit_reached", FIXED);
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
-        assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
+        assertEquals("maxRepairsPerItem", batchColumn(id, 2, "note"));
         assertEquals("handed", batchColumn(id, 2, "state"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
@@ -182,7 +186,7 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
     }
 
     @Test void postedBlockersReturnToFindings() throws Exception {
-        String id = pushedCheckRepair("autonomous-land");
+        String id = pushedCheckRepair(delivered(61));
         reviewedAt(id, FIXED, blocker("TEST new defect"));
         observer.advance(id);
         var next = dispatchedFix();
@@ -193,7 +197,7 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
     }
 
     @Test void failureWithoutDiagnosticsEndsThePreviousRoundWithoutSpendingARun() throws Exception {
-        String id = pushedCheckRepair("autonomous-land");
+        String id = pushedCheckRepair(delivered(61));
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
         checks(FIXED, "failure");
         gateReads(FIXED);
@@ -203,6 +207,40 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertEquals(1, fixResource.get(id).rounds().size());
         assertEquals(2, runCount(id));
         assertTrue(fixResource.get(id).stoppable());
+    }
+
+    @Test void bothShardsRepairedCanPublishWithoutASeparateSummaryTarget() throws Exception {
+        String id = delivered(61);
+        failedShards(id);
+        observer.advance(id);
+        RunCommand.ExecuteWorkRun fix = dispatchedFix();
+        assertEquals("2", batchColumn(id, 1, "target_count"));
+        String prompt = fix.execution().prompt();
+        assertTrue(prompt.contains("PriceTest FAILED"));
+        assertTrue(prompt.contains("OrderTest FAILED"));
+        assertFalse(prompt.contains("T3 [blocking check]"));
+        assertFalse(prompt.contains("TEST-types"));
+        for (int job = 11; job <= 13; job++) {
+            forge.verify(1, getRequestedFor(urlEqualTo("/repos/" + scope + "/actions/jobs/" + job + "/logs")));
+            forge.verify(1, getRequestedFor(urlEqualTo("/repos/" + scope + "/check-runs/" + (job + 100)
+                    + "/annotations?per_page=100")));
+        }
+        assertEquals(HEAD, pushed(id, fix, built(id, fix, FIXED)).permit().expectedRemoteHead());
+        assertEquals(2, publications.size());
+    }
+
+    @Test void aLeftShardStillHoldsTheRenumberedBatch() throws Exception {
+        String id = delivered(61);
+        failedShards(id);
+        observer.advance(id);
+        RunCommand.ExecuteWorkRun fix = dispatchedFix();
+        assertEquals("2", batchColumn(id, 1, "target_count"));
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST second shard"))));
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        assertEquals(2, fixResource.get(id).rounds().getFirst().left().getFirst().number());
+        assertEquals(1, publications.size());
+        assertEquals(1, verifies.size());
     }
 
     @Test void aLeftCheckNeverReachesVerifyOrPublication() throws Exception {

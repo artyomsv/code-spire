@@ -9,7 +9,7 @@ label mappings. It also introduces `work_item`, delivery dedupe, encrypted work 
 reserved work gate table, plus nullable work coordinates on `factory_run`.
 
 `work_item` contains coordinates, generation, admission profile/version, workflow phase/status,
-policy revision and reason. It contains no title, body or tracker status. Those are fetched for
+policy revision and reason. It contains no body or tracker status. Those are fetched for
 each detail request and are not copied into events or outbox payloads. `WorkItemEvent` retains
 the combined mode vector at admission, effective modes, applied/ignored label provenance and
 authority revisions. Its event-store and outbox encryption use distinct AADs.
@@ -19,6 +19,51 @@ and tracker identity components. Mutable issue keys, account credentials and dis
 not change identity. Redelivery records, event append, projection and outbox share one JTA
 transaction; a failed projection rolls all of them back. A scan page advances its cursor only
 with the reconciled page. Source failure records health and preserves existing workflow.
+
+V172 adds `work_item.title_changed_at` and `work_item.title` (BYTEA, artyomsv/code-spire#643, ADR-043 amended): the ticket's title when it was last observed,
+**Tink-encrypted**, AAD `work-item:<id>:title`. NULL until a scan or a label delivery observes the ticket after the
+upgrade; there is no backfill. `WorkItemTitles` is its only reader and writer: it keeps the stored bytes of an unchanged title, because
+the same title encrypts to other bytes and any other value of the column sends a `work_item_changed` notice (V104).
+`title_changed_at` is the tracker's own time of the ticket's last change when that title was read; a read with an older time, or with none,
+does not replace the title. It is in the clear and sends no notice.
+`title_account` (`<scm_provider.id>:<bot_account_id>:<SHA-256 of the encrypted token>`, in the clear) names the account and the token that saw the
+title. A title is served only while the source reads its tracker with both; after a change of either it counts as none until the ticket is observed again.
+The title is not served either after the tracker refused the present account the ticket, or the whole
+repository or project (401, 404, a 403 that is no rate limit, or a 410 of a ticket or of the ticket list), until that account has seen the ticket again. It stays stored; the times of V180 below decide. It is
+not served while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the NULL title of a closed
+ticket until a label delivery observes the ticket or it is opened again.
+`work_item.title_checked_at` (V172) is when a scan's list or a read of the ticket last answered for the title, or when its last check failed for another
+reason than access. After each scan pass `WorkTitleRecheck` reads the 3 tickets with a stored title and the oldest time that the pass did not return, or it does so before a scan when a new window of the scan's request budget begins or the last round is 5 minutes ago. A hidden title has its turn too. A refusal also moves this time. It is in the clear and sends no notice.
+
+V180 adds `work_item.labels` (BYTEA, artyomsv/code-spire#644, ADR-043 amended): the names of all labels of the ticket when it was last observed, a JSON array,
+**Tink-encrypted**, AAD `work-item:<id>:labels`. It is no part of a decision: the policy still reads the labels, and who added them, from the tracker. The same reads that give the title give
+the labels (the scan's list where it names them all, else the full read of the ticket), so `title_account`, `title_checked_at` and the three times of the next paragraph hold for both, and `WorkItemTitles` is the only reader and writer. Unchanged labels keep their bytes; changed ones send a `work_item_changed`
+notice, so an open search runs again. NULL until the ticket is observed after the upgrade; there is no backfill. An empty array says that the ticket has no label.
+
+**When a title and its labels are shown** (V180, `TitleReadOrder`). `work_item.title_seen_at` is the newest good read of the ticket, `work_item.title_refused_at` the newest refusal of
+it, and `work_source.titles_refused_at` the newest refusal of the whole source. They are served only while the first is later than both others (SQL function `title_shown`). A list that names
+the ticket is a good read of it; a list that leaves it out says nothing about it. So a source that comes back shows each ticket only when the account has seen it again. Each time is
+when the read began, by the database's clock, and only moves forward, so two reads can be noted in any order; of two that began together the refusal wins. They replace the flags `title_refused` and
+`titles_refused` of V172, which V180 drops: what was shown at the upgrade stays shown, and the rest waits for its next good read. `-infinity` says never.
+
+**Which read replaces a stored value** (V180). `work_item.title_read_at` and `labels_read_at` are when the read that gave the title, or the labels, began. `labels_changed_at` is for the labels what
+`title_changed_at` is for the title. A read replaces only what it carries, and only when it is older in neither time. So a read of the ticket that stores nothing, or a list without labels, discards no labels.
+All these times are in the clear. A time sends a `work_item_changed` notice only when it shows or hides a title.
+
+The search of the list (artyomsv/code-spire#644) adds no index or hash. `WorkItemSearch` reads `id` and `issue_key` of every item that the
+status and repository filters select (never one that is `left_out`), then decrypts in memory, 500 items at a time and in the snapshot of the list: first the titles,
+then, for the items still not found, the label names. The words are
+never sent to the database. What cannot be decrypted is passed over. **The cost of one search that finds nothing,** which is the most:
+
+| Items that the filters select | SQL statements of the search | Titles decrypted | Label lists decrypted | Estimate, not measured |
+|---|---|---|---|---|
+| 600 | 5: 1 for the items, 2 for titles, 2 for labels | up to 600 | up to 600 | 0.02 to 0.05 s |
+| 10,000 | 41: 1 for the items, 20 for titles, 20 for labels | up to 10,000 | up to 10,000 | 0.2 to 0.8 s |
+
+The estimate assumes 10 to 40 µs for each value. The page itself, its counts and the queue cost what they cost without a
+search. An item that its number finds is not decrypted, and one that its title finds needs no labels. The search runs again after
+each pause in the typing and at each change notice, once for each open screen that has it. Each one holds a database connection while it runs, so
+`WorkItemSearchSlots` lets 4 run at the same time in one orchestrator. One more waits up to 3 seconds without a connection and is then refused with a 503.
 
 V65–V71 add staged source pages and recoverable tracker effects, clamp and gate projections,
 phase attempts and reservations, prepared artifact references, run dispatch/result inboxes and
@@ -32,6 +77,15 @@ publication permits and terminal acknowledgements. V4 adds work_publication_revo
 run ID and binding digest. It deliberately has no execution-row FK: a hold may arrive before the
 execution command. Its durable refusal is independent of the M1 cancel claim. In-flight publication
 outcomes remain recorded without completing a suspended work-item phase.
+
+V179 is for the request use of a scan (artyomsv/code-spire#638). `work_source.scan_pass_*` and `scan_incomplete` are the pass in
+progress, `scan_watermark` with its `scan_watermark_basis` the start of the last complete pass and what it was read under,
+`scan_full_at` the last full one, `scan_full_requested_at` the time a person asked for one (empty again after a complete full pass that began later),
+`scan_spent` with `scan_spent_since` the request budget, `scan_resume_at` a wait, and `scan_bot` the forge account that the
+budget and the wait were measured for: another bot on the same account row starts without them. The change feed ignores all of them. `work_scan_candidate.failures` counts failed reads of a staged ticket, and
+`stopped` marks one that is there for its stopped item and not from a list. `work_item.left_out` hides an item of a
+ticket that never had a factory label from the lists. `waits` on `work_item_preparation_attempt` and `work_prepare_effect` counts the
+waits for a rate limit, which are not tries, so `attempts` may be 0.
 
 ## Land (M4 slice 2, ADR-048, orchestrator V90–V95)
 
@@ -60,6 +114,13 @@ V94 adds `work_land_observation`, keyed by item, generation and pull request: a 
 request read failed or did not show the merge yet. It is written with the delivery receipt, read again by
 every land sweep, and deleted once settled or once the item is retired, completed or in a newer generation.
 
+V174 adds `work_item_gate.land_threads` and `work_land_effect.land_threads` (encrypted JSON: the thread's reference, its place, the severity, and whether
+the finding does not block because it is in a document; never its text). The gate's list is written once, when a land gate opens, and the
+approval copies it as it is when it was given in the dashboard. Null means that none was recorded, and nothing is resolved then, as with a list that cannot be read. `threads_settled_at` says when the
+threads were answered. `threads_resolved` holds the references of those the attempt resolved, and the item's next land gate leaves them out.
+`threads_claim` and `threads_claimed_until` name the pass that may write on the threads, for two minutes at a time, so two instances never do.
+`threads_failing_since` is the start of the 10 minutes that a fault on the threads may hold the merge. The encrypted `detail` also holds the rules that blocked the merge (`MergeBlocks`).
+
 V95 lets `work_land_effect.method` be `unknown`. The method is written when the merge is claimed, so a
 recovered merge records what was sent; a merge the factory did not make records `unknown`.
 
@@ -81,12 +142,28 @@ V162 adds `work_review_fix.superseded`: a Recheck set aside this handed-over rou
 the same head (artyomsv/code-spire#694). The unique index on `(work_item_id, generation, reviewed_head)` now covers only
 rows that are not superseded.
 
+Since artyomsv/code-spire#754 a round is superseded in one more case, with no migration: a new round that merges a base commit which this one did
+not merge replaces it. The older row is set in the transaction that inserts the new one, because the index needs that. When a limit
+stops the start, nothing is inserted beside it and the older row stays. Such a row still counts as the one repair of its head once the conflict is
+gone: a superseded row with no `base_tip` and no limit note counts while a later row of the same head has a `base_tip`. Rows that
+were superseded in the other cases do not count. The mark of an automatic try, `AUTOMATIC_RETRY`, is an event of the item only: no table, no
+column and no new component of `WorkItemEvent`.
+
 V157 adds `work_check_log_notice`, one row per `(work_item_id, generation)`: the latest read of failed checks met logs
 longer than the CI log limit. `head_commit`, `limit_kib`, `logs` (read), `oversized`, `largest_bytes` (null when unknown).
 Sizes only, so nothing is encrypted. A read whose logs all fit deletes the row; one that fetched no log leaves the row of the same head. Its trigger sends `work_item_changed`.
 
+V171 adds `repository_build_defaults.toolchain` (null, or 1 to 40 characters): the name of the listed agent image that builds and `/fix` run in. Null is
+the harness's own image. A save that leaves the field out keeps the stored name while the harness stays the same; a blank one clears it. `harness_catalogue.harness` holds `harness/name` for the answer of such an image. A preparation has the name in
+its own `toolchain` field, which is part of its binding only when it is set.
+
 V149 adds `repository_agent_internet`: `revision`, `mode` (`installed`, `off`, `hosts`, `open`), `hosts`, `updated_by` and
 `updated_at`. No row is `installed`. `run_egress` gains `source` (`model`, `web`; part of its key) and `unreached`.
+V169 adds `repository_fix_settings`: `revision`, `enabled`, `updated_by` and `updated_at`, one row for each repository whose `/fix` switch
+was saved. No row is off. What a `/fix` runs with is in `repository_build_defaults`. The first start after V169 writes the key
+`factory-fix.switches-seeded` to `app_setting`, and rows with `updated_by = 'upgrade'` when the two old variables are set. It has no work-item trigger:
+no work-item screen shows it.
+
 V96 adds `repository_build_defaults.preparation` (`composed`, `generated`), default `composed` for every
 existing row; a repository with no row reads `composed` in code. A save that omits it keeps the stored value.
 Admission reads it for an item not admitted before (ADR-049); the feature flag that kept it dark until slice 11
@@ -108,6 +185,14 @@ invalidating milestones refuse a pending row with `work_item_invalidated`, as fo
 after the switch (A16). It widens the V93 `work_tracker_outbox.effect_class` CHECK with `draft`: a ticket comment
 carrying a written specification or plan, bound to the generation and the draft attempt, never the item revision.
 The plan named this migration V97; slice 4 took that number for `ARTIFACT_MISSING`.
+V175 widens the same CHECK with `reply`: the answer to a refused ticket command, bound to the generation. Its id is derived from the
+item, the channel and the delivery, and it commits with that delivery's `work_activity_receipt`, so there is one reply per delivery at most:
+a comment that is restricted, or whose readers are not known, has the receipt and no row, and so has a command on a pull request whose
+readers are not the ticket's. V175 also adds `work_tracker_outbox.reply_comment_id`: the comment a reply answers, null in every other class. The tracker is
+asked about it just before the write. When the comment is no longer open to every reader of the ticket, or the column is null, the row
+ends `refused` with the reason `comment_not_open`, and the receipt stays as it is.
+A comment that offers commands keeps them apart in its encrypted payload (`invitation`: the gate, its version and the text). The outbox adds
+them when it sends the row, while that gate is open, and stores the final text in the same transaction.
 
 What the row holds (slice 6): the dispatcher's claim writes `run_id`, `provisional_digest` and `setup_revision`
 before the send. The automatic retry is a new row, inserted with `DRAFT_RETRY_REQUESTED`, whose `retry_of` names the
@@ -145,6 +230,18 @@ start, and a `CHECKPOINT_MISSING` failure records that run as lost. V103 replace
 The draft itself is a fact on the item event, `WorkItemEvent.draft` (`WorkDraft`): the mode, the stored specification
 and plan references, the revision counts, the two approvals, the base commit the specification read and the setup
 revision. It holds references only; the text is stored encrypted, as a composed task's is.
+
+Raised limits are a fact on the item event too, `WorkItemEvent.raise` (`WorkLimitRaise`, artyomsv/code-spire#755): the total of the builds of the plan and
+the total of the repairs granted to this item, whether the latest raise adopted the current limits, the seven numbers before and after it (the six limits and the repairs), the operator,
+the note, and the name and version of each profile that took part. `policy.extraRuns` is the grant inside the effective limits. In the
+database both are in the encrypted event only: no table, no column and no migration. The event also goes to `cs.work-events` as JSON that
+the application does not encrypt, with the operator and the note, as every other operator note does. There the short retention and the
+disk encryption of the broker protect it (ADR-014). An event from before reads as no raise and 0. An older orchestrator ignores both, and its next event
+of the item loses the grant.
+
+The repairs of an item are counted in `WorkItemEvent.progress.repairs`, beside `runs`, which counts the builds of the plan only (artyomsv/code-spire#767). There is no
+table, no column and no migration. An event from before reads as 0 repairs, and its `runs` hold the repairs of that time. An older orchestrator drops the count and the
+granted repairs with its next event of the item, and counts a repair as a build again.
 
 ## M3 repository ownership (ADR-042, slices 1–2)
 
@@ -353,7 +450,30 @@ V160 adds `run_worker`: `worker_id` (key), `arm` (`DOCKER`, `KUBERNETES`), `buil
 worker's own count of its statuses; a status that is not higher is dropped) and `seen_at`, the
 database's time when the worker's last `RunWorkerStatus` was stored. An empty table means that no worker ever reported,
 and then nothing waits for a slot. Rows not seen for 24 hours are deleted when another status is stored, so the table never
-becomes empty by itself. It also adds to `work_verify_effect`:
+becomes empty by itself.
+
+V184 adds `host` to it: the host that the worker names, `<arm>:<name>`, null from an older worker. It also adds to `work_run_effect` the build that
+this one starts from, `start_run_id`, and `start_known`. The queue writes them before it looks at its rows (`WorkStarts`). Known and null: the build
+starts from the base or from the branch of its pull request. The claim makes the same choice again and decides.
+`factory_run.held_host_order` is the number of the look that found `held_host` (`RunWorkHeldElsewhere.placeOrder`). A place with a lower number, or with none, does not replace one that has a number.
+Null: the end of the build said it, an older run worker, or a worker of another arm after the disk was dropped.
+
+V185 adds these two columns to `work_run_effect` and to `work_verify_effect`. `waits_for_host_since` says since when the waiting row's host takes no work while
+another one does; null when it does not wait for a host. `given_back_at` says when a run worker gave the work back last: while no worker reports its status, the
+row is sent again only a minute later. A build that waited too long is `refused` with the reason `host_away`, or it starts from the base; then the build that it
+leaves has a row in `work_run_hold_outbox`, which also says that nobody starts from it again.
+It also adds `work_run_effect.dispatched_at`: the send that the row is at, the same moment as `factory_run.started_at` and `ExecuteWorkRun.dispatchedAt`. The claim writes both rows in one commit.
+The answer of the broker changes the row only while it has that send. Null: no send, the build came back, or an older orchestrator sent it. That orchestrator settles its own send and does not look at this column.
+
+V183 adds to it `partitions` (of `cs.run-commands`; null from an older worker, empty when it reads none) and `is_stopped` (it said its last
+word; a worker in a drain did not). `run_worker_hold` has one row for each id that a worker listed: `worker_id`, `hold_id` (a run, or the attempt of a
+check), `is_held`, and `seen_at` (when it was listed last, or when it left the list). A row stays after the id left, for 24 hours and for as long as its run or check is open, because a run that left its worker
+is not one that no worker took. The rows go with their worker, and the worker stays as long as such a row. `dispatched_partition` of `factory_run` and
+`work_verify_effect` is the partition that the command was sent to. The slots count the command for the worker that reads this partition now. Null means
+that it went by its key, because the broker did not say what the topic has. `dispatched_to` beside it names the worker that was chosen, for a person who looks: nothing counts by it, and it
+is null when none was chosen.
+
+V160 also adds to `work_verify_effect`:
 
 - `sent_at` (nullable): when the check was claimed for its send. Its deadline counts from it, or from `created_at` for a row from
   before V160.
@@ -361,6 +481,13 @@ becomes empty by itself. It also adds to `work_verify_effect`:
   time left. The deadline uses it; a row from before V160 counts with the preparation's limit.
 - `needs_slot`: false for a check with no commands, which is answered without a run worker. True for every row from before V160;
   the claim of such a row still answers it without a slot.
+
+V181 (artyomsv/code-spire#678) adds `expires_at` (nullable): when the orchestrator stops waiting for the check, by the clock of the database, set with the claim and sent with the check. A row
+from before V181 has none, and its end is counted from `sent_at` as above.
+
+It also adds `run_cancel`, the cancel of a run that somebody asked for: `run_id` (key, deleted with its `factory_run`), `reason`, `requested_at`, `next_try_at` (when it may be sent, and its place in the line: each try moves it), and `sent_at`, which is null while the
+broker has not taken the cancel since it was asked for or since the run was told as started. A row stays after the end of its run and is then not read. And `factory_run.cancelled_before_start`: true
+only when the run worker said that it refused the cancelled run before it made anything. False also means that nobody said it, so such a run counts for the caps of `/fix`.
 
 `factory_run.slot_ack_at` is when a person dismissed the bell's row about a run past the slot limit. It is not `attention_ack_at`,
 which dismisses a refused push.
@@ -395,25 +522,64 @@ is a new row. `factory_run` gets `asked_store_id` (the store that was selected w
 `NONE` for a plan step that committed nothing), `held_store_id`, `held_host` and `held_why`, as the run worker said them. One
 `held_why` is written at the dispatch: `keys_unreadable`, when the saved keys could not be opened and the build was sent without a store. No foreign keys, because the ids come back in a
 message. A place cannot be deleted while a build of an item that has not ended is held in it, or was sent with it and has not
-said where it is. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, and
+said where it is. An upload that was not confirmed leaves only `asked_store_id`; the settings page warns about it before a delete, and
+does not refuse the delete. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, one whose publisher could not be made ready has `'publisher_not_ready'`, one whose host has no run worker at work has `'build_host_away'`, and
 `not_before` says when a pass looks at it again (one minute later), so it does not take a place from other deliveries. Its `permit` holds no store.
 
 **Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`
 encrypted with the AAD `worker-build-store:<id>`. When the orchestrator says that the store was deleted, `connection` becomes null and
 `deleted_at` is set. The row stays, so a command that was sent before the delete does not bring the keys back.
-`work_publication_declined` has one row for each permit that was not taken because the store gave no answer: `attempt_id` and
+`work_publication_declined` has one row for each permit that was not taken because the store gave no answer, or that was taken and given back because its publisher could not read the store: `attempt_id` and
 `issued_at` name the permit, and `reported_at` is null until the broker has the report. Rows go a day after the permit expired.
 No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it.
 `work_run` gets:
 
 - `store_id`, `object_key`, `data_key`: written with the claim, before anything exists, so an uploaded object always has a row
   that names it. `data_key` is the random key of this one build, encrypted.
-- `stored_at`, `stored_bytes`: the store confirmed the object with this size. Only then is it read. Nothing writes them yet
-  (artyomsv/code-spire#682).
-- `handoff_dropped_at`: the disk of the build was removed because the object holds the build. A CHECK allows it only after
-  `stored_at`.
+- `stored_at`, `stored_bytes`: the store confirmed the object with this size. The run worker writes them after the store
+  gave the same size as the gate (artyomsv/code-spire#682). A reader asks the store first and the disk second; with
+  an `http` store the disk first.
+- `handoff_dropped_at`: the disk of the build was removed because the object holds the build (written on Kubernetes since
+  artyomsv/code-spire#683, on Docker since artyomsv/code-spire#675, where the containers and networks go too). From here the object is the only copy. A CHECK allows it only after
+  `stored_at`. With an `http` store it comes 45 minutes or more after `stored_at`, when no new upload can start with the link that wrote the object.
 - `object_checked_at`, `object_deleted_at`: the object is a debt of its own. `released_at` is about the disk and does not wait
   for it, so a store that is down holds up no disk. The least recently tried object goes first.
+
+**Run worker V9** (artyomsv/code-spire#675) adds three columns to `work_run`. Each arm writes the first one. Only an arm that keeps no unit of a stored build writes the other two, so today the one on Docker, with Disk selected too:
+
+- `permit_issued_at`: with `permit_id` it names the one permit of a publication, because one delivery attempt can get several permits.
+- `publish_from` (`DISK` or `STORE`): where the publisher of this permit reads the build. Written once: for a build that a store has before the publisher is made,
+  for every other build with the mark.
+- `publisher_started_at`: written after a publisher was made, just before it is started. From here it may have pushed. A CHECK allows it only
+  with `publish_from`.
+
+The claim of the next permit sets `permit_issued_at` and clears the other two. A `publishing` row without `permit_issued_at` was claimed by an older worker and counts as marked.
+A `ready` row with a `permit_id` is a build whose permit was given back and whose publisher the arm may still have; `permit_id` becomes null when that is removed.
+
+**Run worker V14** (artyomsv/code-spire#680) adds the sequence `held_place_order`. A run worker takes a number before it reads where a build is, and sends it with the answer, so a later look always has a higher one.
+
+**Run worker V13** (artyomsv/code-spire#680) names the hosts that used a build. Null in the row of an older worker, and then the arm of the build decides, with one exception that `published_on` has:
+
+- `work_verify.ran_on`: the host whose worker claimed the check. Only a worker of that host ends the check when it is silent, waits for it, or records that nothing of it is left.
+- `work_run.published_on`: the host whose worker claimed the last permit. Only a worker of that host looks for the publisher. Null again when the permit was given back. The start names it in an open publication of an older worker, under the same condition as `held_on`, but on Docker only when the publisher reads the disk: where one that reads a build store is, the build does not say. A recovery that takes one over writes its own host, when no publisher was started and the disk was not chosen. On an arm that keeps no unit of a stored build, another host ends the row after 12 stale times without a sign of life of the row and its lease, and only when `run_host.seen_at` of that host is older than one stale time. When it is null and the publisher reads the disk, the host of the build (`held_on`) settles the row, and another host of the arm only after the same 12 stale times. When it is null and the publisher reads a build store, each host of the arm looks for the publisher. The one that has it reads it. One that does not find it calls it gone only after the 12 stale times, and only once it wrote its own heartbeat for one stale time.
+- `work_run.given_back_on`: the host that had the permit which was given back last. Only a worker of that host removes what is left of its publisher. Null in the row of an older worker, and then the host of the build decides. The claim of an older worker writes neither column, so `published_on` must not keep the old name.
+- `work_guest` (`host`, `run_id`): this host may have containers of a stored build beside the build itself. Written in the transaction that claims a check or a permit, or that names the host of a recovery, also on the host that made the build, and only on an arm that keeps no unit.
+  A worker of that host removes the containers and the row when nothing there uses the build. On the host that made the build it waits until the disk was dropped or the build was released. The disk decides too: while the handoff volume of a build is on this host and was not dropped, nothing is removed, because the host may have had another name.
+
+**Run worker V12** (artyomsv/code-spire#680) adds `held_on` to `work_run`: the host that made the unit, as `<arm>:<name>` (the id of the Docker daemon or the run namespace, or `SPIRE_RUN_HOST_ID`). Null in the row of an older worker, until a
+worker names it at its start or in a cleanup: each row whose unit its runtime lists, and every row of its arm while no other host of that arm is known. V12 also adds `run_host` (`host`, `arm`): each host whose worker has started, with a build or without one. A name in it is never removed. V13 adds `seen_at` to it, which each start and each heartbeat of a run worker of that host writes.
+A worker may record that a build is gone, drop its disk or end it at once only when it is on its own host. For a row without a host nobody may. The one exception is a build whose disk was dropped on an arm that keeps no unit: any host of that arm closes it.
+
+**Run worker V11** (artyomsv/code-spire#676) adds `cause` to `work_publication_declined`: null when the store gave no answer and in each row of an older worker, else the cause that the report names
+(`publisher_not_ready`, `fault_before_the_claim`, and `held_elsewhere` since artyomsv/code-spire#680; only the first makes a drained worker wait longer for a sibling). A report that is sent again says the same.
+
+**Run worker V10** (artyomsv/code-spire#677) adds three columns to `work_verify`:
+
+- `owner_id`: the process that runs the check, the same id as in `run_lease`. Null when an older worker claimed the check, or when its owner
+  stopped and gave it up. Only the owner writes the end of the row.
+- `owner_seen_at`: the last sign of life of the owner. `-infinity` says that it gave the check up. A row without a value is judged by `created_at`.
+- `removal_began_at`: a next user of the held build began to remove the check while it ran, in this worker or in another one. An exit code of a kill
+  then says nothing of the code.
 
 **The object** is `<path>/<sha256 of the run id>/handoff.v1`: one git bundle, the one that the gate proved, encrypted with Tink streaming AEAD
 (`KeptWorkCipher`, `AES256_GCM_HKDF_1MB`) under the key of its row, with the run id as associated data. One bundle is enough:
@@ -750,7 +916,8 @@ includes the account platform separately from the source type.
 
 ## 8. Encryption at the data layer (recap, see SECURITY.md)
 - **Encrypted:** `event_log.payload`, `snapshot.state` (Tink AES-GCM envelope, `key_id`, rotation);
-  **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
+  **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source);
+  `work_item.title` (AAD `work-item:<id>:title`, V172) and `work_item.labels` (AAD `work-item:<id>:labels`, V180).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
   `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);

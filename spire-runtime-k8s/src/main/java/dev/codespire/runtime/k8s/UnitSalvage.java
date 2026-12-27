@@ -14,6 +14,9 @@ import java.time.Duration;
  */
 final class UnitSalvage {
 
+    /** The unit pod's grace, and a margin for the last log read. */
+    static final Duration DRAIN_WINDOW = Duration.ofSeconds(60);
+
     static final Duration POLL = Duration.ofSeconds(2);
 
     static final String STOPPED_WITH_NO_WORKER = "the agent was still running with no worker and was stopped";

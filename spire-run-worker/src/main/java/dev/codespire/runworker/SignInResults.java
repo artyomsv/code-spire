@@ -5,6 +5,8 @@ import io.smallrye.reactive.messaging.kafka.Record;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.jboss.logging.Logger;
 
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -33,14 +35,31 @@ final class SignInResults {
      *     destroy the only other copy of what it just sent.
      */
     boolean deliver(HarnessSignInResult result) {
+        return await(result.signInId(), send(result));
+    }
+
+    /** Publishes without waiting, for a caller that waits later. A send that is refused at once fails the future. */
+    CompletableFuture<?> send(HarnessSignInResult result) {
         try {
-            emitter.send(Record.of(result.signInId(), result)).toCompletableFuture().get(ackSeconds, TimeUnit.SECONDS);
+            return emitter.send(Record.of(result.signInId(), result)).toCompletableFuture();
+        } catch (RuntimeException refused) {
+            return CompletableFuture.failedFuture(refused);
+        }
+    }
+
+    boolean await(String signInId, CompletableFuture<?> sent) {
+        return await(signInId, sent, Duration.ofSeconds(ackSeconds));
+    }
+
+    boolean await(String signInId, CompletableFuture<?> sent, Duration wait) {
+        try {
+            sent.get(wait.toNanos(), TimeUnit.NANOSECONDS);
             return true;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return false;
         } catch (RuntimeException | ExecutionException | TimeoutException undelivered) {
-            LOG.errorf(undelivered, "sign-in %s: a result could not be published", result.signInId());
+            LOG.errorf(undelivered, "sign-in %s: a result could not be published", signInId);
             return false;
         }
     }

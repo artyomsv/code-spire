@@ -3,7 +3,8 @@ import * as api from './workPolicyApi';
 export const pin = (profile: api.Profile): api.Pin => ({ id: profile.id, version: profile.version });
 export const key = (profile: api.Pin) => `${profile.id}:${profile.version}`;
 
-export interface MappingRow { label: string; profile: string }
+/** `saved` is the pin the row started from. It stays on offer when the operator tries another version. */
+export interface MappingRow { label: string; profile: string; saved?: string }
 
 /**
  * The save request, or the reason it cannot be made. A mapping row left completely blank carries no
@@ -29,4 +30,4 @@ export function policyInput(revision: number, ceiling: string, rows: MappingRow[
 
 /** The rows an existing policy starts an editor with. */
 export const rowsOf = (policy: api.Policy): MappingRow[] =>
-  Object.entries(policy.mappings).map(([label, profile]) => ({ label, profile: key(profile) }));
+  Object.entries(policy.mappings).map(([label, profile]) => ({ label, profile: key(profile), saved: key(profile) }));
