@@ -50,10 +50,24 @@ public interface PullRequestLander {
         }
     }
 
-    /** {@code failed} is capped in count ({@link #MAX_FAILED_CHECKS}) and size; {@code done} counts entries that are not pending. */
-    record CheckSummary(Checks state, int done, int total, List<FailedCheck> failed) {
+    /**
+     * {@code failed} is capped in count ({@link #MAX_FAILED_CHECKS}) and size; {@code done} counts entries that are not
+     * pending. {@code inconclusive} counts the ones among them that ended without a verdict, such as a skipped check: they
+     * hold nothing back, and they prove nothing.
+     */
+    record CheckSummary(Checks state, int done, int total, List<FailedCheck> failed, int inconclusive) {
         public CheckSummary {
             failed = List.copyOf(failed);
+        }
+
+        /** Every check that ended without a failure succeeded. */
+        public CheckSummary(Checks state, int done, int total, List<FailedCheck> failed) {
+            this(state, done, total, failed, 0);
+        }
+
+        /** Whether no check failed and at least one really succeeded. */
+        public boolean hasSuccess() {
+            return failed.isEmpty() && done > inconclusive;
         }
     }
 

@@ -71,13 +71,14 @@ public class WorkLandReads {
         return new Next.Hand("land_merge_refused");
     }
 
-    /** Continued land binds both merge and repair to the approved branches. Only merge needs green checks.
+    /** Every merge needs a proven head. Continued land also binds merge and repair to the approved branches.
      * An unreadable branch returns null so the sweep retries the read before acting. */
     private Next recheck(Effect effect, Next next, LandState pr) {
         if (!(next instanceof Next.Merge || next instanceof Next.Fix)) return next;
         var history = store.history(effect.item());
-        if (!WorkContinuedLand.continued(history)) return next;
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (!WorkContinuedLand.continued(history))
+            return next instanceof Next.Merge && !proven(item, pr) ? new Next.Wait() : next;
         if (!WorkLandSweep.atAttempt(item, effect)) return new Next.Hand(WorkLandSweep.WORK_ITEM_CHANGED);
         String failure = next instanceof Next.Merge ? approvalFailure(item, pr) : targetFailure(item, pr);
         if (failure == null) return next;
@@ -86,13 +87,42 @@ public class WorkLandReads {
         return new Next.Hand("land_head_moved");
     }
 
-    /** A published human head has no held workspace. An empty check list cannot replace its missing verification. */
+    /**
+     * The one rule for a head that the factory did not verify, such as a person's commit: at least one check of the forge
+     * must have succeeded on it. No checks, and checks that were only skipped, prove nothing about it.
+     */
+    private static boolean proven(WorkItemEvent item, LandState pr) {
+        return verified(item) || pr.checks() != null && pr.checks().hasSuccess();
+    }
+
+    static boolean verified(WorkItemEvent item) {
+        WorkExecution execution = item.progress().execution();
+        return execution != null && execution.deliverable();
+    }
+
+    /**
+     * Why the open land gate cannot be approved now; null when the forge says nothing against it. It reads the forge, so
+     * never call it under the item lock.
+     */
+    String answerFailure(WorkItemEvent item, WorkSourceRegistry.Source source) {
+        boolean continued = WorkContinuedLand.continued(store.history(item.workItemId()));
+        if (!continued && verified(item)) return null;
+        if (!owned(item, source)) return "land_read_failed";
+        LandState pr = readPullRequest(item, item.progress().execution().pullRequest().number());
+        if (continued) return approvalFailure(item, pr);
+        if (pr == null) return "land_read_failed";
+        // The sweep has its own answer to an ended or moved pull request, and to checks that failed or still run.
+        boolean settled = pr.checks() == null || pr.checks().state() == PullRequestLander.Checks.PASSED;
+        boolean current = "open".equals(pr.state()) && item.progress().execution().head().equals(pr.headSha());
+        return current && settled && !proven(item, pr) ? "land_checks_required" : null;
+    }
+
     String approvalFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
         String failure = targetFailure(item, pr);
         if (failure != null) return failure;
         var checks = pr.checks();
         if (checks == null || checks.state() != PullRequestLander.Checks.PASSED || checks.done() != checks.total()
-                || (!item.progress().execution().deliverable() && checks.total() == 0)) return "land_checks_required";
+                || !proven(item, pr)) return "land_checks_required";
         return null;
     }
 

@@ -142,6 +142,12 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
                 .willReturn(okJson("{\"total_count\":"+(statusState==null?0:1)+",\"statuses\":"+statuses+"}")));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/commits/"+head+"/check-runs")).willReturn(okJson("{\"total_count\":0,\"check_runs\":[]}")));
     }
+    /** One check run that ended as skipped, and no status: nothing failed and nothing succeeded. */
+    void skippedCheck(String head) {
+        checks(head,null);
+        forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/commits/"+head+"/check-runs")).willReturn(okJson(
+                "{\"total_count\":1,\"check_runs\":[{\"id\":900100,\"name\":\"TEST-skipped\",\"status\":\"completed\",\"conclusion\":\"skipped\"}]}")));
+    }
     void openAt(String head,String mergeableState,String statusState) {
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("open",false,head,mergeableState,null))));checks(head,statusState);
     }
