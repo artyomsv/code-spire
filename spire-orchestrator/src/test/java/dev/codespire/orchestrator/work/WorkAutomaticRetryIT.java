@@ -44,24 +44,24 @@ class WorkAutomaticRetryIT extends WorkAutomaticRetryFixture {
         theWatchStartsNothing(id);
     }
 
-    /** The state that artyomsv/code-spire#754 was written for: the push failed, and nothing says what the publisher saw. */
-    @Test void aFailedPushIsRepairedWithoutAPerson() throws Exception {
+    /** A transport failure leaves delivery uncertain even when the watch sees a new conflict. */
+    @Test void aFailedPushNeedsAnOperatorEvenWithoutACancellation() throws Exception {
         String id = delivered(61);
         RunCommand.ExecuteWorkRun fix = firstBatch(id);
         UUID attempt = built(id, fix, FIXED);
         delivery.advance(attempt);
         saga.on(failure(fix.runId(), "PUSH_TRANSPORT_FAILED"));
         delivery.advance(attempt);
-        handedAtReview(id, "review_fix_stopped", HEAD);
-        assertEquals("publication_failed", batchColumn(id, 1, "note"));
+        handedAtReview(id, "review_fix_publication_failed", HEAD);
+        assertEquals("PUSH_TRANSPORT_FAILED", batchColumn(id, 1, "note"));
         assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND state='refused'", attempt));
         conflictsNow(TIP);
 
         executeWith("INSERT INTO run_cancel(run_id,reason) VALUES (?,'TEST-reason')", fix.runId());
         theWatchStartsNothing(id);
         executeWith("DELETE FROM run_cancel WHERE run_id=?", fix.runId());
-        watch.check();
-        repairOf(id, TIP);
+        theWatchStartsNothing(id);
+        assertTrue(marks(id).isEmpty());
     }
 
     @Test void aRecheckedStopIsRepairedOnce() throws Exception {
