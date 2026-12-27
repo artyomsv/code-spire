@@ -29,7 +29,7 @@ public class WorkPushAgain {
         if (!waiting(item)) return null;
         var source = sources.get(item.sourceId()).orElse(null);
         if (source == null || !source.enabled() || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(source))
-                || !WorkReview.reviewAuto(item) || !item.progress().withinKeepingExecution(item.policy().limits(), "deliver")
+                || !WorkReview.reviewAuto(item) || !item.progress().within(item.policy().limits(), "deliver")
                 || !delivery.available(item, "deliver")) return null;
         try (var c = dataSource.getConnection()) {
             var candidate = preview(c, facts, source);
@@ -54,6 +54,8 @@ public class WorkPushAgain {
         var selection = selection(facts, source);
         if (selection == null) return null;
         WorkReviewFixRows.lock(c, selection.review());
+        if (WorkReviewFixRows.manualFixHolds(c, selection.review())) return null;
+        StaleManualFixes.withdraw(c, selection.review());
         return candidate(c, selection, QUERY + " FOR UPDATE OF d,f FOR SHARE OF r,s");
     }
 
@@ -99,7 +101,7 @@ public class WorkPushAgain {
         var reviewed = item.progress().execution();
         var offer = selection.candidate().offer();
         var checkpoint = selection.candidate().checkpoint();
-        if (WorkReviewFixRows.manualFixHolds(c, review)) return null;
+        if (WorkReviewFixRows.manualFixHoldsNow(c, review)) return null;
         try (var ps = c.prepareStatement(sql)) {
             ps.setObject(1, offer.parkedAttemptId());
             ps.setString(2, item.workItemId());

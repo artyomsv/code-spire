@@ -110,10 +110,11 @@ class RunResultTest {
         var summary = new dev.codespire.contract.work.StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST merge"));
         UUID attempt = UUID.randomUUID();
         var failed = new RunResult.RunFailed("TEST-run", "GATE_REFUSED", "TEST gate", false, null, List.of())
-                .withStepSummary(summary).unpublished(attempt).withUsage(Map.of("INPUT", 1L))
+                .withStepSummary(summary).unpublished(attempt).withFacts(RunFailureFacts.orNone(null)).withUsage(Map.of("INPUT", 1L))
                 .withEgress(List.of()).withPayer(new HarnessPayer("TEST-member-id", 3)).withStepSummary(summary);
         assertEquals(summary, failed.stepSummary());
         assertEquals(attempt, failed.unpublishedAttemptId());
+        assertEquals(RunFailureFacts.orNone(null), failed.facts());
         ObjectMapper mapper = new ObjectMapper();
         assertEquals(failed, mapper.readValue(mapper.writeValueAsBytes(failed), RunResult.class));
     }

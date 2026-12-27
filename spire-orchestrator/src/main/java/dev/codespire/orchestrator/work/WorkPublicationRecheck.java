@@ -113,6 +113,7 @@ class WorkPublicationRecheck {
         if ((!capped && !"PHASE_STARTED".equals(next.milestone())) || !WorkReview.reviewAuto(next)
                 || !item.authority().sameDecisionAuthority(next.authority())) return conflict(item, next.reason());
         if (WorkReviewFixRows.manualFixHolds(c, review)) return conflict(item, WorkReviewFixes.MANUAL_FIX_RUNNING);
+        StaleManualFixes.withdraw(c, review);
         try (var ps = c.prepareStatement("""
                 UPDATE work_review_fix SET superseded=true,updated_at=now()
                  WHERE fix_id=? AND state='handed' AND NOT superseded
@@ -124,7 +125,7 @@ class WorkPublicationRecheck {
                 item.workItemId(), round.run(), item.progress().attemptId()));
         if (capped) {
             String reason = round.mergesBase() ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
-            return new WorkItemTransitions.Outcome(200, reason, next.progress().limitReachedKeepingExecution(next.policy().limits()),
+            return new WorkItemTransitions.Outcome(200, reason, next.progress().limitReached(next.policy().limits(), "review"),
                     WorkReviewFixLifecycle.handed(next, reason, item.progress().execution()));
         }
         return null;

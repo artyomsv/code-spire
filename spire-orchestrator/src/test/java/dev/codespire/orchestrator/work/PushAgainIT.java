@@ -62,6 +62,7 @@ class PushAgainIT extends WorkReviewFixFixture {
         assertEquals(FIXED, delivered.progress().execution().head());
         assertEquals(builds, heldCommands.size());
         assertEquals(paid.runs(), delivered.progress().runs());
+        assertEquals(paid.repairs(), delivered.progress().repairs());
         assertEquals(paid.costMillicents(), delivered.progress().costMillicents());
         assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", parked.runId()));
         reviewedAt(id, FIXED, minor("TEST remaining"));

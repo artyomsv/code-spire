@@ -22,7 +22,7 @@ final class WorkReviewFixHeads {
     private static final String STOPPED_AT_LIMIT = "(COALESCE(f.reason,'')='review_fix_stopped' AND COALESCE(f.note,'') = ANY(?))";
     /** A round of a conflict that {@link #release} frees: its base may be merged again. Takes the same array. */
     private static final String REPEATABLE = "(COALESCE(f.reason,'') IN ('review_fix_conflict_run_failed','review_fix_merge_missing',"
-            + "'review_fix_protected_paths') OR " + STOPPED_AT_LIMIT + ")";
+            + "'review_fix_protected_paths','review_fix_publication_failed','review_fix_forge_refused') OR " + STOPPED_AT_LIMIT + ")";
     /**
      * Nothing of the item can still push: no run is at work, no run since {@code f} began waits for its delivery without a
      * hold or has pushed, and every delivery has ended. {@code f} is a row with {@code work_item_id} and {@code created_at}.
@@ -119,7 +119,7 @@ final class WorkReviewFixHeads {
      */
     static void release(Connection c, WorkItemEvent item, String head) throws SQLException {
         update(c, """
-                DELETE FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=? AND state='handed'
+                DELETE FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=? AND state='handed' AND NOT superseded
                    AND reason IN ('review_fix_item_limit_reached','review_fix_conflict_limit_reached')""", item, head);
         update(c, """
                 UPDATE work_review_fix SET superseded=true,updated_at=now()

@@ -107,7 +107,8 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
         assertEquals("fixing", rounds.getLast().state());
         var current = store.load(id);
         assertEquals(paid.generation(), current.generation());
-        assertEquals(paid.progress().runs() + 1, current.progress().runs());
+        assertEquals(paid.progress().runs(), current.progress().runs());
+        assertEquals(paid.progress().repairs() + 1, current.progress().repairs());
         assertEquals(paid.progress().costMillicents(), current.progress().costMillicents());
         assertEquals(sent, publications.size());
         assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", run));

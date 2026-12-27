@@ -10,5 +10,5 @@ ALTER TABLE runworker.work_run
         AND permit IS NOT NULL AND permit_id IS NOT NULL AND parked_result IS NOT NULL
         AND final_result IS NULL AND NOT release_pending AND released_at IS NULL));
 
-CREATE INDEX work_run_parked ON runworker.work_run(held_by, parked_checked_at NULLS FIRST)
+CREATE INDEX work_run_parked ON runworker.work_run(published_on, parked_checked_at NULLS FIRST)
     WHERE state='parked';

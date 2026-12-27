@@ -55,7 +55,8 @@ class WorkPublicationRecheckIT extends WorkReviewChecksFixture {
         var before = store.load(id);
         saga.on(failed);
         assertEquals(before, store.load(id));
-        assertEquals(3, before.progress().runs());
+        assertEquals(1, before.progress().runs());
+        assertEquals(2, before.progress().repairs());
         assertHistory(id, "conflict");
     }
 
@@ -107,7 +108,8 @@ class WorkPublicationRecheckIT extends WorkReviewChecksFixture {
         assertEquals(active, store.load(id));
         assertNull(fixResource.get(id).pushAgain());
         assertEquals(sent, publications.size());
-        assertEquals(paid.runs() + 1, active.progress().runs());
+        assertEquals(paid.runs(), active.progress().runs());
+        assertEquals(paid.repairs() + 1, active.progress().repairs());
         assertEquals(paid.costMillicents(), active.progress().costMillicents());
         assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", parked.runId()));
         assertHistory(id, "findings");
@@ -155,13 +157,14 @@ class WorkPublicationRecheckIT extends WorkReviewChecksFixture {
     }
 
     @Test void replacementCannotSpendBeyondTheItemLimit() throws Exception {
-        String id = delivered(61, "autonomous-two-runs");
+        String id = delivered(61);
+        repairsUsed(id, dev.codespire.contract.work.WorkProgress.REPAIRS_PER_ITEM - 1);
         firstBatch(id);
         park(id);
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         observer.advance(id);
         handedAtReview(id, "review_fix_item_limit_reached", HEAD);
-        assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
+        assertEquals("maxRepairsPerItem", batchColumn(id, 2, "note"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
     }

@@ -31,7 +31,8 @@ class WorkReviewFixHistoryMigrationTest {
                                 'done',2,'TEST-cipher','TEST-left','TEST-push',1)
                         """);
                 migrate(schema, "164");
-                migrate(schema, "168");
+                migrate(schema, "185");
+                migrate(schema, "189");
                 verifyHistory(st);
                 assertEquals("23514", assertThrows(SQLException.class,
                         () -> st.executeUpdate("UPDATE work_review_fix SET superseded=true WHERE state='done'")).getSQLState());
