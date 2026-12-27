@@ -5712,8 +5712,8 @@ repaired and tested in that pull request already. These were real, and are repai
 - When the forge refused to request the reviewer, the item waited for a review for ever and said nothing. It now names the refusal, and the factory asks again every 10 minutes
   until the reviewer posted. The request starts no review, and the texts say so: the webhook of the pull request does.
 - A review that was approved long after Continue started at the head that was saved then, also when the branch had moved. Now the branch is read again, and a moved one goes to the operator.
-  The read is made before the round lock, at most once a minute while no round starts.
-- `/approve` alone on the ticket could approve a merge after a takeover. It now needs the complete command.
+  The read is made before the round lock, at most once a minute while no round starts, and again before a refused request is repeated.
+- `/approve` alone on the ticket could approve a merge after a takeover, and a merge of a commit that a person pushed. Both now need the complete command.
 - An item with a generated plan that was taken over while its build was checked had no choice in Resume. It can now go back to the plan or start over.
 
 One point was not real: a takeover right after an empty step does not drop the checkpoint. A test now shows it. docs/CONTRACT.md, "Suspended work preview" and "Land", has the rules, and

@@ -377,7 +377,7 @@ A deleted or moved ticket is not a comment: it still retires the item in every s
 
 **Which form to use.** The short form trusts two clocks, the tracker's and the factory's. The 30 seconds cover a normal difference.
 The complete command names the exact text, so it is the safe one when the decision has just changed. To approve a merge after a person took the
-item over, only the complete command works: the short form does not say which commit its writer read. `/reject` alone still works there.
+item over at land, or a merge of a commit that a person pushed, only the complete command works: the short form does not say which commit its writer read. `/reject` alone still works there.
 
 **The account that the factory writes with.** If a person writes as the account the source uses now, or as the one recorded with the item,
 only the complete command counts, and only when that account is on the list of allowed people. The short form is recorded as a comment of

@@ -585,7 +585,8 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.
   A changed head clears review, verification and acceptance and enters fresh review before that gate.
   The answer must name this gate on the dashboard or tracker. A forge review cannot identify it, and neither can
-  `/approve` alone on the ticket: it is refused `land_command_must_name`. `/reject` alone works.
+  `/approve` alone on the ticket: it is refused `land_command_must_name`. `/reject` alone works. `/approve` alone is
+  refused in the same way at the land gate of a person's commit that Continue took over in review (`WorkContinuedLand.mustName`).
   Approval and merge dispatch recheck the open pull request, head, policy, posted review and blocking
   findings. All reported checks must pass, and the head must be proven ("Land", below). The merge request pins the approved commit.
 - For a fix build, `retry` is null. The work branch tip is the checkout and publication lease.
@@ -617,11 +618,19 @@ review's round lock is taken. Under the lock the review must have the round and 
 round starts: a push was registered meanwhile, and the next pass reads the branch again.
 
 **The request for the reviewer.** The factory asks the forge for the reviewer bot once per review attempt and pull
-request. Only an accepted request ends the asking. A refusal is stored with its time and asked again when it is 10
-minutes old (`WorkReviewerRequests`). While no review of this head is known, the item waits with the refusal as its
+request (`WorkReviewerRequests`). An accepted request ends the asking. So does a review that the bot posted for this head,
+also when no request was accepted; after Continue only a round that this attempt accepts counts as posted. A refusal is
+stored with its time, and the first pass after 10 minutes asks again. While no review of this head is known, the item waits with the refusal as its
 reason: `reviewer_not_collaborator`, `reviewer_request_unprocessable`, `request_reviewers_unsupported`,
-`reviewer_login_unknown` or `factory_account_unavailable`. A fault of the forge is not a refusal: the next pass asks again.
-Nobody is asked after the bot posted for this head; after Continue only a round that this attempt accepts counts as posted.
+`reviewer_login_unknown` or `factory_account_unavailable`. A fault of the forge is not a refusal: the next pass asks again,
+and an older refusal is no longer shown.
+
+Before it asks, an instance claims the receipt in one statement (`reviewer_request_asking:<id>`), so two instances do not
+ask at the same time. No transaction is open while the forge answers. A fault deletes the claim. A claim that nobody
+finished ends after 5 minutes, and an answer is stored only while its claim is still there.
+
+After Continue a round can be stored while the review is not registered. The branch is then read before each new
+request, at most once a minute. A moved branch goes to the operator as above, and nobody is asked.
 
 An accepted request does not start a review. The webhook of the pull request does, or a person who registers the pull
 request; after Continue the factory starts the round itself when the review is registered already.
@@ -657,13 +666,14 @@ merge ("Automatic try", below). `POST /api/work-items/{id}/retry-land` and `…/
 `{expectedRevision, note}` from a verified operator.
 
 **A head that the factory did not verify** (`WorkLandReads.proven`). A person's commit that Continue took over has no
-verify result. Such a head merges only when no check of the forge failed on it and at least one succeeded. No checks at all, and checks that
+verify result, so it is neither verified nor accepted: an acceptance ("Accept unverified", or the policy's for a build
+with no check commands) belongs to one head of the factory and never moves to another. Such a head merges only when no check of the forge failed on it and at least one succeeded. No checks at all, and checks that
 ended only as skipped or neutral (`CheckSummary.inconclusive`), prove nothing. The rule is asked twice, at the
 approval and before the merge. At an ordinary land gate the approval is refused `land_checks_required` when every check
 has ended and none succeeded. It can come while checks run or after one failed: the sweep then waits or starts a land
 fix, as for every head. A land that continues after a takeover in `land` is stricter: its approval is refused
 `land_checks_required` until every reported check has passed. The merge waits as `waiting_checks`, up to the 6 hours
-below. A verified head needs no forge check. Only a continued land asks who owns the branch (`land_ownership_unconfirmed`):
+below. A head that is verified or accepted needs no forge check. Only a continued land asks who owns the branch (`land_ownership_unconfirmed`):
 after a failed fix the item's control names the run of that fix, and an ordinary land must still be possible then.
 
 Wire changes, each through a wither or an enumerating constructor next to its record:
