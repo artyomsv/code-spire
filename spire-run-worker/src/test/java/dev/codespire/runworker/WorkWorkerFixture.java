@@ -93,6 +93,7 @@ abstract class WorkWorkerFixture {
     int probes;
     RunUnitSpec retained;
     final class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
+        @Override public RuntimeType type() { return RuntimeType.DOCKER; }
         @Override public List<RunHandle> discoverUnits(){
             List<RunHandle> units=new ArrayList<>();
             if(present)units.add(new RunHandle(command.runId(),"TEST-unit"));
