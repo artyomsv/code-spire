@@ -1,27 +1,18 @@
 ---
-headline: Resume an interrupted build or request fresh review without repeating completed steps
+headline: Resume an interrupted work item without repeating its completed steps
+refs: artyomsv/code-spire#657
 ---
-- Compare continuing, returning to plan approval and starting over in Recheck and resume.
-  See the affected pull request, branch heads, remaining build runs and reasons a choice is unavailable.
-  Choose Continue at review and enter a note to request a fresh review on the current head.
-  The generation, completed steps and pull request stay in place. Review and land decisions
-  remain available even when no build runs remain.
-- Before publication, check the step, starting commit and minimum remaining builds. Continue retries
-  the interrupted step if its starting point is still available and the remaining runs cover the plan.
-- Continue an interrupted review or land fix on the same pull request for one repair.
-  The retry keeps the repair targets and starts at the current branch tip. Both restarts stay
-  unavailable while the fix holds the pull request. Once the fix reaches review on that
-  pull request, Continue requests fresh review without spending another build. Review and
-  repair can continue on forges without automatic landing support.
-- Continue at land asks for a new approval on the current commit without spending a build or merging.
-  A changed head needs fresh review and passing forge checks before approval. If the factory
-  hands land back to you, Retry land can reopen the decision under automatic policy too.
-- Before publication, confirm a return to plan approval to rebuild from step one on the configured
-  base. The new generation keeps the approved texts and cumulative usage and drops old checkpoints.
-- Choose Start over during an unpublished build to discard the old drafts and approvals and write
-  a new specification and plan from the current ticket. Drafting costs no build runs. The new plan
-  must fit the remaining runs.
-- At suspended review or land, confirm either restart to close the verified old pull request
-  once. Its branch and human commits stay intact. A successful rebuild delivers a new pull
-  request. If closure is uncertain, verify the original request and refresh the preview to
-  finish the reserved restart. The factory never sends a second close.
+- On a suspended item, an administrator opens **Recheck and resume** and chooses **Continue**, **Go back to the plan decision** or
+  **Start over**. The dialog shows the pull request, the branch heads, the builds that are left, and why a choice is not available.
+- Continue during a build, before a pull request exists, repeats the interrupted step. It needs a base branch that has not moved, the
+  starting point of the step, and enough builds for the rest of the plan.
+- Continue at review asks for a fresh review of the commit in the dialog and uses no build. Do not push before that review starts.
+- Continue of an interrupted review fix or land fix uses one repair and works on the same pull request.
+- Continue at land (GitHub only) asks for a new approval and uses no build. A new commit needs a fresh review first. A skipped check
+  counts as passed there, so look at the checks before you approve.
+- The two restarts need a specification and a plan that the factory wrote. At review or land they close the old pull request once and
+  keep its branch. When it is not sure that the close worked, look at that pull request, close it by hand if it is open, and
+  confirm the same choice again.
+- An item that was suspended while its checks or its delivery ran cannot be resumed yet. Use **Stop work item**.
+- This was not tried live. The known open points are in artyomsv/code-spire#774.
+- Stop every old orchestrator before the update, and reload the dashboard after it. See docs/HISTORY.md, "Upgrading from v0.7.0".

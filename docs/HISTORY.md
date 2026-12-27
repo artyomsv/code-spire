@@ -5347,6 +5347,20 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 - **Reload the dashboard after the update.** A page that was open before it does not know the repairs, and its raise is refused with `limits_changed`.
 - **To go back to v0.6.1** loses the count and the granted repairs in the same way, so an item can stop earlier than you expect. Nothing runs without a limit. This was not tried.
 
+## Upgrading from v0.7.0
+
+If you come from an older version, follow the sections above too.
+
+- **Stop every old orchestrator before the new one starts.** The chart does not do this by itself. An old one does not know the new marks of a send, a Stop and a restart. Let the factory work end first, with the query of "Upgrading from v0.4.0", and make a backup of the database.
+- **V186 to V193 of the orchestrator** add columns, one table, indexes and triggers. V186 also marks each open land whose merge was already sent once, and V192 allows one more state of an attempt. The run worker has no migration.
+- **`SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` is new** (1h; `off` stops it). You have nothing to set.
+- **A check starts by itself** about 3 minutes after the start and then each hour. It ends the stored reviews whose GitHub pull request is merged or closed. The first passes can end many old ones.
+- **Reload the dashboard after the update.** Resume of a suspended item now needs a choice, and an old page does not send one.
+- **An item that was suspended before the update** can be continued only when its step starts from the base. A step that needs an earlier checkpoint is refused with `checkpoint_unconfirmed`.
+- **To go back to v0.7.0,** let the work end, and finish each restart that has begun: `work_restart_close` may have only rows with the state `applied`. Then set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on the old orchestrator (chart: `orchestrator.extraEnv`).
+  Without it that version refuses to start on the newer database. Never use the repair setting of Flyway. An item that you stopped before its preparation can start again there, so remove its factory label first. This comes from reading the code and was not tried.
+- **The same setting is needed for each older way back in this file that crosses a migration,** on the service that owns the migration (orchestrator or run worker), also where a section says that nothing is needed in the database.
+
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
 Until now two variables of the orchestrator named the harness and the model of every `/fix`, and only an API key could pay. A repository
