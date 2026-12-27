@@ -1,10 +1,10 @@
 package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.PostComments;
-import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.port.CommentSink.ReviewThreadsUnread;
 import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.ReviewSubmission;
+import dev.codespire.contract.scm.ScmApiException;
 
 import java.util.Optional;
 
@@ -20,6 +20,8 @@ record EarlierReview(NativeReviewPost.Ports ports, PostComments command, ReviewS
             }
             return found;
         } catch (RuntimeException unread) {
+            // Keep the provider deadline on a refused lookup. The worker reports only its status.
+            if (WorkerFailures.unwrap(unread) instanceof ScmApiException api && api.isRateLimited()) throw unread;
             if (!(unread instanceof ReviewThreadsUnread)) {
                 if (accepted == null) {
                     throw UncertainPost.quoteless("The forge could not be read to look for an earlier post of the review", unread);

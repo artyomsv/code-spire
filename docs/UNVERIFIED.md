@@ -679,8 +679,8 @@ labelled one, and check that the forge request count of a list visit is zero. Th
 
 ## A review whose post was not confirmed (2026-12-24, artyomsv/code-spire#727)
 
-**The claim.** A review that GitHub saved without confirming it completes its round when a look finds it, with its verdict and the
-threads GitHub shows, also on the last try. A person's Re-run starts with every try.
+**The claim.** A review that GitHub saved without confirming it can complete its round even on the last try
+when the worker finds every part and its expected threads. A person's Re-run starts with every try.
 
 **What tests hold it.** `ReviewWorkerUncertainPostTest`, `ReviewWorkerKeptReviewTest` and `UncertainPostTest` for the look, against a stand-in for the forge.
 `GitHubUncertainReviewTest` for the time limits and the read-back, against WireMock. `RerunFreshTriesIT` and `RerunChargeIdentityIT` for the tries and the charges, with
@@ -689,19 +689,16 @@ a real database.
 **What is open.**
 - **Nothing was run live.** No real GitHub answer was lost on purpose. That the 10 second limit cut off the post on
   artyomsv/code-spire#720 is read from the times in the log, and nobody measured how long GitHub needs for a large review.
-- **How soon GitHub shows a saved review.** The looks begin 2, 6 and 14 seconds after the failure, plus the time of the looks
-  before. A review that appears later is found by the next try. After the last try nothing looks again, and the review stays
-  on the pull request unknown to Spire.
-- **A review found or confirmed without all its comments.** After the last look it is taken as it is, also when a try is left. The findings whose comments were not
-  visible are listed in its body as not posted inline, if that update works; when it fails, only the worker log says so. Their comments may appear on GitHub later, and Spire does not know their
-  threads.
+- **How soon GitHub shows a saved review.** The worker makes up to three immediate reads within its time budget.
+  The scheduler handles longer waits. Verify that a delayed thread is recovered on the next attempt without
+  repeating the finding inline or in the body. After exhaustion an administrator can use **Retry posting**.
 - **A last try with a finding that is nowhere.** GitHub refused the inline comments, a finding could then not be posted by
   itself, and the update of the body failed too: the round fails, although the review is on the pull request.
   The same holds for a review that an older worker posted, when its comments are not visible: its form is not known.
 - **A last try whose looks all fail.** The round fails, and its error says that the review may be there. A Re-run then posts
   another one.
 - **A token with no known login.** When the account has no stored login and GitHub refuses to tell it, no review can be
-  found, and the next try posts a second one, as before.
+  identified. Posting stops until the account can be identified.
 - **Other forges.** GitLab and Bitbucket post a summary comment without a run marker, so nothing is looked for there.
 
 ---

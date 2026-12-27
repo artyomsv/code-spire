@@ -2061,6 +2061,7 @@ class ReviewWorkerTest {
 
         @Override
         public Optional<String> findInline(RepoRef repo, long prId, String head, InlineAnchor anchor, String marker) {
+            if (inlineBodies.isEmpty()) return Optional.empty();
             assertEquals(marker, inlineBodies.getFirst().lines().findFirst().orElseThrow());
             return Optional.of(inlinePosts.getFirst());
         }

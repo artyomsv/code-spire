@@ -98,8 +98,8 @@ public class ReviewWorker {
      *  channel. LlmTimeoutBudget.NON_LLM_OVERHEAD_MS covers this sleep and refuses a pairing without room for it. */
     @ConfigProperty(name = "spire.scm.rate-limit-budget-seconds", defaultValue = "180")
     long rateLimitBudgetSeconds;
-    /** Settles a review whose post the forge did not confirm; tests replace it to skip the waits. */
-    UncertainPost uncertain = new UncertainPost(0, System::nanoTime); // ordered consumer: scheduling owns the waits
+    /** Look immediately on the ordered consumer. The scheduler owns any wait between attempts. */
+    UncertainPost uncertain = new UncertainPost(0, System::nanoTime);
 
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";

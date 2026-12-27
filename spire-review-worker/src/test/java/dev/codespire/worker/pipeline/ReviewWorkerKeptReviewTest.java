@@ -124,7 +124,24 @@ class ReviewWorkerKeptReviewTest {
         assertFalse(failed.error().contains("TEST-private"), failed.error());
     }
 
-    /** The note about comments that are not visible is an extra: the review and its verdict stand without it. */
+    @Test
+    void aLimitedLookupKeepsItsDeadlineWithoutResizingThePost() {
+        var forge = new ReviewWorkerTest.RecordingSink() {
+            @Override
+            public Optional<PostedReview> findReview(RepoRef repo, long prId, String head, ReviewSubmission review) {
+                throw new GitHubApiException(403, "GET", "/reviews", "TEST-private", true, 7200);
+            }
+        };
+        forge.bounded = forge.nativeReviews = true;
+        fx.postOneFinding(forge);
+        var failed = assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        assertTrue(failed.retryable());
+        assertEquals(7200, failed.retryAfterSeconds());
+        assertFalse(failed.contentCreationLimited());
+        assertFalse(failed.error().contains("TEST-private"));
+        assertTrue(forge.attempts.isEmpty());
+    }
+
     @Test
     void aFoundReviewWaitsForThreadsWithoutUpdatingItsBody() {
         sink.looksWithoutComments = UncertainPost.LOOKS;
@@ -159,6 +176,7 @@ class ReviewWorkerKeptReviewTest {
         sink.bodyFailure = null;
         fx.postOneFinding(sink);
         assertEquals(1, fx.lastCommentsPosted().inline().size());
+        assertEquals(2, sink.inlineAttempts);
         assertEquals(1, sink.reviewPosts.size(), "the review is not posted again");
     }
 
