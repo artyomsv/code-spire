@@ -6,6 +6,7 @@ import * as api from '../../api';
 import * as auth from '../../auth';
 import { createQueryClient } from '../../queryClient';
 import { evidence, item, row } from '../../test/decisionPanelFixture';
+import { mockListReads } from '../../test/workItemsList';
 import { FakeSocket } from '../../test/fakeSocket';
 import * as approvalsApi from './approvalsApi';
 import * as preparation from './workPreparationApi';
@@ -21,8 +22,7 @@ const waiting: api.WorkItemDetail = { ...item, issueKey: 'TEST-623', reason: 'po
   profile: { id: 'TEST-profile', name: 'TEST-saved', version: row.gate.policyRevision + 1 } };
 
 beforeEach(() => {
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockListReads();
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: operator, roles: ['spire-admin'] });
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-tracker offline'));
   vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue(evidence);
@@ -40,7 +40,7 @@ function session(initial: api.WorkItemDetail, address: string, firstApproval?: P
           : { type: 'WORK_ITEM_STOPPED', operator, note }) }] };
   }
   const read = vi.spyOn(api, 'getWorkItem').mockImplementation(async () => current);
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0, limit = 50, statuses: readonly string[] = []) => {
+  vi.spyOn(api, 'getWorkItems').mockImplementation(async ({ offset = 0, limit = 50, statuses = [] } = {}) => {
     const items = !statuses.length || statuses.includes(current.workflowStatus) ? [current] : [];
     return { offset, limit, items, total: items.length, counts: { [current.workflowStatus]: 1 } };
   });
@@ -84,13 +84,13 @@ it('stops an invalid plan after label removal and discards a delayed snapshot an
   let finish!: (value: api.WorkItemDetail) => void;
   read.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   act(() => { void client.refetchQueries({ queryKey: workKeys.item(item.id) }); });
-  expect(client.getQueryData(workKeys.list('needs-you', 0))).toBeDefined();
+  expect(client.getQueryData(workKeys.list({ filterId: 'needs-you', offset: 0, repo: '', q: '' }))).toBeDefined();
   fireEvent.click(button('Stop work item'));
   fireEvent.click(button('Confirm stop'));
   await waitFor(() => expect(client.getQueryData(workKeys.item(item.id))).toMatchObject({ workflowStatus: 'stopped' }));
   await act(async () => finish(invalid));
   noActions();
-  expect(client.getQueryData(workKeys.list('needs-you', 0))).toBeUndefined();
+  expect(client.getQueryData(workKeys.list({ filterId: 'needs-you', offset: 0, repo: '', q: '' }))).toBeUndefined();
   fireEvent.click(screen.getByRole('link', { name: /Work items/ }));
   fireEvent.click(await screen.findByRole('button', { name: /^Needs you/ }));
   await visitStopped(invalid.issueKey);

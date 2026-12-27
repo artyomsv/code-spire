@@ -7,6 +7,7 @@ export interface WorkItemDetail extends WorkItemSummary {
   preparation?: Preparation | null;
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
   generated?: boolean;
+  pushObservedAfterStop?: boolean;
   builds?: WorkBuild[];
   /** The newest pull request of this attempt, also while a later build runs; absent from an older server. */
   pullRequest?: WorkExecution['pullRequest'];

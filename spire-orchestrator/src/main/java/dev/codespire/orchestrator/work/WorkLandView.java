@@ -64,9 +64,9 @@ public class WorkLandView {
         boolean handedOver=WorkItemLifecycle.landHandedOver(item);
         WorkLandEffects.Detail detail=effects.detail(rs.getObject(1,UUID.class),rs.getBytes(4));
         String state=rs.getString(2),note=rs.getString(6),method=rs.getString(5);
-        // Stop land reaches a land that sent no merge yet; the transition refuses the row of the item's own attempt.
+        // Stop ends the attempt locally even when a sent merge still needs reconciliation.
         boolean stoppable=WorkItemLifecycle.landStoppable(item)
-                || "land".equals(item.phase()) && "active".equals(item.workflowStatus()) && WorkLandEffects.BEFORE_MERGE.contains(state)
+                || "land".equals(item.phase()) && "active".equals(item.workflowStatus())
                 && rs.getObject(1,UUID.class).equals(item.progress().attemptId());
         Boolean deleted="done".equals(state) && "branch_delete_failed".equals(note)?Boolean.FALSE:"done".equals(state) && note==null?Boolean.TRUE:null;
         return new WorkItemResource.LandView(state,rs.getString(3),detail==null?null:detail.message(),detail==null?null:detail.checks(),

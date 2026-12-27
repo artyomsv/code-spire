@@ -48,8 +48,8 @@ it.each(['review_fix_head_moved', 'review_fix_already_made', 'review_fix_checks_
   'review_fix_stopped', 'review_fix_item_limit_reached'])('keeps Stop available after %s', async reason => {
   vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
   show({ ...handed, reason, events: [{ ...requested, type: 'REVIEW_FIX_HANDED', reason }] });
-  expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
   fireEvent.change(screen.getByRole('textbox', { name: 'Stop note' }), { target: { value: 'TEST-check' } });
-  expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Stop work item' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
 });

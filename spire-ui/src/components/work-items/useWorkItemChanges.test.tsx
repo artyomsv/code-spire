@@ -67,7 +67,7 @@ it('re-reads the named item, its draft, its steps, its review fixes, its review,
   FakeSocket.push({ changed: ['TEST-a'] });
   await waitFor(() => expect(since(before, reads).listSecond).toBe(1));
   await act(async () => {});
-  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 0, queue: 1, listFirst: 1, listSecond: 1,
+  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 0, reviewA: 1, reviewB: 0, queue: 1, listFirst: 1, listSecond: 1,
     openDecisions: 1, openA: 1, pastDecisions: 1, evidenceA: 0 });
 });
 
@@ -77,7 +77,7 @@ it("re-reads everything but the forge reads on '*'", async () => {
   FakeSocket.push({ changed: '*' });
   await waitFor(() => expect(since(before, reads).itemB).toBe(1));
   await act(async () => {});
-  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 1, queue: 1, listFirst: 1, listSecond: 1,
+  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 1, reviewA: 1, reviewB: 1, queue: 1, listFirst: 1, listSecond: 1,
     openDecisions: 1, openA: 1, pastDecisions: 1, evidenceA: 0 });
 });
 
@@ -116,6 +116,6 @@ it('refreshes every page and decision after a command while the panel has paused
   const before = { ...reads };
   await act(async () => refreshWorkItem(client, 'TEST-a'));
   expect(FakeSocket.sockets).toHaveLength(0);
-  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 0,
+  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 0, reviewA: 1, reviewB: 0, queue: 1,
     listFirst: 1, listSecond: 1, openDecisions: 1, openA: 1, pastDecisions: 1, evidenceA: 0 });
 });

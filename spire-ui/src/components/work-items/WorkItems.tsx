@@ -11,7 +11,7 @@ import Pager from '../Pager';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
 import { FILTERS, filterById } from './workJourney';
-import { useWorkItemChanges } from './useWorkItemChanges';
+import { useWorkItemChanges, workRead } from './useWorkItemChanges';
 import type { QueuePlace } from './factoryQueueApi';
 import { queueText } from './workQueue';
 import { workKeys } from './workQueries';
@@ -58,7 +58,7 @@ function useWorkItemPage(list: ListParams<string>) {
   const filter = filterById(list.filter);
   const query = useQuery({
     queryKey: workKeys.list({ filterId: filter.id, offset, repo, q }),
-    queryFn: () => getWorkItems({ offset, limit: PAGE_SIZE, statuses: filter.statuses, repo, q: q || undefined }),
+    queryFn: workRead(() => getWorkItems({ offset, limit: PAGE_SIZE, statuses: filter.statuses, repo, q: q || undefined })),
     // While only the words change, the last page stays: without its banner the search box would move under the typing.
     placeholderData: (last, lastQuery) => {
       const key = lastQuery?.queryKey;
@@ -191,7 +191,7 @@ export default function WorkItems() {
     <WorkResults list={list} page={page} loading={query.isFetching} outdated={query.isPlaceholderData} error={query.error}
       onRetry={() => void query.refetch()} />
     {deciding && <DecisionPanel key={deciding} itemId={deciding} title={null} onClose={() => without('decide')}
-      onDecided={message => { refresh.setNotice(message); without('decide'); refresh.reread(); }} />}
+      onDecided={message => { refresh.setNotice(message); without('decide'); }} />}
     {params.get('history') && <PastDecisions onClose={() => without('history')} />}
   </div></section>;
 }

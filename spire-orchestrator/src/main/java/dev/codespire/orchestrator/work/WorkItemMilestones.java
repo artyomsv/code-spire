@@ -33,7 +33,7 @@ final class WorkItemMilestones {
         return events.stream().map(WorkItemMilestones::milestone).toList();
     }
 
-    /** The OIDC subjects this history names: gate resolvers, land command operators and who raised the limits, for their display names. */
+    /** The OIDC subjects this history names: gate resolvers, command operators and who raised the limits, for their display names. */
     static Set<String> operatorSubjects(List<EventEnvelope> events) {
         Set<String> subjects = new LinkedHashSet<>();
         for (EventEnvelope event : events) {

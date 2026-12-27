@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWorkItem, type WorkItemDetail } from '../../api';
 import * as approvalsApi from './approvalsApi';
+import { workRead } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 
 interface Loaded { approval: approvalsApi.Approval | null; item: WorkItemDetail }
@@ -12,9 +13,9 @@ export function useDecisionReads(itemId: string) {
   // list the change feed re-reads both while the panel is open; Approve follows the binding checks below, so a newer
   // read can only take Approve away, never offer it for something the operator did not see.
   // This item's open decision is asked for by its id: the whole list stops at 100, so a missing row would prove nothing.
-  const approval = useQuery({ queryKey: workKeys.openApproval(itemId), queryFn: () => approvalsApi.approvals(false, itemId),
+  const approval = useQuery({ queryKey: workKeys.openApproval(itemId), queryFn: workRead(() => approvalsApi.approvals(false, itemId)),
     select: open => open.find(row => row.workItemId === itemId) ?? null });
-  const itemRead = useQuery({ queryKey: workKeys.item(itemId), queryFn: () => getWorkItem(itemId) });
+  const itemRead = useQuery({ queryKey: workKeys.item(itemId), queryFn: workRead(() => getWorkItem(itemId)) });
   // The two are read at different moments, and the item may come from the cache: they can name different gates. The
   // words, the evidence and the binding checks follow the item while the answer goes to the decision's gate, so an old
   // verify item beside a new land gate would offer Retry build and approve the land (review of PR 357, H-1). Only a
