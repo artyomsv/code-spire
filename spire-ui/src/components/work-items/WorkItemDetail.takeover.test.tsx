@@ -34,7 +34,7 @@ it.each(['submitted a review', 'left an inline comment', 'commented on the pull 
     for (let visit = 0; visit < 2; visit++) {
       const page = show();
       const resume = await screen.findByRole('button', { name: 'Recheck and resume' });
-      expect(resume).toBeDisabled();
+      expect(resume).toBeEnabled();
       const cause = screen.getByText('TEST-person').closest('p');
       expect(cause).toBeVisible();
       expect(cause).toHaveTextContent('TEST-person ' + action);

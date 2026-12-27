@@ -25,6 +25,9 @@ class WorkItemStops {
             if (history.size() != request.expected()) return new Outcome(409, "work_item_changed", item);
             if (Set.of("completed", "stopped").contains(item.workflowStatus()))
                 return new Outcome(409, "work_item_stop_unavailable", item);
+            // Only the restart that holds the pull request may finish it. A stopped item could not, and would refuse readmission too.
+            if (!WorkItemStore.retired(history) && WorkRestartClosure.pending(c, request.id()) != null)
+                return new Outcome(409, "restart_close_pending", item);
             WorkItemEvent stopped = WorkItemStore.retired(history) ? WorkItemStop.ordinary(item)
                     : decide(c, item, WorkItemTransitions.facts(history));
             WorkControl control = item.control() == null

@@ -112,7 +112,7 @@ it('searches again for words that are typed back right after the banner dropped 
   type('TEST-none');
 
   await waitFor(() => expect(address()).toBe('?repo=TEST-a&filter=needs-you&q=TEST-none'));
-  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'TEST-none' }));
+  await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'TEST-none' })));
 });
 
 it('offers no other page before the server has answered the new words', async () => {

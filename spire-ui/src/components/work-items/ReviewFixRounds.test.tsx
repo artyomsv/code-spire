@@ -171,7 +171,7 @@ it.each([
   const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent(message);
   if (reason === 'review_fix_checks_left') expect(rounds).toHaveTextContent('Recheck and resume');
-  expect(rounds).not.toHaveTextContent(/finding/);
+  expect(rounds).not.toHaveTextContent(/finding|maxRunsPerItem/);
   if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
 });
 

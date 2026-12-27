@@ -4,6 +4,14 @@ package dev.codespire.contract.work;
 public final class WorkGateOpenings {
     private WorkGateOpenings() {}
 
+    /** A continued land always needs a fresh decision, including under automatic policy. */
+    static boolean requiresApproval(String phase, String mode, WorkItemLifecycle.EntryMode entry) {
+        if (entry == WorkItemLifecycle.EntryMode.CONTINUED_LAND && "land".equals(phase)) return true;
+        if (entry.fixesPullRequest() && java.util.Set.of("build", "deliver").contains(phase)) return false;
+        if (entry == WorkItemLifecycle.EntryMode.STEP && java.util.Set.of("build", "verify").contains(phase)) return false;
+        return "approve".equals(mode);
+    }
+
     /** An ordinary permission gate, also used for protected references in a supplied plan. */
     public static WorkItemEvent approvalGate(WorkItemEvent item, WorkItemEvent previous, WorkItemLifecycle.GateOpening opening) {
         long eventRevision = opening.historySize() + 1 + (WorkItemLifecycle.clampChanged(previous, item) ? 1 : 0);

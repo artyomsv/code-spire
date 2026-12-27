@@ -20,7 +20,9 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_manual_fix_pushed: 'A /fix run a person started pushed to this pull request while the factory waited, so the factory no longer fixes it. Finish it by hand, or stop the item.',
   review_fix_item_limit_reached: 'Another review fix would go over a limit of this item. An admin can use Raise limits to go on. Otherwise finish by hand or stop the item.',
   review_fix_stopped_by_operator: 'An operator stopped this item during review repair. The pull request stays open.',
-  readmission_review_fix_pending: 'The pull request is still open after a repair request or hand-off. Re-admitting or resuming would build a second one. Recheck it or stop it instead.',
+  competing_fix: 'Another repair holds this pull request. Wait for it to finish and refresh the preview.',
+  fix_context_missing: 'The interrupted repair could not be matched to its targets and pull request. Check the repair history before trying again.',
+  readmission_review_fix_pending: 'The pull request is still open after a repair request or hand-off. Readmission would open a second pull request. Only an interrupted fix build can continue.',
 };
 
 /** Why a review fix or a land fix stopped, by the note of its hand-off. Only a review round has no note, when its run was cancelled. */

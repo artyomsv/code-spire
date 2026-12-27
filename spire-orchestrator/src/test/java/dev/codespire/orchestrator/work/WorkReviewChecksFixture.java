@@ -105,7 +105,13 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
                 .willReturn(okJson("{\"object\":{\"sha\":\"" + TIP + "\"}}")));
     }
 
+    private static final String UNIT_LOG = "PriceTest > roundsUp FAILED";
+
     void red(String head) {
+        red(head, UNIT_LOG);
+    }
+
+    private void red(String head, String unitLog) {
         String commit = "/repos/" + scope + "/commits/" + head;
         forge.stubFor(get(urlPathEqualTo(commit + "/check-runs"))
                 .withHeader("Authorization", equalTo("Bearer TEST-reviewer-secret")).willReturn(okJson("""
@@ -124,7 +130,7 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         gateReads(head);
         String jobs = "/repos/" + scope + "/actions/jobs/";
         forge.stubFor(get(urlEqualTo(jobs + "11/logs")).willReturn(ok("src/Main.ts:7 error TS9999: wrong type TEST-private-value TEST-reviewer-secret")));
-        forge.stubFor(get(urlEqualTo(jobs + "12/logs")).willReturn(ok("PriceTest > roundsUp FAILED")));
+        forge.stubFor(get(urlEqualTo(jobs + "12/logs")).willReturn(ok(unitLog)));
     }
 
     /** What the review gate reads beside the checks: the live pull request, its branch's rules and no annotations. */
@@ -174,8 +180,12 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
     }
 
     void failedChecks(String id) throws Exception {
+        failedChecks(id, UNIT_LOG);
+    }
+
+    void failedChecks(String id, String unitLog) throws Exception {
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
-        red(store.load(id).progress().execution().head());
+        red(store.load(id).progress().execution().head(), unitLog);
     }
 
     private static final String DEFINITION = """
@@ -247,6 +257,10 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
 
     /** A restarted observer has empty process caches. Its stores and provider adapters remain real. */
     WorkReview freshObserver() {
+        return freshObserver(observer);
+    }
+
+    static WorkReview freshObserver(WorkReview observer) {
         var original = ClientProxy.unwrap(observer);
         var fresh = new WorkReview();
         fresh.dataSource = original.dataSource;
@@ -259,13 +273,12 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         fresh.accounts = original.accounts;
         fresh.clients = original.clients;
         fresh.repositoryAccounts = original.repositoryAccounts;
-        fresh.repositories = original.repositories;
-        fresh.runs = original.runs;
         fresh.reviewFixes = original.reviewFixes;
         fresh.fixFindings = original.fixFindings;
         fresh.fixRows = original.fixRows;
         fresh.rounds = original.rounds;
         fresh.lifecycle = original.lifecycle;
+        fresh.reruns = original.reruns;
         fresh.statuses = original.statuses;
         fresh.checkRepairs = original.checkRepairs;
         fresh.checkQueue = original.checkQueue;

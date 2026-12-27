@@ -13,11 +13,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
 class WorkLandRepairsIT extends WorkLandFixture {
-    private RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();drainFix();
-        assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
-        return heldCommands.getLast();
-    }
     /** A land fix whose checks failed: the item asks whether to build again. */
     private WorkGate fixFailedItsChecks(String id) {
         openAt(HEAD,"unstable","failure");land.drain();

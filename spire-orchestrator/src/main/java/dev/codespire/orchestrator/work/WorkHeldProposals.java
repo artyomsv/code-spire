@@ -18,6 +18,7 @@ import dev.codespire.orchestrator.work.WorkDelivery.Effect;
 @ApplicationScoped
 class WorkHeldProposals {
     @Inject WorkDelivery delivery;
+    @Inject WorkDeliveryHistory deliveries;
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemStore store;
     @Inject WorkClock clock;
@@ -74,6 +75,7 @@ class WorkHeldProposals {
                         ? sink.recoverProposal(source.repository(), request).orElseThrow()
                         : sink.findByHead(source.repository(), request.headBranch(), request.baseBranch())
                                 .map(PullRequestSink.Proposal::open).orElseThrow();
+                if (deliveries.replaced(effect, proposal.ref())) return;
                 runs.pullRequestOpened(effect.run(), proposal.ref().number(), proposal.ref().url());
             }
             record(effect, proposal, byBranch);

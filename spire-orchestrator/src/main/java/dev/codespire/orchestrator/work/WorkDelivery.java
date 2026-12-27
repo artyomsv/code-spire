@@ -39,6 +39,7 @@ public class WorkDelivery {
     @Inject EncryptionService encryption;
     @Inject WorkLandFixes landFixes;
     @Inject WorkStepSummaries summaries;
+    @Inject WorkDeliveryHistory deliveries;
     @Inject WorkDeliveryReadiness readiness;
     @Inject WorkDeliveryPermits permits;
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
@@ -119,7 +120,7 @@ public class WorkDelivery {
         }
         if("proposing".equals(effect.state()) && item.progress().execution()!=null
                 && item.progress().execution().pullRequest()!=null && item.progress().execution().runId().equals(effect.run())
-                && completedDelivery(effect)) {
+                && deliveries.completedDelivery(effect)) {
             state(effect,"delivered",null);return;
         }
         var observed=transitions.observe(item);Effect before=effect;
@@ -149,11 +150,14 @@ public class WorkDelivery {
                     :claim.sink().open(observed.source().repository(),claim.request());
             if(opened==null){state(before,"proposing","proposal_outcome_unknown");return;}
             if (HELD.contains(store.load(before.item()).workflowStatus())) {
+                // A stale branch lookup can answer the request a restart closed. The row stays, and the next sweep reads again.
+                if (deliveries.replaced(before, opened)) {state(before,"proposing","proposal_outcome_unknown");return;}
                 runs.pullRequestOpened(before.run(),opened.number(),opened.url());
                 held.linkAndObserve(before, opened);
                 return;
             }
             if(!Objects.equals(claim.request().draft(),opened.draft())) {stop(before,"requested_pr_state_not_observed");return;}
+            if (deliveries.replaced(before, opened)) {stop(before,"requested_pr_state_not_observed");return;}
             runs.pullRequestOpened(before.run(),opened.number(),opened.url());
             var current=store.load(before.item());
             var complete=transitions.complete(before.item(),new WorkItemTransitions.PhaseResult(before.attempt(),true,0,0,0,true,
@@ -243,12 +247,6 @@ public class WorkDelivery {
         return Set.of("pr","draft_pr").contains(mode)?null:"deliver_off";
     }
     private byte[] encode(Object value,String aad) throws java.io.IOException {return encryption.encrypt(mapper.writeValueAsBytes(value),aad);}
-    private boolean completedDelivery(Effect effect) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT 1 FROM work_phase_attempt WHERE id=? AND work_item_id=? AND generation=? AND phase='deliver' AND state='completed'")) {
-            ps.setObject(1,effect.attempt());ps.setString(2,effect.item());ps.setLong(3,effect.generation());
-            try(ResultSet rs=ps.executeQuery()){return rs.next();}
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
     // Takeover writes the item before the delivery. The aggregate advisory lock alone
     // does not serialize the row lock taken by the deferred activity trigger.
     static void lockItemRow(Connection c,String item) throws SQLException {

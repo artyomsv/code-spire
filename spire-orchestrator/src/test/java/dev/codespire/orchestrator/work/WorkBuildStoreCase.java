@@ -72,6 +72,9 @@ abstract class WorkBuildStoreCase extends WorkPreparedFixture {
                 asked.add(runId);
                 return !silent.contains(storeId);
             }
+            @Override public boolean hasCheckpoint(UUID storeId, String runId) {
+                return !silent.contains(storeId);
+            }
             @Override public void notAnswering(UUID storeId) {
                 silent.add(storeId);
             }

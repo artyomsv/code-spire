@@ -2,14 +2,16 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkSteps;
+import dev.codespire.orchestrator.work.WorkStepTransitions.Dispatch;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Where a plan step's build starts and what its prompt says (M4 slice 3, §6.6, decisions 9, 11 and 14). The caller holds
@@ -37,6 +39,52 @@ public class WorkStepAssembly {
      * @param failure the failure section of this step's last verify, or empty
      */
     public record Start(String fromRunId, String fromHead, boolean required, String failure) {}
+
+    /** A one-based position and its only safe start. No verify output leaves the assembly. */
+    public record Retry(int step, int total, String checkpointRun, String head, String refusal) {}
+
+    static boolean ordinaryBuild(WorkItemEvent item) {
+        return "build".equals(item.phase()) && item.preparation() != null
+                && (item.progress().execution() == null || item.progress().execution().pullRequest() == null);
+    }
+
+    Retry retry(Connection c, WorkItemEvent item) throws SQLException {
+        WorkSteps steps = item.steps();
+        int step = steps == null ? 1 : steps.index() + 1;
+        int total = steps == null ? 1 : steps.total();
+        if (step > total) return new Retry(step, total, null, null, "no_interrupted_step");
+        Map<String, Dispatch> runs = WorkStepTransitions.dispatches(c, item);
+        if (!WorkStepTransitions.validPrefix(item, runs))
+            return new Retry(step, total, null, null, "step_chain_mismatch");
+        Start selected;
+        try {
+            selected = candidate(c, item);
+        } catch (IllegalStateException unreadable) {
+            return new Retry(step, total, null, null, "checkpoint_unconfirmed");
+        }
+        if (selected == null) return new Retry(step, total, null, null, CHECKPOINT_LOST);
+        String run = selected.fromRunId();
+        if (run == null) return new Retry(step, total, null, item.preparation().baseCommit(), null);
+        if (!parked(steps, selected, runs)) return new Retry(step, total, null, null, "checkpoint_unconfirmed");
+        return new Retry(step, total, run, selected.fromHead(), null);
+    }
+
+    private boolean parked(WorkSteps steps, Start start, Map<String, Dispatch> runs) {
+        Dispatch dispatch = runs.get(start.fromRunId());
+        if (dispatch == null || !dispatch.parked() || !start.fromHead().equals(dispatch.head())) return false;
+        String bundle = steps == null ? null : steps.chainRun().map(s -> s.execution().runId()).orElse(null);
+        if (start.fromRunId().equals(bundle)) return true; // Already checked in the completed prefix.
+        return Objects.equals(dispatch.index(), steps == null ? null : steps.index())
+                && WorkStepTransitions.descendsFrom(runs, dispatch, bundle);
+    }
+
+    private Start candidate(Connection c, WorkItemEvent item) throws SQLException {
+        if (item.steps() != null) return start(c, item).orElse(null);
+        return verifyHistory.lastNotPassed(c, item.workItemId(), item.generation())
+                .filter(p -> WorkVerifyHistory.checkpointReadable(p.verification()))
+                .map(p -> new Start(p.runId(), p.head(), true, ""))
+                .orElse(new Start(null, null, false, ""));
+    }
 
     /** The current step's build: its index, prompt and start. */
     public record Step(int index, String prompt, Start start) {}
