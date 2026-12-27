@@ -3959,7 +3959,8 @@ unchanged. Restart the worker before notification and again after acknowledgemen
 same retained checkpoint, one charge, one hand-off and no new writer. Check storage loss and Stop
 separately on both runtimes, including cleanup after an in-flight write settles.
 
-Live proof of Push again is pending. Also verify an unclaimed permit after expiry, a lost
+Live proof of Push again is pending. After a permit returns unused and its publisher is removed,
+verify that a renewal can publish or expire once with the original lease. Also verify an unclaimed permit after expiry, a lost
 acknowledgement and read-only recovery after the build storage disappears on each runtime.
 Confirm that a permanent refusal allows Recheck only with evidence of the unchanged branch.
 On a disposable repair, restart the worker, then have

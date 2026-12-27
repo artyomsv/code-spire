@@ -9,6 +9,8 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import javax.sql.DataSource;
 import java.sql.*;
 import java.time.*;
@@ -38,7 +40,9 @@ class ParkedOutboxTest extends WorkStoreFixture {
         assertTrue(declined.unreported(chosen).isEmpty());
     }
 
-    @Test void aNewPermitMustConsumeTheExactParkedAttemptOnce() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aNewPermitMustConsumeTheExactParkedAttemptOnce(boolean cleanedUp) {
         var command = prepared();
         var ready = ready(command);
         String id = command.runId();
@@ -80,6 +84,12 @@ class ParkedOutboxTest extends WorkStoreFixture {
         var current = store.find(id).orElseThrow();
         assertEquals(retry, current.permit());
         assertTrue(declined.giveBack(retry, null));
+        if (cleanedUp) {
+            var removed = new ArrayList<UUID>();
+            declined.clearGivenBack(id, (binding, attempt) -> removed.add(attempt));
+            assertEquals(List.of(next.deliveryAttemptId()), removed);
+            assertEquals(retry, store.find(id).orElseThrow().permit());
+        }
         assertEquals("ready", store.find(id).orElseThrow().state());
         assertFalse(publications.claim(retry));
         var renewed = new WorkPublicationPermit(next.work(), next.deliveryAttemptId(), next.head(),
@@ -189,6 +199,29 @@ class ParkedOutboxTest extends WorkStoreFixture {
         for (int i = 0; i < 2; i++)
             store.parkedDue().forEach(row -> visited.add(row.execution().runId()));
         assertTrue(visited.containsAll(ids));
+    }
+
+    @Test
+    void aRenewalCanExpireAfterTheReturnedPublisherWasRemoved() {
+        var command = prepared();
+        var ready = ready(command);
+        store.buildResult(ready);
+        var now = Instant.now();
+        var first = permit(command, command.work(), ready.head(), now.minusSeconds(60), now.plusSeconds(60));
+        var repair = first.withPermit(first.permit().onExistingBranch("a".repeat(40), null).forReviewFix());
+        assertTrue(publications.claim(repair));
+        assertTrue(declined.giveBack(repair, null));
+        declined.clearGivenBack(command.runId(), (binding, attempt) -> assertEquals(repair.permit().deliveryAttemptId(), attempt));
+
+        var permit = repair.permit();
+        var expired = new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
+                now.minusSeconds(30), now.minusSeconds(1), permit.protectedPaths())
+                .onExistingBranch(permit.expectedRemoteHead(), null).forReviewFix();
+        assertFalse(publications.expireUnclaimed(repair.withPermit(expired.onExistingBranch("c".repeat(40), null))));
+        assertTrue(publications.expireUnclaimed(repair.withPermit(expired)));
+        assertFalse(publications.expireUnclaimed(repair.withPermit(expired)));
+        var result = assertInstanceOf(RunResult.RunFailed.class, store.find(command.runId()).orElseThrow().terminal());
+        assertEquals(permit.deliveryAttemptId(), result.unpublishedAttemptId());
     }
 
     @Test void expiryConsumesOnlyAnUnclaimedReviewAttempt() {

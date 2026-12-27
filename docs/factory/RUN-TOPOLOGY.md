@@ -229,6 +229,10 @@ binding and predecessor and stores the terminal result before releasing the buil
 predecessor to the parked permit under the build lock, checks retained storage and excludes
 revoked, expired and competing claims. Only the winning attempt can park or finish publication.
 
+When a worker returns a permit before any push, cleanup clears the publisher ID on the ready
+row. The encrypted permit stays so the worker can check the delivery, predecessor and branch
+lease before it claims a renewed permit or records its expiry.
+
 Docker names the writer by delivery ID. Kubernetes replaces the previous permit annotation
 only after the old writer pod is gone and the anchor still names that attempt. The publisher
 checks the exact bundle again against both the build and current path restrictions, retaining

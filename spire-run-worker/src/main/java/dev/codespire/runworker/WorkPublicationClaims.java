@@ -181,8 +181,8 @@ public class WorkPublicationClaims {
     }
 
     private HeldClaim decided(Connection c, RunCommand.PublishWorkRun request, WaitLimit wait) throws SQLException {
-        Optional<WorkRunStore.Held> held = locked(c, request.runId());
-        if (held.isEmpty() || !isFor(held.orElseThrow(), request.permit()) || !isAllowedNow(c, request)
+        var held = locked(c, request.runId());
+        if (held.isEmpty() || !isFor(held.orElseThrow().build(), request.permit()) || !isAllowedNow(c, request)
                 || HeldBuildRows.hasSuccessor(c, request.runId())) {
             return HeldClaim.REFUSED;
         }
@@ -190,13 +190,13 @@ public class WorkPublicationClaims {
         if (!checks.isEmpty()) {
             return HeldClaim.busy(checks);
         }
-        if (wait.isOver() || !publishing(c, request, held.orElseThrow())) {
+        if (wait.isOver() || !publishing(c, request, held.orElseThrow().publisherId())) {
             return HeldClaim.REFUSED;
         }
         GuestRows.expect(c, host, request.runId());
         // The lease's row may be locked too, and this claim keeps two locks while it waits.
         HeldBuildRows.limitLockWaits(c, wait.left());
-        lease(c, held.orElseThrow());
+        lease(c, held.orElseThrow().build());
         return HeldClaim.claimed(List.of());
     }
 
@@ -208,24 +208,23 @@ public class WorkPublicationClaims {
         try (var c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             HeldBuildRows.lock(c, request.runId());
-            var held = locked(c, request.runId()).filter(row -> isFor(row, permit));
+            var held = locked(c, request.runId()).filter(row -> isFor(row.build(), permit));
             if (held.isEmpty() || HeldBuildRows.hasSuccessor(c, request.runId())) {
                 c.rollback();
                 return false;
             }
-            var row = held.orElseThrow();
+            var row = held.orElseThrow().build();
             var result = new dev.codespire.contract.event.RunResult.RunFailed(request.runId(), "GATE_REFUSED",
                     "The publication permit expired before worker acceptance", false, row.ready().tokenUsage(),
                     List.of()).withPayer(row.execution().execution().payer()).unpublished(permit.deliveryAttemptId());
-            boolean closed = expire(c, request, previousAttempt(row), store.encode(request.runId(), "final", result));
+            boolean closed = expire(c, request, held.orElseThrow().publisherId(), store.encode(request.runId(), "final", result));
             c.commit();
             return closed;
         } catch (SQLException failure) { throw new IllegalStateException("Cannot reconcile publication expiry", failure); }
     }
 
-    private static UUID previousAttempt(WorkRunStore.Held locked) {
-        return locked.permit() == null ? null : locked.permit().permit().deliveryAttemptId();
-    }
+    /** LeftPermits.forget clears the publisher ID on a ready row. The encrypted permit still fences renewals. */
+    private record Locked(WorkRunStore.Held build, UUID publisherId) {}
 
     private boolean expire(Connection c, RunCommand.PublishWorkRun request, UUID previous, byte[] result) throws SQLException {
         try (var ps = c.prepareStatement("""
@@ -249,11 +248,17 @@ public class WorkPublicationClaims {
         }
     }
 
-    private Optional<WorkRunStore.Held> locked(Connection c, String runId) throws SQLException {
+    private Optional<Locked> locked(Connection c, String runId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT * FROM runworker.work_run WHERE run_id=? FOR UPDATE")) {
             ps.setString(1, runId);
             try (ResultSet row = ps.executeQuery()) {
-                return row.next() ? Optional.of(store.read(row)) : Optional.empty();
+                if (!row.next()) return Optional.empty();
+                var build = store.read(row);
+                UUID publisherId = row.getObject("permit_id", UUID.class);
+                UUID attempt = build.permit() == null ? null : build.permit().permit().deliveryAttemptId();
+                if (!java.util.Objects.equals(publisherId, attempt)
+                        && !(publisherId == null && "ready".equals(build.state()))) return Optional.empty();
+                return Optional.of(new Locked(build, publisherId));
             }
         }
     }
@@ -304,7 +309,7 @@ public class WorkPublicationClaims {
     }
 
     /** @return false when the permit ended, or was cancelled or revoked, since {@link #isAllowedNow} was asked */
-    private boolean publishing(Connection c, RunCommand.PublishWorkRun request, WorkRunStore.Held locked) throws SQLException {
+    private boolean publishing(Connection c, RunCommand.PublishWorkRun request, UUID previous) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,permit_issued_at=?,published_on=?,
                     publish_from=NULL,publisher_started_at=NULL,updated_at=now(),
@@ -317,7 +322,7 @@ public class WorkPublicationClaims {
             ps.setTimestamp(3, Timestamp.from(request.permit().issuedAt()));
             ps.setString(4, host.id());
             ps.setString(5, request.runId());
-            ps.setObject(6, previousAttempt(locked));
+            ps.setObject(6, previous);
             bindAllowedNow(ps, 7, request);
             return ps.executeUpdate() == 1;
         }
