@@ -133,7 +133,9 @@ class CloneMainTest {
         assertEquals(1, CloneMain.run(env, new PrintStream(captured, true)));
 
         String text = captured.toString();
-        assertTrue(text.contains("SPIRE_CLONE_DEPTH is not a number: GET "), text);
+        assertTrue(text.contains("CLONE_FAILED"), text);
+        assertTrue(text.contains("The operation failed"), text);
+        assertFalse(text.contains("SPIRE_CLONE_DEPTH") || text.contains("TEST-object"), text);
         assertFalse(text.contains(StoreServer.SIGNATURE) || text.contains("X-Amz-"), text);
         assertFalse(text.contains("TEST-data-key-0123456789"), text);
     }
