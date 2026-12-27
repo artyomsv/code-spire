@@ -29,7 +29,8 @@ class WorkResumeVerifyIT extends WorkStepsFixture {
     }
 
     private List<String> refusals(String id, Choice choice) {
-        return previews.preview(id).choices().stream().filter(option -> option.choice() == choice).findFirst().orElseThrow().refusals();
+        return previews.preview(id).choices().stream().filter(option -> option.choice() == choice).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing " + choice + " for " + id)).refusals();
     }
 
     @Test

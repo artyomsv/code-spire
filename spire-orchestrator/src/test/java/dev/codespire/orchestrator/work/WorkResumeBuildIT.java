@@ -55,12 +55,7 @@ class WorkResumeBuildIT extends WorkStepsFixture {
         assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
         var preview = previews.preview(id);
         assertEquals(first.runId(), preview.retry().checkpointRun());
-        bridge.recover();
-        var ready = previews.preview(id);
-        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
-                ready.revision(), ready.binding(), "TEST-retry");
-        assertEquals(200, control.resume(id, "TEST-admin", request).status());
-        dispatcher.drain();
+        recoveredAndContinued(id);
         assertEquals(first.runId(), last().execution().startFromRunId());
         assertTrue(last().execution().prompt().contains("TEST-first"));
     }
@@ -77,14 +72,19 @@ class WorkResumeBuildIT extends WorkStepsFixture {
         control.suspend(id, "tracker", "TEST-takeover", "900123", null);
         assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", empty.runId()));
         assertEquals(empty.runId(), previews.preview(id).retry().checkpointRun());
+        recoveredAndContinued(id);
+        assertEquals(empty.runId(), last().execution().startFromRunId());
+        assertEquals("1".repeat(40), last().execution().startFromHead());
+    }
+
+    /** The kept result is applied after the takeover, so the choice needs a new preview. */
+    private void recoveredAndContinued(String id) {
         bridge.recover();
         WorkResumePreview.Preview ready = previews.preview(id);
         WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
                 ready.revision(), ready.binding(), "TEST-retry");
         assertEquals(200, control.resume(id, "TEST-admin", request).status());
         dispatcher.drain();
-        assertEquals(empty.runId(), last().execution().startFromRunId());
-        assertEquals("1".repeat(40), last().execution().startFromHead());
     }
 
     private WorkItemEvent resume(String id, RunCommand.ExecuteWorkRun first, RunCommand.ExecuteWorkRun interrupted) throws Exception {
