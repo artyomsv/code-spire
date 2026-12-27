@@ -25,7 +25,7 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testImplementation("org.wiremock:wiremock:3.13.2")
+    testImplementation("org.wiremock:wiremock:3.13.3")
 }
 
 tasks.test {
