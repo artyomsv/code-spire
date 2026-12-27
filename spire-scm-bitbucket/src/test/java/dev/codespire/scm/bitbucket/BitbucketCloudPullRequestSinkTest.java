@@ -88,6 +88,18 @@ class BitbucketCloudPullRequestSinkTest {
     }
 
     @Test
+    void readsTheReturnedNumberAfterTheProposalClosed() {
+        wireMock.stubFor(get(urlEqualTo(PRS + "/42")).willReturn(json("""
+                {"id":42,"links":{"html":{"href":"https://example.test/42"}},"state":"DECLINED"}
+                """)));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readProposal(REPO, 42).orElseThrow().state());
+        wireMock.stubFor(get(urlEqualTo(PRS + "/43")).willReturn(json("""
+                {"id":42,"links":{"html":{"href":"https://example.test/42"}},"state":"DECLINED"}
+                """)));
+        assertTrue(sink.readProposal(REPO, 43).isEmpty());
+    }
+
+    @Test
     void namesItsScm() {
         assertEquals(ScmType.BITBUCKET_CLOUD, sink.type());
     }

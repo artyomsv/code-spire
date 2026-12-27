@@ -89,6 +89,23 @@ public class GitHubPullRequestSink implements PullRequestSink {
     }
 
     @Override
+    public Optional<Proposal> readProposal(RepoRef repo, long number) {
+        String path = pullsPath(repo) + "/" + number;
+        JsonNode row = client.getJson(path);
+        PullRequestRef ref = read(row, "GET", path);
+        if (ref.number() != number) return Optional.empty();
+        if (!row.path("merged").isBoolean()) return Optional.empty();
+        if (row.path("merged").booleanValue())
+            return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
+                    row.path("merged_by").path("id").asText(null)));
+        return switch (row.path("state").asText()) {
+            case "open" -> Optional.of(Proposal.open(ref));
+            case "closed" -> Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+            default -> Optional.empty();
+        };
+    }
+
+    @Override
     public Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
         requireBranch(claim.headBranch(), "head");
         requireBranch(claim.baseBranch(), "base");

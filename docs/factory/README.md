@@ -73,7 +73,9 @@ Check **Build** for confirmation of a push that finished after Stop. If the pull
 merged, **Land** shows the merge commit, who merged it and that the branch was kept.
 The item stays **Stopped**. To prepare an eligible stopped item again, re-admit it first.
 
-Readmission waits while a push, proposal or merge is unresolved. A confirmed merge rules out
+Readmission waits while a push, proposal or merge is unresolved. If Stop overlaps pull request
+creation, the link can appear before the forge confirms whether the request is still open,
+closed or merged. Readmission waits for that check too. A confirmed merge rules out
 readmission. See [Stop during land](LAND-ACCEPTANCE.md#stop-during-land) for recovery details.
 
 ## What this is

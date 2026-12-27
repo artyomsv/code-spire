@@ -103,17 +103,29 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink {
             String source = row.at("/source/repository/uuid").asText("");
             if (source.isBlank() || !source.equals(row.at("/destination/repository/uuid").textValue())) continue;
             if (!claim.identifies(row.path("description").asText(null))) continue;
-            PullRequestRef ref = read(row, "GET", path);
-            String state = row.path("state").asText();
-            if ("OPEN".equals(state)) return Optional.of(Proposal.open(ref));
-            if ("DECLINED".equals(state) || "SUPERSEDED".equals(state))
-                return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
-            if (!"MERGED".equals(state)) continue;
-            JsonNode merged = row;
-            return Optional.of(new Proposal(ref, ProposalState.MERGED, merged.path("merge_commit").path("hash").asText(null),
-                    merged.path("closed_by").path("uuid").asText(null)));
+            var match = proposal(read(row, "GET", path), row);
+            if (match.isPresent()) return match;
         }
         return Optional.empty();
+    }
+
+    @Override
+    public Optional<Proposal> readProposal(RepoRef repo, long number) {
+        String path = pullRequestsPath(repo) + "/" + number;
+        JsonNode row = client.getJson(path);
+        PullRequestRef ref = read(row, "GET", path);
+        if (ref.number() != number) return Optional.empty();
+        return proposal(ref, row);
+    }
+
+    private static Optional<Proposal> proposal(PullRequestRef ref, JsonNode row) {
+        String state = row.path("state").asText();
+        if ("OPEN".equals(state)) return Optional.of(Proposal.open(ref));
+        if ("DECLINED".equals(state) || "SUPERSEDED".equals(state))
+            return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        if (!"MERGED".equals(state)) return Optional.empty();
+        return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit").path("hash").asText(null),
+                row.path("closed_by").path("uuid").asText(null)));
     }
 
     @Override

@@ -120,6 +120,11 @@ public interface PullRequestSink {
         return Optional.empty();
     }
 
+    /** Read the current state by the number returned by a successful write, even after branch reuse. */
+    default Optional<Proposal> readProposal(RepoRef repo, long number) {
+        return Optional.empty();
+    }
+
     enum ProposalState { OPEN, CLOSED, MERGED }
 
     record Proposal(PullRequestRef ref, ProposalState state, String commit, String merger) {

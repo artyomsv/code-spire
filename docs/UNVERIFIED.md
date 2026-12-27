@@ -59,6 +59,9 @@ that an existing pull request remains open. The database and provider fixtures c
 delivery to a deployed worker or the identity supplied by a live sign-in.
 
 On a disposable branch, stop just before publication and check that no pull request opens.
+Delay the creation response until after a manual merge and Stop. Withhold the pull request
+read and check that the link appears while readmission remains blocked. Restore the read
+and verify the merge is recorded without another proposal. Repeat with a close.
 Repeat after a proposal or merge has been sent, restart the orchestrator and confirm the
 forge received only one request. Verify the late outcome is visible on the stopped item,
 the branch remains, the ticket is unchanged and no fix starts. Check that readmission is

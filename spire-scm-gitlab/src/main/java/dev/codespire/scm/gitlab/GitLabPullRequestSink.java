@@ -101,16 +101,28 @@ public class GitLabPullRequestSink implements PullRequestSink {
             JsonNode source = row.path("source_project_id");
             if (!source.isIntegralNumber() || !source.equals(row.path("target_project_id"))) continue;
             if (!claim.identifies(row.path("description").asText(null))) continue;
-            PullRequestRef ref = read(row, "GET", path);
-            String state = row.path("state").asText();
-            if ("opened".equals(state)) return Optional.of(Proposal.open(ref));
-            if ("closed".equals(state)) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
-            if (!"merged".equals(state)) continue;
-            JsonNode merged = row;
-            return Optional.of(new Proposal(ref, ProposalState.MERGED, merged.path("merge_commit_sha").asText(null),
-                    merged.path("merge_user").path("id").asText(null)));
+            var match = proposal(read(row, "GET", path), row);
+            if (match.isPresent()) return match;
         }
         return Optional.empty();
+    }
+
+    @Override
+    public Optional<Proposal> readProposal(RepoRef repo, long number) {
+        String path = mergeRequestsPath(repo) + "/" + number;
+        JsonNode row = client.getJson(path);
+        PullRequestRef ref = read(row, "GET", path);
+        if (ref.number() != number) return Optional.empty();
+        return proposal(ref, row);
+    }
+
+    private static Optional<Proposal> proposal(PullRequestRef ref, JsonNode row) {
+        String state = row.path("state").asText();
+        if ("opened".equals(state)) return Optional.of(Proposal.open(ref));
+        if ("closed".equals(state)) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        if (!"merged".equals(state)) return Optional.empty();
+        return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
+                row.path("merge_user").path("id").asText(null)));
     }
 
     @Override

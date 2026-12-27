@@ -125,6 +125,64 @@ class WorkStopDeliveryIT extends WorkDeliveryFixture {
         forge.verify(0, postRequestedFor(urlPathEqualTo(pulls())));
     }
 
+    @Test void stopWhileOpeningRechecksTheReturnedNumberAfterAReadFailure() throws Exception {
+        returnedProposal(true);
+    }
+
+    @Test void stopDuringCompletionObservesAnAlreadyClosedProposal() throws Exception {
+        returnedProposal(false);
+    }
+
+    private void returnedProposal(boolean merged) throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        delivery.advance(attempt);
+        publisherFinished(id);
+        forge.stubFor(post(urlPathEqualTo(pulls())).willReturn(okJson(proposed(false))));
+        String detail = pulls() + "/901";
+        forge.stubFor(get(urlPathEqualTo(detail)).willReturn(aResponse().withStatus(503)));
+        Runnable stop = () -> assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(
+                id, store.history(id).size(), "TEST-admin", "TEST-stop")).status());
+        var target = io.quarkus.arc.ClientProxy.unwrap(delivery);
+        var original = target.runs;
+        if (merged) {
+            WorkDispatch boundary = new WorkDispatch() {
+                @Override boolean authorize(Coordinates send) {
+                    boolean authorized = super.authorize(send);
+                    if (authorized) stop.run();
+                    return authorized;
+                }
+            };
+            boundary.store = store;
+            boundary.dataSource = dataSource;
+            QuarkusMock.installMockForType(boundary, WorkDispatch.class);
+        } else {
+            target.runs = new FactoryRunProjection() {
+                @Override public Optional<RunView> find(String run) { return original.find(run); }
+                @Override public void pullRequestOpened(String run, long number, String url) {
+                    original.pullRequestOpened(run, number, url);
+                    stop.run();
+                }
+            };
+        }
+        try { delivery.advance(attempt); }
+        finally { target.runs = original; }
+        assertEquals(901, store.load(id).progress().execution().pullRequest().number());
+        assertEquals("readmission_publication_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+        forge.verify(getRequestedFor(urlPathEqualTo(detail)));
+        String response = proposed(false).replace("}", ",\"state\":\"closed\",\"merged\":" + merged
+                + ",\"merge_commit_sha\":\"" + "d".repeat(40) + "\",\"merged_by\":{\"id\":123}}");
+        forge.stubFor(get(urlPathEqualTo(detail)).willReturn(okJson(response)));
+        delivery.drain();
+        delivery.drain();
+        var item = store.load(id);
+        assertEquals("stopped", item.workflowStatus());
+        assertEquals(merged ? "WORK_ITEM_LANDED" : "PULL_REQUEST_CLOSED", item.milestone());
+        if (merged) assertEquals("readmission_landed", transitions.resume(id, store.history(id).size(), true).reason());
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND state='delivered'", attempt));
+        forge.verify(1, postRequestedFor(urlPathEqualTo(pulls())));
+    }
+
     @Test void aLostProposalAnswerAfterStopIsObservedOnceAndBlocksReadmissionUntilKnown() throws Exception { recover("open"); }
     @Test void lostProposalAlreadyClosed() throws Exception { recover("closed"); }
     @Test void lostProposalAlreadyMerged() throws Exception { recover("merged"); }

@@ -80,6 +80,18 @@ class GitHubPullRequestSinkTest {
     }
 
     @Test
+    void readsTheReturnedNumberAfterTheProposalClosed() {
+        wireMock.stubFor(get(urlEqualTo(PULLS + "/42")).willReturn(json("""
+                {"number":42,"html_url":"https://example.test/42","state":"closed","merged":false}
+                """)));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readProposal(REPO, 42).orElseThrow().state());
+        wireMock.stubFor(get(urlEqualTo(PULLS + "/43")).willReturn(json("""
+                {"number":42,"html_url":"https://example.test/42","state":"closed","merged":false}
+                """)));
+        assertTrue(sink.readProposal(REPO, 43).isEmpty());
+    }
+
+    @Test
     void namesItsScm() {
         assertEquals(ScmType.GITHUB, sink.type());
     }

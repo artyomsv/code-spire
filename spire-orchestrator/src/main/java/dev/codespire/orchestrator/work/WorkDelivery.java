@@ -150,7 +150,7 @@ public class WorkDelivery {
             if(opened==null){state(before,"proposing","proposal_outcome_unknown");return;}
             if (HELD.contains(store.load(before.item()).workflowStatus())) {
                 runs.pullRequestOpened(before.run(),opened.number(),opened.url());
-                held.record(before, PullRequestSink.Proposal.open(opened));
+                held.linkAndObserve(before, opened);
                 return;
             }
             if(!Objects.equals(claim.request().draft(),opened.draft())) {stop(before,"requested_pr_state_not_observed");return;}
@@ -159,7 +159,7 @@ public class WorkDelivery {
             var complete=transitions.complete(before.item(),new WorkItemTransitions.PhaseResult(before.attempt(),true,0,0,0,true,
                     current.progress().execution().delivered(opened)));
             if(complete.status()==200)state(before,"delivered",null);
-            else if(HELD.contains(store.load(before.item()).workflowStatus()))held.record(before, PullRequestSink.Proposal.open(opened));
+            else if(HELD.contains(store.load(before.item()).workflowStatus()))held.linkAndObserve(before, opened);
         }catch(PullRequestSink.DeliveryUnavailable refusal) {
             stop(before,refusal.getMessage());
         }catch(RuntimeException failure) {
