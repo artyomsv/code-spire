@@ -76,7 +76,9 @@ class BitbucketCloudPullRequestSinkTest {
     @Test
     void recoveryFindsOnlyTheClaimedProposalAfterClose() {
         wireMock.stubFor(get(urlPathEqualTo(PRS)).willReturn(json("""
-                {"values":[{"id":42,"links":{"html":{"href":"https://example.test/42"}},"description":"body","state":"DECLINED"}]}
+                {"values":[{"id":40,"links":{"html":{"href":"https://example.test/40"}},"description":"body","state":"DECLINED"},
+                {"source":{"repository":{"uuid":"{fork}"}},"destination":{"repository":{"uuid":"{repo}"}},"id":41,"links":{"html":{"href":"https://example.test/41"}},"description":"body","state":"DECLINED"},
+                {"source":{"repository":{"uuid":"{repo}"}},"destination":{"repository":{"uuid":"{repo}"}},"id":42,"links":{"html":{"href":"https://example.test/42"}},"description":"body","state":"DECLINED"}]}
                 """)));
         var observed = sink.recoverProposal(REPO, request()).orElseThrow();
         assertEquals(PullRequestSink.ProposalState.CLOSED, observed.state());

@@ -70,7 +70,9 @@ class GitLabPullRequestSinkTest {
     @Test
     void recoveryFindsOnlyTheClaimedProposalAfterClose() {
         wireMock.stubFor(get(urlPathEqualTo(MRS)).willReturn(json("""
-                [{"iid":42,"web_url":"https://example.test/42","description":"body","state":"closed"}]
+                [{"iid":40,"web_url":"https://example.test/40","description":"body","state":"closed"},
+                {"source_project_id":8,"target_project_id":7,"iid":41,"web_url":"https://example.test/41","description":"body","state":"closed"},
+                {"source_project_id":7,"target_project_id":7,"iid":42,"web_url":"https://example.test/42","description":"body","state":"closed"}]
                 """)));
         var observed = sink.recoverProposal(REPO, request()).orElseThrow();
         assertEquals(PullRequestSink.ProposalState.CLOSED, observed.state());

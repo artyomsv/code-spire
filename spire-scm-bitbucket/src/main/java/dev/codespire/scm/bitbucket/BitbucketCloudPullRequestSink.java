@@ -100,6 +100,8 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink {
         String path = pullRequestsPath(repo) + "?state=OPEN&state=MERGED&state=DECLINED&state=SUPERSEDED&pagelen=50&q="
                 + URLEncoder.encode(query, StandardCharsets.UTF_8);
         for (JsonNode row : client.getJson(path).path("values")) {
+            String source = row.at("/source/repository/uuid").asText("");
+            if (source.isBlank() || !source.equals(row.at("/destination/repository/uuid").textValue())) continue;
             if (!claim.identifies(row.path("description").asText(null))) continue;
             PullRequestRef ref = read(row, "GET", path);
             String state = row.path("state").asText();

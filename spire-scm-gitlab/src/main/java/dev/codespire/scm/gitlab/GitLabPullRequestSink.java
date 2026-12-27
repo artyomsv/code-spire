@@ -98,6 +98,8 @@ public class GitLabPullRequestSink implements PullRequestSink {
         String path = mergeRequestsPath(repo) + "?state=all&per_page=100&target_branch=" + encode(claim.baseBranch())
                 + "&source_branch=" + encode(claim.headBranch());
         for (JsonNode row : client.getJson(path)) {
+            JsonNode source = row.path("source_project_id");
+            if (!source.isIntegralNumber() || !source.equals(row.path("target_project_id"))) continue;
             if (!claim.identifies(row.path("description").asText(null))) continue;
             PullRequestRef ref = read(row, "GET", path);
             String state = row.path("state").asText();
