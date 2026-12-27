@@ -33,7 +33,6 @@ evidence would settle it**.
 
 ---
 
-<<<<<<< HEAD
 ## Stop a stranded work item (2026-12-21)
 
 The dashboard tests use fake responses and sockets. Live delivery from database commit
@@ -78,7 +77,9 @@ one at a time. Reject as a still-authorized operator and replay the answer. Conf
 rejection in history, no replacement gate, released capacity and delivery of run holds.
 Repeat with an actor removed from the tracker allowlist and confirm no rejection is recorded.
 These cases await live verification.
-=======
+
+---
+
 ## A unit whose node is full (2026-12-27, artyomsv/code-spire#763)
 
 **The claim.** When the unit pod gets no node for 60 seconds because its proxy pod's node is full, the run worker makes the pods again on another node. The run then starts after about two minutes. When no node has room, the run fails after the same time as before, and the message says it.
@@ -99,7 +100,6 @@ These cases await live verification.
 
 ---
 
->>>>>>> spire-base-5d012951beaed26816bc0b8e23efac13fe452dd0
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
 **The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
