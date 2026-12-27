@@ -33,6 +33,26 @@ evidence would settle it**.
 
 ---
 
+## A unit whose node is full (2026-12-27, artyomsv/code-spire#763)
+
+**The claim.** When the unit pod gets no node for 60 seconds because its proxy pod's node is full, the run worker makes the pods again on another node. The run then starts after about two minutes. When no node has room, the run fails after the same time as before, and the message says it.
+
+**What tests show.** `MoveToAnotherNodeTest`, `MoveWithAClaimTest`, `MoveToTheDiskTest`, `MoveWithASlowProxyTest`, `MoveWithASlowRemovalTest`, `MoveRefusedLateTest` and `MoveStoppedTest` play the scheduler against a mock API server: the move, the way back, the last failure, a claim whose node is chosen, a cancel, a stop of the worker and a removal that is refused. `NodeRuleTest` walks through every state of the search without a server. `FullNodeIT` fills one node of a kind cluster with two nodes and looks where the unit starts. It has a CI job of its own.
+
+**What is open.**
+- **A removal that uses up the time** did not run live, and also not the limit of 8 new pairs. `NodeRuleTest` walks over all states, and a mock API server plays the slow removal.
+- **It ran live on a local kind cluster only** (four times on 2026-12-27, three nodes, Calico, a stand-in agent): [the record](factory/M5-K8S-FULL-NODE-ACCEPTANCE.md). Not tried: the home cluster, `spired.dev` and DOKS.
+- **These parts did not run live:** the time that a move keeps for the way back, a late way back, the time of a missing proxy image across moves, and a disk whose own node is full. Unit tests and a mock API server cover them.
+- **The unit pod made again alone,** beside the same proxies, when its disk got a node during the removal. No live run came into that path. A mock API server tests it.
+- **A build that continues from an earlier build** mounts that build's claim, so its proxy pod can go only where the claim can. With storage that is tied to one node there is no other node: the pods go back, try once more, and then wait. That a claim of network storage comes free from the first node in time for the second one was not tried.
+- **The new build's own claim.** With a storage class that waits for the first pod, the scheduler chooses the claim's node before it writes the node of the unit pod. The unit does not move while the claim names the node where its proxy pod is. The worker looks before it deletes the pod and again when the pod is gone. This comes from the scheduler's code and a mock API server: no real cluster has made such a choice during a move by itself. In the live proof a person wrote it on the claim, and the pods followed. When the scheduler writes its choice after the second look, the new pods are on a wrong node. The worker sees that after 60 seconds without room and makes them again on the node of the disk. In the last 60 seconds it does not, and the run fails. When the storage takes the choice back, the pods are free again after the next refusal. That a real provisioner does this in a move was not seen. After the disk was followed two times, the pods stay where they are. With network storage the pods can then wait on the chosen node until the end, although another node has room.
+- **A cluster that adds nodes by itself** can be slower than 60 seconds. Then the unit moves while the new node starts. Not tried.
+- **The other pods** (verify, the publisher, the sign-in and the web proxy of a verify) need no other pod's node, so they do not have this fault. One that mounts a claim must still follow it, and it waits when that node is full.
+
+**What would settle it.** On a cluster with two or more nodes, fill the node that the proxy pod takes first, and start a review and a build. Look at the new proxy pod and at the running agent: both must be on one node, and not on the full one. The line "are made again on another node" in the run worker's log is not enough, because the worker writes it before it makes the new pods.
+
+---
+
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
 **The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
@@ -1470,9 +1490,8 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
   first instant on kube-router is not measured. Slice 2's startup self-check proves that ingress is enforced at all,
   once at start, not in a new pod's first instant (see "Harness reviews on Kubernetes, slice 2" below).
 - **The unit pod on its proxy pod's node.** U's required pod affinity to its own P (so the plain-HTTP model hop stays
-  on one node) is checked in the pod manifest and, for a U the scheduler cannot place, against the mock API server
-  only. Every CI cluster and the local proof had one node, so no multi-node cluster has shown both pods on one node,
-  or a full node leaving U `Unschedulable` until the start wait fails it.
+  on one node) is checked in the pod manifest. One CI job has a kind cluster with two nodes, for a full node only: see
+  "A unit whose node is full" (artyomsv/code-spire#763). Every other CI cluster and the local proof had one node.
 - **The proxy pod's seal depends on the worker** (closed in CI by slice 2's node canary; see below). In slice 1 pod P
   had only the worker's own listener as a canary, so with that listener absent every probe was refused and P read as
   sealed on a cluster that enforces no policy. Slice 2 adds the kubelet as a canary that always listens; this is
