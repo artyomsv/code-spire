@@ -2,7 +2,6 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
@@ -21,10 +20,6 @@ class WorkPreparationEligibility {
     @Inject WorkSourceRegistry sources;
     @Inject RepositoryAccounts accounts;
     @Inject ProviderClients clients;
-    @Inject dev.codespire.orchestrator.llm.LlmModelRegistry models;
-    @Inject dev.codespire.orchestrator.llm.LlmModelPricer pricer;
-    @Inject dev.codespire.orchestrator.factory.HarnessCatalogues catalogues;
-
     /** Read-then-write, so a slow forge cannot hold an item lock; the write re-checks under the lock. */
     private static final int MAX_ITEMS_PER_SWEEP = 5;
 
@@ -88,30 +83,6 @@ class WorkPreparationEligibility {
     }
 
     record Request(boolean again, String actor) {}
-
-    /**
-     * What the dispatch will ask, asked before an approval is opened on it, from the database alone. Without this,
-     * disabling a model after the setup was saved still produced a decision whose build was already refused. The
-     * draft sweep asks the same before it starts a specification run (M4 slice 3).
-     *
-     * @return the refusal, or null when the setup may run
-     */
-    String localRefusal(BuildDefaults.Defaults setup) {
-        if (!setup.set()) return "build_defaults_missing";
-        boolean subscription = dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(setup.payWith());
-        try {
-            // A subscription is not priced per token, so the price list neither enables nor blocks it.
-            if (!subscription && models.isDisabled(setup.model())) return "model_disabled";
-            var unpriced = subscription ? java.util.List.<dev.codespire.contract.review.TokenType>of()
-                    : pricer.unpricedTypes(setup.model(), setup.harness());
-            if (!unpriced.isEmpty()) return "model_pricing_incomplete:"
-                    + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
-            // The setup was checked against the image it was saved for; the harness may run another now.
-            return catalogues.refusal(setup.harness(), setup.model(), setup.effort()).orElse(null);
-        } catch (dev.codespire.orchestrator.llm.LlmModelRegistry.CatalogueUnavailable unavailable) {
-            return "catalogue_unavailable";
-        }
-    }
 
     /** The head of the default base branch, through the repository's own account (decision 2A); a draft run reads it too. */
     String head(WorkItemEvent item, String branch) {

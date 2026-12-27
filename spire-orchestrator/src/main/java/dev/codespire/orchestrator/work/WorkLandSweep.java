@@ -84,22 +84,7 @@ public class WorkLandSweep {
         }
     }
 
-<<<<<<< HEAD
-    private WorkLandTarget target(WorkItemEvent item) {
-        Optional<ScmProvider> resolved = accounts.resolve(item.repositoryId());
-        if (resolved.isEmpty()) return null;
-        ScmProvider account = resolved.orElseThrow();
-        PullRequestLander lander = clients.pullRequestLander(account);
-        if (!lander.available()) return null;
-        RepoRef repo = sources.get(item.sourceId()).orElseThrow(() -> new IllegalStateException("Work source " + item.sourceId() + " is missing"))
-                .repository();
-        return new WorkLandTarget(lander, repo, settings.get(item.repositoryId()).mergeMethod(), account.botAccountId());
-    }
-
     /** pending, checking and waiting_checks: check before the next send, so the item must still be at this attempt. */
-=======
-    /** pending, checking and waiting_checks: nothing has been sent yet, so the item must still be at this attempt. */
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     private void check(Effect effect, WorkItemEvent item, WorkLandTarget target) {
         if (!atAttempt(item, effect)) { effects.move(effect, "refused", WORK_ITEM_CHANGED); return; }
         LandState pr;

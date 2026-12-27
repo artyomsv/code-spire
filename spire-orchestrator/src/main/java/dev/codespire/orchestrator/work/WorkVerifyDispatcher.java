@@ -32,43 +32,17 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class WorkVerifyDispatcher {
-    @Inject DataSource dataSource;
     @Inject WorkDispatch sends;
+    @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkVerifyTransport transport;
     @Inject WorkVerifyResults results;
     @Inject FactorySlots slots;
     @Inject SealedBuildStores stores;
 
-<<<<<<< HEAD
-    @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
-    public void drain() {
-        sends.recoverUnsent(WorkDispatch.Kind.VERIFY);
-        List<UUID> pending = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM work_verify_effect WHERE state='pending' ORDER BY created_at LIMIT 20");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) pending.add(rs.getObject(1, UUID.class));
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        for (UUID attempt : pending) dispatch(attempt);
-    }
-=======
     /** @param target the worker it goes to, as the claim wrote it down; null when it has no command to run */
-    private record Claimed(RunCommand.VerifyWork command, RunTarget target) {}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+    private record Claimed(RunCommand.VerifyWork command, RunTarget target, UUID token) {}
 
-<<<<<<< HEAD
-    public void dispatch(UUID attempt) {
-        UUID token = UUID.randomUUID();
-        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(attempt, token));
-        if (command == null) return;
-        if (command.commands().isEmpty()) {
-            // Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the
-            // result is stored, so a crash in between only repeats this.
-            results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(attempt, command.head(),
-                    WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
-            return;
-=======
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the check may go and no slot is free for it
      *  @throws NoRoomOnItsHost when the free slots are on hosts that cannot read its build */
@@ -80,17 +54,16 @@ public class WorkVerifyDispatcher {
         if (claimed.command().commands().isEmpty()) {
             answerWithoutCommands(claimed.command());
             return false;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
-        var binding = command.work();
-        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.VERIFY, binding.workItemId(), binding.generation(), attempt, token);
-        if (!sends.authorize(send)) return;
+        var binding = claimed.command().work();
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.VERIFY, binding.workItemId(), binding.generation(), attempt, claimed.token());
+        if (!sends.authorize(send)) return false;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(claimed.command(), claimed.target()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Verify dispatch outcome is unknown", unknown)); }
         if (outcome instanceof RunLaunch.DefiniteMiss) {
             sends.missed(send);
-            return;
+            return false;
         }
         String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try (Connection c = dataSource.getConnection();
@@ -102,7 +75,7 @@ public class WorkVerifyDispatcher {
             ps.setTimestamp(4, Timestamp.from(claimed.command().expiresAt()));
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        return !"pending".equals(state);
+        return true;
     }
 
     /** Ends a check that needs no run worker: a stale one is refused, one with no commands is answered. Never sends. */
@@ -124,17 +97,14 @@ public class WorkVerifyDispatcher {
     private Claimed claim(FactoryTurn turn, KnownPartitions known) {
         RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
         if (command == null) return null;
-        if (command.commands().isEmpty()) return new Claimed(command, null);
+        if (command.commands().isEmpty()) return new Claimed(command, null, null);
         try (Connection c = dataSource.getConnection()) {
             RunTarget target = slots.requireFree(c, turn.at(WorkStarts.hostsOf(c, command.runId())), known);
             return new Claimed(command.endingAt(markClaimed(c, command, target))
-                    .withStore(stores.holding(c, command.runId(), command.runId()).orElse(null)), target);
+                    .withStore(stores.holding(c, command.runId(), command.runId()).orElse(null)), target, WorkDispatch.stage(c, WorkDispatch.Kind.VERIFY, command.attemptId()));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-<<<<<<< HEAD
-    private RunCommand.VerifyWork claim(UUID attempt, UUID token) {
-=======
     /** @return when nobody waits for the check any more, as it is stored: {@link WorkVerifyDeadline} and the run worker both use it */
     private static Instant markClaimed(Connection c, RunCommand.VerifyWork command, RunTarget target) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now(),"
@@ -153,7 +123,6 @@ public class WorkVerifyDispatcher {
 
     /** Locks the item and the row to the end of the transaction. @return the check if it still waits; a stale one is refused */
     private RunCommand.VerifyWork stillWaiting(UUID attempt) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         try (Connection c = dataSource.getConnection()) {
             String id;
             try (PreparedStatement ps = c.prepareStatement("SELECT work_item_id FROM work_verify_effect WHERE attempt_id=?")) {
@@ -176,14 +145,6 @@ public class WorkVerifyDispatcher {
                 refuse(c, attempt);
                 return null;
             }
-<<<<<<< HEAD
-            if (item.preparation().verifyCommands().isEmpty()) return commandFor(item, attempt);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='awaiting_send',send_claim=? WHERE attempt_id=?")) {
-                ps.setObject(1, token); ps.setObject(2, attempt);
-                ps.executeUpdate();
-            }
-=======
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             return commandFor(item, attempt);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }

@@ -10,16 +10,10 @@ import { PAGE_SIZE, useListParams, type ListParams } from '../../hooks/useListPa
 import Pager from '../Pager';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
-<<<<<<< HEAD
-import { FILTERS, filterById, nextAction } from './workJourney';
-import { useTicketTitles } from './useTicketTitles';
-import { useWorkItemChanges, workRead } from './useWorkItemChanges';
-=======
 import { FILTERS, filterById } from './workJourney';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import type { QueuePlace } from './factoryQueueApi';
 import { queueText } from './workQueue';
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 import { workKeys } from './workQueries';
 import BuildSlots from './BuildSlots';
 import WorkItemFilters from './WorkItemFilters';
@@ -88,27 +82,10 @@ function useRefresh() {
   const client = useQueryClient();
   const [notice, setNotice] = useState(''), [scanning, setScanning] = useState(false);
   const admin = canAdminister(useMe().me);
-<<<<<<< HEAD
-  const client = useQueryClient();
-  // A page is keyed on the filter and offset it answers, so a new filter never shows the old rows, and a read for
-  // another filter can never land here.
-  const query = useQuery({ queryKey: workKeys.list(filter.id, offset), queryFn: workRead(() => getWorkItems(offset, PAGE_SIZE, filter.statuses)) });
-  const feed = useWorkItemChanges();
-  const page = query.data ?? null;
-  const total = page?.total;
-  // A page left past the end (its last rows finished or were filtered away) moves back onto the list.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (total !== undefined) list.clampTo(total); }, [total]);
-  const error = query.error ? String(query.error) : null;
-  const loading = query.isFetching;
-  const updatedAt = query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toISOString() : null;
-  const reread = () => void client.invalidateQueries({ queryKey: workKeys.lists() });
-=======
   function reread() {
     void client.invalidateQueries({ queryKey: workKeys.lists() });
     void client.invalidateQueries({ queryKey: workKeys.queue() });
   }
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
   // A source is re-read every 5 minutes unless a scan is requested, so Refresh asks for one first.
   // The request only sets a flag; the scanner reads the tracker on its next sweep, about 30 seconds
@@ -195,10 +172,6 @@ function WorkResults({ list, page, loading, outdated, error, onRetry }: ResultsP
       {/* The last page of other words: its total and its offset say nothing about the pages of these. */}
       {!outdated && <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />}
     </>}
-<<<<<<< HEAD
-    {deciding && <DecisionPanel key={deciding} itemId={deciding} title={titles.get(deciding) ?? null} onClose={() => without('decide')}
-      onDecided={message => { setNotice(message); without('decide'); }} />}
-=======
   </>;
 }
 
@@ -219,7 +192,6 @@ export default function WorkItems() {
       onRetry={() => void query.refetch()} />
     {deciding && <DecisionPanel key={deciding} itemId={deciding} title={null} onClose={() => without('decide')}
       onDecided={message => { refresh.setNotice(message); without('decide'); refresh.reread(); }} />}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     {params.get('history') && <PastDecisions onClose={() => without('history')} />}
   </div></section>;
 }

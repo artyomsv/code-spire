@@ -61,7 +61,7 @@ public class WorkDeliveryPermits {
         RunCommand.PublishWorkRun permitted = permitted(c, wanted);
         // Why the last permit came back stays named until the push: this one may come back too.
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,"
-                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason IN (?,?) THEN reason END WHERE attempt_id=?")) {
+                + "permit_expires_at=?,not_before=NULL,reason='awaiting_send',wait_reason=CASE WHEN reason IN (?,?) THEN reason END WHERE attempt_id=?")) {
             // Without the build store: its keys must be gone when an admin deletes it, and this row stays.
             ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(permitted), AAD + effect.attempt()));
             ps.setTimestamp(2, Timestamp.from(permitted.permit().expiresAt()));

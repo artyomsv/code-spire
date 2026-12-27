@@ -156,15 +156,12 @@ public class WorkSourceScanner {
             WorkScanBatch.Candidate candidate = batch.next(source);
             if (candidate == null) return true;
             if (Thread.currentThread().isInterrupted()) return false;
-<<<<<<< HEAD
-            // A stale listing can still contain a deleted ticket. Checkpoint it without fetching it.
-            WorkEvidence observation = store.retiredId(source, candidate.issue()) == null
-                    ? WorkEvidence.collect(() -> sources.client(source), candidate.issue(), null) : null;
-            if (observation != null && observation.failure() != null) return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
-            if (!commit(source, policyRevision, candidate, observation)) return false;
-=======
             // Before the first one too: listing the page may have spent the last of the budget.
             if (waits.waits(source)) return true;
+            if (store.retiredId(source, candidate.issue()) != null) {
+                if (!committed(source, policyRevision, candidate, null)) return false;
+                continue;
+            }
             int cost = clientCost(source);
             WorkEvidence observation = read(source, candidate);
             // A stopping server is not a ticket that cannot be read.
@@ -186,7 +183,6 @@ public class WorkSourceScanner {
                 // The item is still stopped, so the pass after the reset reads it again.
                 if (tried.retryAt() != null) return rateLimited(source, tried.retryAt());
             }
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             // Finish at a durable candidate boundary. One bounded observation may reach this deadline.
             if (System.nanoTime() >= deadline) return true;
         }
@@ -282,23 +278,10 @@ public class WorkSourceScanner {
                 if (currentPolicy(c, source, policyRevision) == null) return false;
                 if (!candidate.equals(batch.next(c, source))) return false;
                 String delivery = "scan-" + candidate.batch() + "-" + candidate.position();
-<<<<<<< HEAD
                 if (evidence != null && store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
-                try (PreparedStatement ps = c.prepareStatement("DELETE FROM work_scan_candidate WHERE source_id=? AND batch_id=? AND position=?")) {
-                    ps.setObject(1,source.id()); ps.setObject(2,candidate.batch()); ps.setInt(3,candidate.position());
-                    if (ps.executeUpdate() != 1) throw new IllegalStateException("Scan checkpoint changed");
-                }
-                if (pending(c,source) == null) {
-                    try (PreparedStatement ps = c.prepareStatement("SELECT scan_next_cursor FROM work_source WHERE id=?")) {
-                        ps.setObject(1,source.id()); try (ResultSet rs = ps.executeQuery()) { rs.next(); advance(c,source.id(),rs.getString(1)); }
-                    }
-                }
-=======
-                if (store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
                 // Its labels have no applier until the audit answers, so the next pass must ask again.
-                if (evidence.reading().auditFailed()) WorkScanPass.incomplete(c, source.id());
+                if (evidence != null && evidence.reading().auditFailed()) WorkScanPass.incomplete(c, source.id());
                 batch.done(c, source, candidate);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
                 return true;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });

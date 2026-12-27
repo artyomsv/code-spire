@@ -21,17 +21,11 @@ const KEYS = {
   reviewB: workKeys.reviewOf('TEST-b', 1, 902),
   trackerA: workKeys.tracker('TEST-a'),
   itemB: workKeys.item('TEST-b'),
-<<<<<<< HEAD
-  listFirst: workKeys.list('all', 0),
-  listSecond: workKeys.list('needs-you', 50),
-  openDecisions: workKeys.approvals(false),
-  openA: workKeys.openApproval('TEST-a'),
-=======
   queue: workKeys.queue(),
   listFirst: workKeys.list({ filterId: 'all', offset: 0, repo: '', q: '' }),
   listSecond: workKeys.list({ filterId: 'needs-you', offset: 50, repo: 'TEST-repo', q: 'TEST-words' }),
   openDecisions: workKeys.approvals(false),
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+  openA: workKeys.openApproval('TEST-a'),
   pastDecisions: workKeys.approvals(true),
   evidenceA: workKeys.evidence('TEST-a', 'TEST-gate:1:TEST-s:TEST-p'),
 } satisfies Record<string, QueryKey>;
@@ -73,13 +67,8 @@ it('re-reads the named item, its draft, its steps, its review fixes, its review,
   FakeSocket.push({ changed: ['TEST-a'] });
   await waitFor(() => expect(since(before, reads).listSecond).toBe(1));
   await act(async () => {});
-<<<<<<< HEAD
-  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 0, listFirst: 1, listSecond: 1,
+  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 0, queue: 1, listFirst: 1, listSecond: 1,
     openDecisions: 1, openA: 1, pastDecisions: 1, evidenceA: 0 });
-=======
-  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, reviewA: 1, reviewB: 0, trackerA: 0, itemB: 0, queue: 1, listFirst: 1, listSecond: 1,
-    openDecisions: 1, pastDecisions: 1, evidenceA: 0 });
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 });
 
 it("re-reads everything but the forge reads on '*'", async () => {
@@ -88,13 +77,8 @@ it("re-reads everything but the forge reads on '*'", async () => {
   FakeSocket.push({ changed: '*' });
   await waitFor(() => expect(since(before, reads).itemB).toBe(1));
   await act(async () => {});
-<<<<<<< HEAD
-  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 1, listFirst: 1, listSecond: 1,
+  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 1, queue: 1, listFirst: 1, listSecond: 1,
     openDecisions: 1, openA: 1, pastDecisions: 1, evidenceA: 0 });
-=======
-  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, reviewA: 1, reviewB: 1, trackerA: 0, itemB: 1, queue: 1, listFirst: 1, listSecond: 1,
-    openDecisions: 1, pastDecisions: 1, evidenceA: 0 });
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 });
 
 // The server sends nothing on open, and a socket that was down missed its notices.

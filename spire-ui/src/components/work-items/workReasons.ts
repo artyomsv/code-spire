@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { WORK_COMMAND_REASONS } from './workCommandReasons';
 import { TOKEN_TYPE_LABEL } from '../../llmPricing';
-=======
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { AUTOMATIC_RETRY_REASONS } from './automaticRetryReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
@@ -21,22 +18,15 @@ import { FIX_STOP_CAUSES, REVIEW_FIX_REASONS } from './reviewFixReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-<<<<<<< HEAD
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...WORK_COMMAND_REASONS,
-=======
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...RAISE_LIMITS_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...WORK_COMMAND_REASONS, ...RAISE_LIMITS_REASONS,
   ...LAND_REASON_TEXTS, ...AUTOMATIC_RETRY_REASONS, ...DELIVERY_REASONS,
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
   preparation_failed: 'The factory could not prepare this task. The log names what failed; it will try again shortly.',
   already_prepared: 'This task is already prepared.',
-<<<<<<< HEAD
-=======
   work_item_unknown: 'That work item no longer exists.',
   history_unreadable: 'The stored history of this item cannot be read, so only its ticket and its status are shown. The log of the orchestrator names the item.',
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
   specification_required: 'A specification is required before work can continue.',
   // Generated preparation (M4 slice 3): the factory writes these itself, so nobody is asked to prepare the task.
   specification_to_write: 'The factory will write the specification with the build model, from this ticket and the repository.',
@@ -166,43 +156,6 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   deliver_capability_unavailable: 'Delivery is not available.',
   review_capability_unavailable: 'Review execution is not available.',
   land_capability_unavailable: 'Automatic merging is not available.',
-<<<<<<< HEAD
-  landed: 'The pull request was merged, and the item is complete.',
-  pr_closed_by_human: 'Someone closed the pull request without merging it, so the item stopped.',
-  land_head_moved: 'The pull request changed after its merge was approved. Retry land to decide on what is there now, or stop.',
-  land_checks_timeout: 'The checks on the pull request did not finish in time. Look at them on GitHub, then retry land or stop.',
-  land_checks_not_code: 'A check failed for a reason a code change cannot fix, such as a cancelled or stale run. Look at it on GitHub, then retry land or stop.',
-  land_blocked: 'GitHub requires something only a person can give, such as an approving review or a resolved conversation. Give it on GitHub, then retry land or stop.',
-  land_pr_draft: 'The pull request is a draft, so GitHub will not merge it. Mark it ready for review, then retry land or stop.',
-  land_merge_refused: 'GitHub refused the merge. Its message is shown with the item; fix the cause, then retry land or stop.',
-  land_merge_method_not_allowed: 'This repository does not allow the saved merge method. Choose an allowed one in the land setup, then retry land or stop.',
-  land_fix_attempts_exhausted: 'The checks still fail after every fix attempt the land setup allows. Look at them on GitHub, then retry land or stop.',
-  land_item_limit_reached: 'A fix would go over a limit of this item. Retry land after raising the limit, or stop.',
-  land_fix_review_blocked: 'The reviewer found blockers in the fix. Read the review, then retry land or stop.',
-  land_checks_failed: 'A check failed on the pull request, so the factory builds a fix on the same pull request. Land waits for your approval again after it.',
-  land_conflict: 'The pull request conflicts with its base branch, so the factory merges the base in and resolves the conflicts on the same pull request. Land waits for your approval again after it.',
-  land_branch_behind: 'The pull request is behind its base branch, so the factory merges the base in on the same pull request. This does not count as a fix attempt; land waits for your approval again after it.',
-  land_fix_run_failed: 'The build that was fixing the pull request failed. Look at its run, then retry land or stop.',
-  land_fix_stopped: 'The fix stopped before land could be approved again; the land step names why. Fix the cause, then retry land or stop.',
-  retry_land_required: 'Land handed this item to you, so it goes on with Retry land, which records your note, or Stop. Recheck would open land again without either.',
-  retry_land_unavailable: 'Retry land requires a hand-off. Refresh the workflow and review the land step.',
-  retry_land_head_unavailable: 'The pull request could not be read on GitHub, so it is unknown whether it still holds the approved head. Nothing changed; try again.',
-  land_stopped_by_operator: 'An operator stopped this item at land. A merge already sent can still finish.',
-  readmission_landed: 'This item was merged, so it cannot be re-admitted. Open a new ticket for further work.',
-  readmission_land_pending: 'This item waits at land, or is fixing, with its pull request still open, so re-admitting would build a second one. Recheck, retry land or stop it instead.',
-  land_account_unavailable: "This repository's factory account could not be used to merge for six hours: it is missing, switched off, or has no login. Fix it on the Repositories screen, then retry land or stop.",
-  land_read_failed: 'The pull request or its ticket could not be read, and no merge was sent. After six hours of this the item waits for you: check that the repository, the pull request and the ticket still exist and that the factory account can read them, then retry land or stop.',
-  land_merge_unconfirmed: 'A merge was sent, and GitHub has not confirmed whether it happened. The factory keeps reading and will record what GitHub did; check the pull request on GitHub.',
-  land_policy_changed: 'The labels, the policy or the work source changed after land was approved, so nothing was merged. Retry land asks for a new approval under the current policy; or stop.',
-  land_merge_unreadable: 'GitHub reports the pull request merged but did not say by whom or at which commit. The factory reads it again shortly.',
-  merge_outcome_unknown: 'The merge was sent and its answer was lost. The factory reads the pull request to find out what happened, and never sends the merge blind.',
-  readmission_merge_unconfirmed: 'A merge of this pull request may already have happened, and the factory is still reading GitHub to find out. Try again once it has recorded the outcome.',
-  branch_delete_failed:'The pull request was merged, but its branch could not be deleted after three tries. Delete it on GitHub if it is still there.',
-  ticket_close_unsupported: 'The ticket got a comment that the work is merged, but it was not closed: closing a Jira ticket needs a workflow transition the factory does not configure yet. Close it in Jira.',
-  ticket_rule_changed: 'The ticket was not closed, because the repository\'s ticket rule changed to comment before the close was sent.',
-  comment_not_sent: 'The ticket was not closed, because the comment that says why could not be sent. Close it by hand if the work is done.',
-=======
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
   source_unavailable: 'The work source or its serving account is unavailable.',
   phase_started: 'This phase has started.',
   phase_completed: 'This phase completed.',

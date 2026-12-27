@@ -11,34 +11,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** The real aggregate, authority reads and PostgreSQL projections; the forge is TEST WireMock. */
 @QuarkusTest
-<<<<<<< HEAD
-class WorkGateChannelsIT extends WorkGateChannelFixture {
-    WorkGate landGate() throws Exception {
-        reviewer=UUID.fromString(providers.create(new ProviderInput("TEST-reviewer-"+UUID.randomUUID(),"github",forge.baseUrl(),
-                "bearer",null,"TEST-review-token","900002",true,List.of(),"TEST-renamed-reviewer",null,"REVIEWER")).id());
-        var repo=repositories.get(repository).orElseThrow();
-        repositories.update(repository,repo.revision(),new RepositoryInput("github",forge.baseUrl(),repo.workspace(),repo.slug(),true,reviewer,account));
-        configureClamp();intake.accept(signed("900123"));var item=store.load(itemId);
-        var binding=new WorkRunBinding(itemId,item.generation(),UUID.randomUUID(),"c".repeat(64));
-        var execution=new WorkExecution("TEST-run",binding,HEAD,UUID.randomUUID(),new PullRequestRef(42,forge.baseUrl()+"/"+scope+"/pull/42",false),"TEST-review");
-        var gate=new WorkGate(UUID.randomUUID(),1,"OPEN","land",item.generation(),store.history(itemId).size()+1,item.policyRevision(),item.authority(),HEAD,
-                java.time.Instant.now(),java.time.Instant.now().plusSeconds(3600),null,null,null,null);
-        append(item.decision(item.policyRevision(),item.authority(),item.policy(),"land","waiting_approval","approval_required","GATE_OPENED",gate,item.progress().withExecution(execution))
-                .controlled(new WorkControl("TEST-run",binding,BRANCH,recordedFactory,"900002",null,null,null)));
-        approval("APPROVED",HEAD);
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/collaborators/TEST-person/permission")).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}")));
-        return gate;
-    }
-    void approval(String state,String head) {
-        String review="{\"id\":17,\"state\":\""+state+"\",\"commit_id\":\""+head+"\",\"user\":{\"id\":900123,\"type\":\"User\"}}";
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42/reviews/17")).willReturn(okJson(review)));
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42/reviews?per_page=100&page=1")).willReturn(okJson("["+review+"]")));
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"open\",\"merged\":false,\"head\":{\"ref\":\""+BRANCH+"\",\"sha\":\""+HEAD+"\"},\"base\":{\"ref\":\"main\"}}")));
-    }
-    IntegrationEvent.RepositoryActivity event(String kind,String actor) {
-        return new IntegrationEvent.RepositoryActivity(sources.get(source).orElseThrow().repository(),kind,actor,"refs/heads/"+BRANCH,HEAD,42,"17",null,false);
-    }
-=======
 class WorkGateChannelsIT extends WorkGateFixture {
     /** The decision is still open and the item still waits: the comment changed nothing. */
     private void undecided() {
@@ -88,7 +60,6 @@ class WorkGateChannelsIT extends WorkGateFixture {
         undecided();
     }
 
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     void reviewerApproval(String state,String head) {
         String review="{\"id\":17,\"state\":\""+state+"\",\"commit_id\":\""+head+"\",\"user\":{\"id\":900002,\"type\":\"User\"}}";
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42/reviews/17")).willReturn(okJson(review)));

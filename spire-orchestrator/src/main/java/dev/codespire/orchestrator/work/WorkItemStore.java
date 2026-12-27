@@ -61,10 +61,6 @@ public class WorkItemStore {
         return id != null && id.matches("work-v1-[0-9a-f]{64}");
     }
     public List<EventEnvelope> history(String id) {
-<<<<<<< HEAD
-        if (!validId(id)) throw new IllegalArgumentException("Invalid work item id");
-        List<EventEnvelope> history = events.load(id);
-=======
         validateId(id);
         return workOnly(events.load(id));
     }
@@ -76,7 +72,6 @@ public class WorkItemStore {
     }
 
     private static List<EventEnvelope> workOnly(List<EventEnvelope> history) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         if (history.stream().anyMatch(event -> !(event.payload() instanceof WorkItemEvent)))
             throw new IllegalStateException("Non-work event in a work stream");
         return history;

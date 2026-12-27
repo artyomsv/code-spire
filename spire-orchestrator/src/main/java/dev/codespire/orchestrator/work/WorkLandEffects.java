@@ -40,18 +40,10 @@ public class WorkLandEffects {
 
     record Effect(UUID id, String item, long generation, long pullRequest, String approvedHead, String state, String mergeCommit,
                   String mergedBy, String method, String mergedHead, int cleanupTries, Instant waitingSince, Instant failingSince,
-<<<<<<< HEAD
-                  boolean priorMergePending) {
-=======
-                  Threads threads) {
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+                  Threads threads, boolean priorMergePending) {
         Effect at(String next) {
             return new Effect(id, item, generation, pullRequest, approvedHead, next, mergeCommit, mergedBy, method, mergedHead, cleanupTries,
-<<<<<<< HEAD
-                    waitingSince, failingSince, priorMergePending);
-=======
-                    waitingSince, failingSince, threads);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+                    waitingSince, failingSince, threads, priorMergePending);
         }
     }
 
@@ -115,11 +107,7 @@ public class WorkLandEffects {
                 return new Effect(id, rs.getString("work_item_id"), rs.getLong("generation"), rs.getLong("pr_number"), rs.getString("approved_head"),
                         rs.getString("state"), rs.getString("merge_commit"), rs.getString("merged_by"), rs.getString("method"),
                         rs.getString("merged_head"), rs.getInt("cleanup_tries"), instant(rs, "waiting_since"), instant(rs, "failing_since"),
-<<<<<<< HEAD
-                        rs.getBoolean("prior_merge_pending"));
-=======
-                        threads(rs));
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+                        threads(rs), rs.getBoolean("prior_merge_pending"));
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
@@ -240,16 +228,8 @@ public class WorkLandEffects {
      * recovery on a later pass records what was sent and not the setting saved then.
      */
     static boolean claimMerge(Connection c, Effect effect, String method) throws SQLException {
-<<<<<<< HEAD
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_land_effect SET state='uncertain',reason='awaiting_send',method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?")) {
-            ps.setString(1, method); ps.setObject(2, effect.id()); ps.setString(3, effect.state());
-            return ps.executeUpdate() == 1;
-        }
-=======
-        return execute(c, "UPDATE work_land_effect SET state='uncertain',reason=NULL,method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?",
+        return execute(c, "UPDATE work_land_effect SET state='uncertain',reason='awaiting_send',method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?",
                 method, effect.id(), effect.state()) == 1;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     void retryUnconfirmed(Effect effect) {

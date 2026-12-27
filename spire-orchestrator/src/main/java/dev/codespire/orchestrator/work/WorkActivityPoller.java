@@ -38,13 +38,8 @@ public class WorkActivityPoller {
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
     }
     public void poll(String id) {
-<<<<<<< HEAD
         var history=store.history(id);if(history.isEmpty() || WorkItemStore.retired(history))return;
-        var item=store.load(id);var source=sources.get(item.sourceId()).orElseThrow();if(!source.enabled())return;
-=======
-        var history=store.history(id);if(history.isEmpty())return;
         var item=(WorkItemEvent)history.getLast().payload();var source=sources.get(item.sourceId()).orElseThrow();if(!source.enabled())return;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         // Before the client: building one costs a forge request, and most source types never poll.
         if(!sources.mayPollActivities(source))return;
         // Direct calls bypass selection, and a selected item may have gone idle since the drain began.

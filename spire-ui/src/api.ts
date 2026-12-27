@@ -15,95 +15,7 @@ export type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
 export type { WorkItemSummary } from './components/work-items/workItemTypes';
 
-<<<<<<< HEAD
-export interface WorkItemPage {
-  /** The list endpoint returns each row's detail view, so a row can draw its journey and next action. */
-  items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth'>>)[];
-  total: number;
-  offset: number;
-  limit: number;
-  /** Items per workflow status across every page. Absent from an older server. */
-  counts?: Record<string, number>;
-}
-
-export interface WorkItemDetail extends WorkItemSummary {
-  pushObservedAfterStop?: boolean;
-  control?: { operator: string | null; note: string | null; observedHead: string | null } | null;
-  preparation?: Preparation | null;
-  /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
-  generated?: boolean;
-  builds?: WorkBuild[];
-  progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
-  effectiveLimits?: import('./components/work-items/workPolicyApi').Limits;
-  admittedLimits?: import('./components/work-items/workPolicyApi').Limits;
-  gate?: import('./components/work-items/approvalsApi').Gate | null;
-  refusalDecision?: import('./components/work-items/refusalApi').RefusalDecision | null;
-  effectiveModes: Record<string, string>;
-  admittedModes: Record<string, string>;
-  policyReason: string;
-  ceiling: WorkItemSummary['profile'];
-  appliedLabels: { label: string; actorId: string; origin: string; eventId: string; profileId: string; profileVersion: number }[];
-  /** The source's allowed people, so a label's stored id can be shown as the handle the tracker knows. */
-  people?: { providerUserId: string; handle: string | null; displayName: string | null }[];
-  /**
-   * Why the factory has not composed this item's task yet, when it has tried. Separate from the
-   * workflow reason: an automatic failure written into that would stop the sweep retrying for ever.
-   */
-  preparationHealth?: { reason: string; attempts: number; lastAt: string; retryAfter: string } | null;
-  /** The latest land attempt of this generation (M4 land); absent until land is approved. */
-  land?: LandView | null;
-  ignoredLabels: { label: string; reason: string; actorId: string | null; origin: string }[];
-  /**
-   * Each entry of the history. A resolved gate carries what it approved (`gateArtifact`, the head for land) and the
-   * channel its resolver answered on; a Stop or Retry land command carries its operator and note.
-   */
-  events: WorkItemMilestone[];
-  /** The operators this item names, as they last signed in: never an email (live land acceptance, issue #62). */
-  operators?: WorkOperator[];
-}
-
-export interface WorkItemMilestone {
-  sequence: number; type: string; reason: string; occurredAt: string; phase?: string; workflowStatus?: string;
-  attemptId?: string | null; gateId?: string | null; gateState?: string | null; resolver?: string | null; generation?: number;
-  gateArtifact?: string | null; gateChannel?: string | null; operator?: string | null; note?: string | null;
-}
-
-/** A signed-in operator: the stable OIDC subject and the names they last signed in with. */
-export interface WorkOperator { subject: string; username: string; displayName: string }
-
-/** One failed or not-code check, as GitHub reported it. */
-export interface LandFailedCheck { name: string; conclusion: string; title: string; summary: string; annotations: string[] }
-
-/** The head's checks reduced to one verdict; `done` of `total` have finished. */
-export interface LandChecks { state: 'PASSED' | 'PENDING' | 'FAILED' | 'NOT_CODE'; done: number; total: number; failed: LandFailedCheck[] }
-
-/**
- * Where the land of an approved pull request stands. `message` is GitHub's own words when it refused;
- * `branchDeleted` is false once deleting the branch gave up (note `branch_delete_failed`), null before.
- */
-export interface LandView {
-  state: string;
-  reason: string | null;
-  message: string | null;
-  checks: LandChecks | null;
-  method: string;
-  ticketRule: string;
-  branchDeleted: boolean | null;
-  note: string | null;
-  /** Counted fix attempts of this generation (a branch behind its base is not counted). */
-  attempt: number;
-  /** The smaller of the repository's fix attempts and the runs this item has left. */
-  attemptsAllowed: number;
-  /** A land fix is building, verifying, delivering or being reviewed; readmit would open a second pull request. */
-  fixInProgress: boolean;
-  /** Land handed the item to the operator: Retry land is available. The server decides, from its own reasons. */
-  handedOver: boolean;
-  /** Legacy land-specific flag. Work-item Stop depends on workflow status. */
-  stoppable: boolean;
-}
-=======
 export type { LandBlock, LandBlockRule, LandBlocks, LandChecks, LandFailedCheck, LandThread, LandView, WorkItemDetail, WorkItemMilestone, WorkOperator } from './components/work-items/workItemDetailTypes';
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
 /** What a recheck reached. `detail` names the rule when a moved or invalid ticket stopped it. */
 export interface WorkItemOutcome { reason: string; detail?: string }
@@ -117,7 +29,7 @@ export async function resumeWorkItem(item: WorkItemSummary, readmit: boolean, no
 }
 
 /**
- * Retry a land hand-off or stop a work item. Both are audited, so both carry a note,
+ * Retry land or Stop on an item land handed to the operator (spec §7.6). Both are audited, so both carry a note,
  * and a refusal such as "the pull request moved" is said in words.
  */
 async function landCommand(item: WorkItemSummary, action: 'retry-land' | 'stop-land', note: string): Promise<WorkItemOutcome> {
@@ -137,7 +49,7 @@ export async function retryLand(item: WorkItemSummary, note: string): Promise<Wo
   return landCommand(item, 'retry-land', note);
 }
 
-/** Stops work locally without closing a pull request or recalling a sent merge. */
+/** Ends a handed item. The pull request stays open. */
 export async function stopLand(item: WorkItemSummary, note: string): Promise<WorkItemOutcome> {
   return landCommand(item, 'stop-land', note);
 }

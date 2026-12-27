@@ -40,33 +40,14 @@ public class WorkGateChannels {
         if(item==null || !item.sourceId().equals(source.id()) || !item.issue().ref().equals(signal.issue().ref()))return null;
         String key=activity.id();
         if(received(id,"tracker",key))return id;
-<<<<<<< HEAD
         if (activity.retired()) {
-            control.retire(id, key, switch (activity.retirement()) {
+            control.trackerRetired(id, key, switch (activity.retirement()) {
                 case DELETED -> "Confirmed issue deletion";
                 case TRANSFERRED -> "Confirmed issue transfer";
                 case null -> "Confirmed issue deletion or transfer";
-            });
-            return id;
-        }
-        var answer=activity.answer();
-        if(answer!=null && source.allowedActors().contains(activity.actorId())) {
-            WorkGate gate;
-            try {gate=transitions.gateFromHistory(id,answer.gateId());}
-            catch(jakarta.ws.rs.NotFoundException absent){gate=null;}
-            if(gate!=null && gate.generation()==answer.generation() && Objects.equals(gate.artifact(),answer.artifact())) {
-                var result=transitions.answer(new ResolveGate(gate.id(),gate.version(),key,answer.approve(),null,
-                        activity.actorId(),ResolveGate.Channel.TRACKER,answer.generation(),answer.artifact()));
-                if(result.status()>=500)throw new jakarta.ws.rs.ServiceUnavailableException(result.reason());
-                receipt(id,"tracker",key,"gate_answer:"+result.reason());return id;
-            }
-        }
-        control.suspend(id,"tracker",key,activity.actorId(),null);return id;
-=======
-        if(activity.retired())control.trackerRetired(id,key,interval);
-        else ticketCommands.accept(new WorkTicketCommands.Comment(item,source,activity,interval));
+            }, interval);
+        } else ticketCommands.accept(new WorkTicketCommands.Comment(item,source,activity,interval));
         return id;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     public boolean approvalAvailable(UUID repository) {

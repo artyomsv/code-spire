@@ -74,14 +74,9 @@ public class WorkItemResource {
      *     decision from an earlier attempt must not read as approval of the current one.
      * @param gateArtifact what the gate binds: the head for land, so two approvals of one phase read apart
      * @param gateChannel where the resolver answered; a dashboard resolver is an OIDC subject, see {@link View#operators}
-<<<<<<< HEAD
-     * @param operator the operator of a command (Stop, Retry land), null on any other entry
-     * @param note the note that command carried
-=======
-     * @param operator the operator of a land command (Stop land, Retry land) or of a raise of the limits, null on any other entry
+     * @param operator the operator of a command (Stop, Retry land) or of a raise of the limits, null on any other entry
      * @param note the note that command carried
      * @param raise what a raise of the limits changed, null on any other entry
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
      */
     public record Milestone(long sequence, String type, String reason, Instant occurredAt,String phase,String workflowStatus,
                             UUID attemptId,UUID gateId,String gateState,String resolver,long generation,
@@ -130,10 +125,7 @@ public class WorkItemResource {
                         */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
-<<<<<<< HEAD
-                       boolean generated, boolean pushObservedAfterStop, WorkRefusalAnswers.RefusalDecision refusalDecision) {}
-=======
-                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
+                       boolean generated, boolean pushObservedAfterStop, WorkRefusalAnswers.RefusalDecision refusalDecision,
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
                        FactoryQueueView.Place queue, Costs costs,
                        /** The item waits for the factory's own next step, so no person is asked for anything. */
@@ -148,7 +140,6 @@ public class WorkItemResource {
                        WorkAutomaticRetryView.AutomaticRetry automaticRetry,
                        /** The repairs this item may have, granted ones included; null when its history cannot be read. */
                        Long maxRepairs) {}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -249,84 +240,20 @@ public class WorkItemResource {
                 item.policy().ignored(), WorkItemMilestones.of(events),
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
-<<<<<<< HEAD
-                item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
-                sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item));
-=======
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs());
+                item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs());
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {
         return sources.get(id).orElseThrow(NotFoundException::new);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
 
     @Inject WorkLandView land;
 
-<<<<<<< HEAD
-    /** The latest land attempt of this generation, its detail decrypted for the operator; null before land is approved. */
-    private LandView land(String id,WorkItemEvent item,List<EventEnvelope> events) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(
-                "SELECT effect_id,state,reason,detail,method,note,ticket_note FROM work_land_effect WHERE work_item_id=? AND generation=? ORDER BY created_at DESC,effect_id LIMIT 1")) {
-            ps.setString(1,id);ps.setLong(2,item.generation());
-            try(ResultSet rs=ps.executeQuery()) {
-                boolean attempted=rs.next();
-                // A land gate with no attempt yet still says what approving it will do (spec §7.10).
-                if(!attempted && !"land".equals(item.phase()))return null;
-                LandBudget budget=landBudget(item,events);
-                dev.codespire.orchestrator.factory.LandSettings.Settings saved=budget.saved();
-                if(!attempted)return new LandView("not_started",null,null,null,dev.codespire.orchestrator.factory.LandSettings.wire(saved.mergeMethod()),
-                        dev.codespire.orchestrator.factory.LandSettings.wire(saved.ticketRule()),null,null,budget.attempt(),budget.allowed(),budget.fixing(),
-                        dev.codespire.contract.work.WorkItemLifecycle.landHandedOver(item),dev.codespire.contract.work.WorkItemLifecycle.landStoppable(item));
-                return attemptedLand(rs,item,budget);
-            }
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
-    /** The saved land settings, the counted fix attempts of this generation, the attempts it may still spend, and whether a fix runs. */
-    private record LandBudget(dev.codespire.orchestrator.factory.LandSettings.Settings saved,int attempt,int allowed,boolean fixing) {}
-    private LandBudget landBudget(WorkItemEvent item,List<EventEnvelope> events) {
-        List<WorkItemEvent> facts=WorkItemTransitions.facts(events);
-        int attempt=(int)facts.stream().filter(event->event.generation()==item.generation() && "LAND_FIX_REQUESTED".equals(event.milestone())
-                && dev.codespire.contract.work.WorkItemLifecycle.LAND_FIX_COUNTED.contains(event.reason())).count();
-        long runsLeft=Math.max(0,item.policy().limits().maxRunsPerItem()-item.progress().runs());
-        dev.codespire.orchestrator.factory.LandSettings.Settings saved=landSettings.get(item.repositoryId());
-        return new LandBudget(saved,attempt,(int)Math.min(saved.fixAttempts(),runsLeft),dev.codespire.contract.work.WorkItemLifecycle.landFixInProgress(facts));
-    }
-    /** The land row {@code rs} stands on, as the operator reads it. */
-    private LandView attemptedLand(ResultSet rs,WorkItemEvent item,LandBudget budget) throws SQLException {
-        dev.codespire.orchestrator.factory.LandSettings.Settings saved=budget.saved();
-        boolean handedOver=dev.codespire.contract.work.WorkItemLifecycle.landHandedOver(item);
-        WorkLandEffects.Detail detail=landing.detail(rs.getObject(1,UUID.class),rs.getBytes(4));
-        String state=rs.getString(2),note=rs.getString(6),method=rs.getString(5);
-        // Stopping a sent merge ends the local attempt while observation continues.
-        boolean stoppable=dev.codespire.contract.work.WorkItemLifecycle.landStoppable(item)
-                || "land".equals(item.phase()) && "active".equals(item.workflowStatus())
-                && rs.getObject(1,UUID.class).equals(item.progress().attemptId());
-        Boolean deleted="done".equals(state) && "branch_delete_failed".equals(note)?Boolean.FALSE:"done".equals(state) && note==null?Boolean.TRUE:null;
-        return new LandView(state,rs.getString(3),detail==null?null:detail.message(),detail==null?null:detail.checks(),
-                method==null?dev.codespire.orchestrator.factory.LandSettings.wire(saved.mergeMethod()):method,
-                // One note is shown: a branch that would not delete matters more than a ticket left open (A1).
-                dev.codespire.orchestrator.factory.LandSettings.wire(saved.ticketRule()),deleted,note==null?rs.getString(7):note,
-                budget.attempt(),budget.allowed(),budget.fixing(),handedOver,stoppable);
-    }
-
-    @Inject WorkPreparationSweep sweep;
-
-    private List<Build> builds(String id) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id,state,run_id,reason,generation FROM work_run_effect WHERE work_item_id=? ORDER BY created_at,attempt_id")) {
-            ps.setString(1,id);try(ResultSet rs=ps.executeQuery()) {
-                List<Build> rows=new ArrayList<>();while(rs.next())rows.add(new Build(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),rs.getLong(5)));return List.copyOf(rows);
-            }
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
-=======
     @Inject WorkAutomaticRetryView automaticRetry;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     @Inject WorkPreparationComposer composer;
 

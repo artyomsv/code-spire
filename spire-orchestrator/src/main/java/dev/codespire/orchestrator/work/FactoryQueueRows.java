@@ -50,6 +50,7 @@ public class FactoryQueueRows {
     private static final String REARM_DRAFTS = "UPDATE work_prepare_effect e SET state='pending',reason='dispatch_resolved_never_ran',"
             + "updated_at=now()" + NEVER_RAN;
 
+    @Inject WorkDispatch sends;
     @Inject
     DataSource dataSource;
 
@@ -98,6 +99,8 @@ public class FactoryQueueRows {
      * the row means that an older orchestrator made it, and then the run alone decides, as before.
      */
     void rearmNeverRan() {
+        for (var kind : List.of(WorkDispatch.Kind.BUILD, WorkDispatch.Kind.DRAFT, WorkDispatch.Kind.VERIFY))
+            sends.recoverUnsent(kind);
         for (String rearm : List.of(REARM_BUILDS, REARM_DRAFTS)) {
             try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(rearm)) {
                 ps.executeUpdate();

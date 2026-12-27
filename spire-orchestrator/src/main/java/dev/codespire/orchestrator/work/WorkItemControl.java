@@ -19,11 +19,8 @@ public class WorkItemControl {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
     @Inject WorkLandTransitions landTransitions;
-<<<<<<< HEAD
     @Inject WorkItemStops stops;
-=======
     @Inject WorkLandRetry landRetry;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts accounts;
     @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
@@ -91,18 +88,10 @@ public class WorkItemControl {
         change(id,new Activity("scm",delivery,activity.actorId(),activity.head(),false,activity.attribution(),activity.kind()),null);
     }
     public void suspend(String id,String channel,String delivery,String actor,String head) {
-<<<<<<< HEAD
-        change(new Activity(id,channel,delivery,actor,head,null));
-=======
         change(id,new Activity(channel,delivery,actor,head,false,null,head==null?null:"push"),null);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
     public void retire(String id,String delivery,String reason) {
-<<<<<<< HEAD
-        change(new Activity(id,"tracker",delivery,null,null,Objects.requireNonNull(reason)));
-=======
-        change(id,new Activity("tracker",delivery,null,null,true,null,null),null);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+        change(id,new Activity("tracker",delivery,null,null,true,null,Objects.requireNonNull(reason)),null);
     }
     /**
      * The repository's CURRENT reviewer and factory identities, not only the ones recorded at build claim: a
@@ -115,20 +104,9 @@ public class WorkItemControl {
             if(accounts.resolve(repository,role).map(account->actor.equals(account.botAccountId())).orElse(false))return true;
         return false;
     }
-<<<<<<< HEAD
-    private record Activity(String id, String channel, String delivery, String actor, String head, String retirementReason) {}
-
-    private void change(Activity command) {
-        String id = command.id(), channel = command.channel(), delivery = command.delivery();
-        String actor = command.actor(), head = command.head(), retirementReason = command.retirementReason();
-        boolean retired=retirementReason!=null;
-        WorkItemEvent reference=store.load(id);if(reference==null)return;
-        // Read before the locks, as every forge-account read is; tracker identities are their own namespace.
-        boolean currentBot=!retired && !"tracker".equals(channel) && currentMachine(reference.repositoryId(),actor);
-=======
     /** The tracker says the ticket was deleted or moved. */
-    void trackerRetired(String id,String delivery,WorkActivityPoller.Interval interval) {
-        change(id,new Activity("tracker",delivery,null,null,true,null,null),interval);
+    void trackerRetired(String id,String delivery,String reason,WorkActivityPoller.Interval interval) {
+        change(id,new Activity("tracker",delivery,null,null,true,null,reason),interval);
     }
     /** What the factory did with one tracker delivery. */
     record TrackerReceipt(String itemId,String delivery,String outcome) {}
@@ -138,33 +116,11 @@ public class WorkItemControl {
      */
     void trackerComment(TrackerReceipt written,WorkActivityPoller.Interval interval) {
         String id=written.itemId();
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         QuarkusTransaction.requiringNew().run(()->{
             try(Connection c=dataSource.getConnection()) {
                 WorkItemTransitions.lockItem(c,id);
-<<<<<<< HEAD
-                var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
-                if(received(c,id,channel,delivery))return;
-                if(WorkItemStore.retired(history)){receipt(c,id,channel,delivery,"already_retired");return;}
-                if(!retired && "stopped".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_stopped");return;}
-                // A completed item's ticket stays open so testing can follow (spec §7.7); activity on it is not a takeover.
-                if(!retired && "completed".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_completed");return;}
-                // Tracker identities and SCM identities are separate namespaces even on one item.
-                if(currentBot || !retired && item.control()!=null && ("tracker".equals(channel)?item.control().trackerMachine(actor):item.control().machine(actor))) {
-                    receipt(c,id,channel,delivery,"recorded_machine");return;
-                }
-                WorkGate gate=item.gate();
-                if(gate!=null && "OPEN".equals(gate.state()))gate=gate.resolve("SUPERSEDED",actor,channel,delivery,null);
-                WorkControl control=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
-                var next=WorkItemLifecycle.state(item,retired?"retired":"suspended",retired?"issue_retired":"human_takeover",
-                        retired?"WORK_ITEM_RETIRED":"HUMAN_TAKEOVER",gate,item.progress().reserve(false))
-                        .controlled(control.action(actor,retired?retirementReason:"Human activity observed; publication already in progress may complete",head));
-                store.appendDecision(c,history,next,"activity:"+channel+":"+delivery);
-                receipt(c,id,channel,delivery,retired?"retired":"suspended");
-=======
                 if(interval!=null && !interval.current(c,id))return;
                 receipt(c,id,"tracker",written.delivery(),written.outcome());
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         });
     }
@@ -215,7 +171,7 @@ public class WorkItemControl {
             if(interval!=null && !interval.current(c,id))return;
             var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
             if(received(c,id,channel,delivery))return;
-            ActivityResult result=activityResult(item,change);
+            ActivityResult result=WorkItemStore.retired(history) ? new ActivityResult("already_retired",null) : activityResult(item,change);
             if(result.next()!=null)store.appendDecision(c,history,result.next(),"activity:"+channel+":"+delivery);
             receipt(c,id,channel,delivery,result.outcome());
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -228,6 +184,7 @@ public class WorkItemControl {
         Activity activity=change.activity();
         if("retired".equals(item.workflowStatus()))return new ActivityResult("already_retired",null);
         if(activity.retired())return new ActivityResult("retired",decision(item,activity));
+        if("stopped".equals(item.workflowStatus()))return new ActivityResult("already_stopped",null);
         if("completed".equals(item.workflowStatus()))return new ActivityResult("already_completed",null);
         var control=item.control();
         String actor=activity.actor();
@@ -253,7 +210,7 @@ public class WorkItemControl {
         WorkGate gate=item.gate();
         if(gate!=null && "OPEN".equals(gate.state()))gate=gate.resolve("SUPERSEDED",actor,channel,delivery,null);
         WorkControl control=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
-        control=control.action(actor,retired?"Confirmed issue deletion or transfer":
+        control=control.action(actor,retired?activity.kind():
                 "Human activity observed; publication already in progress may complete",head);
         var attribution=activity.attribution();
         if(!retired && attribution!=null)

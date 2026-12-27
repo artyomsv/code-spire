@@ -3,12 +3,9 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
-<<<<<<< HEAD
 import dev.codespire.contract.work.WorkItemStop;
-=======
 import dev.codespire.contract.work.WorkLimitRaise;
 import dev.codespire.contract.work.WorkVerifyAcceptance;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,21 +33,13 @@ final class WorkItemMilestones {
         return events.stream().map(WorkItemMilestones::milestone).toList();
     }
 
-<<<<<<< HEAD
-    /** The OIDC subjects this history names: gate resolvers and command operators, for their display names. */
-=======
     /** The OIDC subjects this history names: gate resolvers, land command operators and who raised the limits, for their display names. */
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     static Set<String> operatorSubjects(List<EventEnvelope> events) {
         Set<String> subjects = new LinkedHashSet<>();
         for (EventEnvelope event : events) {
             WorkItemEvent state = (WorkItemEvent) event.payload();
             if (state.gate() != null && state.gate().resolver() != null) subjects.add(state.gate().resolver());
-<<<<<<< HEAD
-            if (audited(state.milestone()) && state.control() != null && state.control().operator() != null)
-=======
-            if (landCommand(state) && state.control().operator() != null)
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+            if (command(state) && state.control().operator() != null)
                 subjects.add(state.control().operator());
             if (raised(state) && state.raise().operator() != null) subjects.add(state.raise().operator());
         }
@@ -71,27 +60,23 @@ final class WorkItemMilestones {
 
     private static String operator(WorkItemEvent state) {
         if (raised(state)) return state.raise().operator();
-        return landCommand(state) ? state.control().operator() : null;
+        return command(state) ? state.control().operator() : null;
     }
 
     private static String note(WorkItemEvent state) {
         if (raised(state)) return state.raise().note();
-        if (landCommand(state)) return state.control().note();
+        if (command(state)) return state.control().note();
         return WorkVerifyAcceptance.MILESTONE.equals(state.milestone()) && state.gate() != null ? state.gate().note() : null;
     }
 
-    private static boolean landCommand(WorkItemEvent state) {
-        return LAND_COMMANDS.contains(state.milestone()) && state.control() != null;
+    private static boolean command(WorkItemEvent state) {
+        return audited(state.milestone()) && state.control() != null;
     }
 
     private static WorkItemResource.Milestone milestone(EventEnvelope event) {
         WorkItemEvent state = (WorkItemEvent) event.payload();
         boolean clamp = "POLICY_CLAMPED".equals(state.milestone());
         WorkGate gate = state.gate() == null ? EMPTY_GATE : state.gate();
-<<<<<<< HEAD
-        boolean command = audited(state.milestone()) && state.control() != null;
-=======
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         return new WorkItemResource.Milestone(event.sequence(), "POLICY_OBSERVED".equals(state.milestone()) ? event.eventType() : state.milestone(),
                 clamp ? state.policy().reason() : state.reason(), event.occurredAt(), state.phase(), state.workflowStatus(),
                 state.progress().attemptId(), gate.id(), gate.state(), gate.resolver(), state.generation(),

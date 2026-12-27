@@ -17,6 +17,7 @@ import static dev.codespire.orchestrator.work.WorkItemTransitions.*;
 /** Source history and eligibility for resuming, readmitting or replacing a preparation. */
 @ApplicationScoped
 class WorkRestart {
+    @Inject WorkReviewRecheck recheck;
     @Inject WorkItemTransitions transitions;
     @Inject WorkSourceRegistry sources;
     @Inject WorkPolicyRegistry policies;
@@ -38,6 +39,7 @@ class WorkRestart {
         var source = sourceState(id);
         WorkItemEvent item = source.item();
         if (source.retired()) return new Outcome(409, "readmission_unavailable", item);
+        if (!readmit && WorkReviewRecheckHistory.retry(item,store)) return recheck.resume(item,expectedRevision,observe(item));
         return transitions.advance(id,expectedRevision,observe(item),readmit,null);
     }
 
@@ -51,11 +53,9 @@ class WorkRestart {
                 Outcome refused=WorkReadmission.resumeRefusal(c,history,item);
                 if(refused!=null)return refused;
                 if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
-                var p=item.progress();
-                var fresh=new WorkProgress(null,null,null,false,null,p.runs(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),null);
                 var recorded=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
                 var next=item.decision(observed.policy().revision(),authority(observed.source()),transitions.select(observed,item),"intake",
-                        "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,fresh).readmit()
+                        "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,item.progress().usageOnly()).readmit()
                         .controlled(recorded.action(subject,note,head)).withMilestone("OPERATOR_RESUMED");
                 String expectedHead=item.progress().execution()!=null && item.progress().execution().pullRequest()!=null
                         ?item.progress().execution().head():item.preparation()==null?null:item.preparation().baseCommit();
@@ -77,17 +77,12 @@ class WorkRestart {
      */
     static Outcome recheckRefusal(List<EventEnvelope> history, WorkItemEvent item) {
         if (WorkItemStore.retired(history)) return new Outcome(409, "readmission_unavailable", item);
-        if(Set.of("active","waiting_approval","not_eligible","stopped","failed","retired","suspended","completed").contains(item.workflowStatus()))
-            return new Outcome(409,"explicit_readmission_required",item);
-        if(WorkItemLifecycle.landHandedOver(item))return new Outcome(409,"retry_land_required",item);
-        // A plan whose every step was empty has nothing left to build: a recheck would start a step past its end.
-        if(WorkStepLifecycle.NO_CHANGE.equals(item.reason()))return new Outcome(409,"explicit_readmission_required",item);
-        return null;
+        return WorkReviewRecheck.refusal(item);
     }
     public Observation observe(UUID sourceId, WorkIssueLocation issue) {
         WorkSourceRegistry.Source source=sources.get(sourceId).orElseThrow(()->new ServiceUnavailableException("Work source missing"));
         WorkPolicyRegistry.Policy policy=policies.get(source.repositoryId());
-        WorkEvidence evidence=source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null)
+        WorkEvidence evidence=source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null).orUnanswered()
                 :new WorkEvidence(issue,List.of(),"source_unavailable");
         return new Observation(source,policy,evidence);
     }
@@ -104,8 +99,8 @@ class WorkRestart {
         if (source.retired()) return new Outcome(409, "preparation_unavailable", item);
         Observation observed=observe(item.sourceId(),item.issue());
         WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
-        if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
-        if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item);
+        if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),null,item,observed.evidence().retryAt());
+        if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item,prepared.retryAt());
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!transitions.current(c,observed))return new Outcome(503,"authority_changed_during_read",transitions.require(id));

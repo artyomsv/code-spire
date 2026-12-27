@@ -33,7 +33,6 @@ evidence would settle it**.
 
 ---
 
-<<<<<<< HEAD
 ## Stop a stranded work item (2026-12-21)
 
 The dashboard tests use fake responses and sockets. Live delivery from database commit
@@ -76,7 +75,6 @@ one at a time. Reject as a still-authorized operator and replay the answer. Conf
 rejection in history, no replacement gate, released capacity and delivery of run holds.
 Repeat with an actor removed from the tracker allowlist and confirm no rejection is recorded.
 These cases await live verification.
-=======
 ## The host of a finished build (2026-12-25, artyomsv/code-spire#680)
 
 **The claim.** Each row of a build names the host that made it. A run worker of another host never drops its disk, never says that the disk is gone, and ends the build only after two hours of silence. Nobody closes a build without a host. The one exception to both is a build whose disk was dropped: any Docker host can close it.
@@ -1130,7 +1128,6 @@ agent.
 pull request, and a refused run read on its run page.
 
 ---
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
 ## GitHub work source pagination (2026-12-20)
 

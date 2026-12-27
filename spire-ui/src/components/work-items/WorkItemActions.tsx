@@ -106,12 +106,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const landHint = handedAtLand && !landNote.trim() ? 'Write a land note to unlock Retry land.' : null;
   const resumeHint = canResume && item.workflowStatus === 'suspended' && !note.trim() ? 'Write a resume note to unlock Recheck and resume.' : null;
   return <div className="work-actions">
-<<<<<<< HEAD
     {missingBranch && <p className="factory-note">This item has no branch to re-observe, so it cannot resume. Its prepared task or pull request is missing.</p>}
-    {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Why work may continue after a person took over; recorded with the resume.">
-=======
     {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Look at what the person did first, then write why work may continue; recorded with the resume.">
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
       <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
     {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}
     {handedAtLand && <SettingField label="Land note" scope="work item" hint="Required. Explain why land may be tried again.">

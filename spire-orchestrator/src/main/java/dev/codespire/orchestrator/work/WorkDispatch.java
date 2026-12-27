@@ -57,10 +57,22 @@ class WorkDispatch {
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
 
+    /** Bind permission to this queue turn before its slot reservation commits. */
+    static UUID stage(Connection c, Kind kind, UUID attempt) throws SQLException {
+        UUID token = UUID.randomUUID();
+        try (PreparedStatement ps = c.prepareStatement("UPDATE " + kind.table
+                + " SET send_claim=?,reason='awaiting_send' WHERE attempt_id=? AND state='uncertain'")) {
+            ps.setObject(1, token);
+            ps.setObject(2, attempt);
+            if (ps.executeUpdate() != 1) throw new IllegalStateException("Missing dispatch claim");
+        }
+        return token;
+    }
+
     /** A crash before authorization leaves proof that neither external write was sent. */
     void recoverDelivery() {
         reset("""
-                UPDATE work_delivery_effect SET state=CASE state WHEN 'publishing' THEN 'pending' ELSE 'pushed' END,reason=NULL
+                UPDATE work_delivery_effect SET state=CASE state WHEN 'publishing' THEN 'pending' ELSE 'pushed' END,reason=wait_reason,wait_reason=NULL
                 WHERE state IN ('publishing','proposing') AND reason='awaiting_send'
                 """);
     }
@@ -129,7 +141,10 @@ class WorkDispatch {
                 WorkItemEvent item = (WorkItemEvent) store.history(id).getLast().payload();
                 boolean current = generation == item.generation() && "active".equals(item.workflowStatus())
                         && kind.matches(item.phase()) && attempt.equals(item.progress().attemptId());
-                String sql = kind.update() + switch (action) {
+                String update = kind.update();
+                if (kind == Kind.PUSH && action == Action.AUTHORIZE && current)
+                    update = update.replace("reason=?", "reason=COALESCE(wait_reason,?),wait_reason=NULL");
+                String sql = update + switch (action) {
                     case AUTHORIZE, RECOVER -> " AND reason='awaiting_send'";
                     case MISSED -> " AND reason IS DISTINCT FROM 'awaiting_send'";
                     case RESOLVED -> " AND " + NEVER_RAN;

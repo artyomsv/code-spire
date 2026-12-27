@@ -4261,7 +4261,6 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
 
-<<<<<<< HEAD
 ## Local Stop for stranded work items (2026-12-21)
 
 An administrator can now stop an item such as the invalid plan in artyomsv/code-spire#627
@@ -4295,7 +4294,6 @@ includes the status counts, so **Needs you** drops the item and **Stopped** keep
 accessible. Full history names the resolver of a rejected gate. The acting dashboard
 refreshes directly after success. Other sessions follow committed changes and catch up
 on reconnect without polling the tracker.
-=======
 - **Review fix round history (2026-12-21).** V156 adds `target_kind` to distinguish checks from
   findings and keeps existing rounds as findings. A `ci_failed` round records the failed push in
   `fixed_head` with `still_open` unknown because the review was skipped. The dashboard shows both
@@ -5617,4 +5615,3 @@ The review found these faults worth remembering:
 - **A path does not name a repository.** Two forges can hold the same `team/service`; the list then shows the forge address, and the kind of forge when the address is the same too.
 - **React Query pauses a read when the browser is offline.** A paused read is neither fetching nor failed. Test `fetchStatus !== 'idle'` before a list counts as complete.
 - **A choice that is only masked comes back.** The box looked off while a policy could not be read, and was on again after the next good read. A failed read now clears it.
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e

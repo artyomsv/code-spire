@@ -5,7 +5,6 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
-import dev.codespire.contract.work.WorkItemStop;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
@@ -43,8 +42,8 @@ public class WorkPrepareDispatcher {
     /** The reads in a row that may fail before the item stops with the read's own reason, about 7.5 minutes in. */
     private static final int MAX_DEFERRALS = 5;
 
-    @Inject DataSource dataSource;
     @Inject WorkDispatch sends;
+    @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
     @Inject WorkDraftAssembly assembly;
@@ -55,32 +54,12 @@ public class WorkPrepareDispatcher {
     @Inject WorkItemArtifacts artifacts;
     @Inject FactorySlots slots;
 
-<<<<<<< HEAD
-    /** What a claim works from: the effect row, the authority observed, and the remote reads. */
-    private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote, UUID token) {}
-=======
     /** What a claim works from: its turn, the effect row, the authority observed, the remote reads, and the partitions asked for last. */
     private record Claim(FactoryTurn turn, WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote,
                          KnownPartitions known) {}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
-<<<<<<< HEAD
-    @Scheduled(every = "${spire.work-prepare-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
-    public void drain() {
-        sends.recoverResolved(WorkDispatch.Kind.DRAFT);
-        List<UUID> pending = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM work_prepare_effect WHERE state='pending'"
-                     + " AND (retry_after IS NULL OR retry_after<=now()) ORDER BY created_at LIMIT 20");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) pending.add(rs.getObject(1, UUID.class));
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        for (UUID attempt : pending) dispatch(attempt);
-    }
-=======
     /** A claimed run and the worker it goes to, as the claim wrote it down. */
-    private record Claimed(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {}
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+    private record Claimed(RunCommand.ExecuteWorkDraftRun command, RunTarget target, UUID token) {}
 
     /** @return whether the run holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the run may go and no slot is free for it */
@@ -89,37 +68,31 @@ public class WorkPrepareDispatcher {
         WorkPrepareReads.Effect effect = reads.effect(attempt);
         if (effect == null) return false;
         WorkItemEvent read = store.load(effect.itemId());
-        if (WorkItemStop.byOperator(read)) return;
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
-<<<<<<< HEAD
-        UUID token = UUID.randomUUID();
-        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote, token)));
-        if (prepared == null) return;
-        var binding = prepared.command().draft();
-        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt, token);
-        if (!sends.authorize(send)) return;
-=======
         Claim claim = new Claim(turn, effect, observed, remote, turn.topic().get());
         Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(claim));
         if (claimed == null) return false;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
+        var binding = claimed.command().draft();
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt, claimed.token());
+        if (!sends.authorize(send)) return false;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(claimed.command(), claimed.target()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Draft dispatch outcome is unknown", unknown)); }
         if (outcome instanceof RunLaunch.DefiniteMiss) {
             sends.missed(send);
-            return;
+            return false;
         }
         String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state=?,reason=?,updated_at=now() WHERE attempt_id=? AND state='uncertain'")) {
+             PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state=?,reason=?,updated_at=now() WHERE attempt_id=? AND state='uncertain' AND send_claim=?")) {
             ps.setString(1, state);
             ps.setString(2, "uncertain".equals(state) ? "dispatch_uncertain" : null);
             ps.setObject(3, attempt);
+            ps.setObject(4, claimed.token());
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        return !"pending".equals(state);
+        return true;
     }
 
     private Claimed claim(Claim claim) {
@@ -141,7 +114,7 @@ public class WorkPrepareDispatcher {
             WorkDraftAssembly.Prepared prepared = claimed(c, claim, item);
             if (prepared == null) return null;
             sentTo(c, prepared.command().runId(), target);
-            return new Claimed(prepared.command(), target);
+            return new Claimed(prepared.command(), target, WorkDispatch.stage(c, WorkDispatch.Kind.DRAFT, attempt));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist the draft dispatch", failure); }
     }
@@ -218,12 +191,12 @@ public class WorkPrepareDispatcher {
             return null;
         }
         associate(c, runId, binding);
-        markClaimed(c, new ClaimedRun(runId, binding, remote.setup().revision(), claim.token()));
+        markClaimed(c, new ClaimedRun(runId, binding, remote.setup().revision()));
         return prepared;
     }
 
     /** The queued run, the binding it was dispatched under and the setup revision it was bought with. */
-    private record ClaimedRun(String runId, WorkDraftBinding binding, long setupRevision, UUID token) {}
+    private record ClaimedRun(String runId, WorkDraftBinding binding, long setupRevision) {}
 
     /** Ties the queued run to the item and its draft attempt; a run already tied to another is refused. */
     private static void associate(Connection c, String runId, WorkDraftBinding binding) throws SQLException {
@@ -237,10 +210,10 @@ public class WorkPrepareDispatcher {
 
     /** Marks the effect claimed before the dispatch: an outcome lost after this is uncertain, never resent. */
     private static void markClaimed(Connection c, ClaimedRun run) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state='uncertain',reason='awaiting_send',run_id=?,"
-                + "provisional_digest=?,setup_revision=?,send_claim=?,updated_at=now() WHERE attempt_id=?")) {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state='uncertain',reason='dispatch_claimed',run_id=?,"
+                + "provisional_digest=?,setup_revision=?,updated_at=now() WHERE attempt_id=?")) {
             ps.setString(1, run.runId()); ps.setString(2, run.binding().provisionalDigest()); ps.setLong(3, run.setupRevision());
-            ps.setObject(4, run.token()); ps.setObject(5, run.binding().attemptId());
+            ps.setObject(4, run.binding().attemptId());
             ps.executeUpdate();
         }
     }

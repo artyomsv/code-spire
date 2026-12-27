@@ -1,14 +1,20 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.provider.ProviderClients;
+import dev.codespire.orchestrator.provider.ProviderRole;
+import dev.codespire.orchestrator.repository.RepositoryAccounts;
 import dev.codespire.worksource.WorkSource;
+import dev.codespire.worksource.WorkTicket;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.*;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -48,18 +54,10 @@ public class WorkPreparationSweep {
     @Inject WorkSourceRegistry sources;
     @Inject BuildDefaults defaults;
     @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
-<<<<<<< HEAD
-    @Inject WorkSourceEffects effects;
     @Inject WorkPreparationEligibility eligibility;
-=======
-    @Inject RepositoryAccounts accounts;
-    @Inject ProviderClients clients;
     @Inject WorkPreparationComments comments;
     @Inject BuildSetupChecks checks;
 
-    /** Read-then-write, so a slow forge cannot hold an item lock; the write re-checks under the lock. */
-    private static final int MAX_ITEMS_PER_SWEEP = 5;
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
     @Scheduled(every = "${spire.work-preparation-interval:20s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void sweep() {
@@ -76,10 +74,15 @@ public class WorkPreparationSweep {
     }
 
     List<String> candidates() { return eligibility.candidates(); }
-    static boolean automatic(WorkItemEvent item) { return WorkPreparationEligibility.automatic(item); }
-    String localRefusal(BuildDefaults.Defaults setup) { return eligibility.localRefusal(setup); }
-    String head(WorkItemEvent item, String branch) { return eligibility.head(item, branch); }
 
+    /**
+     * Compose this item again on purpose, whatever it already has.
+     *
+     * <p>The ticket is the source of the specification, so an edited ticket means the prepared task is
+     * out of date — but only a person can say whether that edit was meant for this task. Preparing
+     * again writes NEW stored rows and supersedes an open decision (the shared registration path does
+     * that), so nothing rewrites the text somebody already approved.
+     */
     /** Whether the item is now prepared, and the reason to show either way. */
     public record Result(boolean prepared, String reason) {}
 
@@ -99,6 +102,14 @@ public class WorkPreparationSweep {
     Result prepare(String id) { return prepare(id, false, null, 0); }
 
     /**
+     * The sweep's own trigger, as a predicate on an item rather than only as SQL.
+     *
+     * <p>{@code candidates()} asks the same question of the projection; this asks it of the snapshot the
+     * attempt actually captured, so the two cannot disagree across the gap between them.
+     */
+    static boolean automatic(WorkItemEvent item) { return WorkPreparationEligibility.automatic(item); }
+
+    /**
      * @param again compose even though something is prepared already — a person asking for it after an
      *     edit, never the sweep
      * @param actor the operator who asked, recorded as the registrant; null for the sweep's own work
@@ -109,14 +120,19 @@ public class WorkPreparationSweep {
      *     could open a newer gate that this stale call then superseded.
      */
     Result prepare(String id, boolean again, String actor, long callerRevision) {
+        // The revision is captured HERE, with the item, and carried to the registration below. Reading
+        // it again after the forge call would adopt whatever happened meanwhile: a manual preparation
+        // that landed in between would be superseded by this older composition, and work begun for one
+        // generation could register into the next.
         var snapshot = eligibility.capture(id, callerRevision, new WorkPreparationEligibility.Request(again, actor));
         if (snapshot.refusal() != null) return new Result(false, snapshot.refusal());
+        long generation = snapshot.item().generation(), expectedRevision = snapshot.revision();
         try { return attempt(id, actor, snapshot); }
         catch (RuntimeException failure) {
             Instant retryAt = WorkRateWait.retryAtOf(failure);
             if (retryAt != null) return unanswered(id, new WorkPreparationAttempts.Unanswered(generation, expectedRevision, "preparation_failed", retryAt));
             LOG.warnf(failure, "work item %s could not be prepared automatically", id);
-            return refuse(id, snapshot.item().generation(), snapshot.revision(), "preparation_failed");
+            return refuse(id, generation, expectedRevision, "preparation_failed");
         }
     }
 
@@ -186,46 +202,8 @@ public class WorkPreparationSweep {
         return new Result(true, outcome.reason());
     }
 
-<<<<<<< HEAD
-    /**
-     * The readable copy on the ticket. It is an EFFECT, not a write here: the outbox owns the retry and
-     * the uncertain-write recovery, and a comment that fails must never undo a registration that
-     * succeeded.
-     */
-    private void comment(String id, WorkItemEvent item) {
-        if (!sources.get(item.sourceId()).map(source -> sources.client(source).capabilities()
-                .contains(WorkSource.Capability.COMMENT)).orElse(false)) return;
-        // ONE snapshot: the text and the revision it is enqueued against come from the same read, so
-        // they cannot describe different preparations. Taking them from two reads let a replacement
-        // between the two put the earlier preparation's words under the later one's authority.
-        var history = store.history(id);
-        if (history.isEmpty()) return;
-        long revision = history.size();
-        WorkItemEvent prepared = (WorkItemEvent) history.getLast().payload();
-        if (prepared.preparation() == null) return;
-        var winner = prepared.preparation();
-        String text = "Prepared by the factory from this ticket.\n\n"
-                + "- Specification digest: `" + winner.specification().sha256() + "`\n"
-                + "- Plan: one step, built from " + winner.harness() + " on " + winner.model() + "\n"
-                + "- Starts from `" + winner.baseBranch() + "` at `" + winner.baseCommit() + "`\n\n"
-                + "Editing this ticket does not change what was prepared; prepare it again to pick up an edit." + WorkDraftComments.internet(winner.agentInternet());
-        try { effects.enqueue(UUID.randomUUID(), id, revision, WorkSourceEffects.Kind.COMMENT, text); }
-        catch (RuntimeException failure) {
-            // The preparation stands. A missing comment is worth a log line, not an undone registration.
-            LOG.warnf("work item %s was prepared but its tracker comment could not be queued (%s)",
-                    id, failure.getClass().getSimpleName());
-        }
-=======
     /** The head of the default base branch, through the repository's own account (decision 2A); a draft run reads it too. */
-    String head(WorkItemEvent item, String branch) {
-        var account = accounts.resolve(item.repositoryId(), ProviderRole.FACTORY)
-                .or(() -> accounts.resolve(item.repositoryId(), ProviderRole.REVIEWER))
-                .orElseThrow(() -> new IllegalStateException("repository_account_missing"));
-        var source = sources.get(item.sourceId()).orElseThrow(() -> new IllegalStateException("source_unavailable"));
-        RepoRef repository = source.repository();
-        return clients.diffSource(account).fetchBranchHead(repository, branch);
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
-    }
+    String head(WorkItemEvent item, String branch) { return eligibility.head(item, branch); }
 
     /**
      * Records the refusal against the generation this attempt began in, and answers it to the caller.

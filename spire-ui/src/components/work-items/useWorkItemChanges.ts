@@ -37,23 +37,18 @@ export function workRead<T>(read: () => Promise<T>) {
 const FORGE_READS = new Set<unknown>(['tracker', 'evidence']);
 
 /**
-<<<<<<< HEAD
- * Counts travel with every page. A change can move rows between filters and close
- * a decision in both the global and per-item views.
-=======
  * Follows `/api/ws/work-items` (docs/superpowers/specs/2026-10-28-live-data-design.md §3.3, §4.3): a notice re-reads
  * the named items, their drafts, their plan steps and the review of their pull request, every list page, since a change can move an item between
  * filters, the build slots, since a change can start or end work, and the open and past decisions, since a gate is part
  * of its item. The server sends nothing on open and a socket that was down missed its notices, so every open re-reads
  * everything.
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
  */
 function refresh(client: QueryClient, ids: readonly string[] | '*', mode: 'replace' | 'notice') {
   const cache = client.getQueryCache();
   const queries = cache.findAll({
     queryKey: workKeys.all,
     predicate: ({ queryKey: [, kind, id] }) => !FORGE_READS.has(kind)
-      && (ids === '*' || kind === workKeys.lists()[1] || kind === workKeys.allApprovals()[1]
+      && (ids === '*' || kind === workKeys.queue()[1] || kind === workKeys.lists()[1] || kind === workKeys.allApprovals()[1]
         || typeof id === 'string' && ids.includes(id)),
   });
   for (const query of queries) {
@@ -82,22 +77,7 @@ export function useWorkItemChanges({ enabled = true }: { enabled?: boolean } = {
     onOpen: () => refresh(client, '*', 'replace'),
     onFrame: frame => {
       const changed = changedIds(frame);
-<<<<<<< HEAD
       if (changed !== null) refresh(client, changed, 'notice');
-=======
-      if (changed === '*') return rereadAll(client);
-      if (changed === null) return;
-      noticeLive(client, { queryKey: workKeys.lists() });
-      noticeLive(client, { queryKey: workKeys.queue() });
-      noticeLive(client, { queryKey: workKeys.allApprovals() });
-      for (const id of changed) {
-        noticeLive(client, { queryKey: workKeys.item(id) });
-        noticeLive(client, { queryKey: workKeys.drafts(id) });
-        noticeLive(client, { queryKey: workKeys.steps(id) });
-        noticeLive(client, { queryKey: workKeys.reviewFixes(id) });
-        noticeLive(client, { queryKey: workKeys.review(id) });
-      }
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     },
   });
 }

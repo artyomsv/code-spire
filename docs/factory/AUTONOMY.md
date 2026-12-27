@@ -345,11 +345,7 @@ A human should never have to learn a new tool to unblock work:
 | Channel | Shape |
 |---|---|
 | **Dashboard** | Approve / reject with a note |
-<<<<<<< HEAD
-| **Tracker** | An allowlisted actor comments `/approve <gate-id> <generation> <artifact>` or `/reject <gate-id> <generation> <artifact>`. Use `-` when there is no artifact. |
-=======
 | **Tracker** | A command in a comment on the ticket, from an allowlisted actor ([what it needs](#comments-and-commands-on-the-ticket)) |
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 | **Pull request** | Approving the review approves the `land` gate |
 
 All three write the same `GateResolved` event; the channel is recorded as an attribute.

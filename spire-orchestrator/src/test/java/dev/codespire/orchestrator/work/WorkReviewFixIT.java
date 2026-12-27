@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
 class WorkReviewFixIT extends WorkReviewFixFixture {
-<<<<<<< HEAD
     @Test void rejectingVerifyEndsTheBatchWithoutHandOff() throws Exception {
         String id = delivered(61);
         var fix = firstBatch(id);
@@ -61,8 +60,6 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
                 """, id));
     }
 
-=======
->>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     /**
      * Two blocking rounds, then a review with only a lesser finding open: each round is one batch from the head its review
      * held, pushed to the same branch with that head as the lease, and the loop ends at the land gate on the last head.
