@@ -53,16 +53,6 @@ export function WorkflowStatus({ status, queue }: WorkflowStatusProps) {
   return <span className={`pill ${state.tone}`}>{state.label}</span>;
 }
 
-<<<<<<< HEAD
-function countOf(page: WorkItemPage | null, statuses: string[]): number | null {
-  if (!page?.counts) return null;
-  const counts = page.counts;
-  if (!statuses.length) return counts.all ?? null;
-  return statuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
-}
-
-=======
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 function useWorkItemPage(list: ListParams<string>) {
   const { offset, repo, q, clampTo } = list;
   const filter = filterById(list.filter);

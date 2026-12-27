@@ -60,8 +60,9 @@ class WorkItemListIT extends WorkItemListFixture {
         awaiting(5, new Wait("generated", "spec", "specification_required"));
 
         String items = "/api/work-items?repo=" + repository;
-        page(items, 5, Map.of("preparing", 3, "awaiting_input", 2));
-        page(items + "&status=preparing", 3, Map.of("preparing", 3, "awaiting_input", 2));
+        page(items, 5, Map.of("all", 5, "preparing", 3, "awaiting_input", 2));
+        page(items + "&status=preparing", 3, Map.of("all", 5, "preparing", 3, "awaiting_input", 2));
+        all.merge("all", 5, Integer::sum);
         all.merge("preparing", 3, Integer::sum);
         all.merge("awaiting_input", 2, Integer::sum);
         page("/api/work-items?status=preparing&limit=1", all.get("preparing"), all);
@@ -88,8 +89,7 @@ class WorkItemListIT extends WorkItemListFixture {
     private void assertUnrestricted(Map<String, Integer> all, List<String> expected) {
         all.merge("active", 3, Integer::sum);
         all.merge("awaiting_input", 1, Integer::sum);
-        int total = all.values().stream().mapToInt(Integer::intValue).sum();
-        all.put("all", total - all.getOrDefault("not_eligible", 0));
+        all.merge("all", 4, Integer::sum);
         for (String url : List.of(LIST, LIST + "&repo=")) {
             for (int offset = 0; offset < expected.size(); offset++) {
                 page(url + "&offset=" + offset, all.get("active"), all)
@@ -103,56 +103,12 @@ class WorkItemListIT extends WorkItemListFixture {
         Map<String, Integer> counts = new HashMap<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement query = connection.prepareStatement(
-                     "SELECT " + WorkItemListQuery.LIST_STATUS + ", count(*) FROM work_item GROUP BY 1");
+                     "SELECT " + WorkItemListQuery.LIST_STATUS + ", count(*) FROM work_item WHERE NOT left_out GROUP BY 1");
              ResultSet rows = query.executeQuery()) {
             while (rows.next()) counts.put(rows.getString(1), rows.getInt(2));
         }
+        int total = counts.values().stream().mapToInt(Integer::intValue).sum();
+        counts.put("all", total - counts.getOrDefault("not_eligible", 0));
         return counts;
     }
-<<<<<<< HEAD
-
-    private UUID addRepository() throws SQLException {
-        // The leading zeros let a test drop them from the key.
-        UUID other = UUID.fromString("0000" + UUID.randomUUID().toString().substring(4));
-        UUID otherSource = UUID.randomUUID();
-        extraRepositories.add(other);
-        executeWith("""
-                INSERT INTO repository (id, scm_type, forge_origin, workspace, slug, enabled)
-                SELECT ?, scm_type, forge_origin, workspace, slug || '-other', enabled FROM repository WHERE id = ?
-                """, other, repository);
-        executeWith("""
-                INSERT INTO work_source (id, name, type, origin, external_project_id, external_scope,
-                                         repository_id, account_id, enabled)
-                SELECT ?, 'TEST-other', type, origin, '20002', external_scope || '-other', ?, account_id, false
-                FROM work_source WHERE id = ?
-                """, otherSource, other, source);
-        return otherSource;
-    }
-
-    private String seed(UUID sourceId, int number, String status) throws SQLException {
-        WorkSourceRegistry.Source tracker = sources.get(sourceId).orElseThrow();
-        WorkIssueRef ref = new WorkIssueRef(tracker.type(), tracker.origin(), tracker.projectId(), "TEST-" + number);
-        WorkIssueLocation location = new WorkIssueLocation(ref, ref.issueId(),
-                URI.create(tracker.origin() + "/" + tracker.scope() + "/issues/" + number));
-        String id = WorkItemIds.of(tracker.scm(), tracker.forgeOrigin(), tracker.repository(), ref);
-        extraItems.add(id);
-        WorkPolicy.Selection policy = new WorkPolicy.Selection(null, Map.of("all", 0), List.of(), "TEST-list", List.of(), null);
-        WorkItemEvent item = new WorkItemEvent(id, sourceId, tracker.repositoryId(), location, 1, 1, null,
-                Map.of("all", 0), WorkItemTransitions.authority(tracker), policy, "spec", status, "TEST-list");
-        QuarkusTransaction.requiringNew().run(() -> append(item));
-        // Put the four fixtures ahead of any baseline rows without depending on clock resolution.
-        executeWith("UPDATE work_item SET updated_at = TIMESTAMPTZ '2100-01-01 00:00:00+00' + ? * INTERVAL '1 second' WHERE id = ?",
-                number, id);
-        return id;
-    }
-
-    private void append(WorkItemEvent item) {
-        try (Connection connection = dataSource.getConnection()) {
-            store.appendDecision(connection, List.of(), item, "TEST-list-" + item.workItemId());
-        } catch (Exception failure) {
-            throw new IllegalStateException(failure);
-        }
-    }
-=======
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 }

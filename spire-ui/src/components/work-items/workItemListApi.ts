@@ -14,11 +14,7 @@ export interface WorkItemPage {
   total: number;
   offset: number;
   limit: number;
-<<<<<<< HEAD
-  /** Counts across pages in the selected repository. Older servers may omit all, which excludes not_eligible. */
-=======
-  /** Items per status across every page: the workflow status, or `preparing` for an item the factory takes on by itself. Absent from an older server. */
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
+  /** Counts across pages include preparing. The all count excludes not_eligible and may be absent on older servers. */
   counts?: Record<string, number>;
 }
 

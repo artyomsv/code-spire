@@ -29,10 +29,6 @@ import java.util.UUID;
 class WorkItemListQuery {
     private static final String EVERY_REPOSITORY = " FROM work_item WHERE NOT left_out";
     /** A plain equality, so a generic prepared plan can use the index V155 adds. */
-<<<<<<< HEAD
-    private static final String ONE_REPOSITORY = " FROM work_item WHERE repository_id = ?";
-    private static final String STATUSES = " AND COALESCE(workflow_status = ANY(?::text[]), workflow_status <> 'not_eligible')";
-=======
     private static final String ONE_REPOSITORY = " FROM work_item WHERE repository_id = ? AND NOT left_out";
     /** The status the list gives an item that waits for the factory's own next step and for nobody else. */
     static final String PREPARING = "preparing";
@@ -52,12 +48,11 @@ class WorkItemListQuery {
                                 AND a.attempts > 0))""";
     /** The status an item is filtered and counted by: its workflow status, or {@link #PREPARING}. */
     static final String LIST_STATUS = "CASE WHEN " + UNDER_PREPARATION + " THEN '" + PREPARING + "' ELSE workflow_status END";
-    private static final String STATUSES = " AND (?::text[] IS NULL OR " + LIST_STATUS + " = ANY(?::text[]))";
+    private static final String STATUSES = " AND COALESCE(" + LIST_STATUS + " = ANY(?::text[]), workflow_status <> 'not_eligible')";
     private static final String ORDER = " ORDER BY updated_at DESC, id";
 
     @Inject
     WorkItemSearch search;
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 
     ListPage<String> list(Connection connection, WorkItemSnapshot.Query query) throws SQLException {
         PageParams page = query.page();

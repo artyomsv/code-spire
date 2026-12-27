@@ -33,14 +33,13 @@ evidence would settle it**.
 
 ---
 
-<<<<<<< HEAD
 ## Work item filters (2026-12-21)
 
 Live verification is pending. On a deployment with mixed statuses, compare the All and Not eligible
 chips with stored workflow counts. Check that All skips ineligible tickets across page boundaries,
 that Not eligible shows those tickets and that each pager reports its own total. The reported split
 of 8 and 594 is illustrative. Use current data for the comparison.
-=======
+
 ## Stop a stranded work item (2026-12-21)
 
 The dashboard tests use fake responses and sockets. Live delivery from database commit
@@ -853,7 +852,6 @@ run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), t
 **What would settle it.** One work item with S3 selected on a cloud store, and a node that is drained during an upload.
 
 ---
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 
 ## Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674)
 
