@@ -102,6 +102,8 @@ public class WorkCommandReplies {
             case "command_not_for_ticket" -> "This command works in a comment on the pull request, not on the ticket.";
             case "command_on_pull_request" -> "A comment on the pull request does not answer a decision. Answer it on the ticket or on the dashboard."
                     + " An approving review of the pull request can answer the decision to merge.";
+            case WorkTicketCommands.LAND_MUST_NAME -> "This decision merges a pull request that a person worked on. The short form does"
+                    + " not say which commit it approves, so the approval must be the complete command.";
             case "command_time_unknown" -> "The tracker did not say when the comment was written, so the short form cannot be used.";
             case "command_before_decision" -> "The short form counts only from " + WorkTicketCommands.CLOCK_ALLOWANCE.toSeconds()
                     + " seconds after a decision opens, because two clocks can differ. The comment may be about an earlier decision.";
