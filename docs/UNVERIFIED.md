@@ -3921,7 +3921,8 @@ verification advances the cursor once. Check cancellation of the interrupted wor
 after the required bundle disappears.
 
 Delivered fix recovery needs live proof for both a review finding and a failed check at land. Record
-the pull request, generation, targets, step cursor and run count. Repeat with a human commit before
+the pull request, generation, targets, step cursor, plan builds and repairs. Check that the retry
+adds one repair and leaves the plan build count unchanged. Repeat with a human commit before
 Continue. Confirm one retry starts at the displayed tip, verifies and pushes to the original pull
 request, then returns to review. Push again after dispatch and confirm the lease protects that commit.
 

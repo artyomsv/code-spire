@@ -540,7 +540,7 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   Each entry in `choices` has a choice code (`CONTINUE`, `BACK_TO_PLAN`, `START_OVER`), label,
   resulting generation, consequence, candidate start head, builds, availability and refusal codes.
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
-  null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
+  null when unknown. `builds.shortfall` compares a known minimum to remaining plan runs or, for a pull request fix, remaining repairs.
 - `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
   or land fix builds. Landed items and uncertain merges still block recovery.
 - Both restarts support ordinary builds before publication and delivered review or land. An
@@ -587,7 +587,7 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   only the batch handed over by takeover or keeps the fixing land effect. V186 records a resumed
   land fix's review ID on the item to exclude manual fixes through delivery. A live manual repair,
   competing fix or missing context blocks the retry. The original reviewed or approved head stays
-  historical. The new attempt keeps the execution, costs one run and leaves the plan cursor alone.
+  historical. The new attempt keeps the execution, costs one repair and leaves the plan cursor alone.
 - For an ordinary build, `retry` gives the one-based `step`, `total`, `checkpointRun`, starting `head` and
   any checkpoint `refusal`. A null run with a confirmed head means the pinned prepared base.
   A changed prepared base, mismatched step history, unavailable required checkpoint or insufficient

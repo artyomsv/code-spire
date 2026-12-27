@@ -22,7 +22,7 @@ it('discloses effects and costs, requires selection and a note, and cancels with
   const dialog = screen.getByRole('dialog');
   for (const text of ['4 of 4', '0 remaining', 'Pull request #901', 'TEST-work', 'main', 'a'.repeat(40),
     'Keep drafts', 'completed steps', 'Generation 2', 'Clear checkpoints', 'Close the old pull request',
-    'Builds now 0', 'Minimum total 4', 'Insufficient runs', 'Total unknown', 'retry or fix']) {
+    'Builds now 0', 'Minimum total 4', 'Insufficient runs', 'Total unknown', 'Plan retries use build runs', 'repairs (2 of 15 spent)']) {
     expect(dialog).toHaveTextContent(text);
   }
   const submit = screen.getByRole('button', { name: 'Resume work' });

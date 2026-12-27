@@ -533,7 +533,7 @@ If the factory hands land back to you, **Retry land** opens another decision on 
 including under automatic policy. A change to either branch blocks a repair under the old approval.
 
 For an interrupted review or land fix, check the current pull request head and the original repair
-targets. Continue spends one run and keeps the same generation, repair history and completed steps.
+targets. Continue uses one repair and keeps the same generation, repair history and completed steps.
 The worker starts from the current branch tip, including any human commits. Takeover revoked the old
 worker, so its unpublished checkpoint cannot be reused. Verification runs again. A push can succeed
 only while the branch still points to the displayed head. The same pull request then returns to review.
@@ -558,7 +558,7 @@ A first build subject to approval opens a fresh decision. The retry waits in the
 Review uses the current work branch tip, including a person's push. A review approval policy opens
 a fresh review decision. Once authorized, the reviewer gets a fresh request even for a previously
 reviewed commit. A clean review advances normally. Blocking findings follow the usual review fix
-rules. An exhausted build allowance still permits review, but a fix needs another run.
+rules. An exhausted build allowance still permits review, and fixes draw on the separate repair allowance.
 
 #### Choosing within the run limit
 

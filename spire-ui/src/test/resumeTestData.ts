@@ -11,7 +11,7 @@ export function reviewPreview(revision = 1): ResumePreview {
       preparedBase: { name: 'main', head: base }, preparedCommit: base,
     },
     runs: { spent: 4, maxRunsPerItem: 4, remaining: 0 },
-    costNote: 'Each additional retry or fix uses another build run.',
+    costNote: 'Plan retries use build runs. Pull request fixes use repairs (2 of 15 spent). Both counts carry across generations.',
     choices: [
       { choice: 'CONTINUE', label: 'Continue', generation: 1, startHead: head,
         consequence: 'Keep drafts, completed steps and the open pull request. Request fresh review.',
