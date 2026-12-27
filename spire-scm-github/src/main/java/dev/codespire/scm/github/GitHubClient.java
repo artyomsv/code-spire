@@ -306,37 +306,6 @@ public class GitHubClient {
         return raw.length == 16 && (raw[0] & 0xFE) == 0xFC; // IPv6 unique-local fc00::/7
     }
 
-<<<<<<< HEAD
-    /** Truncated response-body excerpt for error messages — no headers, so no secrets. */
-    private static String bodySnippet(String body) {
-        if (body == null || body.isBlank()) {
-            return "";
-        }
-        String cleaned = body.replaceAll("\\s+", " ").trim();
-        return cleaned.length() <= 500 ? cleaned : cleaned.substring(0, 500) + "...";
-    }
-
-    /** GitHub signals rate limits mostly as 403 (+Retry-After / x-ratelimit-remaining: 0), not 429. */
-    private static GitHubApiException failure(int status, String method, String path,
-                                              HttpResponse<String> response) {
-        String snippet = bodySnippet(response.body());
-        boolean rateLimited = GitHubLimitHeaders.limited(status, response.headers(), snippet);
-        // A failed GET may follow an accepted POST, even when it reports the same limit.
-        String message = response.body() == null ? "" : response.body().toLowerCase(java.util.Locale.ROOT);
-        boolean content = rateLimited && "POST".equals(method)
-                && path.matches("/repos/[^/]+/[^/]+/pulls/[0-9]+/(reviews|comments)")
-                && response.headers().allValues("x-ratelimit-remaining").stream().noneMatch("0"::equals)
-                && message.contains("secondary rate limit")
-                && (message.contains("content creation") || message.contains("content-creation")
-                    || message.contains("creating content") || message.contains("create content")
-                    || message.contains("creating more content") || message.contains("create more content")
-                    || message.contains("creating too much content"));
-        return new GitHubApiException(status, method, path, content ? "Content creation limited" : snippet,
-                rateLimited, GitHubLimitHeaders.retryAfterSeconds(response.headers()), content);
-    }
-
-=======
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     private HttpResponse<String> execute(String method, String path, URI target, String accept, String jsonBody) {
         return execute(method, path, target, accept, jsonBody, HttpResponse.BodyHandlers.ofString());
     }

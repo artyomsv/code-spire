@@ -18,13 +18,8 @@ import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
 import { deliveredPullRequest } from './workReviewApi';
 
-<<<<<<< HEAD
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'postNextAttemptAt' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue'>;
-=======
-type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
   | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'limitStop' | 'pushObservedAfterStop'>;
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: Item, generation: number | undefined) => generation !== undefined && generation === item.generation;
@@ -59,16 +54,12 @@ function stepState(cell: Cell) {
 /** Why the item stands at the current step. One that waits for a build slot has started its phase, but nothing runs. */
 function CurrentReason({ item }: { item: Item }) {
   const place = queuePlace(item);
-<<<<<<< HEAD
   if (!place) return <p className="work-reason">
-    {workReason(item.reason)}
+    {itemReason(item)}
     {item.postNextAttemptAt && <> Next posting attempt at <time dateTime={item.postNextAttemptAt}>
       {new Date(item.postNextAttemptAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' })}
     </time>.</>}
   </p>;
-=======
-  if (!place) return <p className="work-reason">{itemReason(item)}</p>;
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
   return <>
     <p className="work-reason">{queueText(place)}</p>
     <p className="factory-note">{queueHint(place)}</p>

@@ -5478,7 +5478,6 @@ Run history on the detail page links each run ID and shows its kind and individu
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
 
-<<<<<<< HEAD
 - **Review posting recovery (V165, 2026-12-24).** The saga saves the credential-free command before
   dispatch, and tracks posting independently of the ciphertext. A terminal posting failure retains
   the encrypted result. The scheduler claims the original run, checks the decrypted destination and
@@ -5513,7 +5512,7 @@ A work-item notice refreshes the run rows and totals together from the same deta
   accepted parts, reduced submissions and provider waits, including after harness reviews.
   A missing or unreadable saved post explains why recovery is unavailable. Re-run still
   starts a new paid review. Live large-review and recovery evidence remains pending.
-=======
+
 ### 2026-12-24 — Java failures in long CI logs
 
 The default check repair scan grew from 256 to 4096 KiB per failed job. The smaller tail missed Java failures
@@ -5565,7 +5564,6 @@ the tracker outbox and the id of the answered comment. The tracker is asked abou
 comment that is restricted or deleted by then gets none. A specification, plan, reply or post-merge comment, or a ticket close on GitHub or GitLab, is tried again when the reads before the write
 failed or took too long: earlier it stayed uncertain and was never sent. A preparation comment is refused when the ticket still cannot be read at the
 next try, and a Jira transition stays uncertain. Nothing was tried live ([UNVERIFIED.md](UNVERIFIED.md), "Commands on the ticket").
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 
 ## 2026-12-23 — Factory activity sender attribution
 

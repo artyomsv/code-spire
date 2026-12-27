@@ -88,14 +88,11 @@ public record ReviewDetail(
         List<DeferredFindingView> deferred,
         /** The review waits for checks that cannot start — see {@link ReviewSummary}. */
         boolean waitsOnConflict,
-<<<<<<< HEAD
         dev.codespire.orchestrator.pipeline.PostingRetry.Binding postingRetry,
-        String postingUnavailable) {
-=======
+        String postingUnavailable,
         /** The round of the run whose header the row holds (V121), null on a row from before it. The page compares it
          *  with a run's own round, so an earlier round's failure is never shown as this round's. */
         Integer runRound) {
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 
     /** A finding a round did not post: its round, the commit it was found at, its place and its severity slug. */
     public record DeferredFindingView(int round, String commit, String path, int line, String severity, String message) {

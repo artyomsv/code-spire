@@ -130,9 +130,6 @@ public class WorkItemResource {
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
                        boolean generated, boolean pushObservedAfterStop, WorkRefusalAnswers.RefusalDecision refusalDecision,
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
-<<<<<<< HEAD
-                       FactoryQueueView.Place queue, Costs costs, Instant postNextAttemptAt) {}
-=======
                        FactoryQueueView.Place queue, Costs costs,
                        /** The item waits for the factory's own next step, so no person is asked for anything. */
                        boolean preparing,
@@ -145,8 +142,7 @@ public class WorkItemResource {
                        /** What Spire still starts by itself while the item waits for a person (artyomsv/code-spire#754); null in the list. */
                        WorkAutomaticRetryView.AutomaticRetry automaticRetry,
                        /** The repairs this item may have, granted ones included; null when its history cannot be read. */
-                       Long maxRepairs) {}
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
+                       Long maxRepairs, Instant postNextAttemptAt) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -249,28 +245,18 @@ public class WorkItemResource {
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
-<<<<<<< HEAD
-                sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),display.postNextAttemptAt());
-=======
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs());
+                item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title(),WorkLimitRaises.stopShown(events),retry,item.maxRepairs(),display.postNextAttemptAt());
     }
 
     private WorkSourceRegistry.Source sourceOf(UUID id) {
         return sources.get(id).orElseThrow(NotFoundException::new);
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
 
-<<<<<<< HEAD
     @Inject WorkReviewStatusReader reviewStatuses;
-    @Inject WorkLandEffects landing;
-    @Inject dev.codespire.orchestrator.factory.LandSettings landSettings;
-=======
     @Inject WorkLandView land;
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 
     @Inject WorkAutomaticRetryView automaticRetry;
 

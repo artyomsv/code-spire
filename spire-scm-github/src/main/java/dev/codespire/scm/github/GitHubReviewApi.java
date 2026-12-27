@@ -61,24 +61,8 @@ final class GitHubReviewApi {
         }
         ReviewVerdict verdict = created.hasNonNull("state")
                 ? verdictOf(created.path("state").asText()) : review.verdict();
-        return receipt(repo, prId, created, verdict, review.comments());
-    }
-
-    private PostedReview receipt(RepoRef repo, long prId, JsonNode row, ReviewVerdict verdict, List<InlineComment> comments) {
-        String id = requiredId(row);
-        Map<String, String> threads;
-        try {
-            threads = readBack(repo, prId, id, comments);
-        } catch (RuntimeException incomplete) {
-            // Preserve the accepted id even when the GET fails. The worker must settle every anchor.
-            threads = Map.of();
-        }
-<<<<<<< HEAD
-        return new PostedReview(id, verdict, threads, row.path("html_url").asText(null));
-=======
-        PostedReview bare = new PostedReview(id, review.verdict(), Map.of(), created.path("html_url").asText(null));
+        PostedReview bare = new PostedReview(requiredId(created), verdict, Map.of(), created.path("html_url").asText(null));
         return withThreads(reads(repo, prId), bare, review.comments());
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     }
 
     /** The per-comment mapping {@code GitHubCommentSink.postInline} uses, without {@code commit_id} (top-level). */
@@ -117,84 +101,20 @@ final class GitHubReviewApi {
         return e;
     }
 
-<<<<<<< HEAD
-    /**
-     * Each submitted anchor's comment id, keyed by {@link InlineAnchor#anchorKey()}, read back from the
-     * pull request's comment list filtered to this review. Not from {@code /reviews/{id}/comments}: live
-     * on 2026-10-16 that list answered in the legacy shape — {@code path} and {@code position} only,
-     * {@code line}/{@code side}/{@code start_line} null — so nothing matched and a comment that was on
-     * GitHub was reported as not posted. The pull request's list carries {@code line}, {@code side} and
-     * {@code pull_request_review_id}.
-     */
-    Map<String, String> readBack(RepoRef repo, long prId, String reviewId, List<InlineComment> comments) {
-        Map<String, String> byKey = new LinkedHashMap<>();
-        if (comments.isEmpty()) {
-            return byKey;
-        }
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            JsonNode rows = client.getJson(commentsPath(repo, prId) + "?per_page=" + PAGE + "&page=" + page);
-            checkPage(rows, page);
-            for (JsonNode row : rows) {
-                if (row.hasNonNull("in_reply_to_id") || !reviewId.equals(row.path("pull_request_review_id").asText(""))) {
-                    continue;
-                }
-                for (InlineComment comment : comments) {
-                    if (matches(row, comment.anchor())) {
-                        byKey.putIfAbsent(comment.anchor().anchorKey(), requiredId(row));
-                    }
-                }
-            }
-            if (rows.size() < PAGE) {
-                break;
-            }
-        }
-        return byKey;
-    }
-
-    /**
-     * GitHub's {@code line} is the END of a range and {@code start_line} its start; the anchor key is the
-     * START line ({@link InlineAnchor#anchorKey()}). So: same path, same side, and {@code start_line}
-     * when present else {@code line} equals the anchor's line.
-     */
-    static boolean matches(JsonNode row, InlineAnchor anchor) {
-        boolean old = anchor.side() == Side.OLD;
-        Integer line = old ? anchor.oldLine() : anchor.newLine();
-        // GitHub nulls line/start_line once the head moves past the comment and keeps the original
-        // pair; the anchor was resolved against the reviewed head, so the original is the match.
-        int start = row.hasNonNull("start_line") ? row.path("start_line").asInt()
-                : row.hasNonNull("original_start_line") ? row.path("original_start_line").asInt()
-                : row.hasNonNull("line") ? row.path("line").asInt()
-                : row.path("original_line").asInt(-1);
-        return line != null && line == start
-                && anchor.path().equals(row.path("path").asText(""))
-                && (old ? "LEFT" : "RIGHT").equals(row.path("side").asText(""));
-    }
-
     /** The bot's latest review of {@code headCommit} with the exact submission header. */
-=======
-    /** The bot's latest review of {@code headCommit} whose body starts with the submission's first line. */
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     Optional<PostedReview> find(RepoRef repo, long prId, String headCommit, ReviewSubmission review, String botLogin) {
         if (botLogin == null || botLogin.isBlank()) {
             throw new CommentSink.LookupIncomplete();
         }
-<<<<<<< HEAD
         String header = review.firstLine();
-=======
-        String prefix = review.firstLine();
         GitHubReviewReads reads = reads(repo, prId);
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
         JsonNode found = null;
-<<<<<<< HEAD
-        for (JsonNode row : walkReviews(repo, prId)) {
+        for (JsonNode row : reads.reviews()) {
             if (!row.isObject() || !row.has("body")) throw new CommentSink.LookupIncomplete();
             if (!matchesHeader(firstLine(row), header)) continue;
             if (!row.hasNonNull("commit_id") || !row.path("user").hasNonNull("login")) {
                 throw new CommentSink.LookupIncomplete();
             }
-=======
-        for (JsonNode row : reads.reviews()) {
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
             if (botLogin.equals(row.path("user").path("login").asText(""))
                     && headCommit.equals(row.path("commit_id").asText(""))) {
                 found = row;
@@ -203,9 +123,10 @@ final class GitHubReviewApi {
         if (found == null) {
             return Optional.empty();
         }
-<<<<<<< HEAD
         if (!found.hasNonNull("state")) throw new CommentSink.LookupIncomplete();
-        return Optional.of(receipt(repo, prId, found, verdictOf(found.path("state").asText()), review.comments()));
+        PostedReview bare = new PostedReview(requiredId(found), verdictOf(found.path("state").asText("")),
+                Map.of(), found.path("html_url").asText(null));
+        return Optional.of(withThreads(reads, bare, review.comments()));
     }
 
     private static boolean matchesHeader(String actual, String expected) {
@@ -218,44 +139,28 @@ final class GitHubReviewApi {
         return row.path("body").asText("").lines().findFirst().orElse("");
     }
 
-    private static String requiredId(JsonNode row) {
+    static String requiredId(JsonNode row) {
         String id = row.path("id").asText("");
         if (id.isBlank()) throw new CommentSink.LookupIncomplete();
         return id;
     }
 
-    private static void checkPage(JsonNode rows, int page) {
-        if (rows == null || !rows.isArray() || (page == MAX_PAGES && rows.size() >= PAGE)) {
-            throw new CommentSink.LookupIncomplete();
-        }
-    }
-
     Optional<String> findInline(RepoRef repo, long prId, String head, InlineAnchor anchor, String marker, String bot) {
         if (bot == null || bot.isBlank()) throw new CommentSink.LookupIncomplete();
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            JsonNode rows = client.getJson(commentsPath(repo, prId) + "?per_page=" + PAGE + "&page=" + page);
-            checkPage(rows, page);
-            for (JsonNode row : rows) {
-                if (!row.hasNonNull("body")) throw new CommentSink.LookupIncomplete();
-                if (!marker.equals(firstLine(row))) continue;
-                if (!row.path("user").hasNonNull("login") || !row.hasNonNull("path")
-                        || !row.hasNonNull("side") || !(row.hasNonNull("original_commit_id") || row.hasNonNull("commit_id"))) {
-                    throw new CommentSink.LookupIncomplete();
-                }
-                if (!row.hasNonNull("in_reply_to_id") && bot.equals(row.path("user").path("login").asText(""))
-                        && head.equals(row.path("original_commit_id").asText(row.path("commit_id").asText("")))
-                        && matches(row, anchor)) {
-                    return Optional.of(requiredId(row));
-                }
+        for (JsonNode row : reads(repo, prId).comments()) {
+            if (!row.hasNonNull("body")) throw new CommentSink.LookupIncomplete();
+            if (!marker.equals(firstLine(row))) continue;
+            if (!row.path("user").hasNonNull("login") || !row.hasNonNull("path")
+                    || !row.hasNonNull("side") || !(row.hasNonNull("original_commit_id") || row.hasNonNull("commit_id"))) {
+                throw new CommentSink.LookupIncomplete();
             }
-            if (rows.size() < PAGE) return Optional.empty();
+            if (!row.hasNonNull("in_reply_to_id") && bot.equals(row.path("user").path("login").asText(""))
+                    && head.equals(row.path("original_commit_id").asText(row.path("commit_id").asText("")))
+                    && GitHubReviewReads.matches(row, anchor)) {
+                return Optional.of(requiredId(row));
+            }
         }
-        throw new CommentSink.LookupIncomplete();
-=======
-        PostedReview bare = new PostedReview(found.path("id").asText(), verdictOf(found.path("state").asText("")),
-                Map.of(), found.path("html_url").asText(null));
-        return Optional.of(withThreads(reads, bare, review.comments()));
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
+        return Optional.empty();
     }
 
     static ReviewVerdict verdictOf(String state) {
@@ -304,17 +209,6 @@ final class GitHubReviewApi {
         return Optional.of(id);
     }
 
-<<<<<<< HEAD
-    private List<JsonNode> walkReviews(RepoRef repo, long prId) {
-        List<JsonNode> rows = new ArrayList<>();
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            JsonNode pageRows = client.getJson(reviewsPath(repo, prId) + "?per_page=" + PAGE + "&page=" + page);
-            checkPage(pageRows, page);
-            pageRows.forEach(rows::add);
-            if (pageRows.size() < PAGE) {
-                break;
-            }
-=======
     /** The reads of one look, which together take at most {@link CommentSink#REVIEW_READ_TIMEOUT}. */
     private GitHubReviewReads reads(RepoRef repo, long prId) {
         return new GitHubReviewReads(client, pullPath(repo, prId), CommentSink.REVIEW_READ_TIMEOUT);
@@ -327,7 +221,6 @@ final class GitHubReviewApi {
                     bare.reviewUrl());
         } catch (RuntimeException unread) {
             throw new CommentSink.ReviewThreadsUnread(bare, unread);
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
         }
     }
 

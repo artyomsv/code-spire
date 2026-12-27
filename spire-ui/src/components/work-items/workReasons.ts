@@ -99,14 +99,6 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   single_step_plan_required: 'The plan must contain one step and reference this specification version.',
   publication_hold_unavailable: 'Build execution is waiting for publication hold support.',
   delivered_pr_required: 'Review is waiting for a delivered pull request.',
-<<<<<<< HEAD
-  review_result_pending: 'Waiting for a completed review of this build.',
-  review_post_pacing: 'Waiting between parts of this review before posting the next part.',
-  review_post_content_creation: 'The forge temporarily limited content creation. Posting will retry automatically.',
-  review_post_backoff: 'Posting the review failed. Waiting before the next automatic retry.',
-  review_post_failed: 'Posting the review failed. Automatic retries have stopped. The saved review is available for recovery. An administrator can select Retry posting on the review page.',
-  review_post_unavailable: 'Posting the review failed. Posting cannot resume because the saved review is missing or unreadable.',
-=======
   review_result_pending: 'Waiting for a completed review of this build. The webhook of the pull request starts it. ' + NO_REVIEW_STARTS,
   // The forge would not ask the reviewer for this review. The factory asks again every 10 minutes.
   reviewer_not_collaborator: 'The forge refused to request the reviewer, because its account cannot be asked on this repository. Give the reviewer account access. The factory asks again after 10 minutes. ' + REQUEST_IS_NO_START,
@@ -115,7 +107,11 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   request_reviewers_unsupported: 'The factory cannot request a reviewer on this forge. The review starts from the webhook of the pull request. Check that webhook if no review starts.',
   reviewer_login_unknown: 'This repository has no reviewer account with a known login, so nobody was asked to review. Set the reviewer on the Repositories screen. The factory asks again after 10 minutes. ' + REQUEST_IS_NO_START,
   factory_account_unavailable: "This repository's factory account could not be used: it is missing or switched off. Set it on the Repositories screen. The factory tries again by itself.",
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
+  review_post_pacing: 'Waiting between parts of this review before posting the next part.',
+  review_post_content_creation: 'The forge temporarily limited content creation. Posting will retry automatically.',
+  review_post_backoff: 'Posting the review failed. Waiting before the next automatic retry.',
+  review_post_failed: 'Posting the review failed. Automatic retries have stopped. The saved review is available for recovery. An administrator can select Retry posting on the review page.',
+  review_post_unavailable: 'Posting the review failed. Posting cannot resume because the saved review is missing or unreadable.',
   review_in_progress: 'The reviewer is reviewing this build now.',
   review_waits_on_conflict: 'The pull request conflicts with its base branch, so its checks cannot start and the review waits. Merge the base branch into the pull request branch and resolve the conflict.',
   review_refused: 'The reviewer refused this review, for example at a spend cap. Open it under Code reviews to see why.',

@@ -59,7 +59,7 @@ final class UncertainPost {
      */
     static boolean mayBeSaved(Throwable failure) {
         for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
-            if (t instanceof ReviewThreadsUnread) {
+            if (t instanceof ReviewThreadsUnread || t instanceof dev.codespire.contract.port.CommentSink.LookupIncomplete) {
                 return true;
             }
             if (t instanceof ScmApiException api) {
@@ -103,7 +103,19 @@ final class UncertainPost {
     }
 
     private static RuntimeException retryable(String message) {
-        return new UncheckedIOException(message, new IOException(message));
+        return new Retryable(message);
+    }
+
+    private static final class Retryable extends UncheckedIOException {
+        Retryable(String message) {
+            super(message, new IOException(message));
+        }
+    }
+
+    static String safeMessage(Throwable failure) {
+        if (failure instanceof Retryable || failure instanceof Refused) return failure.getMessage();
+        if (failure instanceof ScmApiException api) return "Review posting failed (HTTP " + api.status() + ")";
+        return "Review posting failed.";
     }
 
     /** A lasting refusal, classified as the forge's own failure. That one is not its cause: a log prints it. */
@@ -206,7 +218,8 @@ final class UncertainPost {
         }
 
         private void keep(PostedReview found) {
-            if (held == null || found.inlineThreads().size() >= held.inlineThreads().size()) {
+            if (held == null || (held.reviewRef().equals(found.reviewRef())
+                    && found.inlineThreads().size() >= held.inlineThreads().size())) {
                 held = found;
             }
         }

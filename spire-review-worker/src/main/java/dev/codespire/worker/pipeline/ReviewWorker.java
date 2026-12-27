@@ -99,7 +99,7 @@ public class ReviewWorker {
     @ConfigProperty(name = "spire.scm.rate-limit-budget-seconds", defaultValue = "180")
     long rateLimitBudgetSeconds;
     /** Settles a review whose post the forge did not confirm; tests replace it to skip the waits. */
-    UncertainPost uncertain = new UncertainPost();
+    UncertainPost uncertain = new UncertainPost(0, System::nanoTime); // ordered consumer: scheduling owns the waits
 
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";
@@ -282,62 +282,6 @@ public class ReviewWorker {
                 ReviewPartStore.Key key = ReviewPart.primary(command);
                 result = store.exclusive(key, () -> resume(command, store, key));
             }
-<<<<<<< HEAD
-=======
-            // The target head this review saw, so the next round knows whether the base moved back (PR #535).
-            new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
-            // Anchors are resolved against the diff — one more idempotent GET.
-            Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
-            ReviewResult review = command.findings();
-            Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
-
-            // Reconciliation (ADR-019): reply into (and where supported, resolve) each
-            // verdict's existing thread BEFORE posting genuinely new findings. Idempotent
-            // per-thread, so redelivery reconstructs outcomes from the claim map for free.
-            List<CommentsPosted.ThreadOutcome> outcomes = actOnVerdicts(commentSink, command);
-
-            // Fix 1: one budget per message, shared across every finding's retry loop.
-            BackoffBudget backoffBudget = new BackoffBudget(rateLimitBudgetSeconds);
-            if (command.assessment() != null) {
-                NativeReviewPost.Rendering rendering = new NativeReviewPost.Rendering(
-                        (unanchored, failed) -> renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
-                                + DeclinedSection.after(command),
-                        this::renderInline,
-                        (anchor, body) -> {
-                            CommentRef ref = postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
-                            pace();
-                            return ref;
-                        });
-                Optional<NativeReviewPost.Outcome> nativeOutcome = new NativeReviewPost(
-                        new NativeReviewPost.Ports(idempotency, commentSink, rendering, uncertain), command, diff).run();
-                if (nativeOutcome.isPresent()) {
-                    NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
-                    List<CommentsPosted.PostedInline> posted = new ArrayList<>(outcome.inline());
-                    InlineRecovery.recover(previouslyPosted, posted);
-                    results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                            NativeReviewPost.REF_PREFIX + outcome.reviewRef(), posted, outcomes)
-                            .withPostedReview(outcome.postedVerdict(), outcome.reviewRef(), outcome.reviewUrl())
-                            .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
-                            .withRunToken(command.runToken()));
-                    return;
-                }
-            }
-
-            List<CommentsPosted.PostedInline> posted = new ArrayList<>();
-            List<Finding> unanchored = new ArrayList<>();
-            List<Finding> failed = new ArrayList<>();
-            for (Finding finding : review.findings()) {
-                postOneInline(commentSink, command, diff, finding, posted, unanchored, failed, backoffBudget);
-            }
-
-            String summaryThreadRef = postSummary(commentSink, command, review, unanchored, failed);
-            if (summaryThreadRef == null) {
-                return; // summary failure already emitted ReviewFailed
-            }
-            InlineRecovery.recover(previouslyPosted, posted);
-            results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                    summaryThreadRef, posted, outcomes).withRunToken(command.runToken()));
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
         } catch (RuntimeException e) {
             if (e instanceof CheckpointFailure) throw e;
             LOG.warnf("PostComments failed for %s", command.reviewId());
@@ -428,7 +372,7 @@ public class ReviewWorker {
                         return ref;
                     });
             NativeReviewPost nativePost = new NativeReviewPost(
-                    new NativeReviewPost.Ports(idempotency, commentSink, rendering, part), command, diff);
+                    new NativeReviewPost.Ports(idempotency, commentSink, rendering, part, uncertain), command, diff);
             Optional<NativeReviewPost.Outcome> nativeOutcome;
             try {
                 nativeOutcome = nativePost.run();
@@ -520,7 +464,7 @@ public class ReviewWorker {
     private ReviewFailed postFailure(PostComments command, Throwable cause) {
         Integer delay = cause instanceof ScmApiException api && api.isRateLimited() ? api.retryAfterSeconds() : null;
         return new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
-                "Review posting failed.", WorkerFailures.isRetryable(cause), 1,
+                UncertainPost.safeMessage(cause), WorkerFailures.isRetryable(cause), 1,
                 WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken())
                 .withDispatchRevision(command.dispatchRevision()).withPostingLimit(false, delay);
     }

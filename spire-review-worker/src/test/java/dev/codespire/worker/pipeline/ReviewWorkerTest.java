@@ -1956,6 +1956,7 @@ class ReviewWorkerTest {
         }
 
         boolean loseResponse;
+        int hiddenLooks;
         boolean loseInline;
         final List<ReviewSubmission> attempts = new ArrayList<>();
         final List<ReviewSubmission> reviewPosts = new ArrayList<>();
@@ -1977,6 +1978,10 @@ class ReviewWorkerTest {
         @Override
         public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
             if (!nativeReviews) {
+                return Optional.empty();
+            }
+            if (hiddenLooks > 0) {
+                hiddenLooks--;
                 return Optional.empty();
             }
             // As the GitHub adapter: the held body must start with the submission's first line.
@@ -2001,6 +2006,7 @@ class ReviewWorkerTest {
             }
             if (loseResponse) {
                 loseResponse = false;
+                hiddenLooks = UncertainPost.LOOKS; // invisible until the next delivery
                 foundReviewBody = review.bodyMd();
                 foundReview = Optional.of(new PostedReview(id, review.verdict(), threads, "https://forge.example.test/TEST/" + id));
                 throw new BitbucketApiException(503, "POST", "/reviews");

@@ -31,9 +31,8 @@ public class WorkReviewStatusReader {
             + " (SELECT w.conflicting FROM review_checks_wait w WHERE w.review_id=rs.review_id"
             + " AND w.head_commit=rs.commit_sha AND w.state='waiting') AS conflicting FROM review_status rs WHERE repository_id=? AND pr_id=?";
 
-<<<<<<< HEAD
     @Inject dev.codespire.orchestrator.pipeline.PostPendingStore posts;
-=======
+
     /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
     @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
     /** The posted reviews of a pull request: which step of the severity ladder the round is on (V134, V146). */
@@ -51,7 +50,6 @@ public class WorkReviewStatusReader {
                 new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null));
     }
 
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     @Inject DataSource dataSource;
     @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
     @Inject ReviewEvidence evidence;
@@ -94,7 +92,7 @@ public class WorkReviewStatusReader {
                     && item.progress().execution().head().equals(state.currentCommit())) return result;
         }
         return new Observation(result.review(), result.workspace(), result.slug(), "review_result_pending",
-                null, result.round(), result.open());
+                null, result.round(), result.open(), null);
     }
 
     Observation now(WorkItemEvent item) {

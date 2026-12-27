@@ -2244,11 +2244,7 @@ public class ReviewProjection {
                              String note, String errorDetail, int attempt, Instant createdAt,
                              Instant updatedAt, String prState, Instant archivedAt,
                              boolean degraded, String postedVerdict, String postedReviewRef, String postedReviewUrl,
-<<<<<<< HEAD
-                             String postState, String token, int round, int revision) {
-=======
-                             Integer runRound) {
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
+                             String postState, String token, Integer runRound, int revision) {
         private ReviewSummary toSummary(LedgerSummary ledger, OpenFindingCounts openCounts, UntypedSummary read) {
             return new ReviewSummary(id, workspace, slug, slug, pr, title, author, authorId, branch, base, sha,
                     htmlUrl, providerType, status, stage, openCounts.open(), openCounts.openBlockers(),
@@ -2417,12 +2413,8 @@ public class ReviewProjection {
                 rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
                 rs.getString("pr_state"), instantOrNull(rs.getTimestamp("archived_at")),
                 rs.getBoolean("degraded"), rs.getString("posted_verdict"), rs.getString("posted_review_ref"),
-<<<<<<< HEAD
                 rs.getString("posted_review_url"), rs.getString("post_state"), rs.getString("run_token"),
-                rs.getInt("run_round"), rs.getInt("post_revision"));
-=======
-                rs.getString("posted_review_url"), rs.getObject("run_round", Integer.class));
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
+                rs.getObject("run_round", Integer.class), rs.getInt("post_revision"));
     }
 
     /** NULL means live, so it must stay null — {@code getTimestamp} yields null and only the
@@ -2459,7 +2451,7 @@ public class ReviewProjection {
         PostingRetry.Binding retry = null;
         String unavailable = null;
         if ("failed".equals(r.status) && "failed".equals(r.postState) && r.archivedAt == null
-                && "OPEN".equals(r.prState) && r.round > 0 && r.token != null) {
+                && "OPEN".equals(r.prState) && r.runRound != null && r.runRound > 0 && r.token != null) {
             retry = new PostingRetry.Binding(r.id, r.sha, r.token, r.revision);
             unavailable = posts.unavailableReason(retry);
             if (unavailable != null) retry = null;
@@ -2472,11 +2464,7 @@ public class ReviewProjection {
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
                 openCounts.blocking(parts.rule()), parts.rule().level().name(),
                 restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredFindings.viewsOf(r.id),
-<<<<<<< HEAD
-                parts.waitsOnConflict(), retry, unavailable);
-=======
-                parts.waitsOnConflict(), r.runRound());
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
+                parts.waitsOnConflict(), retry, unavailable, r.runRound());
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */

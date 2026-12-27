@@ -55,7 +55,7 @@ class ReviewWorkerUncertainPostTest {
         assertEquals(List.of("saved-" + UncertainPostFixture.KEY_A2), threadsOf(posted));
         assertEquals("run-2", posted.runToken());
         assertTrue(sink.calls.isEmpty(), "no second review, inline post or body update: " + sink.calls);
-        assertEquals("review:rv-saved:REQUEST_CHANGES", fx.marks().get("REVIEW"));
+        assertEquals("review:rv-saved:REQUEST_CHANGES", ReviewMark.of(fx.part().receipt.accepted));
     }
 
     /** A gateway error, a request timeout and an accepted post without an id leave the same doubt as a lost answer. */
@@ -113,14 +113,11 @@ class ReviewWorkerUncertainPostTest {
         fx.postOneFinding(sink);
         assertEquals(UncertainPost.LOOKS, sink.looks);
         assertEquals(1, fx.emitted.size(), fx.emitted.toString());
-        assertEquals("rv-saved", fx.lastCommentsPosted().reviewRef());
-        assertTrue(fx.lastCommentsPosted().inline().isEmpty(), "no thread is known");
-        assertEquals(List.of("body"), sink.calls, "no second review and no separate inline post");
-        assertTrue(sink.updatedReviewBodies.getFirst().contains("Could not be posted inline"));
-
-        fx.postOneFinding(sink); // delivered again, the comments still not visible
-        assertFalse(sink.calls.contains("inline"), sink.calls.toString());
-        assertTrue(fx.lastCommentsPosted().inline().isEmpty(), "the form of the review is not a thread");
+        assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        assertEquals("rv-saved", fx.part().receipt.accepted.reviewRef());
+        fx.postOneFinding(sink);
+        assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        assertTrue(sink.calls.isEmpty());
 
         fx.postOneFinding(sink); // and again, now visible
         assertEquals(List.of("saved-" + UncertainPostFixture.KEY_A2), threadsOf(fx.lastCommentsPosted()));
@@ -186,16 +183,19 @@ class ReviewWorkerUncertainPostTest {
 
     /** The forge confirmed the review and then could not list its comments: no failed look takes the review back. */
     @Test
-    void aConfirmedReviewWhoseThreadsCannotBeReadCompletesTheRound() {
+    void aConfirmedReviewWhoseThreadsCannotBeReadWaitsForTheThreads() {
         sink.commentsUnreadable = true;
         sink.lookFailures.add(new GitHubApiException(502, "GET", "/reviews"));
         sink.reviewFailures.add(UncertainForge.threadsUnread(new ReviewSubmission(ReviewVerdict.REQUEST_CHANGES, "TEST", List.of())));
         fx.postOneFinding(sink);
         assertEquals(UncertainPost.LOOKS, sink.looks);
         assertEquals(1, fx.emitted.size(), fx.emitted.toString());
-        assertEquals("rv-saved", fx.lastCommentsPosted().reviewRef());
+        assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        assertEquals("rv-saved", fx.part().receipt.accepted.reviewRef());
+        assertTrue(sink.calls.isEmpty());
+        sink.commentsUnreadable = false;
+        fx.postOneFinding(sink);
         assertEquals(ReviewVerdict.REQUEST_CHANGES, fx.lastCommentsPosted().postedVerdict());
-        assertEquals(List.of("body"), sink.calls);
     }
 
     /** A failure can quote a part of the forge's answer, so neither its message nor its stack trace is logged. */
@@ -239,15 +239,14 @@ class ReviewWorkerUncertainPostTest {
         fx.postOneFinding(sink);
         fx.forgetTheThread(); // it died between the two marks
         fx.postOneFinding(new ThreadsNeverReadable());
-        CommentsPosted posted = fx.lastCommentsPosted();
-        assertEquals("rv-9", posted.reviewRef());
-        assertTrue(posted.inline().isEmpty(), "sent with its comments, so none is posted again");
+        assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        assertEquals("rv-100", fx.part().receipt.accepted.reviewRef());
     }
 
     private static final class ThreadsNeverReadable extends ReviewWorkerTest.RecordingSink {
         @Override
         public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
-            throw new CommentSink.ReviewThreadsUnread(new PostedReview("rv-9", review.verdict(), Map.of()),
+            throw new CommentSink.ReviewThreadsUnread(new PostedReview("rv-100", review.verdict(), Map.of()),
                     new GitHubApiException(503, "GET", "/comments"));
         }
     }

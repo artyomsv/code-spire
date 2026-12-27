@@ -38,7 +38,7 @@ class ReviewWorkerKeptReviewTest {
         assertEquals(first.reviewRef(), fx.lastCommentsPosted().reviewRef());
         assertEquals(ReviewVerdict.REQUEST_CHANGES, fx.lastCommentsPosted().postedVerdict());
         assertEquals(first.inline(), fx.lastCommentsPosted().inline());
-        assertEquals(1, forge.finds, "nothing is missing, so it is not looked for again");
+        assertEquals(0, forge.finds, "nothing is missing, so it is not looked for again");
     }
 
     /** Its thread is not known: it is looked for again, and the finding is not posted a second time. */
@@ -49,10 +49,10 @@ class ReviewWorkerKeptReviewTest {
         fx.forgetTheThread();
         Unreadable forge = new Unreadable(503);
         fx.postOneFinding(forge);
-        assertEquals(posted, fx.lastCommentsPosted().reviewRef());
-        assertTrue(fx.lastCommentsPosted().inline().isEmpty());
+        assertTrue(assertInstanceOf(ReviewFailed.class, fx.emitted.getLast()).retryable());
+        assertEquals(posted, fx.part().receipt.accepted.reviewRef());
         assertEquals(1 + UncertainPost.LOOKS, forge.finds);
-        assertEquals(List.of("body"), forge.calls, "no second review and no separate inline post");
+        assertTrue(forge.calls.isEmpty());
     }
 
     /** The mark proves the review, so a list that does not show it yet is looked at again: here the threads come late. */
@@ -76,9 +76,10 @@ class ReviewWorkerKeptReviewTest {
         fx.forgetTheThread();
         ListedLate forge = new ListedLate(first, Integer.MAX_VALUE);
         fx.postOneFinding(forge);
-        assertEquals(first.reviewRef(), fx.lastCommentsPosted().reviewRef());
+        assertTrue(assertInstanceOf(ReviewFailed.class, fx.emitted.getLast()).retryable());
+        assertEquals(first.reviewRef(), fx.part().receipt.accepted.reviewRef());
         assertEquals(1 + UncertainPost.LOOKS, forge.finds);
-        assertEquals(List.of("body"), forge.calls, "no second review and no separate inline post");
+        assertTrue(forge.calls.isEmpty());
     }
 
     /** An older worker's mark does not say how the review was sent, so its finding may be nowhere on the forge. */
@@ -87,16 +88,15 @@ class ReviewWorkerKeptReviewTest {
         fx.postOneFinding(sink);
         String posted = fx.lastCommentsPosted().reviewRef();
         fx.forgetTheThread();
-        fx.forgetTheForm();
         Unreadable forge = new Unreadable(503);
         forge.bodyFailure = new GitHubApiException(502, "PUT", "/reviews", "TEST-private answer");
         fx.postOneFinding(forge);
         assertTrue(assertInstanceOf(ReviewFailed.class, fx.emitted.getLast()).retryable());
 
-        sink.foundReview = Optional.of(new PostedReview(posted, ReviewVerdict.REQUEST_CHANGES, Map.of()));
+        sink.foundReview = Optional.of(new PostedReview(posted, ReviewVerdict.REQUEST_CHANGES, Map.of(UncertainPostFixture.KEY_A2, "saved")));
         fx.postOneFinding(sink);
         assertEquals(posted, fx.lastCommentsPosted().reviewRef());
-        assertEquals(1, fx.lastCommentsPosted().inline().size(), "the next try posts it");
+        assertEquals(1, fx.lastCommentsPosted().inline().size(), "the next try finds it");
         assertEquals(1, sink.reviewPosts.size(), "the review is not posted again");
     }
 
@@ -126,12 +126,15 @@ class ReviewWorkerKeptReviewTest {
 
     /** The note about comments that are not visible is an extra: the review and its verdict stand without it. */
     @Test
-    void aFoundReviewCompletesAlthoughItsBodyCannotBeUpdated() {
+    void aFoundReviewWaitsForThreadsWithoutUpdatingItsBody() {
         sink.looksWithoutComments = UncertainPost.LOOKS;
         sink.reviewFailures.add(new UncheckedIOException("TEST post", new IOException("TEST timed out")));
         sink.bodyFailure = new GitHubApiException(502, "PUT", "/reviews");
         fx.postOneFinding(sink);
         assertEquals(1, fx.emitted.size(), fx.emitted.toString());
+        assertTrue(assertInstanceOf(ReviewFailed.class, fx.emitted.getLast()).retryable());
+        assertTrue(sink.calls.isEmpty());
+        fx.postOneFinding(sink);
         assertEquals("rv-saved", fx.lastCommentsPosted().reviewRef());
         assertEquals(ReviewVerdict.REQUEST_CHANGES, fx.lastCommentsPosted().postedVerdict());
     }

@@ -22,13 +22,12 @@ import java.util.Optional;
  */
 public interface CommentSink {
 
-<<<<<<< HEAD
     record ReviewLimits(int inlineGroups, int bodyBytes, java.time.Duration spacing) {}
 
     default Optional<ReviewLimits> reviewLimits() {
         return Optional.empty();
     }
-=======
+
     /**
      * How long an adapter may wait for the answer to {@link #postReview}, longer than for a read: a forge can save every
      * inline comment before it answers, and a review with 56 of them outlasted a read's 10 seconds
@@ -41,7 +40,6 @@ public interface CommentSink {
      * posted, or of one {@link #dismissOwnChangesRequested}. A read past it fails; it never answers "no review".
      */
     Duration REVIEW_READ_TIMEOUT = Duration.ofSeconds(60);
->>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
 
     ScmType type();
 
