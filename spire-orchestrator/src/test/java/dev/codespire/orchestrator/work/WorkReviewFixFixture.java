@@ -110,6 +110,28 @@ abstract class WorkReviewFixFixture extends WorkContinuedLandFixture {
         handedAtReview(id,"review_fix_run_failed",HEAD);
         return id;
     }
+    /** Continued at review on the person's commit. Its review was asked for and has not come. */
+    String personsCommitAtReview() throws Exception {
+        String id = delivered(61);
+        takenOverAndContinued(id, MOVED);
+        observer.advance(id);
+        return id;
+    }
+
+    /** Reviewed clean there, and waiting at the ordinary land gate. */
+    String personsCommitAtLandGate() throws Exception {
+        String id = personsCommitAtReview();
+        reviewedAt(id, MOVED);
+        observer.advance(id);
+        WorkItemEvent item = store.load(id);
+        assertEquals("land", item.phase(), item.reason());
+        assertEquals("waiting_approval", item.workflowStatus(), item.reason());
+        assertEquals(MOVED, item.gate().artifact());
+        assertFalse(item.progress().execution().deliverable());
+        assertFalse(WorkContinuedLand.continued(store.history(id)), "the ordinary land gate");
+        return id;
+    }
+
     void handedAtReview(String id,String reason,String head) {
         WorkItemEvent item=store.load(id);
         assertEquals("review",item.phase());assertEquals("awaiting_input",item.workflowStatus());assertEquals(reason,item.reason());

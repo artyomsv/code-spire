@@ -237,6 +237,9 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
                     transitions.answer(gate.id(), gate.version(), "TEST-checks", true, null, "TEST-admin").reason());
             assertEquals(gate, store.load(id).gate());
         }
+        skippedCheck(MOVED);
+        assertEquals("land_checks_required",
+                transitions.answer(gate.id(), gate.version(), "TEST-skipped", true, null, "TEST-admin").reason());
         assertEquals(0, merges());
         checks(MOVED, "success");
         merge(merged());

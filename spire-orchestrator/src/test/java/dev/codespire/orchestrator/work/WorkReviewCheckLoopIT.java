@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
@@ -54,6 +55,30 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertEquals(2, rounds.size());
         findingsRound(rounds.getFirst(), loop);
         checksRound(rounds.getLast(), loop);
+    }
+
+    @Test void anAcceptedBuildOfTheFactoryLandsWithoutChecksOfTheForge() throws Exception {
+        noCommands = true;
+        String id = delivered(61);
+        reviewedAt(id, HEAD);
+        observer.advance(id);
+        assertTrue(store.load(id).progress().execution().acceptance().byPolicy());
+        openAt(HEAD, "clean", null);
+        approve(id);
+        merge(merged());
+        branchAt(HEAD, 204);
+        land.drain();
+        landed(id);
+    }
+
+    @Test void theAcceptanceDoesNotMoveToAPersonsCommit() throws Exception {
+        noCommands = true;
+        String id = personsCommitAtLandGate();
+        assertNull(store.load(id).progress().execution().acceptance());
+        checks(MOVED, null);
+        WorkGate gate = store.load(id).gate();
+        assertEquals("land_checks_required",
+                transitions.answer(gate.id(), gate.version(), "TEST-land", true, null, "TEST-land-admin").reason());
     }
 
     /** A findings batch whose push failed CI, and the check repair that followed. */

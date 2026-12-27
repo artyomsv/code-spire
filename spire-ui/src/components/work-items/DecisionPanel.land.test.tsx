@@ -40,3 +40,18 @@ it('never lets a missing list read as "none are open"', async () => {
 it('says that an empty list resolves nothing', async () => {
   expect(await previewWith([])).toHaveTextContent('No open review thread will be resolved.');
 });
+
+// artyomsv/code-spire#774: after a takeover the server refuses /approve alone, so no merge promises it.
+it('asks for the complete command to approve a merge', async () => {
+  await previewWith([]);
+  const other = screen.getByRole('region', { name: 'Other ways to answer' });
+  expect(other).toHaveTextContent('/reject alone also works');
+  expect(other).toHaveTextContent('To approve, post the complete command.');
+  expect(other).not.toHaveTextContent('/approve or /reject alone');
+});
+it('still offers the short form for another decision', async () => {
+  vi.spyOn(api, 'approvals').mockResolvedValue([row]);
+  vi.spyOn(gateway, 'getWorkItem').mockResolvedValue(item);
+  render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={vi.fn()} /></MemoryRouter>, { wrapper: queryWrapper() });
+  expect(await screen.findByRole('region', { name: 'Other ways to answer' })).toHaveTextContent('/approve or /reject alone also works');
+});

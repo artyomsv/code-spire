@@ -376,7 +376,8 @@ Ordinary words never answer a decision, and no comment on the ticket suspends th
 A deleted or moved ticket is not a comment: it still retires the item in every state.
 
 **Which form to use.** The short form trusts two clocks, the tracker's and the factory's. The 30 seconds cover a normal difference.
-The complete command names the exact text, so it is the safe one when the decision has just changed.
+The complete command names the exact text, so it is the safe one when the decision has just changed. To approve a merge after a person took the
+item over at land, or a merge of a commit that a person pushed, only the complete command works: the short form does not say which commit its writer read. `/reject` alone still works there.
 
 **The account that the factory writes with.** If a person writes as the account the source uses now, or as the one recorded with the item,
 only the complete command counts, and only when that account is on the list of allowed people. The short form is recorded as a comment of
@@ -392,7 +393,7 @@ active. Such a comment gets no receipt and no reply. A comment on another Jira p
 **A refused command** gets one reply on the ticket with the reason and, while a decision that a ticket can answer is open,
 the right command to copy. Reasons are a command that is not complete, a decision that is answered, expired or not of this item, another
 generation or artifact, no open decision, more than one, a comment that is not more than 30 seconds newer than the decision or that has no
-time, a protected-path decision (dashboard only), a build store that gives no answer to Retry build, and `/fix`, `/review` or `/finding`, which work on the pull request. The
+time, a short approval of a merge after a takeover, a protected-path decision (dashboard only), a build store that gives no answer to Retry build, and `/fix`, `/review` or `/finding`, which work on the pull request. The
 reply never quotes the comment. The factory never replies to its own account, and never twice to one delivery.
 
 **A comment that only some people can read gets no reply** (artyomsv/code-spire#621). Everyone who can read the ticket can read a reply,
@@ -491,6 +492,8 @@ current work branch head, configured base and remaining runs. The same informati
 before publication, delivered review and land, and interrupted review or land fix builds.
 Before publication, **Go back to the plan decision** is also available during an ordinary build
 with a registered, approved generated specification and plan. An unconfirmed delivery blocks restart.
+While a build is checked, both restarts are available and **Continue** is not, because the takeover released
+that build. During delivery no choice is available.
 
 At suspended review or land, both restart choices close the identified open pull request before
 starting a new generation. Check the number, source and target branches and current commit in
@@ -537,7 +540,8 @@ corrected first. A pending review fix or uncertain merge still holds the pull re
 
 At land, Continue keeps the generation, completed steps and open pull request. It spends zero builds
 and never merges. Check the pull request and displayed commit. A new commit needs fresh review and
-at least one passing forge check because the earlier build verified a different commit. Wait for all
+at least one successful forge check because the earlier build verified a different commit. Skipped and neutral
+checks do not count, so in a repository without checks merge such a commit by hand. Wait for all
 checks to pass and clear any blocking findings. Even under automatic policy, approve the new land
 decision on the dashboard or use its exact tracker command. Earlier answers and pull request reviews
 cannot approve it. If the head moves again, approval or merge will fail. Recheck the latest head.
@@ -570,7 +574,8 @@ A first build subject to approval opens a fresh decision. The retry waits in the
 Review uses the current work branch tip, including a person's push. A review approval policy opens
 a fresh review decision. Once authorized, the reviewer gets a fresh request even for a previously
 reviewed commit. A clean review advances normally. Blocking findings follow the usual review fix
-rules. An exhausted build allowance still permits review, and fixes draw on the separate repair allowance.
+rules. If the branch moved while the review decision waited, no review starts and the item waits for you. If the
+forge refuses to request the reviewer, the item says why and the factory asks again every 10 minutes. The request itself starts no review: the webhook of the pull request does. An exhausted build allowance still permits review, and fixes draw on the separate repair allowance.
 
 #### Choosing within the run limit
 

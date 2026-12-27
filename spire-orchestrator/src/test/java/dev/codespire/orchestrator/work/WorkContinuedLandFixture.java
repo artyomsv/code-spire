@@ -31,6 +31,21 @@ abstract class WorkContinuedLandFixture extends WorkLandFixture {
         checks(head, "success");
     }
 
+    int branchReads() {
+        return forge.countRequestsMatching(getRequestedFor(urlPathMatching("/repos/" + scope + "/branches/.+")).build()).getCount();
+    }
+
+    /** A person took the item over at {@code head}, and an operator continues it there. */
+    void takenOverAndContinued(String id, String head) {
+        control.suspend(id, "scm", "TEST-takeover", "900123", head);
+        tip(id, head);
+        WorkResumePreview.Preview preview = previews.preview(id);
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-continue");
+        WorkItemTransitions.Outcome continued = control.resume(id, "TEST-admin", request);
+        assertEquals(200, continued.status(), continued.reason());
+    }
+
     WorkItemEvent continueLand(String id, String head) {
         WorkItemEvent before = store.load(id);
         assertEquals("land", before.phase());

@@ -1241,7 +1241,8 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   (`REVIEW_READ_TIMEOUT`), redirects and bodies included; every single GitHub request keeps its limit of 10. `LlmTimeoutBudget` counts the posts, the
   paged reads and the looks.
 - **The factory asks.** After a delivered PR is ready, the factory requests the reviewer bot once per
-  attempt and PR, with a receipt; a refusal is a receipt, never a wait.
+  attempt and PR, with a receipt; a refusal is a receipt, never a wait. *Amended 2026-12-27
+  (artyomsv/code-spire#774): a refusal is shown as the reason of the wait and asked again after 10 minutes.*
 
 **Consequences.**
 - `review:<id>` is the summary thread ref on GitHub: a reply to it is a top-level PR comment, and reading

@@ -33,6 +33,8 @@ public class WorkTicketCommands {
      * decision, so only a comment later than the decision by more than this counts as written after it.
      */
     static final Duration CLOCK_ALLOWANCE = Duration.ofSeconds(30);
+    /** After a person took the pull request over, only a command that names the land decision may approve it. */
+    static final String LAND_MUST_NAME = "land_command_must_name";
 
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemStore store;
@@ -121,6 +123,9 @@ public class WorkTicketCommands {
         if (gate == null || !"OPEN".equals(gate.state())) return Bound.refused("no_open_decision");
         if (openDecisions(comment.id()) != 1) return Bound.refused("several_open_decisions");
         if (gate.refusal() != null) return Bound.refused("refusal_decision_required");
+        // Only the complete command says which head its writer read, and this approval merges it.
+        if (approve && "land".equals(gate.phase()) && WorkContinuedLand.mustName(store.history(comment.id())))
+            return Bound.refused(LAND_MUST_NAME);
         if (comment.activity().occurredAt() == null) return Bound.refused("command_time_unknown");
         if (!writtenAfter(comment.activity().occurredAt(), gate.openedAt())) return Bound.refused("command_before_decision");
         return new Bound(gate, approve, null);

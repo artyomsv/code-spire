@@ -75,10 +75,7 @@ public class WorkGateAnswers {
         String baseFailure = restart ? restartBaseFailure(reference) : null;
         String landFailure = command.approve() && "land".equals(reference.phase()) && reference.gate() != null
                 && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
-                && WorkContinuedLand.continued(store.history(reference.workItemId())) && WorkLandReads.owned(reference, observed.source())
-                ? landReads.approvalFailure(reference,
-                        landReads.readPullRequest(reference, reference.progress().execution().pullRequest().number()))
-                : "land_read_failed";
+                ? landReads.answerFailure(reference, observed.source()) : "land_read_failed";
         return new Evidence(restart, baseFailure, landFailure);
     }
 
@@ -128,21 +125,29 @@ public class WorkGateAnswers {
                 return reopen(c, answer, new Reopen(new Checked(checked, now, observed.artifacts()), conflict));
             return supersede(c, answer, conflict);
         }
-        if (answer.command().approve() && "land".equals(gate.phase()) && WorkContinuedLand.continued(answer.history())) {
-            // A delayed forge approval names a commit but cannot identify the new gate at that same commit.
-            if (answer.command().channel() == ResolveGate.Channel.PR_REVIEW)
-                return new Outcome(409, "explicit_land_answer_required", current);
-            if (!WorkLandReads.owned(current, observed.source())) return new Outcome(409, "land_ownership_unconfirmed", current);
-            String failure = answer.landFailure();
-            if (failure != null) return new Outcome("land_read_failed".equals(failure) ? 503 : 409, failure, current);
-            if (WorkReadmission.mergeUnconfirmed(c, current) || WorkLandReads.pendingMerge(c, current))
-                return new Outcome(409, "readmission_merge_unconfirmed", current);
-            if (!landReads.reviewed(c, current)) return new Outcome(409, "land_review_required", current);
-            if (!capability.explicitLand(checked)) return new Outcome(409, "land_capability_unavailable", current);
-        }
+        Outcome unlanded = approve && "land".equals(gate.phase()) ? landRefusal(c, answer, checked) : null;
+        if (unlanded != null) return unlanded;
         if (answer.command().acceptUnverified())
             return acceptances.apply(c, answer.history(), new WorkVerifyAcceptances.Answered(checked, answer.command(), now));
         return approve(c, answer, new Checked(checked, now, observed.artifacts()));
+    }
+
+    /** Why the land gate cannot be approved. A continued land has more to prove than one the factory took there itself. */
+    private Outcome landRefusal(Connection c, Locked answer, WorkItemEvent checked) throws SQLException {
+        WorkItemEvent current = answer.current();
+        boolean continued = WorkContinuedLand.continued(answer.history());
+        if (!continued && WorkLandReads.verified(current)) return null;
+        // A delayed forge approval names a commit but cannot identify the new gate at that same commit.
+        if (continued && answer.command().channel() == ResolveGate.Channel.PR_REVIEW)
+            return new Outcome(409, "explicit_land_answer_required", current);
+        if (continued && !WorkLandReads.owned(current, answer.observed().source())) return new Outcome(409, "land_ownership_unconfirmed", current);
+        String failure = answer.landFailure();
+        if (failure != null) return new Outcome("land_read_failed".equals(failure) ? 503 : 409, failure, current);
+        if (!continued) return null;
+        if (WorkReadmission.mergeUnconfirmed(c, current) || WorkLandReads.pendingMerge(c, current))
+            return new Outcome(409, "readmission_merge_unconfirmed", current);
+        if (!landReads.reviewed(c, current)) return new Outcome(409, "land_review_required", current);
+        return capability.explicitLand(checked) ? null : new Outcome(409, "land_capability_unavailable", current);
     }
 
     private static Outcome checkCommand(Locked answer, WorkGate gate) {

@@ -542,8 +542,15 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
   null when unknown. `builds.shortfall` compares a known minimum to remaining plan runs or, for a pull request fix, remaining repairs.
 - `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
-  or land fix builds. Landed items and uncertain merges still block recovery.
-- Both restarts support ordinary builds before publication and delivered review or land. An
+  or land fix builds. Landed items and uncertain merges still block recovery. An item in `verify` cannot
+  continue, because the takeover released the build under check.
+- Unknown usage refuses all three choices with `usage_unknown`, in every phase, and nothing takes the mark away. A
+  takeover can cause it: it cancels the run that is at work, and a cancelled build or draft that an API key pays and that
+  reports no usage marks the item when its result comes (`LATE_BUILD_RESULT`, `LATE_DRAFT_RESULT`). The refusal can thus
+  appear some seconds after the takeover. A build on a seat makes no such mark. The way out is a new ticket.
+- Both restarts support ordinary builds and their checks (`verify`) before publication, and delivered review or
+  land. In `deliver` both are refused, because the forge can already have the branch or the pull request. A check
+  that ends after a restart adds its time to the item and changes nothing else (`LATE_VERIFY_RESULT`). An
   unconfirmed delivery or merge, a competing repair or an interrupted delivered fix blocks
   restart. Without a pull request there is no close. A previous generation's delivery must
   have an applied closure before another unpublished restart.
@@ -576,15 +583,16 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   Drafting consumes zero build runs. The plan prompt and validation use `WorkProgress.planStepBound`.
   A bound of 0 refuses Start over before a pull request is closed (`maxRunsPerItem` or `maxStepsPerPlan`).
 - Both restarts keep the builds and repairs of "Raise limits". Stop is refused `restart_close_pending` while a
-  restart still holds the pull request: only that restart can finish it.
+  restart still holds the pull request: only that restart can finish it. A retired item cannot resume, so its Stop is not refused.
 - Continuing land requires a matching delivery, open pull request, work branch, prepared target and
   current authority. Pending merge observations or uncertain merge effects block it. The generation
   and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.
   A changed head clears review, verification and acceptance and enters fresh review before that gate.
-  The answer must name this gate on the dashboard or tracker. A forge review cannot identify it.
+  The answer must name this gate on the dashboard or tracker. A forge review cannot identify it, and neither can
+  `/approve` alone on the ticket: it is refused `land_command_must_name`. `/reject` alone works. `/approve` alone is
+  refused in the same way at the land gate of a person's commit that Continue took over in review (`WorkContinuedLand.mustName`).
   Approval and merge dispatch recheck the open pull request, head, policy, posted review and blocking
-  findings. All reported checks must pass. Without retained verification for the head, at least one
-  forge check must have completed successfully. The merge request pins the approved commit.
+  findings. All reported checks must pass, and the head must be proven ("Land", below). The merge request pins the approved commit.
 - For a fix build, `retry` is null. The work branch tip is the checkout and publication lease.
   The command rechecks the original request and targets under the item and review locks. It reopens
   only the batch handed over by takeover or keeps the fixing land effect. V190 records a resumed
@@ -606,6 +614,43 @@ subject to the current review approval mode. The new attempt gets its own review
 A registered review gets a forced round on the verified branch head, even on the same commit.
 The attempt records a minimum round and requires completion on that head. A moved head loses
 the old verification and acceptance. Spending, approved drafts and the completed step chain survive.
+Before its first round the attempt reads the work branch again, because a review approval can come long after
+Continue. Another head starts no round: the item becomes `review / awaiting_input / review_fix_head_moved`. A branch
+that cannot be read leaves `review_request_pending`, and it is read again after one minute (`WorkContinuedReview.READ_PAUSE`).
+A stored review that is not this open pull request is seen first, and then the forge is not asked. The branch is read before the
+review's round lock is taken. Under the lock the review must have the round and the commit it had before the read, or no
+round starts: a push was registered meanwhile, and the next pass reads the branch again. A webhook of an immediate review
+takes no lock, so the append asks the same once more (`ContinueReview`): a round that a push got is never replaced by the old commit.
+Nothing is deleted before that append is accepted. Then the claims that the review worker holds for this head go, before the round's first
+command, so the worker reviews again (`RevivedHeadClaims.clearBefore`). Claims of other commits and of threads, the stored context and
+the automatic restart stay; an old restart ends by itself at the newer round. After a crash the next pass does the removal, but never once the header names the round and
+the round does not wait for its checks: the claims are then its own. A takeover during the last branch read, or while a draft is marked
+ready, gives the request for the reviewer back.
+A webhook admits its round before it writes the header of the review. While the review has a round and no header, the item
+waits (`review_request_pending`) and nothing is stored.
+
+**The request for the reviewer.** The factory asks the forge for the reviewer bot once per review attempt and pull
+request (`WorkReviewerRequests`). An accepted request ends the asking. So does a review that the bot posted for this head,
+also when no request was accepted; after Continue only a round that this attempt accepts counts as posted. A refusal is
+stored with its time, and the first pass after 10 minutes asks again. While no review of this head is known, the item waits with the refusal as its
+reason: `reviewer_not_collaborator`, `reviewer_not_added`, `reviewer_request_unprocessable`, `request_reviewers_unsupported`,
+`reviewer_login_unknown` or `factory_account_unavailable`. A fault of the forge is not a refusal: the next pass asks again,
+and an older refusal is no longer shown.
+
+GitHub answers 201 also for a login it does not know, and leaves it out of `requested_reviewers`. So the adapter reads that
+list, without regard to case, and a login that is not in it is the refusal `reviewer_not_added`. An answer with no such list
+is a fault, not a refusal: it says nothing about the login. GitLab and Bitbucket are never asked (`request_reviewers_unsupported`).
+
+Before it asks, an instance claims the receipt in one statement (`reviewer_request_asking:<id>`), so two instances do not
+ask at the same time. No transaction is open while the forge answers. A fault deletes the claim. A claim that nobody
+finished ends after 5 minutes, and an answer is stored only while its claim is still there.
+
+After Continue a round can be stored while the review is not registered. The owner of the claim then reads the branch before
+it asks, at most once a minute. Without the claim nobody reads the branch or asks. A moved branch goes to the operator as above,
+and the claim is given back.
+
+An accepted request does not start a review. The webhook of the pull request does, or a person who registers the pull
+request; after Continue the factory starts the round itself when the review is registered already.
 
 ## Land (M4 slice 2, ADR-048)
 
@@ -636,6 +681,17 @@ request's head is not the verified head). A closed or merged pull request refuse
 `retry_land_unavailable`. Some land fixes that failed go on by themselves, always to a new gate or a repair and never to a
 merge ("Automatic try", below). `POST /api/work-items/{id}/retry-land` and `…/stop-land` take
 `{expectedRevision, note}` from a verified operator.
+
+**A head that the factory did not verify** (`WorkLandReads.proven`). A person's commit that Continue took over has no
+verify result, so it is neither verified nor accepted: an acceptance ("Accept unverified", or the policy's for a build
+with no check commands) belongs to one head of the factory and never moves to another. Such a head merges only when no check of the forge failed on it and at least one succeeded. No checks at all, and checks that
+ended only as skipped or neutral (`CheckSummary.inconclusive`), prove nothing. The rule is asked twice, at the
+approval and before the merge. At an ordinary land gate the approval is refused `land_checks_required` when every check
+has ended and none succeeded. It can come while checks run or after one failed: the sweep then waits or starts a land
+fix, as for every head. A land that continues after a takeover in `land` is stricter: its approval is refused
+`land_checks_required` until every reported check has passed. The merge waits as `waiting_checks`, up to the 6 hours
+below. A head that is verified or accepted needs no forge check. Only a continued land asks who owns the branch (`land_ownership_unconfirmed`):
+after a failed fix the item's control names the run of that fix, and an ordinary land must still be possible then.
 
 Wire changes, each through a wither or an enumerating constructor next to its record:
 
@@ -1268,6 +1324,7 @@ Every event (integration or domain) is wrapped:
 | `SkipReview{commit,round,reason}` | commit==current AND round==the current round → `ReviewCancelled{reason}` (review waits for CI: the head's checks failed; reason `CHECKS_FAILED`, projected as `skipped`; a skip for a replaced head → no-op). A skipped head whose checks later read green is reviewed again by `ReviveReview` (below; ADR-047, amended 2026-12-10) |
 | `ReviveReview{commit,round,reason}` | status==CANCELLED AND the reason the run ended with == reason (`CHECKS_FAILED`) AND commit==current AND round==the current round → `ReviewRequested{commit,"checks-passed"}`; anything else (an operator's stop, a close, a newer commit or round, a revival already made) → no-op. The state folds the reason of the `ReviewCancelled` that ended the current run (`cancelReason`), cleared by the next `ReviewRequested`, and the trigger of the `ReviewRequested` that started it (`runTrigger`) |
 | `RestartReview{commit,round}` | status==FAILED AND commit==current AND round==the current round → `ReviewRequested{commit,"auto-restart"}`; anything else (a Re-run, a newer commit, a restart already made) → no-op. Sent only by the restart the saga scheduled: a refusal ends a run as FAILED too, and only the saga knows why (ADR-016, amended 2026-12-12) |
+| `ContinueReview{commit,trigger,seenRound,seenCommit}` | round==`seenRound` AND current commit==`seenCommit` (null before the first round) → as `RequestReview{force=true}`; anything else (a push or a Re-run was admitted since the item looked) → no-op. The round of a work item after Continue (artyomsv/code-spire#774) |
 | `RecordReviewOutcome{commit,findingsCount,summaryDigest}` | commit==current → `ReviewOutcomeRecorded` (aggregate keeps only a digest, not the findings) |
 | `RecordCommentsPosted{commit,summaryCommentId,count}` | commit==current → `ReviewCompleted` |
 | `RecordFailure{commit,phase,retryable}` | commit==current AND !retryable → `ReviewFailedTerminally` (stale failure from a superseded run → no-op) |
@@ -1312,6 +1369,7 @@ raisedFindingComments: Set<commentId>  // idempotency for /finding, same shape a
 | `REVIEWING` | `SkipReview{c,r,reason}` | **`c == currentCommit` and `r == round`** (`round` counts the `ReviewRequested` folded; a skip decided for a run a newer commit or a re-run of the same head replaced → no-op) | `ReviewCancelled{reason}` | CANCELLED (a redelivered event for `c` stays a no-op; a new commit requests afresh) |
 | `CANCELLED` | `ReviveReview{c,r,reason}` | **ended by `ReviewCancelled{reason}`, `c == currentCommit` and `r == round`** (a stop, a close, a newer commit or round → no-op) | `ReviewRequested{c,"checks-passed"}` | REVIEWING, round r+1, cancel reason cleared |
 | `FAILED` | `RestartReview{c,r}` | **`c == currentCommit` and `r == round`** (a newer commit or round → no-op) | `ReviewRequested{c,"auto-restart"}` | REVIEWING, round r+1 |
+| any | `ContinueReview{c,t,r,s}` | **`s == currentCommit` and `r == round`** (a push or a Re-run admitted meanwhile → no-op) | (`ReviewSuperseded{currentCommit}` if a run is active) + `ReviewRequested{c,t}` | REVIEWING, currentCommit=c, round r+1 |
 | any | `OpenThread` / `RecordFollowUp` | — | `ThreadOpened` / `FollowUpRecorded` | threads updated |
 | any | `RaiseConversationFinding{threadRef,path,line,severity,message,triggeringCommentId}` | `triggeringCommentId ∉ raisedFindingComments` | `ConversationFindingRaised` (redelivered comment id → `[]`, idempotent no-op) | +raisedFindingComments |
 | any | `RecordFindingDeclined{threadRef,path,line,severity,source,actorId,reviewRound}` | threadRef set, severity ≠ BLOCKER, `threads[threadRef].status ≠ DECLINED` | `FindingDeclined` (else `[]`) | threads[threadRef] = `DECLINED` (a later `FollowUpRecorded` keeps it) |

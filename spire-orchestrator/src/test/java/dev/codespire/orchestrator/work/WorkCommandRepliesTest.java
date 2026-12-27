@@ -20,7 +20,11 @@ class WorkCommandRepliesTest {
     private static final Instant NOW = Instant.EPOCH.plusSeconds(60), DEADLINE = Instant.EPOCH.plusSeconds(3600);
 
     private static WorkGate gate(String state) {
-        return new WorkGate(GATE, 1, state, "plan", 3, 9, 1, null, DIGEST, Instant.EPOCH, DEADLINE, null, null, null, null);
+        return gate(state, "plan");
+    }
+
+    private static WorkGate gate(String state, String phase) {
+        return new WorkGate(GATE, 1, state, phase, 3, 9, 1, null, DIGEST, Instant.EPOCH, DEADLINE, null, null, null, null);
     }
 
     private static WorkInvitation invitation(WorkGate gate, UntrustedText.Markup markup) {
@@ -93,6 +97,28 @@ class WorkCommandRepliesTest {
         assertTrue(text.contains("the step cannot run again"), text);
         assertTrue(text.contains("/reject" + VALUES), text);
         assertFalse(text.contains("/approve" + VALUES), text);
+    }
+
+    @Test
+    void aShortLandApprovalGetsTheCompleteCommand() {
+        String text = reply("approve", "land_command_must_name", gate("OPEN", "land"));
+        assertTrue(text.contains("must be the complete command"), text);
+        assertTrue(text.contains("/approve" + VALUES), text);
+    }
+
+    @Test
+    void aMergeWithoutAProofSaysWhatIsMissing() {
+        String text = reply("approve", "land_checks_required", gate("OPEN", "land"));
+        assertTrue(text.contains("at least one must have succeeded"), text);
+        assertTrue(text.contains("merge the pull request by hand"), text);
+        assertFalse(text.contains("land_checks_required"), text);
+    }
+
+    /** The short form may be refused for a decision to merge, so no reply may promise it. */
+    @Test
+    void theShortFormIsNotOfferedForALand() {
+        assertTrue(invitation(gate("OPEN"), UntrustedText.Markup.MARKDOWN).text().contains("alone also works"));
+        assertFalse(invitation(gate("OPEN", "land"), UntrustedText.Markup.MARKDOWN).text().contains("alone also works"));
     }
 
     /** The decision is still open, so the same command works when the store answers. */

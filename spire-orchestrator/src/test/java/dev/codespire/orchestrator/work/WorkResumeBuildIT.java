@@ -55,14 +55,36 @@ class WorkResumeBuildIT extends WorkStepsFixture {
         assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
         var preview = previews.preview(id);
         assertEquals(first.runId(), preview.retry().checkpointRun());
+        recoveredAndContinued(id);
+        assertEquals(first.runId(), last().execution().startFromRunId());
+        assertTrue(last().execution().prompt().contains("TEST-first"));
+    }
+
+    /** An empty step makes no commit, so its run carries the bundle of the step before it. */
+    @Test void takeoverBeforeAnEmptyStepIsAcknowledgedKeepsItsBundle() throws Exception {
+        String id = building("autonomous", 221, 3);
+        passStep(id, "1".repeat(40), "TEST-first");
+        RunCommand.ExecuteWorkRun empty = last();
+        saga.on(ready(empty, "1".repeat(40), "TEST-empty"));
+        assertEquals(2, store.load(id).steps().index());
+        execute("DELETE FROM work_step_summary WHERE run_id=?", empty.runId());
+        execute("UPDATE work_run_effect SET ready_processed=false WHERE run_id=?", empty.runId());
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", empty.runId()));
+        assertEquals(empty.runId(), previews.preview(id).retry().checkpointRun());
+        recoveredAndContinued(id);
+        assertEquals(empty.runId(), last().execution().startFromRunId());
+        assertEquals("1".repeat(40), last().execution().startFromHead());
+    }
+
+    /** The kept result is applied after the takeover, so the choice needs a new preview. */
+    private void recoveredAndContinued(String id) {
         bridge.recover();
-        var ready = previews.preview(id);
-        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+        WorkResumePreview.Preview ready = previews.preview(id);
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
                 ready.revision(), ready.binding(), "TEST-retry");
         assertEquals(200, control.resume(id, "TEST-admin", request).status());
         dispatcher.drain();
-        assertEquals(first.runId(), last().execution().startFromRunId());
-        assertTrue(last().execution().prompt().contains("TEST-first"));
     }
 
     private WorkItemEvent resume(String id, RunCommand.ExecuteWorkRun first, RunCommand.ExecuteWorkRun interrupted) throws Exception {

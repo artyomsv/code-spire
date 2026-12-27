@@ -63,7 +63,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("[]")));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/git/ref/heads/main")).willReturn(okJson("{\"object\":{\"sha\":\""+BASE_NOW+"\"}}")));
         forge.stubFor(post(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":false}")));
-        forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{}")));
+        forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{\"requested_reviewers\":[{\"login\":\"TEST-reviewer\"}]}")));
     }
     /**
      * The sweep's clock, for the tests that move time. WorkClock has one method, so this fake covers every path. It tells
@@ -141,6 +141,12 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/commits/"+head+"/status"))
                 .willReturn(okJson("{\"total_count\":"+(statusState==null?0:1)+",\"statuses\":"+statuses+"}")));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/commits/"+head+"/check-runs")).willReturn(okJson("{\"total_count\":0,\"check_runs\":[]}")));
+    }
+    /** One check run that ended as skipped, and no status: nothing failed and nothing succeeded. */
+    void skippedCheck(String head) {
+        checks(head,null);
+        forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/commits/"+head+"/check-runs")).willReturn(okJson(
+                "{\"total_count\":1,\"check_runs\":[{\"id\":900100,\"name\":\"TEST-skipped\",\"status\":\"completed\",\"conclusion\":\"skipped\"}]}")));
     }
     void openAt(String head,String mergeableState,String statusState) {
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("open",false,head,mergeableState,null))));checks(head,statusState);

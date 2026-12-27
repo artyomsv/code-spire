@@ -26,9 +26,15 @@ final class WorkGateCommand {
         if (!answerable(gate, now)) return null;
         String text = "\n\nTo answer on this ticket, an allowed person posts one of these commands as the whole comment.\n\nApprove:\n\n"
                 + block(line(gate, SlashCommand.APPROVE), markup) + "\n\nReject:\n\n" + block(line(gate, SlashCommand.REJECT), markup)
-                + "\n\nThe word /approve or /reject alone also works while this is the only open decision, from "
-                + WorkTicketCommands.CLOCK_ALLOWANCE.toSeconds() + " seconds after it opened.";
+                + shortForm(gate);
         return new WorkInvitation(gate.id(), gate.version(), text);
+    }
+
+    /** A decision to merge may need the complete command ({@link WorkTicketCommands#LAND_MUST_NAME}), so it is not promised there. */
+    private static String shortForm(WorkGate gate) {
+        if ("land".equals(gate.phase())) return "";
+        return "\n\nThe word /approve or /reject alone also works while this is the only open decision, from "
+                + WorkTicketCommands.CLOCK_ALLOWANCE.toSeconds() + " seconds after it opened.";
     }
 
     /** One command, for a person who typed that word. The caller has checked {@link #answerable}. */

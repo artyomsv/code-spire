@@ -126,7 +126,8 @@ abstract class WorkResumeMatrixFixture extends WorkDeliveredPlanFixture {
                 .willSetStateTo("closed").willReturn(okJson("{}")));
         forge.stubFor(get(urlPathEqualTo(pull)).inScenario(id).whenScenarioStateIs("closed")
                 .willReturn(okJson(json.formatted("closed", branch, head, scope, HEAD, scope))));
-        forge.stubFor(post(urlEqualTo(pull + "/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{}")));
+        forge.stubFor(post(urlEqualTo(pull + "/requested_reviewers"))
+                .willReturn(aResponse().withStatus(201).withBody("{\"requested_reviewers\":[{\"login\":\"TEST-reviewer\"}]}")));
         String commit = "/repos/" + scope + "/commits/" + head;
         forge.stubFor(get(urlPathEqualTo(commit + "/status")).willReturn(okJson("{\"total_count\":0,\"statuses\":[]}")));
         forge.stubFor(get(urlPathEqualTo(commit + "/check-runs")).willReturn(okJson("{\"total_count\":0,\"check_runs\":[]}")));
