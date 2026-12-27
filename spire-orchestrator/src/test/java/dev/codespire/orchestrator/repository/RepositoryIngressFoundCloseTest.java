@@ -2,7 +2,7 @@ package dev.codespire.orchestrator.repository;
 
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.CloseReason;
-import dev.codespire.contract.event.IntegrationEvent.FoundClose;
+import dev.codespire.contract.event.FoundClose;
 import dev.codespire.contract.event.IntegrationEvent.PullRequestClosed;
 import dev.codespire.contract.event.RepositoryDelivery;
 import dev.codespire.contract.event.RepositoryEventKind;

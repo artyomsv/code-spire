@@ -3,7 +3,6 @@ package dev.codespire.contract.event;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.event.IntegrationEvent.CloseReason;
-import dev.codespire.contract.event.IntegrationEvent.FoundClose;
 import dev.codespire.contract.event.IntegrationEvent.PullRequestClosed;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.Test;

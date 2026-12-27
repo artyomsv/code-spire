@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.IntegrationEvent.CloseReason;
-import dev.codespire.contract.event.IntegrationEvent.FoundClose;
+import dev.codespire.contract.event.FoundClose;
 import dev.codespire.contract.event.IntegrationEvent.PullRequestClosed;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.scm.RepoRef;
