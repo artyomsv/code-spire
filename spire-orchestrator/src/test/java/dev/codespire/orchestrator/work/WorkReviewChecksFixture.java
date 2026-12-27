@@ -105,7 +105,13 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
                 .willReturn(okJson("{\"object\":{\"sha\":\"" + TIP + "\"}}")));
     }
 
+    private static final String UNIT_LOG = "PriceTest > roundsUp FAILED";
+
     void red(String head) {
+        red(head, UNIT_LOG);
+    }
+
+    private void red(String head, String unitLog) {
         String commit = "/repos/" + scope + "/commits/" + head;
         forge.stubFor(get(urlPathEqualTo(commit + "/check-runs"))
                 .withHeader("Authorization", equalTo("Bearer TEST-reviewer-secret")).willReturn(okJson("""
@@ -124,7 +130,7 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         gateReads(head);
         String jobs = "/repos/" + scope + "/actions/jobs/";
         forge.stubFor(get(urlEqualTo(jobs + "11/logs")).willReturn(ok("src/Main.ts:7 error TS9999: wrong type TEST-private-value TEST-reviewer-secret")));
-        forge.stubFor(get(urlEqualTo(jobs + "12/logs")).willReturn(ok("PriceTest > roundsUp FAILED")));
+        forge.stubFor(get(urlEqualTo(jobs + "12/logs")).willReturn(ok(unitLog)));
     }
 
     /** What the review gate reads beside the checks: the live pull request, its branch's rules and no annotations. */
@@ -174,8 +180,12 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
     }
 
     void failedChecks(String id) throws Exception {
+        failedChecks(id, UNIT_LOG);
+    }
+
+    void failedChecks(String id, String unitLog) throws Exception {
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
-        red(store.load(id).progress().execution().head());
+        red(store.load(id).progress().execution().head(), unitLog);
     }
 
     private static final String DEFINITION = """

@@ -8,7 +8,6 @@ import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
-import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** An item whose first check repair left a check, because its log said nothing in the part that was read. */
@@ -21,10 +20,11 @@ abstract class WorkReviewRecheckFixture extends WorkReviewChecksFixture {
 
     RunResult.RunWorkReady mixed(String id) throws Exception {
         limit.set(16);
-        failedChecks(id);
+        // Keep the failure outside the first tail and inside the second. Long padding lines
+        // avoid spending the check reader's time budget parsing thousands of unrelated lines.
+        String padding = (".".repeat(1023) + "\n").repeat(20);
+        failedChecks(id, "WorkGateChannelsIT > example FAILED\n" + padding);
         requires("TEST-types", "TEST-unit");
-        String log = "WorkGateChannelsIT > example FAILED\n" + "TEST noise line\n".repeat(1280);
-        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/12/logs")).willReturn(ok(log)));
         observer.advance(id);
         RunCommand.ExecuteWorkRun first = dispatchedFix();
         assertTrue(first.execution().prompt().contains("src/Main.ts:7"));

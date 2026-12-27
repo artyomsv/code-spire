@@ -82,6 +82,9 @@ class WorkContinuedLandIT extends WorkContinuedLandFixture {
         approve(id);
         String changed = pullJson("open", false, HEAD, "dirty", null)
                 .replace("TEST-head", resumed.control().branch()).replace("\"main\"", "\"TEST-other-base\"");
+        // A conflicting pull request makes the lander read the new base ref before it checks the target.
+        String baseRef = "/repos/" + scope + "/git/ref/heads/TEST-other-base";
+        forge.stubFor(get(urlPathEqualTo(baseRef)).willReturn(okJson("{\"object\":{\"sha\":\"" + BASE_NOW + "\"}}")));
         forge.stubFor(put(urlPathEqualTo(pulls() + "/merge")).inScenario("TEST-retarget")
                 .whenScenarioStateIs(Scenario.STARTED).willSetStateTo("TEST-changed")
                 .willReturn(aResponse().withStatus(405).withBody("{\"message\":\"TEST-conflict\"}")));
@@ -91,6 +94,8 @@ class WorkContinuedLandIT extends WorkContinuedLandFixture {
         land.drain();
 
         assertEquals(1, merges());
+        forge.verify(1, getRequestedFor(urlPathEqualTo(baseRef)));
+        assertEquals(resumed.progress().repairs(), store.load(id).progress().repairs());
         assertEquals("land_head_moved", store.load(id).reason());
         assertEquals(resumed.progress().runs(), store.load(id).progress().runs());
         assertEquals(0, fixes(id));

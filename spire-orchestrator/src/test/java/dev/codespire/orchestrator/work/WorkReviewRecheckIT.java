@@ -134,6 +134,8 @@ class WorkReviewRecheckIT extends WorkReviewRecheckFixture {
 
     private void repairedAgain(String id, String manual) throws Exception {
         assertNamesTheTest(dispatchedFix());
+        forge.verify(2, getRequestedFor(urlEqualTo("/repos/" + scope + "/actions/jobs/12/logs")));
+        assertNull(fixResource.get(id).logNotice());
         assertEquals(2, fixResource.get(id).rounds().size());
         assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
         assertEquals(1, count("SELECT count(*) FROM run_cancel WHERE run_id=?", manual));
