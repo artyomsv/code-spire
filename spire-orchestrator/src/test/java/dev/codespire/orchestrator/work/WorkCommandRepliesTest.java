@@ -106,6 +106,14 @@ class WorkCommandRepliesTest {
         assertTrue(text.contains("/approve" + VALUES), text);
     }
 
+    @Test
+    void aMergeWithoutAProofSaysWhatIsMissing() {
+        String text = reply("approve", "land_checks_required", gate("OPEN", "land"));
+        assertTrue(text.contains("at least one must have succeeded"), text);
+        assertTrue(text.contains("merge the pull request by hand"), text);
+        assertFalse(text.contains("land_checks_required"), text);
+    }
+
     /** The short form may be refused for a decision to merge, so no reply may promise it. */
     @Test
     void theShortFormIsNotOfferedForALand() {

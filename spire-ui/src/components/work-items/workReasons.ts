@@ -11,6 +11,9 @@ import { RAISE_LIMITS_REASONS } from './raiseLimitsReasons';
 import { REFUSAL_REASONS } from './refusalReasons';
 import { FIX_STOP_CAUSES, REVIEW_FIX_REASONS } from './reviewFixReasons';
 
+const NO_REVIEW_STARTS = 'If no review starts, check that webhook, or register the pull request with Register PR at the top of the page.';
+const REQUEST_IS_NO_START = `The request does not start the review: the webhook of the pull request does. ${NO_REVIEW_STARTS}`;
+
 /**
  * One place for the words the factory puts on screen for a machine reason.
  *
@@ -96,12 +99,12 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   single_step_plan_required: 'The plan must contain one step and reference this specification version.',
   publication_hold_unavailable: 'Build execution is waiting for publication hold support.',
   delivered_pr_required: 'Review is waiting for a delivered pull request.',
-  review_result_pending: 'Waiting for a completed review of this build.',
+  review_result_pending: 'Waiting for a completed review of this build. The webhook of the pull request starts it. ' + NO_REVIEW_STARTS,
   // The forge would not ask the reviewer for this review. The factory asks again every 10 minutes.
-  reviewer_not_collaborator: 'The forge refused to request the reviewer, because its account cannot be asked on this repository. Give the reviewer account access. The factory asks again within 10 minutes.',
-  reviewer_request_unprocessable: 'The forge refused to request the reviewer. Check the pull request and the access of the reviewer account. The factory asks again within 10 minutes.',
+  reviewer_not_collaborator: 'The forge refused to request the reviewer, because its account cannot be asked on this repository. Give the reviewer account access. The factory asks again within 10 minutes. ' + REQUEST_IS_NO_START,
+  reviewer_request_unprocessable: 'The forge refused to request the reviewer. Check the pull request and the access of the reviewer account. The factory asks again within 10 minutes. ' + REQUEST_IS_NO_START,
   request_reviewers_unsupported: 'The factory cannot request a reviewer on this forge. The review starts from the webhook of the pull request. Check that webhook if no review starts.',
-  reviewer_login_unknown: 'This repository has no reviewer account with a known login, so nobody was asked to review. Set the reviewer on the Repositories screen. The factory asks again within 10 minutes.',
+  reviewer_login_unknown: 'This repository has no reviewer account with a known login, so nobody was asked to review. Set the reviewer on the Repositories screen. The factory asks again within 10 minutes. ' + REQUEST_IS_NO_START,
   factory_account_unavailable: "This repository's factory account could not be used: it is missing or switched off. Set it on the Repositories screen. The factory tries again by itself.",
   review_in_progress: 'The reviewer is reviewing this build now.',
   review_waits_on_conflict: 'The pull request conflicts with its base branch, so its checks cannot start and the review waits. Merge the base branch into the pull request branch and resolve the conflict.',

@@ -104,6 +104,10 @@ public class WorkCommandReplies {
                     + " An approving review of the pull request can answer the decision to merge.";
             case WorkTicketCommands.LAND_MUST_NAME -> "This decision merges a pull request that a person worked on. The short form does"
                     + " not say which commit it approves, so the approval must be the complete command.";
+            case "land_checks_required" -> "The checks do not allow this merge yet. Every check must have ended without a failure. For a"
+                    + " commit that the factory did not verify, at least one must have succeeded; skipped and neutral checks do not count."
+                    + " If the repository has no checks, merge the pull request by hand. The decision stays open: comment again after the"
+                    + " checks succeeded.";
             case "command_time_unknown" -> "The tracker did not say when the comment was written, so the short form cannot be used.";
             case "command_before_decision" -> "The short form counts only from " + WorkTicketCommands.CLOCK_ALLOWANCE.toSeconds()
                     + " seconds after a decision opens, because two clocks can differ. The comment may be about an earlier decision.";
