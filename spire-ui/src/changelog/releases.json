@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "0.8.1",
+      "date": "2026-12-27",
+      "entries": [
+        {
+          "type": "fixed",
+          "headline": "A person's commit is merged only after a check succeeded on it",
+          "refs": [
+            "artyomsv/code-spire#774"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.8.0",
       "date": "2026-12-27",
       "entries": [
