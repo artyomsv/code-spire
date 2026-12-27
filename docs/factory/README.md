@@ -32,6 +32,9 @@ administrator can still use **Stop work item**.
 After either action the item leaves **Needs you** and its count updates. Look under
 **Stopped** to reopen the item and read **Full history**. Under **Past decisions**,
 Reject shows who answered. Direct Stop marks any open decision as superseded.
+If a specification or plan comment was queued before you rejected the decision,
+it can still appear on the ticket. A comment prepared for sending after rejection
+omits the approval and rejection commands.
 Other sessions follow the change automatically. A disconnected dashboard catches up
 when it reconnects, and an open preparation form keeps its snapshot until closed.
 

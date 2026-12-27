@@ -286,7 +286,8 @@ public class WorkItemStore {
     }
 
     private static void withdraw(Connection c, WorkItemEvent item) throws SQLException {
-        refuseTracker(c, item, "draft");
+        // A written draft survives a gate answer. WorkInvitation omits commands once the gate is closed.
+        if (!WorkItemStop.rejected(item)) refuseTracker(c, item, "draft");
         // An uncertain merge may already have happened. Leave it to reconciliation.
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_land_effect SET state=CASE WHEN prior_merge_pending THEN 'uncertain' ELSE 'refused' END,"
                 + "reason=CASE WHEN prior_merge_pending THEN 'land_merge_unconfirmed' ELSE 'publication_held_by_human' END,next_check_at=NULL,updated_at=now() WHERE work_item_id=? AND (state IN ('pending','checking','waiting_checks') OR (state='uncertain' AND reason='awaiting_send'))")) {

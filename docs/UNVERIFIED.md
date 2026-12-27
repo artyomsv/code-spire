@@ -42,6 +42,8 @@ profile. Without reloading, check that **Needs you** loses one row and its count
 each time. Check **Stopped**, **Full history** and **Past decisions** in both sessions.
 Repeat with the second session disconnected during the command. On reconnect verify
 that neither a delayed read nor reopening the decision link restores Stop or an answer.
+On a test ticket, reject a plan before its queued comment is sent. Check that the
+comment shows the plan without `/approve` or `/reject` commands.
 
 On the dashboard, check that a viewer has no **Stop work item** action. As an administrator,
 enter a **Stop note**, cancel the confirmation and check that no request was sent. Reopen

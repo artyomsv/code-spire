@@ -43,5 +43,8 @@ class WorkPlanCommentCommandsIT extends WorkPlanRunFixture {
         String posted = planComment(162);
         assertTrue(posted.contains("> 1. TEST-step-1"), posted);
         assertFalse(posted.contains(gate.id().toString()), posted);
+        assertFalse(posted.contains("/approve"), posted);
+        assertFalse(posted.contains("/reject"), posted);
+        assertEquals("stopped", store.load(id).workflowStatus());
     }
 }

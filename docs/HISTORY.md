@@ -4281,6 +4281,7 @@ The factory now checks that the same decision is still open and the person can s
 before allowing Reject across policy, label or authority changes. It records the rejection,
 releases capacity and holds builds even during a land or review fix. A changed attempt or
 artifact still blocks the answer.
+A queued plan comment can still post after rejection, without commands for the answered decision.
 
 The detail page now offers administrators **Stop work item** in every status except
 completed and stopped. The confirmation binds the note to the displayed revision and
