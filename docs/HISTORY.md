@@ -5688,7 +5688,7 @@ that it makes anyway, and sends the same event. docs/CONTRACT.md, "A close that 
 
 The bell no longer shows a review of a merged or closed pull request that failed or gave no usable result: its Re-run is refused, so nobody could act on the row. The second one also came back after it was dismissed, because the close changed its time.
 
-Nothing to do at an update: V190 only adds `review_checks_wait.ended_read_at`, which can be null. `SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` changes the interval, and `off` stops the check. Each pass reads at most 100 missing pull requests for each account, so many old reviews can end in the first passes after an update.
+Nothing to do at an update: V193 only adds `review_checks_wait.ended_read_at`, which can be null. `SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` changes the interval, and `off` stops the check. Each pass reads at most 100 missing pull requests for each account, so many old reviews can end in the first passes after an update.
 While an old orchestrator still runs beside a new one, the old one reads the new event but not its guard against a late answer. A pull request that is opened again in that short time could then be closed. The next push opens it.
 The old one also does not look at the new column. Until it is gone, it can start a waiting round whose pull request ended, as before, and it does not clear the column for a new round. The next read that finds the pull request open clears it.
 

@@ -1422,7 +1422,7 @@ A read of the forge that finds a pull request merged or closed ends nothing itse
 - **The wait for checks** (`ChecksWaitResolver`). The read of the checks already says how the pull request is, so this costs no request. Merged or closed sends the close and starts no
   run. The wait stays: the close cancels the round, and the next read drops the wait. If the event is lost, the next read sends it again. The one GraphQL query still asks for the checks, but for an ended pull request they are not looked at, an error that is only about them does not fail the read, and the
   target branch's requirements are not asked for. A read that failed never sends a close.
-  Until the close is handled, nothing starts that round: the waiting row keeps when the read that found the end began (`ended_read_at`, V190), and the statement that claims a start or a skip refuses the
+  Until the close is handled, nothing starts that round: the waiting row keeps when the read that found the end began (`ended_read_at`, V193), and the statement that claims a start or a skip refuses the
   row while it is set. So it holds in each orchestrator, after a restart, and against an older read that ends later. Only a readable answer "open" of a read that began after the mark removes it, and a new
   round starts without it. The times are from the database's clock, which all orchestrators share.
 

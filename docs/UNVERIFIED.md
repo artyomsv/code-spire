@@ -4121,7 +4121,7 @@ Proven live on 2026-12-27, on a local kind cluster with real pull requests of ar
 
 Not proven live:
 
-- **A check that is really pending.** The rounds above waited in their first 60 seconds. The mark on the waiting row (V190) came after these runs: only tests cover it, one database and one process.
+- **A check that is really pending.** The rounds above waited in their first 60 seconds. The mark on the waiting row (V193) came after these runs: only tests cover it, one database and one process.
 - **A real race** of the check with a reopening, and a real close webhook with this code.
 - **A failure in the middle:** a failed send to Kafka, a close that stops half way, an orchestrator that stops during a close.
 - **A work item** behind a found close, a list of more than one page, a pass with more than one account or with more than 100 closed pull requests, the default interval and `off`, the bell row of a review with no usable result, and the dashboard in a browser.

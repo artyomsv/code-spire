@@ -19,7 +19,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The stored mark of a round whose pull request ended (V190), against the real schema: which claims it refuses. */
+/** The stored mark of a round whose pull request ended (V193), against the real schema: which claims it refuses. */
 @QuarkusTest
 class ChecksWaitEndsTest {
 

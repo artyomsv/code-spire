@@ -12,7 +12,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 
 /**
- * Marks a waiting round whose pull request a read found merged or closed (V190, artyomsv/code-spire#777). Its close is
+ * Marks a waiting round whose pull request a read found merged or closed (V193, artyomsv/code-spire#777). Its close is
  * on the way, so {@link ChecksWaitStore#claim} refuses the round while the mark is set, in every orchestrator and after
  * a restart. The mark is the time that read began. Only a read that began later and found the pull request open removes
  * it. All times are from the database ({@link #now}), so two orchestrators compare times of one clock.
