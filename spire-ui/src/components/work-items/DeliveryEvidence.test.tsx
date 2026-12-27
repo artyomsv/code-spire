@@ -2,8 +2,8 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import DeliveryEvidence from './DeliveryEvidence';
-import WorkItemSteps from './WorkItemSteps';
 import { queryWrapper } from '../../test/queryWrapper';
+import { AllSteps, type StepItem } from '../../test/workItemSteps';
 
 afterEach(cleanup);
 
@@ -34,9 +34,9 @@ it('says nothing when no delivery waits', () => {
 });
 
 it('is what the Deliver step of the journey shows', () => {
-  const item: Parameters<typeof WorkItemSteps>[0]['item'] = { ...itemWith(2, 'build_store_unavailable'), id: 'TEST-item', phase: 'deliver',
+  const item: StepItem = { ...itemWith(2, 'build_store_unavailable'), id: 'TEST-item', phase: 'deliver',
     workflowStatus: 'active', reason: 'phase_started', effectiveModes: { DELIVER: 'draft_pr' }, profile: null, appliedLabels: [], ignoredLabels: [],
     people: [], gate: null, events: [] };
-  render(<MemoryRouter><WorkItemSteps item={item} current={null} /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(within(screen.getByRole('listitem', { name: 'Step 6: Deliver' })).getByText(WAIT)).toBeInTheDocument();
+  render(<MemoryRouter><AllSteps item={item} /></MemoryRouter>, { wrapper: queryWrapper() });
+  expect(within(screen.getByRole('region', { name: 'Step 6: Deliver' })).getByText(WAIT)).toBeInTheDocument();
 });

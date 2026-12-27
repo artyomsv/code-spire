@@ -1,15 +1,15 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { queryWrapper } from '../../test/queryWrapper';
-import WorkItemSteps from './WorkItemSteps';
+import { AllSteps, step, type StepItem } from '../../test/workItemSteps';
 import type { WorkExecution } from './workPreparationApi';
 import * as reviewApi from './workReviewApi';
 
 // The pull request and the review of an item's attempt in its journey (artyomsv/code-spire#624).
 afterEach(cleanup);
 
-type Item = Parameters<typeof WorkItemSteps>[0]['item'];
+type Item = StepItem;
 const PULL = 'https://forge.example.test/TEST-pull/901';
 const pullRequest = { number: 901, url: PULL, draft: false };
 const execution: WorkExecution = { runId: 'TEST-run', build: { workItemId: 'TEST-item', generation: 1, buildAttemptId: 'TEST-attempt', preparationBinding: 'a'.repeat(64) },
@@ -18,9 +18,8 @@ const execution: WorkExecution = { runId: 'TEST-run', build: { workItemId: 'TEST
 function show(overrides: Partial<Item>) {
   const item: Item = { id: 'TEST-item', generation: 1, phase: 'review', workflowStatus: 'active', reason: 'phase_started', effectiveModes: {}, profile: null,
     appliedLabels: [], ignoredLabels: [], people: [], builds: [], gate: null, events: [], ...overrides };
-  render(<MemoryRouter><WorkItemSteps item={item} current={null} /></MemoryRouter>, { wrapper: queryWrapper() });
+  render(<MemoryRouter><AllSteps item={item} /></MemoryRouter>, { wrapper: queryWrapper() });
 }
-const step = (name: string) => within(screen.getByRole('listitem', { name: (accessible) => /^Step \d: (.*)$/.exec(accessible)?.[1] === name }));
 const noReview = () => vi.spyOn(reviewApi, 'workItemReview').mockResolvedValue({ review: null });
 
 // A fix moves the item back to build, and its pull request and review are still on the forge.
@@ -29,7 +28,7 @@ it('keeps the pull request and the review while a later build runs', async () =>
   show({ phase: 'build', pullRequest });
   expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', PULL);
   expect(await step('Review').findByText('The reviewer has not seen this pull request yet.')).toBeInTheDocument();
-  expect(screen.getByRole('listitem', { name: 'Step 8: Land' })).not.toHaveTextContent('pull request');
+  expect(screen.getByRole('region', { name: 'Step 8: Land' })).not.toHaveTextContent('pull request');
 });
 
 it('does not link a pull request whose address is no web address', () => {

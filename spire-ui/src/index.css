@@ -1991,26 +1991,51 @@
   .decision-facts { margin: 0; }
   .decision-quote.step { border-left-color: var(--iris); }
   .decision-history li { align-items: flex-start; }
-  /* ---------- one work item, as its journey ----------
-     The factory-step list again: one vocabulary for "parts in order". A run adds three states the
-     setup never has — failed, stopped, and later (a phase not reached yet, shown by who decides it). */
+  /* ---------- one work item, one step at a time ----------
+     The steps across the top, where the item stands with every action, then the one open step. The states
+     are those of the factory-step list plus three a run adds: failed, stopped and later. */
   .work-detail { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
   .work-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .work-head .grow { flex: 1; min-width: 220px; }
   .work-head h2 { margin: 2px 0 2px; font-size: 19px; font-weight: 660; letter-spacing: -0.012em; }
   .work-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .work-notice { padding: 10px 12px; border-radius: 9px; background: var(--iris-soft); color: var(--text); }
-  .work-steps .factory-k { margin-left: auto; }
+  .step-nav { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .step-tab {
+    display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 10px; cursor: pointer;
+    border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); color: var(--text-2);
+    font: 560 13px var(--font-sans); text-align: left;
+  }
+  .step-tab:hover { background: var(--hover); color: var(--text); }
+  .step-tab[aria-current] { border-color: var(--iris); box-shadow: 0 0 0 2px var(--iris-soft); background: var(--panel); color: var(--text); }
+  .step-tab.later:not([aria-current]) { border-style: dashed; background: transparent; }
+  .step-mark {
+    flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+    border: 2px solid var(--border-strong); color: var(--text-3); font: 700 11px var(--font-mono);
+  }
+  .step-tab.done .step-mark { border-color: var(--good); color: var(--good); }
+  .step-tab.editing .step-mark { border-color: var(--iris); color: #fff; background: var(--iris); }
+  .step-tab.missing .step-mark { border-color: var(--warn); color: #fff; background: var(--warn); }
+  .step-tab.failed .step-mark { border-color: var(--crit); color: #fff; background: var(--crit); }
+  .step-tab.stopped .step-mark { border-color: var(--muted); color: #fff; background: var(--muted); }
+  @media (max-width: 1000px) {
+    .step-nav { grid-template-columns: repeat(8, max-content); overflow-x: auto; padding: 3px 3px 8px; }
+  }
+  .status-box {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 16px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 13px; color: var(--text-2);
+  }
+  .status-box > :is(form, section, .work-actions) { align-self: stretch; }
+  .status-box.editing { border-color: color-mix(in srgb, var(--iris) 45%, var(--border)); background: var(--iris-soft); }
+  .status-box.missing { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: var(--warn-soft); }
+  .status-box.failed { border-color: color-mix(in srgb, var(--crit) 45%, var(--border)); background: var(--crit-soft); }
+  .open-step { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); min-width: 0; }
+  .open-step > .factory-top { padding: 14px 18px 10px; }
+  .open-step > .factory-body { padding: 0 18px 18px; }
+  .open-step h3 { margin: 0; font-size: 16px; font-weight: 650; color: var(--text); }
+  .open-step .factory-k { margin-left: auto; }
   .work-reason { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text); font-weight: 560; }
   .work-actions { display: flex; flex-direction: column; gap: 8px; }
-  /* A finished journey has no current step; its actions sit under the last one, aligned with the cards. */
-  .work-finished { padding-left: 42px; }
-  .factory-step.failed .factory-num { border-color: var(--crit); color: #fff; background: var(--crit); }
-  .factory-step.failed .factory-card { border-color: color-mix(in srgb, var(--crit) 45%, var(--border)); }
-  .factory-step.stopped .factory-num { border-color: var(--muted); color: #fff; background: var(--muted); }
-  .factory-step.later .factory-num { border-color: var(--border-strong); color: var(--text-3); }
-  .factory-step.later .factory-card { background: transparent; border-style: dashed; }
-  .factory-step.later .factory-q { color: var(--text-2); font-weight: 560; }
   .work-more { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
   .work-more > summary { cursor: pointer; padding: 10px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .work-more > :not(summary) { margin-left: 12px; margin-right: 12px; }

@@ -30,10 +30,10 @@ it('does not call a wait for the rate limit a failure', async () => {
   expect(screen.queryByText(/could not prepare this task/)).not.toBeInTheDocument();
 });
 
-// Review finding: the pill said Preparing while the step below it asked for a specification.
+// Review finding: the pill said Preparing while the reason below it asked for a specification.
 it('says that the factory prepares the task and still lets a person do it by hand', async () => {
   open(preparing);
-  const step = await screen.findByRole('listitem', { name: 'Step 2: Specification' });
+  const step = await screen.findByRole('region', { name: 'Where it stands' });
   expect(step).toHaveTextContent('The factory is preparing this task from its ticket.');
   expect(step).not.toHaveTextContent('A specification is required');
   expect(within(step).getByRole('button', { name: 'Prepare the task' })).toBeInTheDocument();

@@ -2,13 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Gate } from './approvalsApi';
-import WorkItemSteps from './WorkItemSteps';
 import * as draftApi from './workDraftApi';
 import type { WrittenPlan } from './workDraftApi';
 import * as preparationApi from './workPreparationApi';
 import type { StepRow, WorkExecution } from './workPreparationApi';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
+import { AllSteps, step, type StepItem } from '../../test/workItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 
 afterEach(cleanup);
@@ -19,30 +19,24 @@ beforeEach(() => {
 const ASSISTED = { INTAKE: 'auto', SPEC: 'auto', PLAN: 'approve', BUILD: 'auto', VERIFY: 'auto', DELIVER: 'draft_pr', REVIEW: 'auto', LAND: 'approve' };
 const gate: Gate = { id: 'TEST-plan-gate', version: 1, state: 'OPEN', phase: 'plan', generation: 1, itemRevision: 4, policyRevision: 1,
   artifact: 'TEST-digest', openedAt: '2026-09-14T00:00:00Z', expiresAt: '2026-09-14T01:00:00Z', resolver: null, channel: null, note: null };
-type Item = Parameters<typeof WorkItemSteps>[0]['item'];
+type Item = StepItem;
 function item(overrides: Partial<Item> = {}): Item {
   return { id: 'TEST-item', generation: 1, phase: 'plan', workflowStatus: 'waiting_approval', reason: 'approval_required', effectiveModes: ASSISTED,
     profile: { id: 'TEST-profile', name: 'TEST-assisted', version: 1 }, appliedLabels: [], ignoredLabels: [], people: [], builds: [], gate, events: [], ...overrides };
 }
-function show(value: Item, current = <button type="button">TEST-current action</button>) {
-  return render(<MemoryRouter><WorkItemSteps item={value} current={current} /></MemoryRouter>, { wrapper: queryWrapper() });
+function show(value: Item) {
+  return render(<MemoryRouter><AllSteps item={value} /></MemoryRouter>, { wrapper: queryWrapper() });
 }
-const step = (name: string) => within(screen.getByRole('listitem', { name: (accessible) => /^Step \d: (.*)$/.exec(accessible)?.[1] === name }));
 
-it('marks the current step and keeps the actions inside it', () => {
+it('says that a decision is open at its step', () => {
   show(item());
-  const plan = screen.getByRole('listitem', { name: 'Step 3: Plan' });
-  expect(plan).toHaveAttribute('aria-current', 'step');
-  expect(within(plan).getByText('An operator decision is required before this phase can start.')).toBeInTheDocument();
-  expect(within(plan).getByRole('button', { name: 'TEST-current action' })).toBeInTheDocument();
-  expect(within(plan).getByText('Waiting for the plan decision.')).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'TEST-current action' })).toHaveLength(1);
+  expect(step('Plan').getByText('Waiting for the plan decision.')).toBeInTheDocument();
 });
 it('says who decides a later step and shows nothing else there', () => {
   show(item());
-  expect(screen.getByRole('listitem', { name: 'Step 6: Deliver' })).toHaveTextContent('deliver · opens a draft pull request');
-  expect(screen.getByRole('listitem', { name: 'Step 8: Land' })).toHaveTextContent('land · asks a person');
-  expect(screen.getByRole('listitem', { name: 'Step 4: Build' })).not.toHaveTextContent('Runs recorded');
+  expect(screen.getByRole('region', { name: 'Step 6: Deliver' })).toHaveTextContent('deliver · opens a draft pull request');
+  expect(screen.getByRole('region', { name: 'Step 8: Land' })).toHaveTextContent('land · asks a person');
+  expect(screen.getByRole('region', { name: 'Step 4: Build' })).not.toHaveTextContent('Runs recorded');
 });
 it('names the label applier by handle and keeps the id beside it', () => {
   show(item({ appliedLabels: [{ label: 'TEST-assisted', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
@@ -54,7 +48,7 @@ it('shows why an ignored ticket never started', () => {
     ignoredLabels: [{ label: 'TEST-auto', reason: 'actor_not_allowed', actorId: '900456', origin: 'WEBHOOK' }] }));
   expect(step('Picked up').getByText('No profile selected')).toBeInTheDocument();
   expect(step('Picked up').getByText(/ignored: The person who applied this label is not on the source allowlist/)).toBeInTheDocument();
-  expect(screen.getByRole('listitem', { name: 'Step 1: Picked up' })).toHaveClass('stopped');
+  expect(screen.getByRole('region', { name: 'Step 1: Picked up' })).toHaveClass('stopped');
 });
 // Suggest, assisted and autonomous differ in their workflow facts, not in a profile name.
 it('shows a recorded decision and the run it started', () => {
@@ -75,13 +69,13 @@ it('shows build evidence and the observed delivery state', () => {
   expect(step('Verify').getByText('Verification not recorded')).toBeInTheDocument();
   const pullRequest = { number: 901, url: 'https://forge.example.test/TEST-pull/901', draft: true };
   const delivered = { ...base, phase: 'land', workflowStatus: 'waiting_approval', progress: { execution: { ...execution, verificationAttempt: 'TEST-verification', pullRequest, reviewId: 'TEST-review' } } };
-  rerender(<MemoryRouter><WorkItemSteps item={delivered} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={delivered} /></MemoryRouter>);
   expect(step('Verify').getByText('Verification recorded without a result')).toBeInTheDocument();
   expect(step('Deliver').getByText(/Draft pull request #901/)).toBeInTheDocument();
   expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   expect(step('Review').getByText(/Review recorded for this build/)).toBeInTheDocument();
   expect(step('Build').getByText(/Built commit/)).not.toHaveTextContent('held, not pushed');
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, pullRequest: { ...pullRequest, draft: null } } } }} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, pullRequest: { ...pullRequest, draft: null } } } }} /></MemoryRouter>);
   expect(step('Deliver').getByText(/Pull request · draft state unknown #901/)).toBeInTheDocument();
 });
 it('links the pinned specification and plan', () => {
@@ -237,13 +231,13 @@ it('reads the plan steps once per item', async () => {
   const read = vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [] });
   const { rerender } = show(stepped());
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-  rerender(<MemoryRouter><WorkItemSteps item={stepped({ workflowStatus: 'waiting_approval', reason: 'TEST-moved' })} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={stepped({ workflowStatus: 'waiting_approval', reason: 'TEST-moved' })} /></MemoryRouter>);
   await act(async () => {});
   expect(read).toHaveBeenCalledTimes(1);
 });
 it('reads the plan steps again when the feed names the item', async () => {
   const read = vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [] });
-  render(<MemoryRouter><Feed /><WorkItemSteps item={stepped()} current={null} /></MemoryRouter>, { wrapper: queryWrapper() });
+  render(<MemoryRouter><Feed /><AllSteps item={stepped()} /></MemoryRouter>, { wrapper: queryWrapper() });
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   FakeSocket.push({ changed: ['TEST-item'] });
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
@@ -268,7 +262,7 @@ it('shows a revised specification once it is written', async () => {
   await waitFor(() => expect(step('Specification').getByLabelText('Specification text')).toHaveTextContent('TEST-first outcome'));
 
   text = '## Outcome\nTEST-revised outcome';
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...spec, events: [written(3), written(7)] }} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={{ ...spec, events: [written(3), written(7)] }} /></MemoryRouter>);
 
   await waitFor(() => expect(step('Specification').getByLabelText('Specification text')).toHaveTextContent('TEST-revised outcome'));
 });
@@ -283,7 +277,7 @@ it('shows a plan written after the specification', async () => {
 
   plan = { text: '{"schemaVersion":2}', sha256: 'c'.repeat(64), comment: null,
     steps: [{ id: 'TEST-s1', title: 'TEST-written step', instruction: 'TEST-instruction', doneWhen: 'TEST-done' }] };
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...running, workflowStatus: 'waiting_approval', events: [written(3), written(8)] }} current={null} /></MemoryRouter>);
+  rerender(<MemoryRouter><AllSteps item={{ ...running, workflowStatus: 'waiting_approval', events: [written(3), written(8)] }} /></MemoryRouter>);
 
   expect(await step('Plan').findByRole('list', { name: 'Plan steps' })).toHaveTextContent('TEST-written step');
 });

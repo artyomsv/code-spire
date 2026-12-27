@@ -43,11 +43,11 @@ function expectAmount(title: string, text: string, tone: string) {
   expect(amount).toHaveClass('cost', 'cost-' + tone);
 }
 
-async function renderItem(surface: string, initial: api.WorkItemDetail) {
+async function renderItem(surface: string, initial: api.WorkItemDetail, search = '') {
   let current = initial;
   const list = vi.spyOn(api, 'getWorkItems').mockImplementation(async () => ({ items: [current], total: 1, offset: 0, limit: 50 }));
   const detail = vi.spyOn(api, 'getWorkItem').mockImplementation(async () => current);
-  renderWithQuery(<MemoryRouter initialEntries={['/work-items/TEST-item']}>
+  renderWithQuery(<MemoryRouter initialEntries={['/work-items/TEST-item' + search]}>
     {surface === 'list' ? <WorkItems /> : <Routes><Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes>}
   </MemoryRouter>);
   await screen.findByText('TEST-ticket');
@@ -140,7 +140,7 @@ it('prices runs across attempts while keeping only current dispatches in the bui
     { generation: 2, attemptId: 'held', runId: 'TEST/build', state: 'HELD', reason: null },
     { generation: 2, attemptId: 'pending', runId: null, state: 'PENDING', reason: null },
   ];
-  await renderItem('detail', detail);
+  await renderItem('detail', detail, '?step=build');
   expectAmount('Included in subscription. API price: $0.690', '$0.690', 'seat');
   expectRun('TEST-spec', { kind: 'SPEC', amount: '$0.200', tone: 'seat', title: 'Included in subscription. API price: $0.200' });
   expectRun('TEST-plan', { kind: 'PLAN', amount: '$0.000', tone: 'plain', title: 'Run cost' });
