@@ -6,6 +6,91 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.7.0] - 2026-12-27
+
+### Added
+
+- **A stuck work item tries again by itself, once, when its cause changed** (artyomsv/code-spire#754)
+  - On GitHub, a work item that waits after a failed repair can now start one new repair by itself when its pull request has a new conflict with the base branch. When the review of the commit passes later, or nothing blocks the merge any more after a failed repair at land, it asks for the land approval without a build.
+  - At most one such repair starts for one commit, inside the limits of the item. What a person cancelled, stopped or rejected is never restarted, and a merge still needs your approval.
+  - Recheck now repairs a conflict that appeared after a repair of failed checks. Before, it said that the conflict was already tried.
+  - The page of the item says what it waits for, what was tried, and when a person must decide.
+  - Retry land no longer asks for an approval when the pull request is closed or merged.
+  - After the update, items that already wait may start a repair within minutes. Stop every old orchestrator first. See docs/HISTORY.md, "Upgrading from v0.6.1".
+- **Several run workers can work side by side on Kubernetes** (artyomsv/code-spire#679)
+  - `runWorker.replicas` (1 by default, 12 at most) sets how many run workers the chart starts. Each one has all the review and build slots. When one stops, the others go on. Two of them were tried on a local cluster with a stand-in agent, not with a model.
+  - Raise `runWorker.runs.quota` in the same change: each run worker needs its own room. The chart refuses a quota that is too small, and deploy/README.md, "Several run workers", has the numbers.
+  - Update in two steps: first this version with one run worker while nothing runs, then the replicas and the quota.
+  - The chart now makes a `PodDisruptionBudget`, with one run worker too. A deploy user with limited rights needs rights on `poddisruptionbudgets`: docs/HISTORY.md, "Upgrading from v0.6.1".
+  - The run workers go to different nodes when they can. A node drain takes a second ready one only when the replacement of the first is ready.
+  - With more than one run worker the quota is the same with `runWorker.drainSeconds: 0`: a deploy leaves the pods of the builds and checks that it cuts for about 10 minutes.
+  - A run worker that has finished its drain, or that stops, now gives back a delivery that it has not started, so another one can make it.
+  - On Docker too, no delivery is made after `spire-drain` ended with 0. It is made after the next start.
+  - When a run worker dies in the middle of a delivery, the item still stops with `publication_permit_expired`, also when the push landed. Look at the branch before you try again.
+  - When a run worker dies in the middle of a build that an API key pays, the work item cannot go on, as before: its spending is not known. Make a new ticket. deploy/README.md, "Several run workers", has the details.
+- **Run builds on a second Docker host** (artyomsv/code-spire#680)
+  - A second machine with Docker can run its own run worker and share the work with the first one. deploy/README.md, "A second Docker host", has each step, and also the way back. This was tried with two Docker hosts on one PC, not with two machines, and not with WireGuard or systemd.
+  - `deploy/compose.worker.yml` starts the run worker of the second host. `deploy/compose.shared.yml` opens the broker and the database of the first host to it, on one private address that you must name in `SPIRE_SHARED_ADDRESS`. A public address, `0.0.0.0` or another address than the one in `deploy/.env` is refused before a port opens. Make the firewall rules of the guide first: without them the containers of the runs reach the broker.
+  - An installation with one host opens no new port.
+  - If you already have two hosts, the order of the update counts: docs/HISTORY.md, "Upgrading from v0.6.1".
+- **Work no longer waits for ever for the host of its build** (artyomsv/code-spire#680)
+  - When the host that has a finished build takes no work and another host does, the item and the bell now say so.
+  - After `SPIRE_FACTORY_HOST_WAIT` (60 minutes) the wait ends. A check ends as "could not run", a later plan step asks you (or fails when verify is off), and a
+    retry starts from the base. A delivery waits without a limit until the host is back.
+  - No permit goes to a host whose run worker stopped or was silent for 90 seconds. Before, such a delivery stopped its item.
+  - After a host gets a new name, or its old one back, its run worker tells the orchestrator where the older builds are.
+  - A build that only the build store has is delivered by any Docker host, also when the host that made it is gone.
+  - The run page names the host on whose disk the build was kept when it finished.
+
+### Changed
+
+- **A run worker removes the disk of a build only on the host that made it** (artyomsv/code-spire#680)
+  - A run worker on another host could record a finished build as removed while its disk was still there. Each build now has
+    the name of its host, and only that host can say that the disk is gone. After that, any Docker host can close the build.
+  - With Podman, or with a proxy in front of the Docker socket that refuses `/info`, set `SPIRE_RUN_HOST_ID` before you
+    update. Without a name the run worker does not start.
+  - On Docker, stop the old run worker before the new one starts. With several hosts the order of the update counts too: docs/HISTORY.md, "Upgrading from v0.6.1".
+- **A check goes to a host that can read its build** (artyomsv/code-spire#680)
+  - The check of a finished build, the next plan step and a retry now go to a run worker on a host that can read that build.
+    When that host is full, only this work waits, and other work goes on. When it is away, the wait has a limit (`SPIRE_FACTORY_HOST_WAIT`).
+  - When such work still reaches a run worker that cannot read the build, that worker starts nothing and gives it back. It is
+    then sent again. Before, the build counted as lost. Update the orchestrator before the run workers.
+  - With one host nothing changes.
+  - When you change the name of a host, run the statements of deploy/README.md, "The name of the host", with the name that this host had before.
+- **Each work item has 15 repairs of its own, separate from the builds of its plan** (artyomsv/code-spire#767)
+  - A repair of a pull request, after a review or at land, no longer uses the builds of the plan. A long plan leaves the same number of repairs as a short one.
+  - "Maximum runs per item" in a profile is now "Maximum builds of the plan", and it counts only these. So an item can start more builds than before. 0 still stops every build, and time, cost and calls still limit both together.
+  - When an item has used its repairs, an admin can give more to this item only, with Raise limits.
+  - The page of the item shows how many repairs are used and how many are allowed.
+  - An item that is under way at the update keeps the builds it used and gets 15 repairs in addition. An item that already stopped at a limit does not go on by itself: choose Raise limits, or Recheck or Retry land where its page offers it.
+  - Stop every old orchestrator before the update. See docs/HISTORY.md, "Upgrading from v0.6.1".
+- **A new profile version can move the repositories that use the profile in the same step**
+  - When you save a new version of a profile, the repositories that use the profile can move to it at once. Before, you changed each repository by hand.
+  - Either every named repository moves or nothing changes. If the policy of a named repository changed since the list on screen was read, the save is refused, the panel stays open and the list is read again.
+  - A move has the effect of a changed policy, as before: an open approval must be answered again, and a build that waits to start can be refused.
+  - The Factory tab of a repository offers each profile at its newest version only. An older version that is already
+    selected stays until you change it. To go back to an older version, create a new version from it on the Profiles page.
+  - The Profiles page shows each profile once, with its older versions under it. This replaces the button that showed all
+    superseded versions.
+  - A policy change that is refused now says why.
+
+### Fixed
+
+- **The dashboard container no longer reads unhealthy while it works** (artyomsv/code-spire#680)
+  - On a new Docker the dashboard container could read `unhealthy`, although it served the page. Its health check asked an IPv6 address, and the web server listens on IPv4 only. The check now asks the IPv4 address.
+- **A new installation uses the ports of the guide** (artyomsv/code-spire#680)
+  - `deploy/.env.example` set the ports of the dashboard and of the bundled Keycloak twice. The second pair, 34800 and 34867, is for the test stack and won. So a plain copy put Keycloak on another port than its address in the same file, and nobody could sign in. The second pair is now switched off. A `deploy/.env` that you have already does not change.
+- **Each run worker removes the containers that it made for a build of another host** (artyomsv/code-spire#680)
+  - A build in a build store can be checked and delivered on another Docker host than its own. What stayed there after a crash, sometimes with the access token of the repository, is now removed by a run worker of that host.
+  - A check or a delivery of another host is no longer recorded as removed or ended by a host that cannot see it. On Docker, when a host gives no sign of life for two hours, its open delivery is ended: with "may have pushed" when its publisher was started, and else with "nothing was pushed".
+  - When the name of a host changes, the log now has seven statements for each name that it may have had. Run only those with a name that this host really had. Until you run them, its older builds stay on its disk.
+- **A short fault of the runtime or the database no longer stops a finished build before its delivery** (artyomsv/code-spire#679)
+  - When a finished build is ready for delivery, the run worker now tries again for as long as it is allowed to deliver, for 5 minutes at most.
+    When too little of that time is left, the delivery starts again about a minute later.
+    Before, one failed question to the cluster, to Docker or to the database stopped the work item, and the build was lost.
+  - A run worker that was drained by hand and still runs now gives another run worker more time to take a delivery.
+    Before, it could put the same delivery off again and again when the other one was slow.
+
 ## [0.6.1] - 2026-12-26
 
 ### Added
