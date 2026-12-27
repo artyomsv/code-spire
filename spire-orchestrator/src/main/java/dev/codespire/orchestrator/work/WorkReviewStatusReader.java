@@ -71,6 +71,12 @@ public class WorkReviewStatusReader {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
+    /** Whether a later round runs, or was asked for. A delayed result of the round before can say completed on its row. */
+    boolean superseded(Observation posted) {
+        var state = lifecycle.currentState(posted.review());
+        return state.isReviewing() || state.round() > posted.round();
+    }
+
     /** {@link #now} under a share lock on the row, held until the caller's transaction ends. */
     Observation locked(Connection c, WorkItemEvent item) throws SQLException {
         return read(c, item, QUERY + " FOR SHARE");

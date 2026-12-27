@@ -11,6 +11,33 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
 class WorkContinuedLandIT extends WorkContinuedLandFixture {
+    @jakarta.inject.Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
+
+    @Test void aNewReviewRoundOfTheSameHeadStopsTheApproval() throws Exception {
+        String asked = atLandGate();
+        var gate = continueLand(asked, HEAD).gate();
+        startRound();
+        var answer = transitions.answer(gate.id(), gate.version(), "TEST-early", true, null, "TEST-land-admin");
+        assertEquals("land_review_required", answer.reason());
+        assertEquals("OPEN", store.load(id).gate().state());
+    }
+
+    @Test void aNewReviewRoundAfterTheApprovalStopsTheMerge() throws Exception {
+        String id = atLandGate();
+        continueLand(id, HEAD);
+        approve(id);
+        startRound();
+        land.drain();
+        assertEquals(0, merges());
+        assertEquals("land_policy_changed", store.load(id).reason());
+    }
+
+    /** The row still says completed, as after a delayed result of the round before. */
+    private void startRound() {
+        lifecycle.request(review, new dev.codespire.contract.command.RecordCommand.RequestReview(HEAD, "TEST-again", true));
+        assertTrue(lifecycle.currentState(review).isReviewing());
+    }
+
     @Test void anotherBranchAtTheSameCommitCannotReplaceTheDelivery() throws Exception {
         String id = atLandGate();
         control.suspend(id, "scm", "TEST-land-takeover", "900123", HEAD);

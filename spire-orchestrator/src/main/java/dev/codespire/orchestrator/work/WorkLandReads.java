@@ -115,7 +115,8 @@ public class WorkLandReads {
     boolean reviewed(java.sql.Connection c, WorkItemEvent item) throws java.sql.SQLException {
         var execution = item.progress().execution();
         var posted = statuses.locked(c, item);
-        if (posted.reason() != null || !posted.review().equals(execution.reviewId())) return false;
+        if (posted.reason() != null || !posted.review().equals(execution.reviewId())
+                || statuses.superseded(posted)) return false;
         var open = findings.read(c, posted.review(), statuses.ruleOf(item, posted.review()));
         return open.postedAt(execution.head(), posted.runToken()) && open.blocking().isEmpty();
     }
