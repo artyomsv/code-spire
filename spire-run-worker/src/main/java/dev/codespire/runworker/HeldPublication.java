@@ -2,7 +2,8 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.runworker.RepairPublication.Operation;
+import dev.codespire.runworker.RepairPublication.Observation;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
@@ -35,6 +36,7 @@ final class HeldPublication {
     private final WorkRunWorker worker;
     private final PublicationRuntime publication;
     private final PublicationResults results;
+    private final RepairPublication repairs;
 
     /** The arm was about to start a publisher, or found one: from here on it may push. */
     private boolean isAsked;
@@ -43,6 +45,7 @@ final class HeldPublication {
         this.worker = worker;
         this.publication = publication;
         this.results = new PublicationResults(worker.failures);
+        this.repairs = new RepairPublication(worker, publication);
     }
 
     /** Whether there may be a publisher at work. When not, nothing of this call was started, and nothing keeps it here. */
@@ -112,8 +115,6 @@ final class HeldPublication {
     void recover(WorkRunStore.Held held, RunHandle handle) {
         publish(held, handle, Operation.RECOVERY);
     }
-
-    private enum Operation { INITIAL, RECOVERY }
 
     private void publish(WorkRunStore.Held held, RunHandle handle, Operation operation) {
         String id = held.execution().runId();
@@ -292,7 +293,7 @@ final class HeldPublication {
         String reportedCause = outcome.failureCause().orElse("");
         if ("PUSH_REJECTED".equals(reportedCause) || end.salvaged() && ("PUSH_FAILED".equals(reportedCause)
                 || "PUSH_TRANSPORT_FAILED".equals(reportedCause) || "NON_FAST_FORWARD".equals(reportedCause))) {
-            return Optional.of(PushFacts.of(failure(held, reportedCause, outcome.failureDetail()), outcome.pushed()));
+            return Optional.of(PushFacts.of(repairs.failure(held, reportedCause, outcome.failureDetail()), outcome.pushed()));
         }
         if (!end.salvaged()) {
             // A restarted publisher may already have written remotely. Keep its claim
@@ -326,13 +327,11 @@ final class HeldPublication {
         return new PublicationKey(held.execution().work().publicationKey());
     }
 
-    private record Observation(WorkRunStore.Held held, RunHandle handle, RunUnitSpec spec, RepairLog log) {}
-
     private void observeRepair(WorkRunStore.Held held, RunHandle handle, Operation operation) {
         String id = held.execution().runId();
         var permit = held.permit();
         var publisher = operation == Operation.RECOVERY ? onlyToRead(held) : publisherOf(held);
-        var spec = operation == Operation.RECOVERY ? observation(publisher.unit()) : publisher.unit();
+        var spec = operation == Operation.RECOVERY ? repairs.observation(publisher.unit()) : publisher.unit();
         var log = new RepairLog(new PublisherOutcome());
         WorkerStopped.check(worker.registry::isStopping);
         Finalization end;
@@ -370,7 +369,7 @@ final class HeldPublication {
                     worker.store.finish(finalOf(held, result), permit.permit().deliveryAttemptId()));
             return;
         }
-        interpret(observation, end, operation).ifPresent(result -> {
+        repairs.interpret(observation, end, operation).ifPresent(result -> {
             if (!isStopped(held) && result instanceof RunResult.RunFailed failed
                     && "PUSH_REJECTED".equals(failed.cause()) && "INTERNAL".equals(failed.detail())) {
                 if (worker.store.park(held)) new ParkedPublication(worker).check(held, publication);
@@ -378,97 +377,5 @@ final class HeldPublication {
                 worker.store.finish(finalOf(held, result), permit.permit().deliveryAttemptId());
             }
         });
-    }
-
-    private Optional<RunResult> interpret(Observation observation, Finalization end, Operation operation) {
-        var held = observation.held();
-        var permit = held.permit();
-        var outcome = observation.log().outcome();
-        if (outcome.pushedRef().isPresent() && !outcome.refused()) {
-            return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));
-        }
-        if (outcome.refused()) {
-            return Optional.of(finished(held, null, outcome.blocked()));
-        }
-        if (outcome.failureCause().filter("PUBLICATION_CANCELLED"::equals).isPresent()) {
-            return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
-        }
-        String cause = observation.log().cause();
-        if (!outcome.publicationReported() || switch (cause) {
-            case "PUBLISHER_FAILED", "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
-            default -> false;
-        }) {
-            // Never start another writer, even if the runtime lost the original instance.
-            if (operation != Operation.RECOVERY || !end.salvaged()) return Optional.empty();
-            // Without an end report a stalled creator could still start under this permit.
-            if ("PUBLISHER_FAILED".equals(cause) && java.time.Instant.now().isBefore(permit.permit().expiresAt())) {
-                return Optional.empty();
-            }
-            return reconcile(observation);
-        }
-        if (!end.salvaged()) {
-            // A restarted publisher may already have written remotely. Keep its claim
-            // recoverable until the actual log/exit is observed, even if cancel raced it.
-            return Optional.empty();
-        }
-        if (outcome.unchanged() && ("PUSH_TRANSPORT_FAILED".equals(cause) || "PUSH_FAILED".equals(cause)))
-            return Optional.of(transportOnOriginalHead(held));
-        return Optional.of(PushFacts.of(failure(held, cause, outcome.failureDetail()),
-                outcome.unchanged() && outcome.pushed() == null ? Boolean.FALSE : outcome.pushed()));
-    }
-
-    private RunUnitSpec observation(RunUnitSpec spec) {
-        var publisher = spec.publisher();
-        var env = new java.util.HashMap<>(publisher.environment());
-        env.put("SPIRE_OBSERVE_HEAD", env.remove("SPIRE_PERMITTED_HEAD"));
-        env.remove("SPIRE_PERMIT_ISSUED_AT");
-        env.remove("SPIRE_PERMIT_EXPIRES_AT");
-        return spec.withPublisher(new dev.codespire.runtime.ContainerSpec(worker.successors.observerImage(), publisher.argv(),
-                env, List.of()));
-    }
-
-    private Optional<RunResult> reconcile(Observation observation) {
-        var held = observation.held();
-        var original = observation.log();
-        PublisherOutcome answer = new PublisherOutcome();
-        publication.reconcileHeld(new PublicationRuntime.Observation(observation.handle(),
-                new PublicationKey(held.execution().work().publicationKey()), held.permit().permit().deliveryAttemptId(),
-                observation.spec()), new RepairLog(answer)::accept);
-        if (answer.pushedRef().isPresent()) {
-            return Optional.of(finished(held, answer.pushedRef().orElseThrow(), List.of()));
-        }
-        return switch (answer.failureCause().orElse("")) {
-            case "REMOTE_HEAD_MOVED" -> Optional.of(failure(held, "NON_FAST_FORWARD", "The destination changed"));
-            case "REMOTE_HEAD_UNCHANGED" -> Optional.of(switch (original.cause()) {
-                case "REFUSAL_UNRESOLVED" -> failure(held, "PUSH_REJECTED", original.outcome().failureDetail());
-                case "MOVEMENT_UNRESOLVED" -> failure(held, "NON_FAST_FORWARD", "The destination changed");
-                case "TRANSPORT_UNRESOLVED" -> transportOnOriginalHead(held);
-                default -> failure(held, "PUBLISHER_FAILED", "The publication was not observed");
-            });
-            default -> Optional.empty();
-        };
-    }
-
-    private RunResult.RunFailed transportOnOriginalHead(WorkRunStore.Held held) {
-        var failed = failure(held, "PUSH_TRANSPORT_FAILED", "The forge connection failed");
-        return PushFacts.of(failed.unpublished(held.permit().permit().deliveryAttemptId()), false);
-    }
-
-    private RunResult.RunFailed failure(WorkRunStore.Held held, String cause, String detail) {
-        if ("HANDOFF_LOST".equals(cause)) cause = "CHECKPOINT_MISSING";
-        String mapped = switch (RunFailureCause.of(cause)) {
-            case CHECKPOINT_MISSING, CLONE_FAILED, PUSH_REJECTED, NON_FAST_FORWARD, PUSH_TRANSPORT_FAILED, GATE_REFUSED -> RunFailureCause.of(cause).name();
-            default -> "PUBLISHER_FAILED";
-        };
-        var failed = worker.failures.ofPublication(held.execution().execution(), held.permit(), mapped, detail)
-                .withUsage(held.ready().tokenUsage());
-        return held.permit().permit().reviewFix() && ("PUSH_REJECTED".equals(mapped)
-                || "CHECKPOINT_MISSING".equals(mapped) || "CLONE_FAILED".equals(mapped))
-                ? failed.unpublished(held.permit().permit().deliveryAttemptId()) : failed;
-    }
-
-    private static RunResult finished(WorkRunStore.Held held, String pushedRef, List<RunResult.BlockedChange> blocked) {
-        return new RunResult.RunFinished(held.execution().runId(), pushedRef, held.ready().changedPaths(), blocked,
-                held.ready().tokenUsage(), false, List.of());
     }
 }

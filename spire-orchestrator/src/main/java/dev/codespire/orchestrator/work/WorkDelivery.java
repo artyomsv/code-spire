@@ -90,17 +90,7 @@ public class WorkDelivery {
     }
 
     public void claimed(dev.codespire.contract.event.RunPublicationClaimed notice) {
-        QuarkusTransaction.requiringNew().run(() -> {
-            try (var c = dataSource.getConnection()) {
-                if (!permits.isCurrent(c, notice)) return;
-                try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET reason='publication_claimed' WHERE attempt_id=?")) {
-                    ps.setObject(1, notice.deliveryAttemptId());
-                    ps.executeUpdate();
-                }
-            } catch (SQLException | java.io.IOException failure) {
-                throw new IllegalStateException("Cannot record publication claim", failure);
-            }
-        });
+        permits.acknowledge(dataSource, notice);
     }
 
     public void parked(RunPublicationParked notice) {

@@ -45,6 +45,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     private final UnitAnchor anchors;
     private final UnitCreate creating;
     private final UnitTeardown teardown;
+    private final UnitTeardown.Sessions sessions;
     private final Attachments attachments = new Attachments();
     private final UnitSalvage unitSalvage;
     private final ProxyRecords records;
@@ -63,6 +64,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         this.unitSalvage = new UnitSalvage(client, config, UnitSalvage.DRAIN_WINDOW);
         this.records = new ProxyRecords(client, config.namespace());
         this.publishing = new PublishStep(client, config, handoff);
+        this.sessions = new UnitTeardown.Sessions(publishing, attachments);
         this.held = new HeldUnits(client, config, handoff);
         this.verifying = new VerifyUnits(client, config, new VerifyPods(handoff));
     }
@@ -140,11 +142,11 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     @Override public void cancelRequested(RunHandle handle) {
-        teardown.cancel(handle.runId(), new UnitTeardown.Sessions(publishing, attachments), PermitSparing.Reason.EXPLICIT);
+        teardown.cancel(handle.runId(), sessions, PermitSparing.Reason.EXPLICIT);
     }
 
     @Override public void cancel(RunHandle handle) {
-        teardown.cancel(handle.runId(), new UnitTeardown.Sessions(publishing, attachments), PermitSparing.Reason.WATCHDOG);
+        teardown.cancel(handle.runId(), sessions, PermitSparing.Reason.WATCHDOG);
     }
 
     /** Its create reads the unit's cancel mark between its steps, so a cancel must set it for any unit. */

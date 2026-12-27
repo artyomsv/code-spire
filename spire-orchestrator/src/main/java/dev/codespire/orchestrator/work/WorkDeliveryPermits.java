@@ -113,6 +113,20 @@ public class WorkDeliveryPermits {
         }
     }
 
+    void acknowledge(javax.sql.DataSource dataSource, RunPublicationClaimed notice) {
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> {
+            try (var c = dataSource.getConnection()) {
+                if (!isCurrent(c, notice)) return;
+                try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET reason='publication_claimed' WHERE attempt_id=?")) {
+                    ps.setObject(1, notice.deliveryAttemptId());
+                    ps.executeUpdate();
+                }
+            } catch (SQLException | java.io.IOException failure) {
+                throw new IllegalStateException("Cannot record publication claim", failure);
+            }
+        });
+    }
+
     /** Whether the delivery still waits for the permit that this message names. The row is held if it does. */
     boolean isCurrent(Connection c, RunWorkStoreUnavailable unanswered) throws SQLException, IOException {
         return isCurrent(c, new RunPublicationClaimed(unanswered.runId(), unanswered.attemptId(), unanswered.permitIssuedAt()));
