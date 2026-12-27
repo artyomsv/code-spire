@@ -248,9 +248,9 @@ class WorkReviewIT extends WorkPreparedFixture {
         forge.verify(1,postRequestedFor(urlEqualTo(requested())).withRequestBody(equalToJson("{\"reviewers\":[\"TEST-reviewer\"]}")));
         assertEquals(1,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND channel='factory' AND outcome='reviewer_requested'",id));
     }
-    @Test void aRefusedRequestIsAReceiptNotAWait() throws Exception {
+    @Test void aRefusedRequestIsAReceiptAndTheReasonOfTheWait() throws Exception {
         forge.stubFor(post(urlEqualTo(requested())).willReturn(aResponse().withStatus(422).withBody("{\"message\":\"Reviews may only be requested from collaborators.\"}")));
-        String id=delivered();waiting(id,"review_result_pending");
+        String id=delivered();waiting(id,"reviewer_not_collaborator");
         assertEquals(1,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND outcome='reviewer_request_refused:reviewer_not_collaborator'",id));
         forge.verify(1,postRequestedFor(urlEqualTo(requested())));
     }

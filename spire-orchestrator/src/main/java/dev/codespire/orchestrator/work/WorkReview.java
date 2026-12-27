@@ -28,8 +28,9 @@ public class WorkReview {
     @Inject ReviewProjection reviews;
     @Inject dev.codespire.orchestrator.factory.MachineAccounts accounts;
     @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
-    /** The REVIEWER registration, for the login the factory asks the forge to request (ADR-047 D9). */
-    @Inject dev.codespire.orchestrator.repository.RepositoryAccounts repositoryAccounts;
+    /** The factory's request for the reviewer bot (ADR-047 D9). */
+    @Inject WorkReviewerRequests requests;
+    @Inject WorkPreparationSweep branches;
     /** The factory's own fix of a blocking review when Review mode is auto (artyomsv/code-spire#623). */
     @Inject WorkReviewFixes reviewFixes;
     @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings fixFindings;
@@ -42,8 +43,6 @@ public class WorkReview {
     @Inject WorkReviewCheckRepairs checkRepairs;
     @Inject WorkReviewCheckQueue checkQueue;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
-    /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
-    static final String REQUEST_CHANNEL="factory";
     /** Pull requests this process has marked ready, so a pending review does not read the forge on every pass. */
     private final Set<String> markedReady=java.util.concurrent.ConcurrentHashMap.newKeySet();
     /**
@@ -76,16 +75,21 @@ public class WorkReview {
         if (item.control() != null && item.control().operator() != null && continued(item)) {
             minimum = freshReview(item, execution);
             if (minimum == 0) { waiting(item, "review_request_pending"); return Optional.empty(); }
-        } else ensureReviewerRequested(item,execution,RequestKind.ORDINARY);
+        } else requests.ensure(item,WorkReviewerRequests.Kind.ORDINARY);
         var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item, minimum));
         if(checkRepairs.repairable(skip))return Optional.of(skip);
         String reason=skip.observed().reason();
         // A person's /fix the loop waited for has pushed: hand over, since nothing re-reviews the head the item holds.
         if("review_head_not_observed".equals(reason) && WorkReviewFixes.waitedForManualFix(WorkItemTransitions.facts(store.history(id)),item)
                 && !fixRows.manualFixLiveNow(skip.observed().review()))reviewFixes.manualFixPushed(item,skip.observed().review());
-        else if(reason!=null)waiting(item,reason);
+        else if(reason!=null)waiting(item,waitReason(item,skip.observed()));
         else posted(item,skip.observed());
         return Optional.empty();
+    }
+    /** While no review of this head is known, a refused request for the reviewer is what the operator can act on. */
+    private String waitReason(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
+        boolean known=observed.review()!=null && !"review_head_not_observed".equals(observed.reason());
+        return known?observed.reason():requests.refusal(item).orElse(observed.reason());
     }
     /** Only the first review attempt following Continue, including one started through a review approval gate. */
     private boolean continued(WorkItemEvent item) {
@@ -98,8 +102,6 @@ public class WorkReview {
         return false;
     }
 
-    private enum RequestKind { ORDINARY, CONTINUE }
-
     /** Admit before notifying the forge so an immediate webhook for this head cannot start a second round. */
     private int freshReview(WorkItemEvent item, WorkExecution execution) {
         dev.codespire.contract.scm.RepoRef repo = repositoryOf(item);
@@ -111,19 +113,20 @@ public class WorkReview {
             try (Connection c = dataSource.getConnection()) {
                 int round = requestedRound(c, item.workItemId(), key);
                 if (round == 0) {
+                    if (headMoved(item)) return 0;
                     WorkReviewStatusReader.Observation before = statuses.now(item);
                     if (before.review() != null && (!review.equals(before.review()) || !before.open())) return 0;
                     // A first registration comes through the forge. Persist its floor before the request can arrive.
                     round = before.review() == null ? lifecycle.currentState(review).round() + 1
                             : reruns.resumeHolding(new FetchTarget(repo, pr, execution.head()), key);
                     if (round == 0) return 0;
-                    WorkItemControl.receipt(c, item.workItemId(), REQUEST_CHANNEL, key, Integer.toString(round));
+                    WorkItemControl.receipt(c, item.workItemId(), WorkReviewerRequests.CHANNEL, key, Integer.toString(round));
                 }
                 if (!sameAttempt(item, store.load(item.workItemId()))) return 0;
                 // Retry a missing notification receipt on each pass. The round floor itself
                 // prevents stale results, including while waiting for first registration.
                 try {
-                    ensureReviewerRequested(item, execution, RequestKind.CONTINUE);
+                    requests.ensure(item, WorkReviewerRequests.Kind.CONTINUE);
                 } catch (RuntimeException failure) {
                     LOG.warnf(WithoutText.of(failure), "Reviewer notification pending for %s", item.workItemId());
                 }
@@ -136,11 +139,29 @@ public class WorkReview {
         });
     }
 
+    /**
+     * A review approval can come long after Continue saved the head, and a bot can push meanwhile. A round at the saved
+     * head would then replace the review of the newer commit, so the item goes to the operator, as it does for a bot push
+     * during the review. A branch that cannot be read throws, and the next pass reads again.
+     */
+    private boolean headMoved(WorkItemEvent item) {
+        String tip = branches.head(item, item.control().branch());
+        if (tip == null || !tip.matches("[0-9a-f]{40}")) throw new IllegalStateException("The work branch has no readable head");
+        if (tip.equals(item.progress().execution().head())) return false;
+        transitions.underLock(item.workItemId(), (c, history, current) -> {
+            if (!sameAttempt(item, current)) return null;
+            WorkItemEvent handed = WorkReviewFixLifecycle.handed(current, "review_fix_head_moved", current.progress().execution());
+            store.appendDecision(c, history, handed, "review-head-moved:" + item.progress().attemptId());
+            return new WorkItemTransitions.Outcome(200, handed.reason(), handed);
+        });
+        return true;
+    }
+
     private int requestedRound(Connection c, String id, String key) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT outcome FROM work_activity_receipt WHERE work_item_id=? AND channel=? AND delivery_id=?")) {
             ps.setString(1, id);
-            ps.setString(2, REQUEST_CHANNEL);
+            ps.setString(2, WorkReviewerRequests.CHANNEL);
             ps.setString(3, key);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Integer.parseInt(rs.getString(1)) : 0;
@@ -240,45 +261,6 @@ public class WorkReview {
             LOG.warnf("work item %s: pull request %d could not be marked ready (%s); the next pass tries again",
                     item.workItemId(),execution.pullRequest().number(),fault.getClass().getSimpleName());
             waiting(item,"ready_for_review_pending");return false;
-        }
-    }
-    /**
-     * D9: the reviewer bot is asked for the review once per attempt and pull request, with a receipt
-     * (channel {@code factory}) so a restart does not ask twice; a refusal is a receipt, never a wait.
-     * Skipped once the bot has posted for this head: a request then shows as "re-requested" noise.
-     */
-    private boolean ensureReviewerRequested(WorkItemEvent item,WorkExecution execution,RequestKind kind) {
-        long pr=execution.pullRequest().number();String delivery="reviewer-request:"+item.progress().attemptId()+":"+pr;
-        try(Connection c=dataSource.getConnection()) {
-            if(WorkItemControl.received(c,item.workItemId(),REQUEST_CHANNEL,delivery) || kind == RequestKind.ORDINARY && reviewPostedForHead(c,item,execution))return true;
-            String outcome=requestReviewer(item,execution);
-            if(outcome!=null)WorkItemControl.receipt(c,item.workItemId(),REQUEST_CHANNEL,delivery,outcome);
-            return outcome != null;
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
-    /** On row absence or a different head, not on observe()'s reason: that string is the same for no row and a degraded one. */
-    private boolean reviewPostedForHead(Connection c,WorkItemEvent item,WorkExecution execution) throws SQLException {
-        try(PreparedStatement ps=c.prepareStatement("SELECT commit_sha,status FROM review_status WHERE repository_id=? AND pr_id=?")) {
-            ps.setObject(1,item.repositoryId());ps.setLong(2,execution.pullRequest().number());
-            try(ResultSet rs=ps.executeQuery()) {
-                return rs.next() && execution.head().equals(rs.getString("commit_sha")) && !WorkReviewStatusReader.UNDER_WAY.contains(rs.getString("status"));
-            }
-        }
-    }
-    /** @return the receipt outcome, or null on a fault: a fault is not an answer, so the next pass asks again (M-5) */
-    private String requestReviewer(WorkItemEvent item,WorkExecution execution) {
-        String login=repositoryAccounts.resolve(item.repositoryId(),dev.codespire.orchestrator.provider.ProviderRole.REVIEWER)
-                .map(dev.codespire.orchestrator.provider.ScmProvider::botUsername).orElse("");
-        if(login==null || login.isBlank())return "reviewer_login_unknown";
-        var sink=accounts.resolve(item.repositoryId()).map(clients::pullRequestSink);
-        if(sink.isEmpty())return "reviewer_request_refused:factory_account_unavailable";
-        try{sink.orElseThrow().requestReviewers(repositoryOf(item),execution.pullRequest(),List.of(login));return "reviewer_requested";}
-        catch(dev.codespire.contract.port.PullRequestSink.DeliveryUnavailable refusal) {
-            LOG.warnf("work item %s: the forge refused to request reviewer %s on pull request %d (%s)",item.workItemId(),login,execution.pullRequest().number(),refusal.getMessage());
-            return "reviewer_request_refused:"+refusal.getMessage();
-        }catch(RuntimeException fault) {
-            LOG.warnf(WithoutText.of(fault), "work item %s: requesting reviewer %s on pull request %d failed (%s); it is tried again on the next pass",item.workItemId(),login,execution.pullRequest().number(),fault.getClass().getSimpleName());
-            return null;
         }
     }
     private dev.codespire.contract.scm.RepoRef repositoryOf(WorkItemEvent item) {
