@@ -183,6 +183,7 @@ class WorkItemChangeCoverageTest {
         exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
                 + " screens show the list stored on work_item_gate and work_land_effect");
         exempt.put("review_deferred_finding", REVIEW);
+        exempt.put("run_egress", "FactoryRunProjection records it, but only RunSitesResource reads it for the run page");
         exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
         exempt.put("review_finding", "not a work-item read: FindingRows writes it, and DeferredFindings only binds values"
                 + " with that class");
