@@ -55,26 +55,18 @@ public class WorkDelivery {
         String mode=item.policy().effective().get(WorkPolicy.Phase.DELIVER);
         return "pr".equals(mode) || "draft_pr".equals(mode) && clients.pullRequestSink(account.get()).supportsDrafts();
     }
-<<<<<<< HEAD
 
     private volatile UUID cursor = new UUID(0, 0);
 
-=======
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     @Scheduled(every="${spire.work-delivery-interval:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
         sends.recoverDelivery();
         List<UUID> ids=new ArrayList<>();
-<<<<<<< HEAD
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_delivery_effect WHERE state NOT IN ('delivered','refused') AND (not_before IS NULL OR not_before<=now()) ORDER BY (attempt_id <= ?), attempt_id LIMIT 20")) {
-            ps.setObject(1, cursor);
-            try (var rs=ps.executeQuery()) { while(rs.next())ids.add(rs.getObject(1,UUID.class)); }
-=======
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("""
                 WITH active AS (
                     SELECT e.attempt_id FROM work_delivery_effect e JOIN work_item i ON i.id=e.work_item_id
                     WHERE e.state NOT IN ('delivered','refused') AND i.workflow_status <> 'stopped' AND (e.not_before IS NULL OR e.not_before<=now())
-                    ORDER BY e.created_at LIMIT 20
+                    ORDER BY (e.attempt_id <= ?), e.attempt_id LIMIT 20
                 ), observations AS (
                     UPDATE work_delivery_effect SET observed_at=now() WHERE attempt_id IN (
                         SELECT e.attempt_id FROM work_delivery_effect e JOIN work_item i ON i.id=e.work_item_id
@@ -82,12 +74,18 @@ public class WorkDelivery {
                         ORDER BY e.observed_at NULLS FIRST,e.created_at LIMIT 20
                     ) RETURNING attempt_id
                 )
-                SELECT attempt_id FROM active UNION ALL SELECT attempt_id FROM observations
-                """);ResultSet rs=ps.executeQuery()) {
-            while(rs.next())ids.add(rs.getObject(1,UUID.class));
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
+                SELECT attempt_id, true FROM active UNION ALL SELECT attempt_id, false FROM observations
+                """)) {
+            ps.setObject(1, cursor);
+            try (var rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    UUID id = rs.getObject(1, UUID.class);
+                    if (rs.getBoolean(2)) cursor = id;
+                    ids.add(id);
+                }
+            }
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-        for(UUID id:ids) { cursor = id; advance(id); }
+        for(UUID id:ids) advance(id);
     }
 
     public void claimed(dev.codespire.contract.event.RunPublicationClaimed notice) {
@@ -116,19 +114,29 @@ public class WorkDelivery {
         }
     }
 
-    private RunCommand.PublishWorkRun unclaimed(Connection c, UUID attempt) throws SQLException, java.io.IOException {
+    private record PendingSend(RunCommand.PublishWorkRun command, UUID token) {}
+
+    private PendingSend unclaimed(Connection c, UUID attempt) throws SQLException, java.io.IOException {
         try (var ps = c.prepareStatement("""
-                SELECT permit FROM work_delivery_effect WHERE attempt_id=? AND state='publishing'
+                SELECT permit, CASE WHEN reason='awaiting_send' THEN send_claim END
+                FROM work_delivery_effect WHERE attempt_id=? AND state='publishing'
                   AND reason IS DISTINCT FROM 'publication_claimed'
                 """)) {
             ps.setObject(1, attempt);
             try (var rows = ps.executeQuery()) {
                 if (!rows.next()) return null;
-                return mapper.readValue(encryption.decrypt(rows.getBytes(1),
-                        "work-delivery-permit:" + attempt), RunCommand.PublishWorkRun.class);
+                return new PendingSend(mapper.readValue(encryption.decrypt(rows.getBytes(1),
+                        "work-delivery-permit:" + attempt), RunCommand.PublishWorkRun.class), rows.getObject(2, UUID.class));
             }
         }
     }
+
+    private void resend(Effect effect, RunCommand.PublishWorkRun command, UUID token) {
+        // A staged send still competes with Stop. An authorized redelivery keeps the same worker claim.
+        if (token == null || sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH,
+                effect.item(), effect.generation(), effect.attempt(), token))) transport.publish(command);
+    }
+
     public void advance(UUID id) {
         Effect effect=read(id);if(effect==null || Set.of("delivered","refused").contains(effect.state()))return;
         if("publishing".equals(effect.state())) {
@@ -151,8 +159,8 @@ public class WorkDelivery {
                         && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(effect.item())))) {
                     // The worker can close only the exact unclaimed predecessor under the claim lock.
                     try (var c = dataSource.getConnection()) {
-                        var command = unclaimed(c, id);
-                        if (command != null && command.permit().reviewFix()) transport.publish(command);
+                        var pending = unclaimed(c, id);
+                        if (pending != null && pending.command().permit().reviewFix()) resend(effect, pending.command(), pending.token());
                     } catch (SQLException | java.io.IOException failure) {
                         throw new IllegalStateException("Cannot request publication reconciliation", failure);
                     }
@@ -168,7 +176,7 @@ public class WorkDelivery {
                 Claim retry = QuarkusTransaction.requiringNew().call(()->claim(waiting,authority));
                 if (retry != null && retry.permit() != null) {
                     // A broker ack does not prove acceptance. Redelivery contends for the same durable claim.
-                    transport.publish(retry.permit());
+                    resend(effect, retry.permit(), retry.token());
                 }
                 cancelRefused(effect);
                 return;
@@ -198,12 +206,8 @@ public class WorkDelivery {
             var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt(), claim.token());
             if (!sends.authorize(send)) return;
             RunLaunch.Outcome sent=transport.publish(claim.permit());
-<<<<<<< HEAD
             if (claim.permit().permit().reviewFix()) return;
-            if(sent instanceof RunLaunch.DefiniteMiss)state(before,"pending","publication_dispatch_missed");
-=======
             if(sent instanceof RunLaunch.DefiniteMiss)sends.missed(send);
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
             else if(sent instanceof RunLaunch.Uncertain)state(before,"publishing","publication_dispatch_uncertain");
             return;
         }
@@ -241,7 +245,6 @@ public class WorkDelivery {
             state(before,"proposing","proposal_outcome_unknown");
         }
     }
-<<<<<<< HEAD
 
     /** The sweep may have read publishing just before the worker parked it. A CancelRun would discard the build. */
     private void cancelRefused(Effect effect) {
@@ -253,40 +256,6 @@ public class WorkDelivery {
             try (var rows = ps.executeQuery()) { cancel = rows.next(); }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         if (cancel) transport.cancel(effect.run());
-    }
-
-    private void observeHeldProposal(Effect effect,WorkItemEvent item) {
-        try {
-            byte[] stored=encryption.decrypt(effect.request(),"work-delivery-request:"+effect.attempt());
-            PullRequestRef pr;
-            // A land fix's row holds the pull request its push updated; a row is proposing only after that push, so there
-            // is nothing left to find. A proposal's row holds the request it sent.
-            if(!mapper.readTree(stored).has("headBranch"))pr=mapper.readValue(stored,PullRequestRef.class);
-            else {
-                var account=accounts.resolve(item.repositoryId()).orElseThrow();
-                var source=sources.get(item.sourceId()).orElseThrow();
-                var request=mapper.readValue(stored,PullRequestSink.NewPullRequest.class);
-                // The write was already claimed before takeover. Recovery may only read its outcome.
-                var found=clients.pullRequestSink(account).findByHead(source.repository(),request.headBranch(),request.baseBranch());
-                if(found.isEmpty())return;
-                pr=found.orElseThrow();runs.pullRequestOpened(effect.run(),pr.number(),pr.url());
-            }
-            QuarkusTransaction.requiringNew().run(()->{
-                try(var c=dataSource.getConnection()) {
-                    sources.get(c,item.sourceId(),true);policies.get(c,item.repositoryId(),true);WorkItemTransitions.lockItem(c,item.workItemId());
-                    var claimed=lockDelivery(c,effect);
-                    if(claimed==null || !"proposing".equals(claimed.state()))return;
-                    var history=store.history(item.workItemId());var current=(WorkItemEvent)history.getLast().payload();
-                    if(!Set.of("suspended","retired").contains(current.workflowStatus()))return;
-                    var execution=current.progress().execution();
-                    if(execution!=null && effect.run().equals(execution.runId()))
-                        store.appendDecision(c,history,WorkItemLifecycle.state(current,current.workflowStatus(),current.reason(),"PUBLICATION_OBSERVED",
-                                current.gate(),current.progress().withExecution(execution.delivered(pr))),"held-proposal:"+effect.attempt());
-                    state(effect,"delivered","publication_observed_after_takeover");
-                }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-                catch(java.io.IOException failure){throw new IllegalStateException("Cannot record publication outcome",failure);}
-            });
-        }catch(RuntimeException | java.io.IOException unavailable) { /* Preserve the proposing row; the next sweep only re-reads. */ }
     }
 
     /** Called in the same transaction as consumption. The sweep dispatches only after commit. */
@@ -306,8 +275,6 @@ public class WorkDelivery {
             throw new SQLException("Repair lease or base changed");
     }
 
-=======
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     private Claim claim(Effect expected,WorkItemTransitions.Observation observed) {
         return claim(expected, observed, null);
     }
@@ -330,9 +297,11 @@ public class WorkDelivery {
             WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
             if(account==null){stopLocked(c,history,item,effect,"factory_account_unavailable");return null;}
             if ("publishing".equals(effect.state()) && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history))) {
-                var command = unclaimed(c, effect.attempt());
-                return command != null && command.permit().reviewFix() && command.permit().validAt(clock.now())
-                        ? new Claim(permits.forDispatch(c, command), null, null) : null;
+                var pending = unclaimed(c, effect.attempt());
+                if (pending == null) return null;
+                var command = pending.command();
+                return command.permit().reviewFix() && command.permit().validAt(clock.now())
+                        ? new Claim(permits.forDispatch(c, command), null, null, null, pending.token()) : null;
             }
             PullRequestSink sink=clients.pullRequestSink(account);
             var run=runs.find(effect.run()).orElseThrow();
@@ -347,19 +316,15 @@ public class WorkDelivery {
                     "draft_pr".equals(item.policy().effective().get(WorkPolicy.Phase.DELIVER)));
             if(request!=null && request.draft() && !sink.supportsDrafts()){stopLocked(c,history,item,effect,"draft_pr_unsupported");return null;}
             if("pending".equals(effect.state())) {
-<<<<<<< HEAD
                 // A returned permit can be issued again for this delivery. Keep the spent predecessor.
                 if (parked == null && WorkReviewFixLifecycle.PUSH_AGAIN.equals(item.reason())) {
                     var returned = storedCommand(c, effect.attempt());
                     if (returned == null || returned.permit().parkedAttemptId() == null) return null;
                     parked = returned.permit().parkedAttemptId();
                 }
-                return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix,
-                        WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history)),parked)),null,null);
-=======
                 UUID token = UUID.randomUUID();
-                return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix),token),null,null,null,token);
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
+                return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix,
+                        WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history)),parked),token),null,null,null,token);
             }
             UUID token = null;
             if("proposing".equals(effect.state())) {
@@ -424,13 +389,8 @@ public class WorkDelivery {
         lockItemRow(c,effect.item());
         return read(c,effect.attempt(),true);
     }
-<<<<<<< HEAD
     Effect read(UUID id) {try(Connection c=dataSource.getConnection()){return read(c,id,false);}catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
-    Effect read(Connection c,UUID id,boolean lock) throws SQLException {
-=======
-    private Effect read(UUID id) {try(Connection c=dataSource.getConnection()){return read(c,id,false);}catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
     static Effect read(Connection c,UUID id,boolean lock) throws SQLException {
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
         String sql=lock?"SELECT * FROM work_delivery_effect WHERE attempt_id=? FOR UPDATE":"SELECT * FROM work_delivery_effect WHERE attempt_id=?";
         try(PreparedStatement ps=c.prepareStatement(sql)){ps.setObject(1,id);try(ResultSet rs=ps.executeQuery()){
             if(!rs.next())return null;Timestamp expires=rs.getTimestamp("permit_expires_at");
@@ -474,24 +434,14 @@ public class WorkDelivery {
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot record delivery refusal",failure);}
         });
     }
-<<<<<<< HEAD
     void stopLocked(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item,Effect effect,String reason) throws SQLException,java.io.IOException {
-        if (!state(effect, "refused", reason) || !WorkReviewFixFailure.current(item, effect)) return;
-        WorkReviewFixFailure.Refusal refusal = new WorkReviewFixFailure.Refusal(history, effect, reason);
-        WorkItemEvent next = WorkReviewFixFailure.delivery(c, refusal, runs);
-        transitions.decide(c, new WorkItemTransitions.Decision(history, next, "delivery-refused:" + effect.attempt()));
-=======
-    private void stopLocked(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item,Effect effect,String reason) throws SQLException,java.io.IOException {
         Effect current = read(c, effect.attempt(), true);
         if (current == null || Set.of("delivered", "refused").contains(current.state())) return;
         if ("publication_permit_expired".equals(reason)
                 && (WorkItemStop.byOperator(item) || !"publishing".equals(current.state()))) return;
-        if (!state(current, "refused", reason)) return;
-        // Only a deliver still running is stopped by its row. A merge, a close or a takeover already ended it, and a
-        // refusal written over them would hide that; a land fix's pull request can be merged before its delivery completes.
-        if(item.generation()==effect.generation() && Objects.equals(item.progress().attemptId(),effect.attempt())
-                && "deliver".equals(item.phase()) && "active".equals(item.workflowStatus()))
-            transitions.decide(c,new WorkItemTransitions.Decision(history,WorkItemLifecycle.state(item,"stopped",reason,"WORK_ITEM_REFUSED",item.gate(),item.progress().reserve(false)),"delivery-refused:"+effect.attempt()));
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
+        if (!state(current, "refused", reason) || !WorkReviewFixFailure.current(item, effect)) return;
+        WorkReviewFixFailure.Refusal refusal = new WorkReviewFixFailure.Refusal(history, effect, reason);
+        WorkItemEvent next = WorkReviewFixFailure.delivery(c, refusal, runs);
+        transitions.decide(c, new WorkItemTransitions.Decision(history, next, "delivery-refused:" + effect.attempt()));
     }
 }

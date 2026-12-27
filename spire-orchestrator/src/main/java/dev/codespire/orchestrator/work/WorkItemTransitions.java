@@ -20,18 +20,11 @@ public class WorkItemTransitions {
     @Inject WorkItemStore store;
     @Inject DataSource dataSource;
     @Inject WorkClock clock;
-    @Inject WorkLandReads forge;
     @Inject WorkPhaseCapability capability;
     @Inject WorkGateAnswers answers;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
-<<<<<<< HEAD
-    @Inject WorkVerifyNotPassed notPassed;
-    @Inject WorkReviewRecheck recheck;
-    @Inject WorkPublicationRecheck publicationRecheck;
-=======
     @Inject WorkPhaseProgression phases;
     @Inject WorkRestart restart;
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     @Inject WorkRetryStores retryStores;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
@@ -68,13 +61,7 @@ public class WorkItemTransitions {
 
     WorkRestart.SourceState sourceState(String id) { return restart.sourceState(id); }
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
-<<<<<<< HEAD
-        WorkItemEvent item=require(id);
-        if(!readmit && WorkReviewRecheckHistory.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
-        return advance(id,expectedRevision,observe(item),readmit,null,item);
-=======
         return restart.resume(id,expectedRevision,readmit);
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     }
     Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
         return restart.resumeControlled(id,expected,observed,subject,note,head);
@@ -85,104 +72,7 @@ public class WorkItemTransitions {
     }
     Outcome recordLateResult(String id,PhaseResult result) { return phases.recordLateResult(id,result); }
     Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result) {
-<<<<<<< HEAD
-        return advance(id,expected,observed,readmit,result,null);
-    }
-
-    private Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result,WorkItemEvent seen) {
-        // The revision and full observed item are checked again under lock.
-        boolean unchanged = !readmit && expected > 0 && WorkPublicationRecheck.unchanged(seen, observed, forge);
-        return QuarkusTransaction.requiringNew().call(()-> {
-            try(Connection c=dataSource.getConnection()) {
-                if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
-                lockItem(c,id);
-                var history=store.history(id);WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
-                if((expected>=0 && history.size()!=expected) || (seen!=null && !seen.equals(item)))return new Outcome(409,"work_item_changed",item);
-                if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
-                // Derived here, under the lock, because the decider sees no history (A9).
-                // entered stays how this result's phase was entered; mode moves on with a readmit or a completed step.
-                WorkItemLifecycle.EntryMode mode=entryMode(history),entered=mode;
-                if(result!=null) {
-                    try(PreparedStatement ps=c.prepareStatement("SELECT state FROM work_phase_attempt WHERE id=? AND work_item_id=?")) {
-                        ps.setObject(1,result.attemptId());ps.setString(2,id);try(ResultSet rs=ps.executeQuery()) {
-                            if(rs.next() && "completed".equals(rs.getString(1)))return new Outcome(200,"result_already_applied",item);
-                        }
-                    }
-                    if(!Objects.equals(result.attemptId(),item.progress().attemptId()))return new Outcome(409,"attempt_changed",item);
-                    if("completed".equals(item.progress().attemptState()))return new Outcome(200,"result_already_applied",item);
-                    if(!"active".equals(item.workflowStatus()))return new Outcome(409,"item_not_active",item);
-                    if(!validExecution(item,result,mode))return new Outcome(409,"phase_evidence_mismatch",item);
-                } else {
-                    Outcome refused=readmit?WorkReadmission.readmitRefusal(c,history,item):WorkReviewRecheck.refusal(item);
-                    if(refused!=null)return refused;
-                }
-                WorkPolicy.Selection selection=select(observed,readmit?null:item);
-                WorkItemEvent next=item.decision(observed.policy().revision(),authority(observed.source()),selection,item.phase(),item.workflowStatus(),item.reason(),"POLICY_CHECKED",item.gate(),item.progress());
-                if(readmit) {
-                    if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
-                    next=next.readmit();
-                    store.appendDecision(c,history,next,"readmit:"+UUID.randomUUID());
-                    history=store.history(id);
-                    // The readmit rewound the cursor to step 1: a mode read before it would skip step 1's build gate.
-                    mode=entryMode(history);
-                }
-                if(result!=null && !result.successful() && "verify".equals(item.phase())
-                        && result.execution()!=null && result.execution().verification()!=null) {
-                    return notPassed.apply(c,history,new WorkVerifyNotPassed.NotPassed(item,next,result,observed));
-                }
-                if(result!=null) {
-                    WorkProgress progress=next.progress().finish(result.wallSeconds(),result.costMillicents(),result.calls());
-                    if(result.execution()!=null)progress=progress.withExecution(result.execution());
-                    if(!result.usageKnown())progress=progress.unknownUsage();
-                    if(result.successful())progress=WorkStepLifecycle.composedStepCompleted(item,progress,entered);
-                    if(!result.successful() && entered==WorkItemLifecycle.EntryMode.LAND_FIX && "build".equals(item.phase())) {
-                        // A failed fix run fails the fix, not the item: its pull request is still open (Review Focus 16).
-                        next=WorkItemLifecycle.landHanded(state(next,next.workflowStatus(),next.reason(),next.milestone(),next.gate(),progress),"land_fix_run_failed");
-                        store.appendDecision(c,history,next,"phase-result:"+result.attemptId());
-                        return new Outcome(200,next.reason(),next);
-                    }
-                    if(!result.successful() && entered==WorkItemLifecycle.EntryMode.REVIEW_FIX && "build".equals(item.phase())) {
-                        // A review fix whose run failed, or committed nothing, is handed over on the reviewed execution, so
-                        // the loop never retries the same head by itself (artyomsv/code-spire#623).
-                        next=WorkReviewFixFailure.handed(c,WorkReviewFixLifecycle.request(facts(history)),
-                                state(next,next.workflowStatus(),next.reason(),next.milestone(),next.gate(),progress));
-                        store.appendDecision(c,history,next,"phase-result:"+result.attemptId());
-                        return new Outcome(200,next.reason(),next);
-                    }
-                    next=state(next,result.successful()?"awaiting_input":"failed",result.successful()?"phase_completed":"phase_failed",
-                            result.successful()?"PHASE_COMPLETED":"PHASE_FAILED",next.gate(),progress);
-                    next=decide(c,new Decision(history,next,"phase-result:"+result.attemptId()));
-                    if(!result.successful())return new Outcome(200,next.reason(),next);
-                    history=store.history(id);
-                    // A plan step's completion is the step loop's decision (M4 slice 3, A17); a land fix is never a step.
-                    WorkItemEvent stepped=WorkStepLifecycle.asks(item,entered)?WorkStepLifecycle.next(next):null;
-                    if(stepped!=null){store.appendDecision(c,history,stepped,"step-completed:"+result.attemptId());history=store.history(id);next=stepped;mode=entryMode(history);
-                        // Every step changed nothing (§6.7): nothing is entered, and only Stop or Readmit go on.
-                        if(WorkStepLifecycle.NO_CHANGE.equals(stepped.reason()))return new Outcome(200,stepped.reason(),stepped);}
-                    else next=next.decision(next.policyRevision(),next.authority(),next.policy(),nextPhase(item.phase()),next.workflowStatus(),next.reason(),next.milestone(),next.gate(),next.progress());
-                }
-                if(observed.evidence().failure()!=null)next=state(next,"awaiting_input",observed.evidence().failure(),"AUTHORITY_UNAVAILABLE",next.gate(),next.progress().reserve(false));
-                else if(observed.artifacts().failure()!=null)next=state(next,"awaiting_input",observed.artifacts().failure(),"ARTIFACTS_REQUIRED",next.gate(),next.progress().reserve(false));
-                else {
-                    next=enterPrepared(c,history,next,false,clock.now(),mode,observed.artifacts());
-                    history=store.history(id);
-                }
-                if (seen != null && !readmit && expected > 0) {
-                    var outcome = publicationRecheck.transition(c, new WorkPublicationRecheck.Transition(history, store, expected),
-                            new WorkPublicationRecheck.Evidence(facts(history), observed, next, unchanged));
-                    if (outcome != null) return outcome;
-                }
-                next=decide(c,new Decision(history,next,"transition:"+UUID.randomUUID()));
-                // The rule travels only when the artifacts are what stopped the item; an authority
-                // outage checked first owns the reason, and naming a plan rule there would mislead.
-                String detail=observed.evidence().failure()==null && observed.artifacts().failure()!=null?observed.artifacts().detail():null;
-                return new Outcome(200,next.reason(),detail,next);
-            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode phase decision",failure);}
-        });
-=======
         return phases.advance(id,expected,observed,readmit,result);
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     }
 
     /**

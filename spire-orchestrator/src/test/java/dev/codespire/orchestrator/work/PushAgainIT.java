@@ -72,6 +72,20 @@ class PushAgainIT extends WorkReviewFixFixture {
         assertEquals(1, fixResource.get(id).rounds().size());
     }
 
+    @Test void stopWithdrawsPushAgainBeforeTheFirstSweep() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        saga.on(parked);
+        int sent = publications.size();
+        assertEquals(202, fixResource.pushAgain(id, fixResource.get(id).pushAgain()).getStatus());
+        var attempt = store.load(id).progress().attemptId();
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND reason='awaiting_send'", attempt));
+        assertEquals(200, stop(id).status());
+        delivery.advance(attempt);
+        assertEquals(sent, publications.size());
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND state='refused'", attempt));
+    }
+
     @Test void anotherExhaustionOffersOnlyTheNewAttemptAndStopWinsAgainstAStaleClick() throws Exception {
         String id = delivered(61);
         var parked = exhausted(id);
@@ -79,7 +93,10 @@ class PushAgainIT extends WorkReviewFixFixture {
         var first = fixResource.get(id).pushAgain();
         assertEquals(202, fixResource.pushAgain(id, first).getStatus());
         var next = store.load(id).progress().attemptId();
-        delivery.advance(next);
+        int before = publications.size();
+        delivery.drain();
+        assertEquals(before + 1, publications.size());
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND reason='retry_dispatch_pending'", next));
         int sent = publications.size();
         delivery.advance(next);
         assertEquals(sent + 1, publications.size());

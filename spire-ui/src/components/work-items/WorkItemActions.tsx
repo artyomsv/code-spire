@@ -1,22 +1,13 @@
 import { stoppedByOperator } from './workCommandReasons';
 import { useEffect, useId, useRef, useState } from 'react';
-<<<<<<< HEAD
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { resumeWorkItem, retryLand, stopLand, type WorkItemDetail } from '../../api';
-=======
-import { useQuery } from '@tanstack/react-query';
 import { resumeWorkItem, retryLand, type WorkItemDetail } from '../../api';
 import StopWorkItem, { useStoppingWorkItem } from './StopWorkItem';
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import SettingField from '../SettingField';
-<<<<<<< HEAD
 import { composePreparation, pushAgain, workReviewFixes, type PushOpportunity } from './workPreparationApi';
-=======
-import { composePreparation, workReviewFixes } from './workPreparationApi';
 import { retiredSource } from './workJourney';
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
 import { workKeys } from './workQueries';
 import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
 import { workReason, workRefusal } from './workReasons';
@@ -37,12 +28,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const { me } = useMe();
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-<<<<<<< HEAD
-  const [busy, setBusy] = useState<'resume' | 'readmit' | 'compose' | 'retry' | 'push' | 'stop' | null>(null), [error, setError] = useState('');
-=======
-  const [action, setAction] = useState<'resume' | 'readmit' | 'compose' | 'retry' | null>(null), [error, setError] = useState('');
+  const [action, setAction] = useState<'resume' | 'readmit' | 'compose' | 'retry' | 'push' | null>(null), [error, setError] = useState('');
   const busy = useStoppingWorkItem(item.id) ? 'stop' : action;
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
   const [note, setNote] = useState(''), [landNote, setLandNote] = useState(''), [regenerate, setRegenerate] = useState(false);
   const landHintId = useId(), resumeHintId = useId();
   // Whether a review fix holds the pull request is the server's to say (artyomsv/code-spire#623); asked only after one began.
@@ -54,7 +41,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
     && reviewFix.data.pushAgain?.generation === item.generation && reviewFix.data.pushAgain.revision === item.revision
     ? reviewFix.data.pushAgain : null;
   async function deliver(parked: PushOpportunity) {
-    const number = started(); setBusy('push'); setError('');
+    const number = started(); setAction('push'); setError('');
     try {
       await push.mutateAsync(parked);
       if (active.current) changed('Delivery requested for the finished repair.', number);
@@ -63,7 +50,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
         setError(failure instanceof Error ? failure.message : String(failure));
         changed(undefined, number);
       }
-    } finally { if (active.current) setBusy(null); }
+    } finally { if (active.current) setAction(null); }
   }
   async function resume(readmit: boolean) {
     const number = started(); setAction(readmit ? 'readmit' : 'resume'); setError('');
@@ -111,16 +98,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const retired = retiredSource(item);
   const handedAtLand = stoppable && !retired && item.land?.handedOver === true;
   const waitingAtLand = item.phase === 'land' && ['awaiting_input', 'capability_unavailable', 'not_eligible'].includes(item.workflowStatus);
-<<<<<<< HEAD
-  const stoppableAtLand = item.land?.stoppable === true;
-  // A review fix handed over, or taken over while it ran, keeps its pull request open: Stop ends it, readmit and resume cannot.
-  const stoppableReviewFix = reviewFix.data?.stoppable === true;
   const publicationFailed = item.reason === 'review_fix_forge_refused' || item.reason === 'review_fix_publication_failed';
   const reviewFixOpen = publicationFailed || reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
-  const stoppable = stoppableAtLand || stoppableReviewFix;
-=======
-  const reviewFixOpen = reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
   // A plan whose every step was empty has nothing left to build (M4 slice 3, §6.7): the server refuses a recheck there.
   const canResume = !missingBranch && !retired && !handedAtLand && item.reason !== 'plan_produced_no_change' && !(item.workflowStatus === 'suspended' && reviewFixOpen)
     && ['awaiting_input', 'capability_unavailable', 'suspended'].includes(item.workflowStatus);
@@ -145,14 +124,11 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const landHint = handedAtLand && !landNote.trim() ? 'Write a land note to unlock Retry land.' : null;
   const resumeHint = canResume && item.workflowStatus === 'suspended' && !note.trim() ? 'Write a resume note to unlock Recheck and resume.' : null;
   return <div className="work-actions">
-<<<<<<< HEAD
     {publicationFailed && <p className="factory-note">{workReason(item.reason)}</p>}
     {canResume && item.reason === 'review_fix_forge_refused' && <p className="factory-note">
       Recheck and resume releases any retained repair and checks the pull request again. A new repair counts toward the item limits.
     </p>}
-=======
     {missingBranch && <p className="factory-note">This item has no branch to re-observe, so it cannot resume. Its prepared task or pull request is missing.</p>}
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
     {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Look at what the person did first, then write why work may continue; recorded with the resume.">
       <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
     {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}

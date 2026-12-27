@@ -52,13 +52,9 @@ it.each(['review_fix_conflict_run_failed', 'review_fix_head_moved', 'review_fix_
   'review_fix_stopped', 'review_fix_forge_refused', 'review_fix_publication_failed', 'review_fix_item_limit_reached'])('keeps Stop available after %s', async reason => {
   vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
   show({ ...handed, reason, events: [{ ...requested, type: 'REVIEW_FIX_HANDED', reason }] });
-<<<<<<< HEAD
   expect(await screen.findByRole('button', { name: 'Recheck and resume' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Push again' })).toBeNull();
-  expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
-=======
   expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
   fireEvent.change(screen.getByRole('textbox', { name: 'Stop note' }), { target: { value: 'TEST-check' } });
   expect(screen.getByRole('button', { name: 'Stop work item' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
@@ -67,7 +63,7 @@ it.each(['review_fix_conflict_run_failed', 'review_fix_head_moved', 'review_fix_
 it('explains a refusal without offering to retry the build or push', async () => {
   vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
   show({ ...handed, reason: 'review_fix_forge_refused' });
-  expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
   expect(screen.getByText(/forge refused the repair push/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /retry build|push again|re-admit/i })).toBeNull();
 });
@@ -81,7 +77,7 @@ it('sends only the current parked opportunity and follows its withdrawal in the 
   const changed = vi.fn();
   render(<QueryClientProvider client={client}><WorkItemActions item={{ ...handed, reason: 'review_fix_forge_refused' }}
     started={() => 4} changed={changed} /></QueryClientProvider>);
-  expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Push again' })).toBeNull();
   act(() => writeLive(client, workKeys.reviewFixes(handed.id), { ...view, pushAgain: offer }));
   expect(screen.getByRole('button', { name: 'Recheck and resume' })).toBeEnabled();

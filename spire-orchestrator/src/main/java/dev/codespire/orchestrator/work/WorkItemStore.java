@@ -248,7 +248,7 @@ public class WorkItemStore {
         }
         if (withdrawn) withdraw(c, item);
         if ((prEnded || takenOver) && !WorkItemStop.byOperator(item)) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
-        else if (WorkRunHoldOutbox.dropsItsBuilds(item)) WorkRunHoldOutbox.holdRunsOf(c, item.workItemId());
+        else WorkRunHoldOutbox.afterDecision(c, item);
     }
 
     private static void refusePending(Connection c, WorkItemEvent item) throws SQLException {
@@ -263,11 +263,6 @@ public class WorkItemStore {
             for (int index = 1; index <= 3; index++) ps.setString(index, item.workItemId());
             ps.executeUpdate();
         }
-<<<<<<< HEAD
-        // Apart from the block above: an item that stopped by itself refuses no delivery and no land row twice.
-        if(prEnded || takenOver)WorkRunHoldOutbox.holdRunsAgainOf(c,item.workItemId());
-        else WorkRunHoldOutbox.afterDecision(c,item);
-=======
         try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND (state='pending' OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1,item.workItemId());ps.executeUpdate();
         }
@@ -302,7 +297,6 @@ public class WorkItemStore {
     }
 
     private void projectProgress(Connection c, WorkItemEvent item) throws SQLException {
->>>>>>> spire-base-1ad91fa325205032d9e85ecd309ca5178145bf23
         try(PreparedStatement ps=c.prepareStatement("UPDATE work_item SET slot_reserved=? WHERE id=?")) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();
         }
