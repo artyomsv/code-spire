@@ -5428,7 +5428,7 @@ Recheck recognizes both the reported `fatal error in commit_refs_rules` and the 
 variant in stored 0.3.6 failures that left a repair marked
 as stopped. It checks the historical run, permit and rejection against the branch before
 superseding the round. The original item keeps its history and charges.
-The coordinator repeats a delivery until the worker confirms its claim. V196 records which
+The coordinator repeats a delivery until the worker confirms its claim. V197 records which
 attempt the worker proved unpublished, including a permit that expired before acceptance. Run details hide
 the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.
 

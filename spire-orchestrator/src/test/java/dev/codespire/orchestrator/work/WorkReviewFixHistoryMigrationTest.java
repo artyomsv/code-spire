@@ -34,7 +34,20 @@ class WorkReviewFixHistoryMigrationTest {
                 migrate(schema, "185");
                 migrate(schema, "189");
                 migrate(schema, "192");
-                migrate(schema, "196");
+                migrate(schema, "197");
+                // V193 belongs to the released checks-wait migration.
+                try (ResultSet rs = st.executeQuery("""
+                        SELECT script FROM flyway_schema_history
+                         WHERE success AND version IN ('194','195','196','197') ORDER BY installed_rank
+                        """)) {
+                    for (String script : java.util.List.of("V194__park_review_publication.sql",
+                            "V195__push_again_changes.sql", "V196__superseded_review_fixes.sql",
+                            "V197__unpublished_attempt.sql")) {
+                        assertTrue(rs.next(), script);
+                        assertEquals(script, rs.getString(1));
+                    }
+                    assertFalse(rs.next());
+                }
                 verifyHistory(st);
                 assertEquals("23514", assertThrows(SQLException.class,
                         () -> st.executeUpdate("UPDATE work_review_fix SET superseded=true WHERE state='done'")).getSQLState());
