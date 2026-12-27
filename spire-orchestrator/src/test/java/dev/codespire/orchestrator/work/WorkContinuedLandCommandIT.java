@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** A comment on the ticket that answers the land decision after a person took the pull request over. */
 @QuarkusTest
 @TestSecurity(user = "TEST-land-admin", roles = "spire-admin")
-class WorkContinuedLandCommandIT extends WorkContinuedLandFixture {
+class WorkContinuedLandCommandIT extends WorkReviewChecksFixture {
     @Inject WorkTicketCommands commands;
 
     /** An allowed person writes this a minute after the decision opened, when the short form counts. */
@@ -21,7 +21,8 @@ class WorkContinuedLandCommandIT extends WorkContinuedLandFixture {
         Instant later = store.load(id).gate().openedAt().plusSeconds(60);
         clockAt(later);
         WorkSourceActivity activity = WorkSourceActivity.comment(comment, "900123", text).at(later).withoutRestriction();
-        commands.accept(new WorkTicketCommands.Comment(store.load(id), sources.get(source).orElseThrow(), activity, null));
+        WorkSourceRegistry.Source from = sources.get(source).orElseThrow(() -> new AssertionError("Missing test work source " + source));
+        commands.accept(new WorkTicketCommands.Comment(store.load(id), from, activity, null));
     }
 
     @Test
@@ -38,6 +39,28 @@ class WorkContinuedLandCommandIT extends WorkContinuedLandFixture {
         says(id, "70202", WorkGateCommand.line(gate, "approve"));
         assertEquals("APPROVED", store.load(id).gate().state());
         assertEquals("active", store.load(id).workflowStatus(), store.load(id).reason());
+    }
+
+    /** The takeover was in review, so the gate is an ordinary one, and its head is still a person's. */
+    @Test
+    void theApprovalOfAPersonsCommitMustNameItToo() throws Exception {
+        String id = personsCommitAtLandGate();
+        WorkGate gate = store.load(id).gate();
+
+        says(id, "70205", "/approve");
+        assertEquals(gate, store.load(id).gate());
+        assertEquals("waiting_approval", store.load(id).workflowStatus());
+        assertEquals(1, count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND outcome='command_refused:land_command_must_name'", id));
+
+        says(id, "70206", WorkGateCommand.line(gate, "approve"));
+        assertEquals("APPROVED", store.load(id).gate().state());
+    }
+
+    @Test
+    void aShortRejectionOfAPersonsCommitStillStops() throws Exception {
+        String id = personsCommitAtLandGate();
+        says(id, "70207", "/reject");
+        assertEquals("stopped", store.load(id).workflowStatus());
     }
 
     /** It merges nothing, so the short form is safe. */

@@ -30,6 +30,14 @@ final class WorkContinuedLand {
         return false;
     }
 
+    /**
+     * Whether an approval of this land must name its gate and head. A head that nobody verified is a person's commit that
+     * Continue took over, in review too: every head the factory delivers was verified, or its missing checks were accepted.
+     */
+    static boolean mustName(List<EventEnvelope> history) {
+        return continued(history) || !WorkLandReads.verified((WorkItemEvent) history.getLast().payload());
+    }
+
     static WorkItemEvent enterContinued(WorkItemEvent item, List<EventEnvelope> history, boolean approved,
                                         java.time.Instant now, boolean available) {
         WorkItemEvent previous = (WorkItemEvent) history.getLast().payload();

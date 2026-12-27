@@ -23,11 +23,7 @@ class WorkResumedReviewHeadIT extends WorkReviewChecksFixture {
 
     private String waitingForReviewApproval() throws Exception {
         String id = delivered(61, "autonomous-land-review-approve");
-        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
-        tip(id, HEAD);
-        WorkResumePreview.Preview preview = previews.preview(id);
-        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-ready");
-        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        takenOverAndContinued(id, HEAD);
         assertEquals("waiting_approval", store.load(id).workflowStatus());
         return id;
     }
@@ -35,10 +31,6 @@ class WorkResumedReviewHeadIT extends WorkReviewChecksFixture {
     private void startedRounds(String id, int rounds) throws Exception {
         assertEquals(rounds, count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND delivery_id LIKE 'resume-review:%'", id));
         forge.verify(rounds, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
-    }
-
-    private int branchReads() {
-        return forge.countRequestsMatching(getRequestedFor(urlPathMatching("/repos/" + scope + "/branches/.+")).build()).getCount();
     }
 
     @Test

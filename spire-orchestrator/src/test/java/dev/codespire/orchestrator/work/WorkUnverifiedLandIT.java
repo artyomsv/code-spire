@@ -20,32 +20,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestSecurity(user = "TEST-land-admin", roles = "spire-admin")
 class WorkUnverifiedLandIT extends WorkReviewChecksFixture {
 
-    /** Continued at review on the person's commit. Its review was asked for and has not come. */
-    private String personsCommitAtReview() throws Exception {
-        String id = delivered(61);
-        control.suspend(id, "scm", "TEST-takeover", "900123", MOVED);
-        tip(id, MOVED);
-        WorkResumePreview.Preview preview = previews.preview(id);
-        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-adopt");
-        assertEquals(200, control.resume(id, "TEST-admin", request).status());
-        observer.advance(id);
-        return id;
-    }
-
-    /** Reviewed clean there, and waiting at the ordinary land gate. */
-    private String personsCommitAtLandGate() throws Exception {
-        String id = personsCommitAtReview();
-        reviewedAt(id, MOVED);
-        observer.advance(id);
-        WorkItemEvent item = store.load(id);
-        assertEquals("land", item.phase(), item.reason());
-        assertEquals("waiting_approval", item.workflowStatus(), item.reason());
-        assertEquals(MOVED, item.gate().artifact());
-        assertFalse(item.progress().execution().deliverable());
-        assertFalse(WorkContinuedLand.continued(store.history(id)), "the ordinary land gate");
-        return id;
-    }
-
     private WorkItemTransitions.Outcome answer(WorkGate gate) {
         return transitions.answer(gate.id(), gate.version(), "TEST-land", true, null, "TEST-land-admin");
     }
