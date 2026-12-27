@@ -130,7 +130,7 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"label", "unrelated", "pushed", "missing", "pending", "generic", "other-diagnostic", "wrong-ref", "terminal", "stop"})
+    @ValueSource(strings = {"label", "unrelated", "pushed", "push-facts", "missing", "pending", "generic", "other-diagnostic", "wrong-ref", "terminal", "stop"})
     void insufficientOrConflictingEvidenceCannotFreeTheHead(String scenario) throws Exception {
         incident();
         remote(HEAD);
@@ -147,6 +147,7 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
                         store.load(id).progress().execution().runId());
             }
             case "pushed" -> execute("UPDATE factory_run SET pushed_ref='refs/heads/'||branch WHERE run_id=?", run);
+            case "push-facts" -> execute("UPDATE factory_run SET failure_facts='{\"pushed\":true}' WHERE run_id=?", run);
             case "missing" -> execute("UPDATE factory_run SET failure_detail=NULL WHERE run_id=?", run);
             case "pending" -> execute("UPDATE work_delivery_effect SET state='publishing' WHERE run_id=?", run);
             case "generic" -> execute("UPDATE factory_run SET failure_detail='PUSH_REJECTED: TEST generic' WHERE run_id=?", run);

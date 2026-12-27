@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 class ParkedOutboxTest extends WorkStoreFixture {
     @Inject RunHost host;
+    @Inject DeclinedPermits declined;
 
     @Test void aNewPermitMustConsumeTheExactParkedAttemptOnce() {
         var command = prepared();
@@ -60,6 +61,15 @@ class ParkedOutboxTest extends WorkStoreFixture {
         assertFalse(store.finish(new RunResult.RunFailed(id, "CANCELLED", "TEST", false, null, List.of()), first.deliveryAttemptId()));
         var current = store.find(id).orElseThrow();
         assertEquals(retry, current.permit());
+        assertTrue(declined.giveBack(retry, null));
+        assertEquals("ready", store.find(id).orElseThrow().state());
+        assertFalse(publications.claim(retry));
+        var renewed = new WorkPublicationPermit(next.work(), next.deliveryAttemptId(), next.head(),
+                now.minusMillis(500), next.expiresAt(), next.protectedPaths())
+                .onExistingBranch(first.expectedRemoteHead(), null).forReviewFix();
+        assertFalse(publications.claim(retry.withPermit(renewed.afterParking(UUID.randomUUID()))));
+        assertTrue(publications.claim(retry.withPermit(renewed.afterParking(first.deliveryAttemptId()))));
+        current = store.find(id).orElseThrow();
         assertTrue(store.park(current));
         store.inspect(current, row -> ParkedOutbox.Storage.RETAINED);
         assertFalse(publications.claim(original));

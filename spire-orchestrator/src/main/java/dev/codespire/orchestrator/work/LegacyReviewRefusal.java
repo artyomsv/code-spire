@@ -62,7 +62,7 @@ class LegacyReviewRefusal {
                   AND e.state='sent' AND e.ready_processed AND e.result_processed AND e.result_payload IS NOT NULL
                   AND r.branch=? AND r.checkpoint_head=? AND r.base_commit=f.reviewed_head
                   AND r.status='failed' AND r.ended_at IS NOT NULL AND r.failure_cause='WORKER_FAILED'
-                  AND r.pushed_ref IS NULL AND r.pr_url IS NULL AND r.pr_number IS NULL
+                  AND r.pushed_ref IS NULL AND (r.failure_facts::jsonb->>'pushed') IS DISTINCT FROM 'true' AND r.pr_url IS NULL AND r.pr_number IS NULL
                   AND starts_with(r.failure_detail, 'PUSH_REJECTED: PushRefusedException: the forge refused the push: refs/heads/'
                       || r.branch || ': REJECTED_OTHER_REASON (')
                   AND r.failure_detail ~* '\\m(internal error|fatal error in commit_refs_rules)\\M' AND r.failure_detail ~* '\\mcommit_refs_rules\\M'
@@ -115,6 +115,7 @@ class LegacyReviewRefusal {
         var result = mapper.readValue(encryption.decrypt(payload,
                 "work-run-result:" + checkpoint.runId()), RunResult.class);
         return result instanceof RunResult.RunFailed failed && checkpoint.runId().equals(failed.runId())
+                && (failed.facts() == null || !Boolean.TRUE.equals(failed.facts().pushed()))
                 && "PUBLISHER_FAILED".equals(failed.cause()) && failed.detail() != null
                 && failed.detail().matches("(?is).*\\b(internal error|fatal error in commit_refs_rules)\\b.*")
                 && failed.detail().matches("(?is).*\\bcommit_refs_rules\\b.*")

@@ -338,7 +338,8 @@ final class HeldPublication {
         WorkerStopped.check(() -> worker.registry.isAbandoned(id));
         if (end.salvaged() && log.outcome().failureCause()
                 .filter(cause -> STORE_UNAVAILABLE.equals(cause) || NOT_READY.equals(cause)).isPresent()) {
-            endedWithoutAPush(held, log.outcome());
+            endedWithoutAPush(held, log.outcome()).ifPresent(result ->
+                    worker.store.finish(finalOf(held, result), permit.permit().deliveryAttemptId()));
             return;
         }
         interpret(new Observation(held, handle, spec, log), end, recovery).ifPresent(result -> {
@@ -383,7 +384,7 @@ final class HeldPublication {
             return Optional.empty();
         }
         return Optional.of(PushFacts.of(failure(held, cause, outcome.failureDetail()),
-                outcome.unchanged() ? Boolean.FALSE : outcome.pushed()));
+                outcome.unchanged() && outcome.pushed() == null ? Boolean.FALSE : outcome.pushed()));
     }
 
     private RunUnitSpec observation(RunUnitSpec spec) {

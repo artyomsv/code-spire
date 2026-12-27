@@ -137,7 +137,7 @@ class WorkPublicationRecheck {
 
     private static boolean competing(Connection c, String run) throws SQLException {
         try (var ps = c.prepareStatement("""
-                SELECT 1 FROM factory_run r WHERE r.run_id=? AND r.pushed_ref IS NULL
+                SELECT 1 FROM factory_run r WHERE r.run_id=? AND r.pushed_ref IS NULL AND (r.failure_facts::jsonb->>'pushed') IS DISTINCT FROM 'true'
                    AND r.status IN ('failed','cancelled','push_gate_refused','awaiting_delivery')
                    AND NOT EXISTS (SELECT 1 FROM work_delivery_effect d WHERE d.run_id=r.run_id) FOR UPDATE
                 """)) {
@@ -187,7 +187,7 @@ class WorkPublicationRecheck {
                   FROM work_run_effect e JOIN factory_run r ON r.run_id=e.run_id
                    AND r.work_phase_attempt_id=e.attempt_id AND r.work_item_id=e.work_item_id
                  WHERE e.work_item_id=? AND e.generation=? AND e.attempt_id=? AND e.run_id=?
-                   AND r.pushed_ref IS NULL AND r.branch=? AND e.preparation_binding=? FOR UPDATE OF r
+                   AND r.pushed_ref IS NULL AND (r.failure_facts::jsonb->>'pushed') IS DISTINCT FROM 'true' AND r.branch=? AND e.preparation_binding=? FOR UPDATE OF r
                 """)) {
             ps.setString(1, item.workItemId());
             ps.setLong(2, item.generation());
