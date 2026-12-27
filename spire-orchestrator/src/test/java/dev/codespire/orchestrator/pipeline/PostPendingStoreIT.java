@@ -89,6 +89,10 @@ class PostPendingStoreIT {
         projection.pace(progress);
         projection.pace(progress);
         assertTrue(store.revision(run, 1));
+        assertFalse(store.revision(new PostRun(fixtureId, COMMIT, "another-run"), 1));
+        assertFalse(store.revision(run, Integer.MAX_VALUE));
+        assertTrue(store.reached(fixtureId, COMMIT));
+        assertFalse(store.reached(fixtureId, "another-head"));
         assertFalse(store.revision(run, 0));
         assertEquals(1, projection.currentAttempt(fixtureId));
         assertFalse(projection.claimDueRetries(due.minusSeconds(1)).contains(fixtureId));

@@ -339,8 +339,11 @@ class LargeReviewRoundTest {
                 ps.setString(1, id);
                 ps.executeUpdate();
             }
-            for (String table : List.of("review_thread", "review_event", "review_post_pending", "review_status")) {
-                try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE review_id = ?")) {
+            for (String sql : List.of("DELETE FROM review_thread WHERE review_id = ?",
+                    "DELETE FROM review_event WHERE review_id = ?",
+                    "DELETE FROM review_post_pending WHERE review_id = ?",
+                    "DELETE FROM review_status WHERE review_id = ?")) {
+                try (PreparedStatement ps = c.prepareStatement(sql)) {
                     ps.setString(1, id);
                     ps.executeUpdate();
                 }

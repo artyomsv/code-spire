@@ -31,6 +31,10 @@ public class WorkReviewStatusReader {
             + " (SELECT w.conflicting FROM review_checks_wait w WHERE w.review_id=rs.review_id"
             + " AND w.head_commit=rs.commit_sha AND w.state='waiting') AS conflicting FROM review_status rs WHERE repository_id=? AND pr_id=?";
 
+    private static final String DISPLAY = HEADER + SOURCE;
+    private static final String WITH_EVIDENCE = HEADER + DETAILS + SOURCE;
+    private static final String LOCKED = WITH_EVIDENCE + " FOR SHARE";
+
     @Inject dev.codespire.orchestrator.pipeline.PostPendingStore posts;
 
     /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
@@ -117,7 +121,7 @@ public class WorkReviewStatusReader {
     }
 
     private Observation read(Connection c, WorkItemEvent item, boolean evidence, boolean lock) throws SQLException {
-        String query = HEADER + (evidence ? DETAILS : "") + SOURCE + (lock ? " FOR SHARE" : "");
+        String query = lock ? LOCKED : evidence ? WITH_EVIDENCE : DISPLAY;
         WorkExecution execution = item.progress().execution();
         try (PreparedStatement ps = c.prepareStatement(query)) {
             ps.setObject(1, item.repositoryId());

@@ -142,13 +142,26 @@ public class PostPendingStore {
         }
     }
 
+    private static final String PENDING = """
+            SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ? AND run_token = ?
+              AND post_state = 'pending' AND archived_at IS NULL AND lower(status) = 'reviewing'
+            """;
+    private static final String AT_REVISION = PENDING + " AND post_revision = ?";
+    private static final String LOCK_PENDING = PENDING + " FOR UPDATE";
+
     boolean revision(PostRun run, int revision) {
-        return run.token() != null && exists(run, "post_state = 'pending' AND run_token = ? AND archived_at IS NULL "
-                + "AND lower(status) = 'reviewing' AND post_revision = " + revision);
+        return run.token() != null && exists(AT_REVISION, ps -> {
+            run.bind(ps);
+            ps.setInt(4, revision);
+        });
     }
 
     boolean reached(String reviewId, String commit) {
-        return exists(new PostRun(reviewId, commit, null), "post_state IS NOT NULL");
+        return exists("SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ? AND post_state IS NOT NULL",
+                ps -> {
+                    ps.setString(1, reviewId);
+                    ps.setString(2, commit);
+                });
     }
 
     /** A repeated failure while waiting for the next dispatch cannot spend another attempt. */
@@ -177,16 +190,12 @@ public class PostPendingStore {
     }
 
     boolean pending(PostRun run) {
-        return run.token() != null && exists(run, "post_state = 'pending' AND run_token = ? AND archived_at IS NULL "
-                + "AND lower(status) = 'reviewing' FOR UPDATE");
+        return run.token() != null && exists(LOCK_PENDING, run::bind);
     }
 
-    private boolean exists(PostRun run, String condition) {
-        String sql = "SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ? AND " + condition;
+    private boolean exists(String sql, Binder binder) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, run.reviewId());
-            ps.setString(2, run.commit());
-            if (run.token() != null) ps.setString(3, run.token());
+            binder.bind(ps);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
             }
@@ -253,11 +262,14 @@ public class PostPendingStore {
         return heldFor(run, false);
     }
 
+    private static final String HELD = """
+            SELECT post FROM review_post_pending WHERE review_id = ? AND commit_sha = ? AND run_token = ?
+            """;
+    private static final String LOCK_HELD = HELD + " FOR UPDATE";
+
     private Optional<PostComments> heldFor(PostRun run, boolean lock) {
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("""
-                     SELECT post FROM review_post_pending WHERE review_id = ? AND commit_sha = ? AND run_token = ?
-                     """ + (lock ? " FOR UPDATE" : ""))) {
+             PreparedStatement ps = c.prepareStatement(lock ? LOCK_HELD : HELD)) {
             run.bind(ps);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(read(run, rs.getString(1))) : Optional.empty();
