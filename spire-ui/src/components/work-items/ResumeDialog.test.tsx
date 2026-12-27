@@ -128,6 +128,7 @@ it.each([
   ['checkpoint_unconfirmed', 'required checkpoint is missing'],
   ['prepared_base_changed', 'prepared base branch moved'],
   ['maxRunsPerItem', 'remaining build runs cannot cover'],
+  ['maxRepairsPerItem', 'No repairs remain'],
 ])('explains %s and disables a refused build', async (reason, message) => {
   const preview = buildPreview();
   const option = preview.choices[0];

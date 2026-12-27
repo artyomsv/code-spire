@@ -163,13 +163,8 @@ public class WorkReview {
         WorkExecution execution=item.progress().execution();
         var detail=reviews.loadDetail(observed.workspace(),observed.slug(),execution.pullRequest().number()).orElse(null);
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
-<<<<<<< HEAD
-                || !"completed".equals(detail.status()) || detail.degraded()) {waiting(item,"review_result_pending");return;}
-        BlockingRule rule=statuses.ruleOf(item,detail.id());
-=======
                 || !"completed".equals(detail.status()) || detail.degraded())return Optional.empty();
-        BlockingRule rule=ruleOf(item,detail.id());
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
+        BlockingRule rule=statuses.ruleOf(item,detail.id());
         // One read of the review: what blocks and what is open come from the same result, the posted run observed above.
         var open=fixFindings.read(detail.id(),rule);
         return open.postedAt(execution.head(),observed.runToken())?Optional.of(new Posted(rule,open)):Optional.empty();

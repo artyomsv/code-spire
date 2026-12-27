@@ -548,7 +548,7 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   restart. Without a pull request there is no close. A previous generation's delivery must
   have an applied closure before another unpublished restart.
 - For a delivered restart the server verifies delivery and push evidence, repository, factory
-  author, number, URL, both branches, head and unmerged state. V184 stores one reservation per
+  author, number, URL, both branches, head and unmerged state. V187 stores one reservation per
   item and generation in `work_restart_close`. Only the reserving command can claim a send.
   The adapter inspects the target again before closing. The server must observe the same
   request closed unmerged at the reserved head before applying the new generation. A close
@@ -584,7 +584,7 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   forge check must have completed successfully. The merge request pins the approved commit.
 - For a fix build, `retry` is null. The work branch tip is the checkout and publication lease.
   The command rechecks the original request and targets under the item and review locks. It reopens
-  only the batch handed over by takeover or keeps the fixing land effect. V183 records a resumed
+  only the batch handed over by takeover or keeps the fixing land effect. V186 records a resumed
   land fix's review ID on the item to exclude manual fixes through delivery. A live manual repair,
   competing fix or missing context blocks the retry. The original reviewed or approved head stays
   historical. The new attempt keeps the execution, costs one run and leaves the plan cursor alone.
@@ -592,7 +592,7 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   any checkpoint `refusal`. A null run with a confirmed head means the pinned prepared base.
   A changed prepared base, mismatched step history, unavailable required checkpoint or insufficient
   remaining runs blocks Continue. The command checks the checkpoint again under the item lock.
-  Admission marks a started build `superseded` (V185) so its late usage can be recorded once.
+  Admission marks a started build `superseded` (V188) so its late usage can be recorded once.
   The replacement uses normal approval and slot rules. Claim checks the base and selected run again.
   The preview, command and dispatch probe the specific object for a checkpoint in a build store.
   Only the worker can check its local disk. It must read the requested bundle before starting a retry.

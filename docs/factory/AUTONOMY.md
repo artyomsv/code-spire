@@ -564,14 +564,14 @@ rules. An exhausted build allowance still permits review, but a fix needs anothe
 
 | Choice | What would happen | Minimum build runs |
 |---|---|---|
-| Continue | Keep this generation, approved work, completed steps and usable checkpoints. Keep the pull request open on its current head. | Zero for fresh review or a land decision. One retry for a build plus one per later step. A standalone fix costs one. |
+| Continue | Keep this generation, approved work, completed steps and usable checkpoints. Keep the pull request open on its current head. | Zero for fresh review or a land decision. One retry for a build plus one per later step. A standalone fix costs one repair. |
 | Go back to the plan decision | Keep the approved drafts in a new generation. Clear execution and checkpoints. Await approval before rebuilding from the configured base. | One per plan step after approval. |
 | Start over | Start a generation from the current ticket with fresh drafts and approvals. Discard old progress and checkpoints. | Zero for drafting. The new plan determines the total. |
 
 With five of eight runs spent, three remain. Retrying step two of four can finish exactly
 within that allowance if every build succeeds. Returning to the four-step plan needs four runs
 and is unavailable. With all eight spent, a delivered item can still request review or a land
-decision. A subsequent fix would need another run.
+decision. A subsequent fix uses the separate repair allowance.
 
 Both restarts leave existing branches intact. During a delivered fix build both are unavailable
 even when the head is unchanged. Continue the original repair if the targets still match.
@@ -580,7 +580,7 @@ check the ticket labels and current policy, and refresh the preview. A missing c
 changed base can require a separate restart decision. A refresh cannot restore spent runs.
 Compare the prepared commit with the prepared base's current head to spot base changes.
 Compare the recorded delivered head with the work branch to spot a push. A completed empty step
-still counts as completed. Runs spent carry across generations. Extra retries and fixes use more runs.
+still counts as completed. Runs spent carry across generations. Plan retries use build runs. Retrying a pull request fix uses another repair.
 
 #### Live verification of Continue at review
 
@@ -706,14 +706,10 @@ pushes nothing (option A): a fix that skips one would only meet it again in the 
 finding is skipped and the rest is pushed. When the fix and
 the review run on the same model, the batch records it and the work item page warns: the rule above still applies.
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
-<<<<<<< HEAD
 the item over. A person's `/fix` must wait while the factory owns the repair. If it was queued first
 and pushes while the factory waits, the item is handed over. Readmission stays blocked while the
 repair holds the pull request. An interrupted fix build offers Continue. Stop leaves the pull request open.
-=======
-the item over, and their `/fix` is refused only while a batch is fixing. A `/fix` queued first is waited for; if it
-pushes, the item is handed over. An item handed over, or taken over, keeps its pull request open, so it cannot be
-re-admitted or resumed: the operator fixes the findings by hand, or stops it. An item handed over at one of its limits has
+An item handed over at one of its limits has
 one more way: an admin raises its limits ([Rule 4](#rule-4--policy-is-re-resolved-at-every-phase-transition)). The review is then
 read again, and a repair starts if it is still needed.
 
@@ -733,7 +729,6 @@ Every 2 minutes the factory looks at the pull requests of at most 20 items, so w
 - A merge always needs a new approval.
 - The page of the item says what the factory waits for, what it tried, and when a person must decide.
 - Not noticed: checks that are red in another way than before, and a run that failed for a cause that passed by itself, such as a rate limit. Use Recheck where it is offered.
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
 
 ## 8. The measurement loop
 

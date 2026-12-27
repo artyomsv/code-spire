@@ -42,13 +42,8 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
-<<<<<<< HEAD
             "WorkResumeResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
-            "WorkItemReviewResource");
-=======
-            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
             "WorkItemReviewResource", "WorkLimitRaiseResource");
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     /** A call or a method reference: the class at the start of {@code SlotRows.open(}, {@code A.Nested.of(} and {@code A::read}. */
@@ -181,18 +176,11 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
-<<<<<<< HEAD
-        exempt.put("build_store", "uncached checkpoint probe repeated on resume and before dispatch");
         exempt.put("build_store_selection", ACTION_ONLY);
         // The uncached resume preview is a snapshot. The command and queue claim reread parked evidence.
         exempt.put("work_land_observation", "uncached resume preview rechecks pending merge observations on submit");
         exempt.put("work_phase_attempt", "attempt changes accompany a work_item event");
-        exempt.put("work_run_hold_outbox", "takeover and release decisions accompany a work_item event");
-        exempt.put("work_verify_effect", QUEUE);
-        exempt.put("work_prepare_effect", QUEUE);
-=======
         List.of("work_verify_effect", "work_prepare_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
@@ -209,26 +197,18 @@ class WorkItemChangeCoverageTest {
                 + " AttentionBroadcaster; no work-item screen shows the switch");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         exempt.put("work_run_hold_outbox", "accepted staleness: the Raise limits preview reads it once when its panel opens, no notice"
-                + " repeats that read, and the raise checks the row again under the item lock; else only a gate answer reads it. "
+                + " repeats that read, and the raise checks the row again under the item lock; resume also checks the hold again. "
                 + RETRY_GUARD);
         exempt.put("review_checks_wait", RETRY_GUARD + "; else only actions read it: explicit Recheck checks the skipped review"
                 + " under lock before starting another review attempt");
         exempt.put("build_store", "accepted staleness: the Raise limits preview reads once whether the store of a checkpoint was"
-                + " deleted, and the raise checks it again under the item lock; else only actions read it");
+                + " deleted, and the raise checks it again under the item lock; resume checks the checkpoint again before dispatch");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
                     + " screen shows an account's requests");
         }
-<<<<<<< HEAD
         for (String table : List.of("harness_credential", "context_provider",
                 "provider_author", "repository_fix_actor", "work_activity_interval", "work_activity_receipt",
-                "review_checks_wait",
-=======
-        for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
-                "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
-                "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
-                "work_phase_attempt", "build_store_selection",
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.

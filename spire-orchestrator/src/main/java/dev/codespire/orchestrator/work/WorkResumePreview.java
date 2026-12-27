@@ -68,7 +68,7 @@ public class WorkResumePreview {
         String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), retry, fix, choices, closure));
         if (history(id).size() != history.size()) throw conflict("work_item_changed");
         return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(), retry,
-                "Each additional retry or fix uses another build run. Usage carries across generations.", choices,
+                "Plan retries use build runs. Pull request fixes use repairs (" + checked.progress().repairs() + " of " + checked.maxRepairs() + " spent). Both counts carry across generations.", choices,
                 closure.pending() == null ? null : closure.pending().choice(),
                 closure.closeState()), observed, setup.revision(), history.getLast().eventId(), fix, closure);
     }

@@ -33,15 +33,18 @@ class WorkReviewRepairsIT extends WorkReviewFixFixture {
         assertEquals(2,item.progress().runs(),"a repair is no build of the plan");assertEquals(1,item.progress().repairs());
     }
 
-    /** A new generation spends the same repairs, so the total of an item stays bounded, whoever starts it again. */
+    /** Continue keeps the repairs spent before takeover. */
     @Test void aResumedItemKeepsTheRepairsItUsed() throws Exception {
         String id=delivered(61);repairsUsed(id,3);
         control.suspend(id,"scm","TEST-person-push-"+UUID.randomUUID(),"900123",FIXED);
         assertEquals("suspended",store.load(id).workflowStatus());
-        var resumed=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",HEAD);
+        tip(id, FIXED);
+        var preview = previews.preview(id);
+        var resumed = control.resume(id, "TEST-operator", new WorkItemControl.ResumeRequest(
+                ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-note"));
         assertEquals(200,resumed.status(),resumed.reason());
         WorkItemEvent item=store.load(id);
-        assertEquals(2,item.generation());assertNull(item.progress().execution());assertEquals(3,item.progress().repairs());
+        assertEquals(1,item.generation());assertEquals(FIXED,item.progress().execution().head());assertEquals(3,item.progress().repairs());
     }
 
     /** The plan has no build left, so a retry that counted as one would be refused. */

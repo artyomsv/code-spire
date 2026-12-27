@@ -92,13 +92,8 @@ abstract class WorkPreparedFixture extends WorkFixture {
             // Review approve: the only Review mode but auto that observes a review, and in which a blocking review waits for a
             // person, as every mode did before the review fix loop (artyomsv/code-spire#623).
             if(name.equals("autonomous-review-approve"))modes.put(WorkPolicy.Phase.REVIEW,"approve");
-<<<<<<< HEAD
-            // Two runs: the first build and one review fix; the next blocking review meets the run limit.
-            if(name.equals("autonomous-two-runs") || name.equals("autonomous-one-run"))modes.put(WorkPolicy.Phase.LAND,"approve");
-=======
             // Two builds: the first one and one retry of it. A repair of the pull request does not count here.
-            if(name.equals("autonomous-two-runs"))modes.put(WorkPolicy.Phase.LAND,"approve");
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
+            if(name.equals("autonomous-two-runs") || name.equals("autonomous-one-run"))modes.put(WorkPolicy.Phase.LAND,"approve");
             if(name.equals("autonomous-land-review-approve")){modes.put(WorkPolicy.Phase.LAND,"approve");modes.put(WorkPolicy.Phase.REVIEW,"approve");}
             if(name.equals("assisted")){modes.put(WorkPolicy.Phase.PLAN,"approve");modes.put(WorkPolicy.Phase.DELIVER,"draft_pr");modes.put(WorkPolicy.Phase.LAND,"approve");}
             UUID id=UUID.randomUUID();extraProfiles.add(id);

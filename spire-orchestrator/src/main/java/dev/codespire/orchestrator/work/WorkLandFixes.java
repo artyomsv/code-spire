@@ -83,7 +83,6 @@ public class WorkLandFixes {
         }
     }
 
-<<<<<<< HEAD
     static Set<String> runs(List<WorkItemEvent> facts, WorkItemEvent requested) {
         Set<String> runs = new HashSet<>();
         boolean after = false;
@@ -107,7 +106,8 @@ public class WorkLandFixes {
                 return event.control().observedHead();
         }
         return original;
-=======
+    }
+
     /**
      * The base commits that the land fixes of this approved head were told to merge. A fix that a limit stopped before it
      * could run merged none. Caller holds the item lock, or only looks.
@@ -126,7 +126,6 @@ public class WorkLandFixes {
             }
         }
         return bases;
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
     }
 
     private static int lastRequest(List<WorkItemEvent> facts) {

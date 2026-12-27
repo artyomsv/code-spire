@@ -48,7 +48,8 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(batch, batchColumn(id, 1, "fix_id"));
         assertEquals("done", batchColumn(id, 1, "state"));
         assertEquals(HEAD, batchColumn(id, 1, "reviewed_head"));
-        assertEquals(3, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(2, store.load(id).progress().repairs());
     }
 
     /**

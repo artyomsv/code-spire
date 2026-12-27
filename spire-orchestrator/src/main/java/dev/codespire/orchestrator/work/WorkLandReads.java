@@ -2,22 +2,16 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.ActorDirectory;
 import dev.codespire.contract.port.PullRequestLander;
-<<<<<<< HEAD
 import dev.codespire.contract.port.PullRequestLander.LandState;
-=======
 import dev.codespire.contract.work.WorkExecution;
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
-<<<<<<< HEAD
 import dev.codespire.orchestrator.work.WorkLandDecision.Next;
 import dev.codespire.orchestrator.work.WorkLandEffects.Effect;
-=======
 import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.NotFoundException;

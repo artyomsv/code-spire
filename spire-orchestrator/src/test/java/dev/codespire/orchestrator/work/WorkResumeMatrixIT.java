@@ -43,7 +43,8 @@ class WorkResumeMatrixIT extends WorkResumeMatrixFixture {
         if (fix) drainFix();
         var before = store.load(id);
         assertEquals(phase, before.phase(), before.reason());
-        assertEquals(fix ? 2 : 1, before.progress().runs());
+        assertEquals(1, before.progress().runs());
+        assertEquals(fix ? 1 : 0, before.progress().repairs());
         assertTrue(before.draft().specificationApproved());
         assertTrue(before.draft().planApproved());
         assertEquals(WorkPreparation.digest(SPEC), before.draft().specification().sha256());
@@ -118,8 +119,9 @@ class WorkResumeMatrixIT extends WorkResumeMatrixFixture {
         if (refused) assertEquals(suspended, store.history(id));
         if (reviewNext) assertEquals("active", item.workflowStatus());
         if (newGate && !restart) assertEquals(resumed.gate(), item.gate());
-        assertEquals(before.progress().runs() + (built ? 1 : 0), item.progress().runs());
-        assertEquals(item.progress().runs(), heldCommands.size());
+        assertEquals(before.progress().runs() + (built && !fix ? 1 : 0), item.progress().runs());
+        assertEquals(before.progress().repairs() + (built && fix ? 1 : 0), item.progress().repairs());
+        assertEquals(item.progress().runs() + item.progress().repairs(), heldCommands.size());
         assertEquals(choice == Choice.START_OVER && !refused ? 4 : 2, draftRuns.size());
         assertEquals(reviewNext ? 1 : 0, sent.size());
         assertEquals(reviewNext ? 1 : 0, count("""

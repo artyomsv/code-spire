@@ -67,16 +67,17 @@ public final class ResumeOptions {
         if ("review".equals(phase) || "land".equals(phase)) {
             if (item.steps() != null && !item.steps().done()) reasons.add("plan_steps_incomplete");
         }
-        ResumeBudget.Cost cost = budget.continuing(phase, item.steps(), mode);
+        boolean repair = mode.fixesPullRequest() && "build".equals(phase);
+        ResumeBudget.Cost cost = budget.continuing(phase, item.steps(), mode, item.repairsLeft());
         if (!Set.of("build", "land", "review").contains(phase)) reasons.add("unsupported_resume_phase");
         else requirePhase(reasons, phase);
         WorkProgress progress = item.progress();
-        add(reasons, mode.fixesPullRequest() && "build".equals(phase)
-                ? progress.limitReachedKeepingExecution(item.policy().limits())
+        add(reasons, repair
+                ? item.repairLimitReached()
                 : progress.limitReached(item.policy().limits(), phase));
         requireArtifacts(reasons);
         if ("build".equals(phase) && !mode.fixesPullRequest()) requireStepLimit(reasons);
-        add(reasons, cost.refusal());
+        if (!repair) add(reasons, cost.refusal());
         String head = continuationHead(reasons);
         return new Option(Choice.CONTINUE, "Continue", item.generation(), description(), head, cost,
                 List.copyOf(reasons));
@@ -92,7 +93,7 @@ public final class ResumeOptions {
         if (evidence.fix() != null) {
             String kind = mode == WorkItemLifecycle.EntryMode.REVIEW_FIX ? "review" : "land";
             return "Keep this generation, approved drafts, completed steps and the open pull request. Retry the "
-                    + kind + " fix with its original targets from the current branch tip. Skip old checkpoints. "
+                    + kind + " fix using one repair (" + item.repairsLeft() + " remaining) with its original targets from the current branch tip. Skip old checkpoints. "
                     + "Verify and push to the same branch only if its head stays unchanged, then request review.";
         }
         String action = switch (item.phase()) {

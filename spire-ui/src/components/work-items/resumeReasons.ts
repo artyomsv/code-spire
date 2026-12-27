@@ -33,4 +33,5 @@ export const RESUME_REASONS = {
   checkpoint_unconfirmed: 'The required checkpoint is missing or no longer parked. Check the run before retrying.',
   no_interrupted_step: 'Every plan step has already completed.',
   maxRunsPerItem: 'The remaining build runs cannot cover this option.',
+  maxRepairsPerItem: 'No repairs remain for this item. An administrator can raise its repair limit.',
 };

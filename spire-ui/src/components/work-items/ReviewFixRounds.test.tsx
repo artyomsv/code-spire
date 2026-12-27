@@ -161,11 +161,7 @@ it.each([
   ['review_fix_merge_missing', 'did not finish the merge'],
   ['review_fix_protected_paths', 'changed protected files'],
   ['review_fix_stopped', 'repair stopped'],
-<<<<<<< HEAD
-  ['review_fix_item_limit_reached', 'The remaining build runs cannot cover this option.'],
-=======
   ['review_fix_item_limit_reached', 'Limit reached: repairs per item.'],
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
 ])('explains %s in the check round', async (reason, message) => {
   const limit = reason === 'review_fix_item_limit_reached';
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(

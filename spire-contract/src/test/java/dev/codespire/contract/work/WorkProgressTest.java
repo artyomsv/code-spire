@@ -9,13 +9,14 @@ class WorkProgressTest {
     WorkPolicyLimits limits=new WorkPolicyLimits(60,5,20,7200,2_000_000,40,Set.of());
     WorkProgress usage(long runs,long steps,long wall,long cost,long calls) {return new WorkProgress(UUID.randomUUID(),"build","completed",false,Instant.EPOCH,runs,steps,wall,cost,calls);}
     @Test void replacingABuildKeepsTheSpendAndCursor() {
-        var interrupted = usage(1, 1, 3, 4, 5).start(UUID.randomUUID(), "build", Instant.EPOCH);
+        var interrupted = repaired(1, 1, 2).start(UUID.randomUUID(), "build", Instant.EPOCH);
         var retired = interrupted.supersedeBuild();
         assertEquals("superseded", retired.attemptState());
         assertFalse(retired.reserved());
         assertEquals(interrupted.attemptId(), retired.attemptId());
         var retry = retired.start(UUID.randomUUID(), "build", Instant.EPOCH);
         assertEquals(3, retry.runs());
+        assertEquals(2, retry.repairs());
         assertEquals(1, retry.steps());
         assertEquals(4, retry.costMillicents());
     }

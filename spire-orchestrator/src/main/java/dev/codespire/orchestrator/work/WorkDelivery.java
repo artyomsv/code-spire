@@ -36,12 +36,8 @@ public class WorkDelivery {
     @Inject EncryptionService encryption;
     @Inject WorkLandFixes landFixes;
     @Inject WorkStepSummaries summaries;
-<<<<<<< HEAD
     @Inject WorkDeliveryHistory deliveries;
-    @Inject WorkDeliveryStores deliveryStores;
-=======
     @Inject WorkDeliveryReadiness readiness;
->>>>>>> spire-base-40dc438ea5e076ae65a95c69a0fa981df8add93f
     @Inject WorkDeliveryPermits permits;
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
     record Effect(UUID attempt,String item,long generation,String run,String state,Instant expires,byte[] request) {}

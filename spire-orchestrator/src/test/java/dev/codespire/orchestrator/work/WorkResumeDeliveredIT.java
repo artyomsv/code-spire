@@ -15,6 +15,7 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
     @Test
     void deliveredFixUsesTheHumanHeadAndHoldsRestarts() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
+        repairsUsed(id, store.load(id).maxRepairs() - 1);
         firstBatch(id);
         control.suspend(id, "scm", "TEST-takeover", "900123", MOVED);
         WorkItemEvent item = store.load(id);
@@ -39,7 +40,7 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         assertFalse(retry.isAvailable());
         WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
                 preview.revision(), preview.binding(), "TEST-over-budget");
-        assertEquals("maxRunsPerItem", control.resume(id, "TEST-admin", request).reason());
+        assertEquals("maxRepairsPerItem", control.resume(id, "TEST-admin", request).reason());
         assertEquals(item, store.load(id));
     }
 
@@ -61,7 +62,8 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-review");
         assertEquals(200, control.resume(id, "TEST-admin", request).status());
         assertEquals("review", store.load(id).phase());
-        assertEquals(2, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().repairs());
     }
 
     @Test void anotherPushWhileQueuedStopsTheRetryBeforeDispatch() throws Exception {
@@ -87,7 +89,8 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
                 preview.revision(), preview.binding(), "TEST-missing");
         assertEquals("fix_context_missing", control.resume(id, "TEST-admin", request).reason());
         assertEquals("suspended", store.load(id).workflowStatus());
-        assertEquals(2, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().repairs());
     }
 
     @Test

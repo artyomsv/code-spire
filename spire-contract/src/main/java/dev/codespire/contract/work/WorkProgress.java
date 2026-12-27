@@ -76,7 +76,7 @@ public record WorkProgress(UUID attemptId, String attemptPhase, String attemptSt
     public WorkProgress supersedeAttempt() {
         if (!"started".equals(attemptState)) return this;
         return new WorkProgress(attemptId, attemptPhase, "superseded", false, startedAt, runs, steps,
-                wallSeconds, costMillicents, calls, usageUnknown, execution);
+                wallSeconds, costMillicents, calls, usageUnknown, execution, repairs);
     }
 
     public WorkProgress finish(long wall,long cost,long callCount) {

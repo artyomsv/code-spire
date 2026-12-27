@@ -78,7 +78,8 @@ abstract class WorkContinuedLandFixture extends WorkLandFixture {
         assertEquals(before.generation(), queued.generation());
         assertEquals(before.steps(), queued.steps());
         assertEquals(before.progress().execution(), queued.progress().execution());
-        assertEquals(before.progress().runs() + 1, queued.progress().runs());
+        assertEquals(before.progress().runs(), queued.progress().runs());
+        assertEquals(before.progress().repairs() + 1, queued.progress().repairs());
         assertEquals(head, queued.control().observedHead());
         assertTrue(fixOwners.fixing(review));
         assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id));
@@ -95,5 +96,6 @@ abstract class WorkContinuedLandFixture extends WorkLandFixture {
         assertEquals(queued.progress().attemptId(), latest.progress().attemptId());
         assertEquals(queued.progress().wallSeconds() + 9, latest.progress().wallSeconds());
         assertEquals(queued.progress().runs(), latest.progress().runs());
+        assertEquals(queued.progress().repairs(), latest.progress().repairs());
     }
 }

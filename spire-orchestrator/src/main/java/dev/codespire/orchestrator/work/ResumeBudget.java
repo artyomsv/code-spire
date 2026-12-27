@@ -18,11 +18,12 @@ public record ResumeBudget(long spent, long maxRunsPerItem, long remaining) {
         return new ResumeBudget(progress.runs(), maximum, Math.max(0, maximum - progress.runs()));
     }
 
-    Cost continuing(String phase, WorkSteps steps, EntryMode mode) {
+    Cost continuing(String phase, WorkSteps steps, EntryMode mode, long repairsLeft) {
         return switch (phase) {
             case "land", "review" -> new Cost(0, 0, false);
             case "build" -> {
-                if (mode.fixesPullRequest() || steps == null) yield cost(1, 1);
+                if (mode.fixesPullRequest()) yield new Cost(1, 1, repairsLeft == 0);
+                if (steps == null) yield cost(1, 1);
                 // Empty results completed a step too. Their bundle affects the start head only.
                 yield steps.done() ? unknown() : cost(1, steps.total() - steps.index());
             }
