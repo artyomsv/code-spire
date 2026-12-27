@@ -689,9 +689,60 @@ legal object name or label value.
 
 **One node.** The agent's calls to `spire-model:8080` are plain HTTP and carry the prompts and the answers, so U
 is created with a required pod affinity to its own P, keyed on the node's hostname: the hop never leaves the node.
-An affinity, not a `nodeName`, so the scheduler still checks the node's resources. A node with no room leaves U
-`Unschedulable`, and the agent wait (start timeout + seal deadline + init timeout) fails the unit
-`RUNTIME_UNAVAILABLE` with the scheduler's reason in the detail.
+An affinity, not a `nodeName`, so the scheduler still checks the node's resources. The web pod W has the same rule.
+
+**A full node** (artyomsv/code-spire#763). The scheduler places the small P first and does not know that the larger U
+must follow it. So P can be on a node with no room for U, while another node has room. `PairStart` handles this:
+
+- When U (or W) is `Unschedulable` for 60 seconds, the arm removes P, U and W and makes them again. The pod that starts a
+  move has no node and no container status. Its delete names the version that was read, so the API server refuses it
+  when the scheduler was faster, and then nothing is removed. After that delete the running P and W are removed too,
+  although they have a node: no agent has started, so no work is lost.
+- The time of W counts from the moment P has a node, also while P's proxies still start. P and W are then read in turn, so
+  the API server gets no more requests than for one pod.
+- The scheduler chooses the node of U's own claim before it writes U's node. So U is not moved while that claim's
+  annotation `volume.kubernetes.io/selected-node` names P's node. A bound volume alone says nothing: some classes
+  bind at once. The claim is read before U is deleted and again when U is gone. When it got P's node in between, P and W
+  stay, and only U is made again beside them.
+- When the claim's node is not P's node, U can never start beside P if the disk is tied to its node or is not made yet. The
+  scheduler can write that node after both reads. The arm then makes the pods again with P bound to the claim's node
+  (`In` on `metadata.name`). Network storage that is already bound could also be mounted on another node. The claim does
+  not show that, and the Role may not read volumes, so the arm follows the annotation there too.
+- The new P has a required node affinity that leaves out the full node, by `metadata.name`. That is the value of
+  `spec.nodeName`. The hostname label can be another one, and the chart's Role may not read nodes.
+- The new pods are made only when the old ones are gone, because the names are the same and U holds P's address. The
+  anchor, the Secrets, the policies and the claim stay. The policies select by label, so they hold for the new pods, and
+  each new pod runs its own seal. The cancel mark is read before and after the new P is made.
+- A P that leaves out nodes or is bound to one node has a rule. The rule is checked at each refusal that lasts (20 seconds
+  for P, 60 for U and W), and the claim is read again. A rule that can not help any more is dropped. The table has every
+  state (`NodeRule`; `NodeRuleTest` walks through all of them):
+
+  | The present pods | The claim names no node | The claim names P's node | The claim names another node |
+  |---|---|---|---|
+  | Free, and fewer than two moves used | U or W refused: leave out P's node. With too little time: stay | Stay | Go to that node |
+  | Leaves out nodes | U or W refused: leave out one more node, two at most. P refused, both used, or too little time: go back to any node | Stay | Go to that node |
+  | Bound to the disk's node | The same as the line above | Stay | Go to that node |
+  | Free, and both moves used | Stay | Stay | Go to that node |
+
+  The pods follow the disk two times at most. After that a pair with a rule goes back to any node, and a free pair stays.
+  A move is a pair that leaves out one more node. The way back keeps the moves that are left, because another node can have
+  room some minutes later. So one create makes **at most 8 new pairs** after the first one: two moves and two that follow
+  the disk, each with one way back. The claim is read once more when the old pods are gone. When the time or the disk's
+  node went away during that removal, a free pair is made again without a rule. That uses up its moves and counts as one
+  time that it followed the disk, so the number stays.
+- A free pair that waits can still start when room comes on its node. When only U was removed and the pair then stays, U
+  alone is made again. That is not a new pair, and it happens at most one time in 60 seconds.
+- The whole wait does not grow. The agent's limit (start timeout + seal deadline + init timeout, 11 minutes by default)
+  begins once, and the moves use a part of it. A pair that leaves out a node needs 80 seconds: 20 to see that no other
+  node takes P, and 60 to start after the way back. This time is read again when the old pods are gone, because their
+  removal can be slow. With less left the new pair goes to any node at once. In the last 60 seconds no refused U or W moves
+  the unit. A refused P goes back until 20 seconds before the end, because it can start nowhere under its rule. At its end
+  the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts with "no node with room was found" and has the scheduler's message.
+- A missing image of P fails the unit after 120 seconds, as before. This time goes on when P is made again or when W has no
+  room, and it ends when the container starts.
+- The start timeout of the first P and W begins when their pods are created, as before. A slow create takes nothing from it.
+- With a start timeout below 5 minutes the 60 seconds are a fifth of it, and the 20 seconds are never more than that. The
+  time that must be left is shorter in the same way.
 
 **A forge on another port.** The fetch proxy and P's policy allow CONNECT to 443 and 80 only, so a unit whose clone
 remote names any other port (`https://forge.example:8443/...`) is refused `kubernetes_forge_port_not_supported`

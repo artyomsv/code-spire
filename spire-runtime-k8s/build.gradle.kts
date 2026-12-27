@@ -52,9 +52,10 @@ dependencies {
 
 tasks.test {
     // Tests tagged open-cluster need a cluster that enforces no network policy. They run only in
-    // openClusterTest, against a second cluster.
+    // openClusterTest, against a second cluster. The one tagged two-nodes fills a node, so it runs in twoNodeTest,
+    // on a cluster where no other test waits for that node.
     useJUnitPlatform {
-        excludeTags("open-cluster")
+        excludeTags("open-cluster", "two-nodes")
     }
     // The chart counts its quota with this file, and a test compares it with the code. Undeclared, an edit to it would
     // report a cached PASS.
@@ -93,6 +94,22 @@ tasks.register<Test>("openClusterTest") {
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform {
         includeTags("open-cluster")
+    }
+    // A tag filter that matches nothing must fail the job, not pass it with zero tests.
+    failOnNoDiscoveredTests = true
+    testLogging {
+        events("passed", "failed", "skipped")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+tasks.register<Test>("twoNodeTest") {
+    group = "verification"
+    description = "Runs the test that needs a cluster with two nodes: a unit whose first node is full."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform {
+        includeTags("two-nodes")
     }
     // A tag filter that matches nothing must fail the job, not pass it with zero tests.
     failOnNoDiscoveredTests = true
