@@ -342,6 +342,8 @@ export interface ReviewPageParams {
   /** The search, trimmed; empty means none. */
   q: string;
   includeArchived: boolean;
+  /** Leaves out merged and closed pull requests; an archived row stays when `includeArchived` adds it. */
+  openOnly: boolean;
   /** The key of the one repository to show; empty means all. */
   repo: string;
 }
@@ -362,6 +364,7 @@ export async function fetchReviewPage(params: ReviewPageParams): Promise<ReviewP
   const query = new URLSearchParams({ offset: String(params.offset), limit: String(params.limit), filter: params.filter });
   if (params.q) query.set('q', params.q);
   if (params.includeArchived) query.set('includeArchived', 'true');
+  if (params.openOnly) query.set('openOnly', 'true');
   if (params.repo) query.set('repo', params.repo);
   const res = await apiFetch(`/api/reviews?${query}`);
   if (!res.ok) throw new Error(`Failed to load reviews (${res.status})`);

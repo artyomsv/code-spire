@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewSummary } from '../api';
 import { isLeavingForAuth } from '../auth';
 import { PAGE_SIZE, useListParams, useSearchText } from '../hooks/useListParams';
@@ -12,19 +12,36 @@ import { findCell, miniPipeline } from './ReviewRowCells';
 import { listStatusCell } from './ReviewStatusIcon';
 import RowFocusSummary from './RowFocusSummary';
 import Pager from './Pager';
+import { fromList } from './ReviewsBackLink';
 import ReviewsFilters, { CHIP_IDS } from './ReviewsFilters';
 
 const NO_ROWS: ReviewSummary[] = [];
 const NO_REPOSITORIES: ReviewRepository[] = [];
 const NO_COUNTS = { all: 0, reviewing: 0, completed: 0, failed: 0, closed: 0 };
 
+/** An empty page. While merged and closed pull requests are left out, it says so and offers them. */
+function NoReviews({ closedShown, onShowClosed }: { closedShown: boolean; onShowClosed: () => void }) {
+  return (
+    <div className="list-empty">
+      {closedShown ? 'No reviews match.' : 'No open pull requests match.'}
+      {!closedShown && (
+        <button type="button" className="btn-ghost" onClick={onShowClosed}>
+          Look in merged and closed too
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
- * The reviews list: one page at a time from the server, which filters, searches and counts. The repository, the chip,
- * the search, the page and Show archived live in the URL. A change notice re-reads the page
+ * The reviews list: one page at a time from the server, which filters, searches and counts. It holds open pull requests
+ * until Show merged and closed is checked. The repository, the chip, the search, the page and both checkboxes live in
+ * the URL, and an opened review is told it, so its back link returns to the same rows. A change notice re-reads the page
  * (`useReviewChanges`, mounted in `App`).
  */
 export default function ReviewsList() {
   const navigate = useNavigate();
+  const { search } = useLocation();
   const list = useListParams({ filters: CHIP_IDS, fallback: 'all' });
   const [text, setText] = useSearchText(list.q, list.setQuery);
 
@@ -42,6 +59,7 @@ export default function ReviewsList() {
     filter: list.filter,
     q: list.q,
     includeArchived: list.archived,
+    openOnly: !list.closed,
     repo: list.repo,
   };
   // Keyed on everything it answers, so a read for another page can never land here; the old rows stay on screen
@@ -56,9 +74,10 @@ export default function ReviewsList() {
   const rows = page?.items ?? NO_ROWS;
   // A failure while the window leaves for a login or a logout is that departure, not something to report.
   const error = read.error && !isLeavingForAuth() ? read.error.message : null;
-  const loading = page === undefined && error === null;
+  // Placeholder rows are the last page's, so an empty one says nothing about the page being read.
+  const loading = error === null && (page === undefined || (read.isPlaceholderData && rows.length === 0));
 
-  const open = (r: ReviewSummary) => navigate(`/r/${r.workspace}/${r.slug}/${r.pr}`);
+  const open = (r: ReviewSummary) => navigate(`/r/${r.workspace}/${r.slug}/${r.pr}`, fromList(search));
 
   return (
     <section className="content" id="view-list">
@@ -69,6 +88,8 @@ export default function ReviewsList() {
         filter={list.filter}
         onFilterChange={list.setFilter}
         counts={page?.counts ?? NO_COUNTS}
+        showClosed={list.closed}
+        onShowClosedChange={list.setClosed}
         showArchived={list.archived}
         onShowArchivedChange={list.setArchived}
       />
@@ -93,6 +114,8 @@ export default function ReviewsList() {
             <div style={{ padding: '26px 18px', color: 'var(--crit)', fontSize: 13 }}>{error}</div>
           ) : loading ? (
             <div style={{ padding: '26px 18px', color: 'var(--text-3)', fontSize: 13 }}>Loading…</div>
+          ) : rows.length === 0 ? (
+            <NoReviews closedShown={list.closed} onShowClosed={() => list.setClosed(true)} />
           ) : (
             rows.map((r) => {
               return (

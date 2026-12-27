@@ -9,7 +9,7 @@ const CHIPS: { f: ChipFilter; label: string }[] = [
   { f: 'reviewing', label: 'Reviewing' },
   { f: 'completed', label: 'Completed' },
   { f: 'failed', label: 'Needs attention' },
-  { f: 'closed', label: 'Closed' },
+  { f: 'closed', label: 'No result' },
 ];
 
 /** The chips' ids, in order: the filters the reviews list's URL may name. */
@@ -22,6 +22,8 @@ interface Props {
   filter: ChipFilter;
   onFilterChange: (filter: ChipFilter) => void;
   counts: Record<ChipFilter, number>;
+  showClosed: boolean;
+  onShowClosedChange: (show: boolean) => void;
   showArchived: boolean;
   onShowArchivedChange: (show: boolean) => void;
 }
@@ -31,9 +33,10 @@ interface Props {
  *
  * <p>The repository is a scope, not a chip: the chip counts follow it.
  *
- * <p>Show archived is deliberately NOT another chip. A chip picks among the reviews the list holds, and its count
- * says how many; this one changes which reviews the list holds at all, so the chip counts change with it. Which chip
- * a status falls under is the server's rule (`ReviewChip`); the bar only shows its counts.
+ * <p>Show merged and closed and Show archived are deliberately NOT chips. A chip picks among the reviews the list
+ * holds, and its count says how many; these change which reviews the list holds at all, so the chip counts change with
+ * them. Which chip a status falls under is the server's rule (`ReviewChip`); the bar only shows its counts. The
+ * `closed` chip holds reviews that ended without a result, so it is not named after a closed pull request.
  */
 export default function ReviewsFilters({
   query,
@@ -42,6 +45,8 @@ export default function ReviewsFilters({
   filter,
   onFilterChange,
   counts,
+  showClosed,
+  onShowClosedChange,
   showArchived,
   onShowArchivedChange,
 }: Props) {
@@ -63,7 +68,11 @@ export default function ReviewsFilters({
           </button>
         ))}
       </div>
-      <label className="toggle-archived">
+      <label className="toggle-scope">
+        <input type="checkbox" checked={showClosed} onChange={(e) => onShowClosedChange(e.target.checked)} />
+        Show merged and closed
+      </label>
+      <label className="toggle-scope">
         <input
           type="checkbox"
           checked={showArchived}

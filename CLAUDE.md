@@ -482,7 +482,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   worker). Upgrade: the publisher image carries the clone (docs/UNVERIFIED.md, "Shallow review clones").
 
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
-  (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`). Filter, search
+  (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`), and hold open pull requests only until "Show merged and closed" (`?closed=1`; API `openOnly`, artyomsv/code-spire#786). Filter, search
   and page live in the URL (`useListParams`, `Pager`). The reviews and runs sockets send no snapshot; every frame
   or open re-reads the cached pages (docs/UNVERIFIED.md, "Server pages").
 

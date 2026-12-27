@@ -95,12 +95,18 @@ public class ReviewsResource {
         @DefaultValue("false")
         boolean includeArchived;
 
+        /** Leaves out merged and closed pull requests; every state when absent. */
+        @QueryParam("openOnly")
+        @DefaultValue("false")
+        boolean openOnly;
+
         /** One repository's key, as the page's {@code repositories} give it; every repository when absent. */
         @QueryParam("repo")
         String repository;
 
         ReviewListQuery query() {
-            return new ReviewListQuery(PageParams.parse(offset, limit), chip(), search, includeArchived, repository);
+            return new ReviewListQuery(PageParams.parse(offset, limit), chip(), search, includeArchived, openOnly,
+                    repository);
         }
 
         private ReviewChip chip() {

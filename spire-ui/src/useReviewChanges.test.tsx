@@ -15,7 +15,7 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', FakeSocket);
 });
 
-const PARAMS = { offset: 0, limit: 50, filter: 'all', q: '', includeArchived: false, repo: '' } as const;
+const PARAMS = { offset: 0, limit: 50, filter: 'all', q: '', includeArchived: false, openOnly: true, repo: '' } as const;
 
 /** Every review read a screen may show, each counting how often it was read. */
 const KEYS = {
