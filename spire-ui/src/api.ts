@@ -1,5 +1,5 @@
 import type { WorkItemSummary } from './components/work-items/workItemTypes';
-import type { ReviewChecksState, ReviewRepository } from './reviewListTypes';
+import type { ChipFilter, ReviewChecksState, ReviewPageParams, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
@@ -10,6 +10,7 @@ import type { RunPublication } from './runPublication';
 import type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
+export type { ChipFilter, ReviewPageParams } from './reviewListTypes';
 export type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
@@ -320,9 +321,6 @@ export interface DeferredFinding {
   message: string;
 }
 
-/** The reviews list's chips. The server decides which chip a status falls under (`ReviewChip`). */
-export type ChipFilter = 'all' | 'reviewing' | 'completed' | 'failed' | 'closed';
-
 /** One page of the reviews list, with the chip counts over the archive choice and the repository. */
 export interface ReviewPage {
   items: ReviewSummary[];
@@ -333,19 +331,6 @@ export interface ReviewPage {
   counts: Record<ChipFilter, number>;
   /** Every repository the list holds, whatever the one chosen. Absent from an older server. */
   repositories?: ReviewRepository[];
-}
-
-export interface ReviewPageParams {
-  offset: number;
-  limit: number;
-  filter: ChipFilter;
-  /** The search, trimmed; empty means none. */
-  q: string;
-  includeArchived: boolean;
-  /** Leaves out live reviews of merged and closed pull requests; an included archived review keeps any state. */
-  openOnly: boolean;
-  /** The key of the one repository to show; empty means all. */
-  repo: string;
 }
 
 /** Every reviews-list read. `sample` is the prompt preview's, which no change notice re-reads. */
