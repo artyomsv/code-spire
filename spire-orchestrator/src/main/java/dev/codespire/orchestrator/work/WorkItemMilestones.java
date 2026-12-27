@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemStop;
 import dev.codespire.contract.work.WorkLimitRaise;
 import dev.codespire.contract.work.WorkVerifyAcceptance;
 import java.util.LinkedHashSet;
@@ -11,14 +12,15 @@ import java.util.Set;
 
 /**
  * The item's history as the dashboard reads it. A resolved gate says what it approved and on which channel, so two
- * approvals of one phase never read the same; a land command (Stop land, Retry land) carries its operator and note,
+ * approvals of one phase never read the same; a command (Stop, Retry land) carries its operator and note,
  * which were recorded on the event and shown nowhere (live land acceptance, issues #62 and #66). An accepted
  * unverified result carries its note too: it is the only record of why a build went on without its checks. A raise of the
  * limits carries its operator, its note and both sets of numbers (artyomsv/code-spire#755).
  */
 final class WorkItemMilestones {
-    /** The land commands whose operator and note belong to that event; any later event only carries them along. */
-    static final Set<String> LAND_COMMANDS = Set.of("LAND_STOPPED", "LAND_RETRY_REQUESTED");
+    private static boolean audited(String milestone) {
+        return "WORK_ITEM_RETIRED".equals(milestone) || WorkItemStop.COMMANDS.contains(milestone) || "LAND_RETRY_REQUESTED".equals(milestone);
+    }
 
     private static final String LIMITS_RAISED = "LIMITS_RAISED";
 
@@ -31,13 +33,13 @@ final class WorkItemMilestones {
         return events.stream().map(WorkItemMilestones::milestone).toList();
     }
 
-    /** The OIDC subjects this history names: gate resolvers, land command operators and who raised the limits, for their display names. */
+    /** The OIDC subjects this history names: gate resolvers, command operators and who raised the limits, for their display names. */
     static Set<String> operatorSubjects(List<EventEnvelope> events) {
         Set<String> subjects = new LinkedHashSet<>();
         for (EventEnvelope event : events) {
             WorkItemEvent state = (WorkItemEvent) event.payload();
             if (state.gate() != null && state.gate().resolver() != null) subjects.add(state.gate().resolver());
-            if (landCommand(state) && state.control().operator() != null)
+            if (command(state) && state.control().operator() != null)
                 subjects.add(state.control().operator());
             if (raised(state) && state.raise().operator() != null) subjects.add(state.raise().operator());
         }
@@ -58,17 +60,17 @@ final class WorkItemMilestones {
 
     private static String operator(WorkItemEvent state) {
         if (raised(state)) return state.raise().operator();
-        return landCommand(state) ? state.control().operator() : null;
+        return command(state) ? state.control().operator() : null;
     }
 
     private static String note(WorkItemEvent state) {
         if (raised(state)) return state.raise().note();
-        if (landCommand(state)) return state.control().note();
+        if (command(state)) return state.control().note();
         return WorkVerifyAcceptance.MILESTONE.equals(state.milestone()) && state.gate() != null ? state.gate().note() : null;
     }
 
-    private static boolean landCommand(WorkItemEvent state) {
-        return LAND_COMMANDS.contains(state.milestone()) && state.control() != null;
+    private static boolean command(WorkItemEvent state) {
+        return audited(state.milestone()) && state.control() != null;
     }
 
     private static WorkItemResource.Milestone milestone(EventEnvelope event) {

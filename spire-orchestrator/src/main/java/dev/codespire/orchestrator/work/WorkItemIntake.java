@@ -39,6 +39,8 @@ public class WorkItemIntake {
     public String reconcile(WorkSourceRegistry.Source source, WorkIssueLocation issue, LabelEvent hint, String deliveryId) {
         if (!source.enabled() || !source.origin().equals(issue.ref().origin()) || source.type() != issue.ref().type()
                 || !source.projectId().equals(issue.ref().projectId())) return null;
+        String retired = store.retiredId(source, issue);
+        if (retired != null) return retired;
         WorkPolicyRegistry.Policy policy = policies.get(source.repositoryId());
         WorkEvidence evidence = WorkEvidence.collect(() -> sources.client(source), issue, hint);
         // A hint names who applied a label, so its item can say why the label was refused. Nothing else can stand in for the audit.

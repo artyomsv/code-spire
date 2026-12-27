@@ -29,7 +29,7 @@ export async function resumeWorkItem(item: WorkItemSummary, readmit: boolean, no
 }
 
 /**
- * Retry land or Stop on an item land handed to the operator (spec §7.6). Both are audited, so both carry a note,
+ * Retry a land hand-off or stop a work item. Both are audited, so both carry a note,
  * and a refusal such as "the pull request moved" is said in words.
  */
 async function landCommand(item: WorkItemSummary, action: 'retry-land' | 'stop-land', note: string): Promise<WorkItemOutcome> {
@@ -49,7 +49,7 @@ export async function retryLand(item: WorkItemSummary, note: string): Promise<Wo
   return landCommand(item, 'retry-land', note);
 }
 
-/** Ends a handed item. The pull request stays open. */
+/** Stops work locally without closing a pull request or recalling a sent merge. */
 export async function stopLand(item: WorkItemSummary, note: string): Promise<WorkItemOutcome> {
   return landCommand(item, 'stop-land', note);
 }

@@ -33,6 +33,56 @@ evidence would settle it**.
 
 ---
 
+## Stop a stranded work item (2026-12-21)
+
+The dashboard tests use fake responses and sockets. Live delivery from database commit
+through the gateway to a second signed-in browser remains unproven. In two sessions,
+stop an invalid plan after removing its label and reject another plan after saving its
+profile. Without reloading, check that **Needs you** loses one row and its count falls
+each time. Check **Stopped**, **Full history** and **Past decisions** in both sessions.
+Repeat with the second session disconnected during the command. On reconnect verify
+that neither a delayed read nor reopening the decision link restores Stop or an answer.
+On a test ticket, reject a plan before its queued comment is sent. Check that the
+comment shows the plan without `/approve` or `/reject` commands.
+
+On the dashboard, check that a viewer has no **Stop work item** action. As an administrator,
+enter a **Stop note**, cancel the confirmation and check that no request was sent. Reopen
+the confirmation and change the item in another session. Verify that the dialog closes.
+Confirm a fresh Stop once and check the operator and note in **Full history**. Repeat after
+a merge was sent and check that the dialog warns it can still finish.
+
+Live verification remains with an operator. On a test item awaiting input after an invalid plan,
+remove its admission label and stop it through the API. Check the signed-in subject, note and
+generation after reload. On a second item with a pending decision and a held build, verify that
+the decision disappears, the slot becomes available and the worker receives the hold. Confirm
+that an existing pull request remains open. The database and provider fixtures cannot establish
+delivery to a deployed worker or the identity supplied by a live sign-in.
+
+On a disposable branch, stop just before publication and check that no pull request opens.
+Delay the creation response until after a manual merge and Stop. Withhold the pull request
+read and check that the link appears while readmission remains blocked. Restore the read
+and verify the merge is recorded without another proposal. Repeat with a close.
+Repeat after a proposal or merge has been sent, restart the orchestrator and confirm the
+forge received only one request. Verify the late outcome is visible on the stopped item,
+the branch remains, the ticket is unchanged and no fix starts. Check that readmission is
+blocked while the outcome is unknown and after a confirmed merge. Check **Build** after
+a delayed push report. Close or merge a proposed pull request before recovery and verify
+that the dashboard links the correct request. For a merge, check the commit, merger and
+retained branch in **Land** and confirm that **Re-admit under current policy** is absent.
+
+On disposable tickets, confirm deletion and transfer separately. Stop each retired item,
+reload it and check that Full history shows both the tracker event and the operator note.
+Repeat the source scan and verify that neither original identity can be prepared or re-admitted.
+Check that explicit readmission still starts a new generation for an eligible stopped ticket.
+
+On disposable plan and verify gates, change the profile, applied labels and allowed actors
+one at a time. Reject as a still-authorized operator and replay the answer. Confirm one
+rejection in history, no replacement gate, released capacity and delivery of run holds.
+Repeat with an actor removed from the tracker allowlist and confirm no rejection is recorded.
+These cases await live verification.
+
+---
+
 ## A unit whose node is full (2026-12-27, artyomsv/code-spire#763)
 
 **The claim.** When the unit pod gets no node for 60 seconds because its proxy pod's node is full, the run worker makes the pods again on another node. The run then starts after about two minutes. When no node has room, the run fails after the same time as before, and the message says it.

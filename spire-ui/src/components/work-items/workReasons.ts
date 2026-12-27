@@ -1,3 +1,4 @@
+import { WORK_COMMAND_REASONS } from './workCommandReasons';
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { AUTOMATIC_RETRY_REASONS } from './automaticRetryReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
@@ -16,7 +17,7 @@ import { FIX_STOP_CAUSES, REVIEW_FIX_REASONS } from './reviewFixReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...RAISE_LIMITS_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...RAISE_LIMITS_REASONS, ...WORK_COMMAND_REASONS,
   ...LAND_REASON_TEXTS, ...AUTOMATIC_RETRY_REASONS, ...DELIVERY_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',

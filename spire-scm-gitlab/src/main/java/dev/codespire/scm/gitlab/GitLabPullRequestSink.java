@@ -92,6 +92,40 @@ public class GitLabPullRequestSink implements PullRequestSink {
     }
 
     @Override
+    public Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
+        requireBranch(claim.headBranch(), "head");
+        requireBranch(claim.baseBranch(), "base");
+        String path = mergeRequestsPath(repo) + "?state=all&per_page=100&target_branch=" + encode(claim.baseBranch())
+                + "&source_branch=" + encode(claim.headBranch());
+        for (JsonNode row : client.getJson(path)) {
+            JsonNode source = row.path("source_project_id");
+            if (!source.isIntegralNumber() || !source.equals(row.path("target_project_id"))) continue;
+            if (!claim.identifies(row.path("description").asText(null))) continue;
+            var match = proposal(read(row, "GET", path), row);
+            if (match.isPresent()) return match;
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<Proposal> readProposal(RepoRef repo, long number) {
+        String path = mergeRequestsPath(repo) + "/" + number;
+        JsonNode row = client.getJson(path);
+        PullRequestRef ref = read(row, "GET", path);
+        if (ref.number() != number) return Optional.empty();
+        return proposal(ref, row);
+    }
+
+    private static Optional<Proposal> proposal(PullRequestRef ref, JsonNode row) {
+        String state = row.path("state").asText();
+        if ("opened".equals(state)) return Optional.of(Proposal.open(ref));
+        if ("closed".equals(state)) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        if (!"merged".equals(state)) return Optional.empty();
+        return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
+                row.path("merge_user").path("id").asText(null)));
+    }
+
+    @Override
     public Optional<PullRequestRef> findByHead(RepoRef repo, String headBranch, String baseBranch) {
         requireBranch(headBranch, "source");
         requireBranch(baseBranch, "target");

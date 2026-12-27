@@ -65,8 +65,11 @@ it('names a moved ticket instead of showing its unapproved text', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('The plan ticket changed after it was checked.');
   expect(screen.queryByLabelText('The step the build runs')).toBeNull();
 });
-it('says so when the item has no open decision', async () => {
-  vi.mocked(api.approvals).mockResolvedValue([]);
+it.each([
+  { result: 'no decisions', rows: [] },
+  { result: 'only a decision for another item', rows: [{ ...row, workItemId: 'TEST-other' }] },
+])('shows no open decision when the query returns $result', async ({ rows }) => {
+  vi.mocked(api.approvals).mockResolvedValue(rows);
   show();
   expect(await screen.findByText(/has no open decision/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();

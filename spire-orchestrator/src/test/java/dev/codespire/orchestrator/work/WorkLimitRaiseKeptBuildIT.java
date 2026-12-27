@@ -60,6 +60,15 @@ class WorkLimitRaiseKeptBuildIT extends WorkLimitRaiseFixture {
     }
 
     @Test
+    void lateRunAssociationLeavesALimitStopAvailableForRaise() throws Exception {
+        String id = stoppedAtDeliver(319);
+        try (Connection c = dataSource.getConnection()) {
+            WorkRunHoldOutbox.holdLateRun(c, last().runId());
+        }
+        assertEquals(0, holds(id));
+    }
+
+    @Test
     void theParkedBuildIsDeliveredAtItsVerifiedHead() throws Exception {
         String id = stoppedAtDeliver(312);
         String parked = last().runId();

@@ -47,6 +47,9 @@ public class WorkItemRunBridge {
 
     public boolean accept(RunResult result) {
         if(!record(result))return false;
+        try (Connection c = dataSource.getConnection()) {
+            WorkRunHoldOutbox.holdLateRun(c, result.runId());
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         if(!(result instanceof RunResult.RunStarted))apply(result.runId());
         return true;
     }
