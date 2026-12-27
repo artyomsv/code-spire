@@ -45,7 +45,7 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         assertFalse(scanner.scan(source));
 
         assertNull(title());
-        given().get("/api/work-items?repo=" + repository).then().statusCode(200)
+        given().get("/api/work-items?status=not_eligible&repo=" + repository).then().statusCode(200)
                 .body("items.id", equalTo(List.of(itemId))).body("items[0].title", nullValue());
         given().get("/api/work-items/" + itemId).then().statusCode(200).body("title", nullValue());
 
@@ -67,7 +67,7 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
 
         assertNull(title());
         assertEquals(before, store.load(itemId));
-        given().get("/api/work-items?repo=" + repository).then().statusCode(200)
+        given().get("/api/work-items?status=not_eligible&repo=" + repository).then().statusCode(200)
                 .body("items.id", equalTo(List.of(itemId))).body("items[0].title", nullValue());
 
         forge.removeStub(refusal);

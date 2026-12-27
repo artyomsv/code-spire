@@ -15,7 +15,7 @@ it('sends every status of a grouped filter in one request', async () => {
   await getWorkItems({ statuses: ['waiting_approval', 'awaiting_input', 'suspended'] });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50&status=waiting_approval%2Cawaiting_input%2Csuspended');
 });
-it('sends no status when the filter is every status', async () => {
+it('omits status for All so the server excludes ineligible items', async () => {
   await getWorkItems({ repo: '' });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50');
 });

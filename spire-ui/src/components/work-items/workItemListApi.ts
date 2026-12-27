@@ -14,7 +14,7 @@ export interface WorkItemPage {
   total: number;
   offset: number;
   limit: number;
-  /** Items per status across every page: the workflow status, or `preparing` for an item the factory takes on by itself. Absent from an older server. */
+  /** Counts across pages include preparing. The all count excludes not_eligible and may be absent on older servers. */
   counts?: Record<string, number>;
 }
 

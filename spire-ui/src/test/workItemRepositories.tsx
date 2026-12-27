@@ -30,7 +30,7 @@ export function page(repo: string, active: number, offset = 0): api.WorkItemPage
       phase: 'spec', workflowStatus: 'active', reason: 'phase_started', profile: null,
       revision: 1, updatedAt: '2026-09-13T12:00:00Z',
     }] : [],
-    total: active, offset, limit: 50, counts: { active },
+    total: active, offset, limit: 50, counts: { all: active, active },
   };
 }
 
