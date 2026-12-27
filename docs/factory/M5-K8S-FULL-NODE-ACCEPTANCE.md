@@ -23,8 +23,8 @@ It ran three times on 2026-12-27 on the operator's machine. All times are UTC.
 
 ## Good to know
 
-- **Pods that went back stay on their node.** In the first run another node got room for 48 s, and the unit did not take it.
-- **A unit that cannot move loses some seconds.** In the retry no unit pod stood in the scheduler's line for 35 s.
+- **Pods that went back stay on their node when both moves are used.** A pair with a move left tries once more. In the first run another node got room for 48 s, and the unit did not take it.
+- **A unit that cannot move loses some seconds.** In the retry no unit pod stood in the scheduler's line for 35 s. This gap can come two times, because the unit tries once more after the first way back.
 - **A run that is stopped in a move** says "the agent reported RUNTIME_UNAVAILABLE", although no agent ran. The worker's log can still say "made again on another node" there, because it writes the line before it looks for the stop.
 
 ## What the proof did not cover
