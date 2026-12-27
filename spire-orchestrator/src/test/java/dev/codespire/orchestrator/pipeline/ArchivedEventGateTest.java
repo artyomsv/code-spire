@@ -280,7 +280,6 @@ class ArchivedEventGateTest {
     /** Real read model, faked edges — so "the row is unchanged" is a real row and nothing is posted. */
     private IntegrationSaga sagaFor(Optional<ScmProvider> provider) {
         IntegrationSaga saga = new IntegrationSaga();
-        saga.reviewRunCancellation = new dev.codespire.orchestrator.review.run.NoReviewRunCancellation();
         saga.projection = projection;
         saga.threads = threads;
         saga.policy = new ReviewPolicy() {
@@ -305,6 +304,8 @@ class ArchivedEventGateTest {
                 return List.of(new DomainEvent.ReviewRequested("TESTSHA", "UPDATED"));
             }
         };
+        saga.closes = TestPullRequestClose.of(saga.lifecycle, projection,
+                new dev.codespire.orchestrator.review.run.NoReviewRunCancellation(), new FakeCloseReads());
         saga.repositoryAccounts = new dev.codespire.orchestrator.repository.RepositoryAccounts() {
             @Override
             public Optional<ScmProvider> resolve(java.util.UUID repositoryId, ProviderRole role) {

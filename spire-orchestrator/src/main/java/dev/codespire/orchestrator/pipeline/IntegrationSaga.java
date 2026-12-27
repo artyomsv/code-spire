@@ -3,7 +3,6 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.AuthorReplied;
-import dev.codespire.contract.event.IntegrationEvent.CloseReason;
 import dev.codespire.contract.event.IntegrationEvent.ManualCommandReceived;
 import dev.codespire.contract.event.IntegrationEvent.PullRequestClosed;
 import dev.codespire.contract.event.IntegrationEvent.PullRequestEventReceived;
@@ -92,8 +91,7 @@ public class IntegrationSaga {
     @Inject
     ReviewRerunService rerunService;
 
-    @Inject
-    dev.codespire.orchestrator.review.run.ReviewRunCancellation reviewRunCancellation;
+    @Inject PullRequestClose closes; // what a merge or a close does to the review, also when no webhook reports it
 
     @Inject ReviewStartGate reviewStart; // admits a run; starts it at once, or after checks (V121)
 
@@ -155,23 +153,7 @@ public class IntegrationSaga {
         }
         switch (event) {
             case PullRequestEventReceived e -> onPullRequestEvent(e);
-            case PullRequestClosed e -> {
-                String reviewId = ReviewIds.reviewId(e.repo(), e.prId());
-                boolean merged = e.reason() == CloseReason.MERGED;
-                lifecycle.handle(reviewId, new RecordCommand.CancelReview(e.reason().name()));
-                projection.setPrState(reviewId, merged ? "MERGED" : "CLOSED");
-                // Safety net: a reply still marked "answering" when the pull request ends would keep its mark for
-                // good, since no review run follows a close to reset it (production PR #456).
-                projection.setAnswering(reviewId, false);
-                // The badge alone left no record of WHEN the PR ended, or that it ended at all: the
-                // event history stopped at ReviewCompleted while the header said MERGED. Only the
-                // in-memory timeline saw it, so a restart erased even that.
-                projection.appendEvent(reviewId, "integration", "PullRequestClosed",
-                        merged ? "merged" : "closed (" + e.reason().name().toLowerCase(Locale.ROOT) + ")");
-                // Its harness review runs stop too, a reply run on a completed review included (harness reviews,
-                // step 4). A CancelRun per run, never a second CancelReview: the line above is the lifecycle's.
-                reviewRunCancellation.close(reviewId);
-            }
+            case PullRequestClosed e -> closes.reported(ReviewIds.reviewId(e.repo(), e.prId()), e.reason());
             case ManualCommandReceived e -> onManualCommand(e);
             case AuthorReplied e -> {
                 if (isBotAuthored(e.reviewId(), e.author())) {
@@ -749,6 +731,7 @@ public class IntegrationSaga {
         }
         projection.appendEvent(reviewId, "integration", "PullRequestEventReceived",
                 e.action().name().toLowerCase(Locale.ROOT) + " · head " + commit);
+        // After the line above: PullRequestClose.reportedSince relies on this order.
         projection.setPrState(reviewId, "OPEN");
         // Written on EVERY event, not only the first, and after all three header branches so it lands
         // whatever the mode did. A pull request cannot change from a fork to a branch one, so this
