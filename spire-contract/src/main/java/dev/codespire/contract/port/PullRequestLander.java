@@ -156,6 +156,10 @@ public interface PullRequestLander {
             if ("closed".equalsIgnoreCase(state)) return CLOSED;
             return "open".equalsIgnoreCase(state) ? OPEN : UNKNOWN;
         }
+
+        public boolean ended() {
+            return this == MERGED || this == CLOSED;
+        }
     }
 
     /**

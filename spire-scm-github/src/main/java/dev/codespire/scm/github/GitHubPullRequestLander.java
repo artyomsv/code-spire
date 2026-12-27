@@ -9,6 +9,7 @@ import dev.codespire.contract.scm.RepoRef;
 import java.io.UncheckedIOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -45,6 +46,10 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     /** The merge states whose land fix merges the base branch. */
     private static final Set<String> MERGES_BASE = Set.of(DIRTY, "behind");
 
+    /** For every page of the list of open pull requests together, and for one pull request read alone. */
+    private static final Duration LIST_LIMIT = Duration.ofMinutes(2);
+    private static final Duration PHASE_LIMIT = Duration.ofSeconds(30);
+
     private final GitHubClient client;
 
     public GitHubPullRequestLander(GitHubClient client) {
@@ -59,13 +64,22 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     /** {@link GitHubOpenPullRequests}: every page of the list, or no answer. */
     @Override
     public OpenPullRequests openPullRequests(RepoRef repo) {
-        return new GitHubOpenPullRequests(client).read(repo);
+        return new GitHubOpenPullRequests(client, LIST_LIMIT).read(repo);
     }
 
     /** One request: neither the checks nor the base branch is read. An answer that does not say "merged" is not known. */
     @Override
     public PullRequestPhase phaseOf(RepoRef repo, long pullRequest) {
-        JsonNode pull = pull(repo, pullRequest);
+        return phaseOf(repo, pullRequest, PHASE_LIMIT);
+    }
+
+    /** @param limit for the whole call, its body included: a stalled one must not hold the hourly check */
+    PullRequestPhase phaseOf(RepoRef repo, long pullRequest, Duration limit) {
+        requirePullRequest(pullRequest);
+        return phaseIn(numbered(client.getJsonWithin(repoPath(repo) + "/pulls/" + pullRequest, limit), repo, pullRequest));
+    }
+
+    private static PullRequestPhase phaseIn(JsonNode pull) {
         JsonNode merged = pull.path("merged");
         return merged.isBoolean() ? PullRequestPhase.of(pull.path("state").asText(""), merged.asBoolean())
                 : PullRequestPhase.UNKNOWN;
@@ -116,9 +130,17 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         return readByRest(read);
     }
 
-    /** The REST fallback; an incomplete check read decides nothing, so its branch's requirements are not asked. */
+    /**
+     * The REST fallback; an incomplete check read decides nothing, so its branch's requirements are not asked. Nothing
+     * more is asked of a merged or closed pull request either, as {@link GitHubRollupChecks} says.
+     */
     private ReviewChecks readByRest(ReviewRead read) {
-        JsonNode pull = atBaseTip(read.repo(), pull(read.repo(), read.pullRequest()));
+        JsonNode found = pull(read.repo(), read.pullRequest());
+        if (phaseIn(found).ended()) {
+            return new ReviewChecks(landState(found, GitHubCheckReduction.incomplete(GitHubRollupChecks.NONE_COUNTED)),
+                    read.scope(), List.of());
+        }
+        JsonNode pull = atBaseTip(read.repo(), found);
         GitHubHeadChecks.Read checks = GitHubHeadChecks.read(client, read.repo(), headOf(pull));
         if (!checks.complete()) {
             CheckSummary all = GitHubCheckReduction.reduce(checks.statuses(), checks.runs());
@@ -146,7 +168,11 @@ public final class GitHubPullRequestLander implements PullRequestLander {
 
     private JsonNode pull(RepoRef repo, long pullRequest) {
         requirePullRequest(pullRequest);
-        JsonNode pull = client.getIdentityJson(repoPath(repo) + "/pulls/" + pullRequest);
+        return numbered(client.getIdentityJson(repoPath(repo) + "/pulls/" + pullRequest), repo, pullRequest);
+    }
+
+    /** The answer, once it is about the pull request that was asked for. */
+    private static JsonNode numbered(JsonNode pull, RepoRef repo, long pullRequest) {
         if (pull.path("number").asLong() != pullRequest) {
             throw new IllegalStateException("GitHub answered pull request " + pull.path("number").asText()
                     + " for " + repo.full() + "#" + pullRequest);

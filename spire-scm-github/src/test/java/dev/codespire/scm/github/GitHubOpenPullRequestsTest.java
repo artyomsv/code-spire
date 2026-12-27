@@ -2,6 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.contract.port.PullRequestLander.OpenPullRequests;
 import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
@@ -10,6 +11,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
@@ -23,6 +26,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** The list of open pull requests is complete or it is no list (artyomsv/code-spire#777). */
 class GitHubOpenPullRequestsTest {
@@ -31,14 +35,15 @@ class GitHubOpenPullRequestsTest {
     private static final String PULLS = "/repos/TEST-owner/TEST-repo/pulls";
 
     private WireMockServer api;
+    private GitHubClient client;
     private GitHubPullRequestLander lander;
 
     @BeforeEach
     void start() {
         api = new WireMockServer(WireMockConfiguration.options().dynamicPort());
         api.start();
-        lander = new GitHubPullRequestLander(new GitHubClient(
-                new GitHubConfig(api.baseUrl(), "TEST-token", "TEST-secret"), new ObjectMapper()));
+        client = new GitHubClient(new GitHubConfig(api.baseUrl(), "TEST-token", "TEST-secret"), new ObjectMapper());
+        lander = new GitHubPullRequestLander(client);
     }
 
     @AfterEach
@@ -93,6 +98,29 @@ class GitHubOpenPullRequestsTest {
         assertThrows(IllegalStateException.class, () -> lander.openPullRequests(REPO));
         page(1, "[{\"number\":1},{\"title\":\"TEST\"}]");
         assertThrows(IllegalStateException.class, () -> lander.openPullRequests(REPO));
+    }
+
+    /** It has no entries, so only the look at its kind tells it from a repository with no open pull request. */
+    @Test
+    void anEmptyObjectIsNoEmptyList() {
+        page(1, "{}");
+        assertThrows(IllegalStateException.class, () -> lander.openPullRequests(REPO));
+    }
+
+    /** The limit of a request ends with its headers, so a body that stalls needs the limit of the whole call. */
+    @Test
+    void aBodyThatStallsEndsAtTheLimit() {
+        api.stubFor(get(urlPathEqualTo(PULLS)).willReturn(slowly(pulls(1, 3))));
+        api.stubFor(get(urlEqualTo(PULLS + "/42")).willReturn(slowly("{\"number\":42,\"state\":\"open\"}")));
+        Duration limit = Duration.ofMillis(500);
+        assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
+            assertThrows(UncheckedIOException.class, () -> new GitHubOpenPullRequests(client, limit).read(REPO));
+            assertThrows(UncheckedIOException.class, () -> lander.phaseOf(REPO, 42, limit));
+        });
+    }
+
+    private static ResponseDefinitionBuilder slowly(String body) {
+        return okJson(body).withChunkedDribbleDelay(4, 20_000);
     }
 
     private PullRequestPhase phaseOf(String fields) {

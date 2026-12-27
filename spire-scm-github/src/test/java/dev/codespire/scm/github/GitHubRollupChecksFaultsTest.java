@@ -70,6 +70,27 @@ class GitHubRollupChecksFaultsTest {
                 .withRequestBody(matchingJsonPath("$.variables.after", equalTo(cursor))).willReturn(okJson(json)));
     }
 
+    /** The wait must hear that the pull request ended, whatever can still be read of its checks and its branch. */
+    @ParameterizedTest
+    @ValueSource(strings = {"MERGED", "CLOSED"})
+    void anEndedPullRequestIsReadWithoutItsChecksAndRequirements(String state) {
+        RequirementsJson.rules(api, "main", "{\"type\":\"workflows\"}");
+        String ended = "\"state\":\"" + state + "\",\"merged\":" + state.equals("MERGED");
+        answer(RollupJson.lastPage("main", GREEN_BUILD).replace("\"state\":\"OPEN\",\"merged\":false", ended));
+        assertEquals(state.toLowerCase(java.util.Locale.ROOT), read().state());
+        assertEquals(Checks.NOT_CODE, read().checks().state(), "checks that nobody read are never green");
+        api.stubFor(get(urlPathEqualTo(RequirementsJson.BRANCH + "main")).willReturn(status(404)));
+        assertEquals(state.equals("MERGED"), read().merged());
+    }
+
+    /** The control: for an open pull request the same branch fails the read. */
+    @Test
+    void anOpenPullRequestStillNeedsItsRequirements() {
+        RequirementsJson.rules(api, "main", "{\"type\":\"workflows\"}");
+        answer(RollupJson.lastPage("main", GREEN_BUILD));
+        assertThrows(GitHubRequiredContexts.Unreadable.class, this::read);
+    }
+
     @Test
     void theSecondPageCounts() {
         answer(RollupJson.firstPage("main", GREEN_BUILD));

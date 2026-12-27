@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.PullRequestLander.OpenPullRequests;
 import dev.codespire.contract.scm.RepoRef;
 
+import java.io.UncheckedIOException;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -14,6 +17,9 @@ import java.util.Set;
  *
  * <p>The oldest come first, so one opened while the pages are read is added at the end. One closed meanwhile still moves
  * the later ones a place forward, and one of them can be missed: the caller reads a missing one alone.
+ *
+ * <p>All pages share one time limit, their bodies included. The hourly check reads one repository after another and
+ * never runs twice at once, so one answer that stalls would stop it for good.
  */
 final class GitHubOpenPullRequests {
 
@@ -21,9 +27,12 @@ final class GitHubOpenPullRequests {
     static final int MAX_PAGES = 30;
 
     private final GitHubClient client;
+    private final long end;
 
-    GitHubOpenPullRequests(GitHubClient client) {
+    /** @param limit for all pages together, counted from now */
+    GitHubOpenPullRequests(GitHubClient client, Duration limit) {
         this.client = client;
+        this.end = System.nanoTime() + limit.toNanos();
     }
 
     OpenPullRequests read(RepoRef repo) {
@@ -31,7 +40,7 @@ final class GitHubOpenPullRequests {
                 + "&page=";
         Set<Long> numbers = new HashSet<>();
         for (int page = 1; page <= MAX_PAGES; page++) {
-            JsonNode pulls = client.getIdentityJson(path + page);
+            JsonNode pulls = page(path + page);
             if (!pulls.isArray()) throw unreadable(repo);
             for (JsonNode pull : pulls) {
                 numbers.add(numberOf(pull, repo));
@@ -39,6 +48,15 @@ final class GitHubOpenPullRequests {
             if (pulls.size() < PAGE_SIZE) return OpenPullRequests.complete(numbers);
         }
         return OpenPullRequests.cutShort();
+    }
+
+    private JsonNode page(String path) {
+        Duration left = Duration.ofNanos(end - System.nanoTime());
+        if (left.isNegative() || left.isZero()) {
+            throw new UncheckedIOException(new HttpTimeoutException("GitHub API GET " + path
+                    + " was not made: the pages before it used the whole time limit"));
+        }
+        return client.getJsonWithin(path, left);
     }
 
     private static long numberOf(JsonNode pull, RepoRef repo) {
