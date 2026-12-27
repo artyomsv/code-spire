@@ -11,10 +11,13 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.TestRepositoryProjection;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
+import dev.codespire.orchestrator.pipeline.FakeCloseReads;
+import dev.codespire.orchestrator.pipeline.TestPullRequestClose;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.repository.StartReview;
+import dev.codespire.orchestrator.review.run.NoReviewRunCancellation;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 
 import java.time.Instant;
@@ -66,6 +69,8 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     boolean verdictLabels;
     /** Whether the review has a usable reviewer account, which a revival packs its credential from. */
     boolean hasReviewerAccount = true;
+    /** The review's row as a close found by a read sees it. */
+    final FakeCloseReads closeReads = new FakeCloseReads(() -> prState);
     /** Runs once inside the next read, before it answers. */
     Runnable duringRead;
     /** Runs once inside the next send, before it is acknowledged; it may throw, as a lost broker ack would. */
@@ -135,6 +140,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
         resolver.revival = revival();
         resolver.rechecks = rechecks;
         resolver.settings = restartSettings();
+        resolver.closes = TestPullRequestClose.of(lifecycle(), projection(), new NoReviewRunCancellation(), closeReads);
         return resolver;
     }
 

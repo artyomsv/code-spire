@@ -180,6 +180,14 @@ abstract class ChecksWaitFakes {
                 return archived;
             }
 
+            @Override
+            public void setPrState(String reviewId, String state) {
+                prState = state;
+            }
+
+            @Override
+            public void setAnswering(String reviewId, boolean answering) {
+            }
         };
     }
 }

@@ -5,6 +5,7 @@ import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
 import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
 import dev.codespire.orchestrator.readmodel.CheckCounts;
 
@@ -28,8 +29,9 @@ import java.util.List;
  *   timeout, and the operator is told at once.</li>
  * </ul>
  *
- * <p>{@code pullRequestOpen} is the forge's own answer from the same read: a skipped head is revived only on a green
- * read of an open pull request, so a close whose webhook was lost never starts a review.
+ * <p>{@code phase} is where the pull request is, from the same read: a skipped head is revived only on a green read of an
+ * open pull request, and a wait on a merged or closed one ends with the review (artyomsv/code-spire#777), so a close
+ * whose webhook was lost never starts a review.
  *
  * <p>{@code counts} says how far the checks are, for the Reviews list; null when this read cannot tell (no checks, a
  * list cut short, another head, or no answer). {@code missing} names the required checks that never reported, for the
@@ -47,7 +49,7 @@ import java.util.List;
  * not worked it out, for another head and for a read that failed. GitHub starts no {@code pull_request} workflow on a
  * conflicting pull request, which explains checks that never report (artyomsv/code-spire#664).
  */
-public record ChecksVerdict(Kind kind, List<String> failed, String reason, boolean pullRequestOpen,
+public record ChecksVerdict(Kind kind, List<String> failed, String reason, PullRequestPhase phase,
                             CheckCounts counts, List<String> missing, CheckScope asked, List<FailedCheck> red,
                             boolean lasting, MergeState merge) {
 
@@ -56,11 +58,10 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     public static final ChecksVerdict PENDING = new ChecksVerdict(Kind.PENDING, List.of());
     /** {@link #PENDING} for a check list that was cut short: a head's list only grows, so the next read is cut too. */
     private static final ChecksVerdict CUT_SHORT =
-            new ChecksVerdict(Kind.PENDING, List.of(), null, true, null, List.of(), null, List.of(), true, null);
+            new ChecksVerdict(Kind.PENDING, List.of(), null, PullRequestPhase.OPEN, null, List.of(), null, List.of(), true,
+                    null);
     /** The land reader's mark for a check history it could not read in full (GitHubPullRequestLander). */
     static final String HISTORY_INCOMPLETE = "history_incomplete";
-    /** The forge's state of an open pull request. */
-    private static final String OPEN = "open";
 
     public ChecksVerdict {
         failed = List.copyOf(failed);
@@ -73,36 +74,41 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     }
 
     public ChecksVerdict(Kind kind, List<String> failed, String reason) {
-        this(kind, failed, reason, true, null, List.of(), null, List.of(), false, null);
+        this(kind, failed, reason, PullRequestPhase.OPEN, null, List.of(), null, List.of(), false, null);
     }
 
-    /** The same verdict read from a pull request that is closed or merged. */
-    public ChecksVerdict closed() {
-        return new ChecksVerdict(kind, failed, reason, false, counts, missing, asked, red, lasting, merge);
+    /** The same verdict of a pull request that is in {@code read}. */
+    public ChecksVerdict in(PullRequestPhase read) {
+        return new ChecksVerdict(kind, failed, reason, read, counts, missing, asked, red, lasting, merge);
+    }
+
+    /** Whether the pull request may still be reviewed; a read that did not ask or did not answer says true. */
+    public boolean pullRequestOpen() {
+        return phase == PullRequestPhase.OPEN;
     }
 
     /** The same verdict with how far the checks are. */
     public ChecksVerdict withCounts(CheckCounts known) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, known, missing, asked, red, lasting, merge);
+        return new ChecksVerdict(kind, failed, reason, phase, known, missing, asked, red, lasting, merge);
     }
 
     /** The same verdict naming the required checks that have not reported. */
     public ChecksVerdict withMissing(List<String> names) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, names, asked, red, lasting, merge);
+        return new ChecksVerdict(kind, failed, reason, phase, counts, names, asked, red, lasting, merge);
     }
 
     /** The same verdict, read in the repository's {@code scope}. */
     public ChecksVerdict askedIn(CheckScope scope) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, missing, scope, red, lasting, merge);
+        return new ChecksVerdict(kind, failed, reason, phase, counts, missing, scope, red, lasting, merge);
     }
 
     /** The same verdict with what the forge says of merging the pull request; null when that is not known. */
     public ChecksVerdict withMerge(MergeState state) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, missing, asked, red, lasting, state);
+        return new ChecksVerdict(kind, failed, reason, phase, counts, missing, asked, red, lasting, state);
     }
 
     private ChecksVerdict withRed(List<FailedCheck> soFar) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, missing, asked, soFar, lasting, merge);
+        return new ChecksVerdict(kind, failed, reason, phase, counts, missing, asked, soFar, lasting, merge);
     }
 
     /** Whether the forge said that the pull request conflicts with its base; false while that is not known. */
@@ -112,8 +118,8 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
 
     /** A verdict that holds the review for {@code checks}. */
     private static ChecksVerdict red(List<FailedCheck> checks) {
-        return new ChecksVerdict(Kind.RED, checks.stream().map(FailedCheck::name).toList(), null, true, null, List.of(),
-                null, checks, false, null);
+        return new ChecksVerdict(Kind.RED, checks.stream().map(FailedCheck::name).toList(), null, PullRequestPhase.OPEN,
+                null, List.of(), null, checks, false, null);
     }
 
     /** A read that failed, and why (an HTTP status when the forge gave one). */
@@ -123,7 +129,8 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
 
     /** A read refused until a person changes the reviewer's access; asking again gives the same answer. */
     public static ChecksVerdict refused(String reason) {
-        return new ChecksVerdict(Kind.UNREADABLE, List.of(), reason, true, null, List.of(), null, List.of(), true, null);
+        return new ChecksVerdict(Kind.UNREADABLE, List.of(), reason, PullRequestPhase.OPEN, null, List.of(), null,
+                List.of(), true, null);
     }
 
     /** The verdict on {@code head} from a read of its pull request whose counted set is not known. */
@@ -141,7 +148,7 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     private static ChecksVerdict of(LandState pullRequest, String head, CheckScope counted) {
         ChecksVerdict verdict = ofChecks(pullRequest, head, counted);
         if (head.equals(pullRequest.headSha())) verdict = verdict.withMerge(MergeState.of(pullRequest));
-        return OPEN.equalsIgnoreCase(pullRequest.state()) && !pullRequest.merged() ? verdict : verdict.closed();
+        return verdict.in(PullRequestPhase.of(pullRequest.state(), pullRequest.merged()));
     }
 
     private static ChecksVerdict ofChecks(LandState pullRequest, String head, CheckScope counted) {

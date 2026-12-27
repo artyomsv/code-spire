@@ -1,8 +1,10 @@
 package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
+import dev.codespire.contract.event.IntegrationEvent.CloseReason;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
+import dev.codespire.orchestrator.pipeline.PullRequestClose;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 
 import dev.codespire.orchestrator.settings.AutomaticRestart;
@@ -13,6 +15,7 @@ import org.jboss.logging.Logger;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -22,7 +25,9 @@ import java.util.UUID;
  * out-of-order event cannot start or skip a review by itself.
  *
  * <p>A wait whose run is no longer the review's is dropped without a read: the aggregate no longer reviews that head
- * in that round (a close cancelled it, a newer commit or a re-run replaced it) or the review was archived.
+ * in that round (a close cancelled it, a newer commit or a re-run replaced it) or the review was archived. A read that
+ * finds the pull request merged or closed ends the review as its lost webhook would have, and starts nothing
+ * (artyomsv/code-spire#777).
  *
  * <p>A skipped run is read again the same two ways ({@link #reconsider}): a failed check that passes on a CI re-run of
  * the same commit reviews that head again ({@link SkippedRunRevival}), with no person in the loop.
@@ -31,6 +36,7 @@ import java.util.UUID;
 public class ChecksWaitResolver {
 
     private static final Logger LOG = Logger.getLogger(ChecksWaitResolver.class);
+    static final String FOUND = "found while the review waited for its checks";
 
     @Inject
     ChecksWaitStore waits;
@@ -67,6 +73,10 @@ public class ChecksWaitResolver {
     @Inject
     ChecksRecheckStore rechecks;
 
+    /** Ends the review of a pull request that a read finds merged or closed. */
+    @Inject
+    PullRequestClose closes;
+
     /** Whether a skipped head is reviewed again at all (Settings → General). */
     @Inject
     AutomaticRestartSettings settings;
@@ -100,8 +110,14 @@ public class ChecksWaitResolver {
             drop(wait);
             return;
         }
+        PullRequestClose.Seen seen = closes.seen(wait.reviewId(), wait.round());
         Instant askedAt = Instant.now();
         ChecksVerdict verdict = reader.read(wait);
+        Optional<CloseReason> ended = endOf(verdict);
+        if (ended.isPresent()) {
+            if (closes.found(seen, ended.orElseThrow(), FOUND)) drop(wait);
+            return;
+        }
         readFailures.record(wait.run(), verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? verdict.reason() : null);
         conflicts.record(wait.run(), verdict.merge(), askedAt);
         switch (ChecksWaitDecision.decide(wait, verdict, Instant.now())) {
@@ -113,6 +129,12 @@ public class ChecksWaitResolver {
                 if (skipped) progress.skipped(wait.run(), verdict.counts());
             }
         }
+    }
+
+    /** How the pull request ended, as the read says; a read that failed says nothing of it. */
+    private static Optional<CloseReason> endOf(ChecksVerdict verdict) {
+        return verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? Optional.empty()
+                : PullRequestClose.reasonOf(verdict.phase());
     }
 
     /**
