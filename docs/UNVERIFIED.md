@@ -4022,10 +4022,17 @@ success. Check that a failed close blocks competing work. The close APIs have no
 condition. A push between the final inspection and the write can leave the old request closed at
 a different head. Verify that the restart stays blocked and the human commit remains on the branch.
 
-The follow-ups of artyomsv/code-spire#774 are proven against a simulated forge only, unless a point says otherwise:
+The follow-ups of artyomsv/code-spire#774. Seen live on 2026-12-27 at `21fcd9290`, on a local kind cluster with a stand-in agent and
+real pull requests of artyomsv/spire-test. GitHub could not reach that cluster, so the webhooks were signed and sent by hand:
 
-- **A person's commit at land.** Continue at review on a commit of a person, in a repository where every check is
-  skipped. Check that the approval is refused, that nothing merges, and that one successful check lets it through.
+- A commit of a person, taken over at review with Continue, was refused at land while it had no check, and merged after one check succeeded.
+- A commit that came while a review decision waited after Continue gave the item to the operator.
+- `/approve` alone was refused with the complete command in the reply, and the complete command was accepted.
+- A takeover right after an empty step kept the checkpoint, and Continue went on from it.
+
+These are proven against a simulated forge only, unless a point says otherwise:
+
+- **Skipped checks at land.** The same with a repository where every check is skipped. Check that the approval is refused.
 - **A takeover while an API key pays the build.** Seen live on 2026-12-27: the cancelled run reported no usage, and Continue,
   Back to plan and Start over were all refused `usage_unknown`. That is the older rule for unknown usage, and there is no way
   out but a new ticket. Not tried: that new ticket, and a takeover while a seat pays, where the code makes no such mark.
@@ -4037,10 +4044,9 @@ The follow-ups of artyomsv/code-spire#774 are proven against a simulated forge o
   of the pull request does. Nobody measured whether GitHub limits such repeated requests.
 - **A land after a failed fix** of a person's commit: Retry land after a land fix that failed, and a Recheck after a review
   fix that failed. Check that the approval is accepted when a check succeeded.
-- **A branch that moves while a review decision waits** after Continue, or between a refused request and the next one.
+- **A branch that moves between a refused request and the next one.**
 - **Two orchestrators** that see the same old refusal: check that the forge gets one request.
 - **A restart from a running check.** Check that the run worker ends the check and that its time is added once.
-- **`/approve` alone** on a real ticket for a merge after a takeover, and the reply with the complete command.
 
 ## Work-item subscription prices
 
