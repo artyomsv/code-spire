@@ -201,7 +201,7 @@ public class WorkRunWorker {
 
     private void acknowledgeClaim(RunCommand.PublishWorkRun request) {
         results.send(new dev.codespire.contract.event.RunPublicationClaimed(request.runId(),
-                request.permit().deliveryAttemptId()));
+                request.permit().deliveryAttemptId(), request.permit().issuedAt()));
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)

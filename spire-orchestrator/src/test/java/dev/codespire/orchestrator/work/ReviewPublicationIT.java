@@ -69,11 +69,14 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
                 @Override public java.time.Instant now() { return command.permit().expiresAt(); }
             };
             int sent = publications.size();
+            saga.on(new dev.codespire.contract.event.RunPublicationClaimed(command.runId(), attempt,
+                    command.permit().issuedAt().minusSeconds(1)));
+            saga.on(new dev.codespire.contract.event.RunPublicationClaimed(command.runId(), attempt, null));
             delivery.advance(attempt);
             assertEquals(sent + 1, publications.size());
             assertEquals(command, publications.getLast());
             assertEquals("deliver", store.load(id).phase());
-            saga.on(new dev.codespire.contract.event.RunPublicationClaimed(command.runId(), attempt));
+            saga.on(new dev.codespire.contract.event.RunPublicationClaimed(command.runId(), attempt, publications.getLast().permit().issuedAt()));
             delivery.advance(attempt);
             assertEquals(sent + 1, publications.size());
             assertEquals("deliver", store.load(id).phase());

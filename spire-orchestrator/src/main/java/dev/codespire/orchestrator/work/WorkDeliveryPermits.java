@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import dev.codespire.contract.event.RunPublicationClaimed;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPublicationPermit;
@@ -114,9 +115,14 @@ public class WorkDeliveryPermits {
 
     /** Whether the delivery still waits for the permit that this message names. The row is held if it does. */
     boolean isCurrent(Connection c, RunWorkStoreUnavailable unanswered) throws SQLException, IOException {
-        UUID attempt = unanswered.attemptId();
+        return isCurrent(c, new RunPublicationClaimed(unanswered.runId(), unanswered.attemptId(), unanswered.permitIssuedAt()));
+    }
+
+    boolean isCurrent(Connection c, RunPublicationClaimed unanswered) throws SQLException, IOException {
+        if (unanswered.permitIssuedAt() == null) return false; // Older acknowledgements cannot identify a renewal.
+        UUID attempt = unanswered.deliveryAttemptId();
         try (PreparedStatement ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id = ?"
-                + " AND run_id = ? AND state = 'publishing' FOR UPDATE")) {
+                + " AND run_id = ? AND state = 'publishing' AND permit IS NOT NULL FOR UPDATE")) {
             ps.setObject(1, attempt);
             ps.setString(2, unanswered.runId());
             try (ResultSet rs = ps.executeQuery()) {

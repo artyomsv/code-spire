@@ -244,7 +244,7 @@ class RunResultSagaTest {
         var work = new dev.codespire.contract.work.WorkRunBinding("TEST-item", 1, java.util.UUID.randomUUID(), "a".repeat(64));
         var result = new dev.codespire.contract.event.RunPublicationParked(RUN_ID, work, java.util.UUID.randomUUID(),
                 "b".repeat(40), "c".repeat(40), true);
-        var claimed = new dev.codespire.contract.event.RunPublicationClaimed(RUN_ID, result.deliveryAttemptId());
+        var claimed = new dev.codespire.contract.event.RunPublicationClaimed(RUN_ID, result.deliveryAttemptId(), java.time.Instant.EPOCH);
         saga.on(claimed);
         saga.on(result);
         saga.on(result);

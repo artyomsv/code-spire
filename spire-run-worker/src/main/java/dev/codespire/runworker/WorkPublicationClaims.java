@@ -271,11 +271,12 @@ public class WorkPublicationClaims {
             // A publisher that returned its permit before a write keeps that permit on the ready row.
             var returned = held.permit().permit();
             return !returned.reviewFix() && !permit.reviewFix()
-                    || returned.reviewFix() && permit.reviewFix()
+                    // Older repairs carried the branch lease but no reviewFix flag.
+                    || permit.reviewFix() && returned.work().equals(permit.work()) && returned.head().equals(permit.head())
                     && returned.deliveryAttemptId().equals(permit.deliveryAttemptId())
                     && returned.issuedAt().isBefore(permit.issuedAt())
                     && java.util.Objects.equals(returned.parkedAttemptId(), permit.parkedAttemptId())
-                    && returned.expectedRemoteHead().equals(permit.expectedRemoteHead())
+                    && permit.expectedRemoteHead().equals(returned.expectedRemoteHead())
                     && java.util.Objects.equals(returned.mergedBaseTip(), permit.mergedBaseTip());
         }
         if (permit.parkedAttemptId() == null) return false;

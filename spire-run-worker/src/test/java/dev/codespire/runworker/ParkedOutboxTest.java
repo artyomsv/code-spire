@@ -40,6 +40,24 @@ class ParkedOutboxTest extends WorkStoreFixture {
         assertTrue(declined.unreported(chosen).isEmpty());
     }
 
+    @Test void aReturnedLegacyLeaseCanOnlyRenewTheSameRepair() {
+        var command = prepared();
+        var ready = ready(command);
+        store.buildResult(ready);
+        var now = Instant.now();
+        var request = permit(command, command.work(), ready.head(), now.minusSeconds(3), now.plusSeconds(60));
+        var old = request.permit().onExistingBranch("a".repeat(40), "b".repeat(40));
+        assertTrue(publications.claim(request.withPermit(old)));
+        assertTrue(declined.giveBack(request.withPermit(old), null));
+        var renewed = new WorkPublicationPermit(old.work(), old.deliveryAttemptId(), old.head(),
+                now.minusSeconds(1), old.expiresAt(), old.protectedPaths(), old.expectedRemoteHead(), old.mergedBaseTip(), true);
+        assertFalse(publications.claim(request.withPermit(old.forReviewFix())));
+        assertFalse(publications.claim(request.withPermit(renewed.afterParking(UUID.randomUUID()))));
+        assertFalse(publications.claim(request.withPermit(renewed.onExistingBranch(old.expectedRemoteHead(), null))));
+        assertFalse(publications.claim(request.withPermit(renewed.onExistingBranch("c".repeat(40), old.mergedBaseTip()))));
+        assertTrue(publications.claim(request.withPermit(renewed)));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void aNewPermitMustConsumeTheExactParkedAttemptOnce(boolean cleanedUp) {

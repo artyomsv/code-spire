@@ -361,7 +361,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         var fix = firstBatch(id);
         var attempt = built(id, fix, FIXED);
         delivery.advance(attempt);
-        saga.on(new dev.codespire.contract.event.RunPublicationClaimed(fix.runId(), attempt));
+        saga.on(new dev.codespire.contract.event.RunPublicationClaimed(fix.runId(), attempt, publications.getLast().permit().issuedAt()));
         int count = publications.size();
         var expiry = publications.getLast().permit().expiresAt();
         QuarkusMock.installMockForType(new WorkClock() {

@@ -54,7 +54,7 @@ publication path. Readiness and terminal results use `cs.run-results`; transcrip
 on `cs.run-events` and do not become work-item domain events.
 
 The worker acknowledges a committed review publication claim with
-`RunPublicationClaimed(runId, deliveryAttemptId)`. Repeated commands can repeat that acknowledgement.
+`RunPublicationClaimed(runId, deliveryAttemptId, permitIssuedAt)`. Repeated commands can repeat that acknowledgement. Only the locked permit with the same issue time stops redelivery. A returned pre-upgrade repair can renew on the same delivery, checkpoint, lease and merge base.
 Only a matching publishing attempt stops dispatch. The acknowledgement carries no charge.
 A terminal `RunFailed.unpublishedAttemptId` identifies a delivery proven unclaimed, refused before
 writing or rejected with the original head observed. A missing field supplies no such evidence.

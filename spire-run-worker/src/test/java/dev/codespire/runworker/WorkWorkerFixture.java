@@ -156,6 +156,7 @@ abstract class WorkWorkerFixture {
             @Override public CompletableFuture<?> send(RunResult result) {
                 var claimed = assertInstanceOf(dev.codespire.contract.event.RunPublicationClaimed.class, result);
                 assertEquals(permit.permit().deliveryAttemptId(), claimed.deliveryAttemptId());
+                assertEquals(permit.permit().issuedAt(), claimed.permitIssuedAt());
                 assertEquals("publishing", state);
                 events.add("accepted");
                 return CompletableFuture.completedFuture(null);
