@@ -68,7 +68,7 @@ final class WorkRunHoldOutbox {
                 SELECT e.run_id,e.work_item_id,e.generation,e.attempt_id,e.preparation_binding
                   FROM work_run_effect e JOIN work_item i ON i.id=e.work_item_id
                  WHERE e.run_id=? AND e.preparation_binding IS NOT NULL
-                   AND (i.workflow_status='stopped' OR i.generation>e.generation)
+                   AND (i.generation>e.generation OR (i.workflow_status='stopped' AND i.reason<>'policy_cap_reached'))
                 ON CONFLICT DO NOTHING
                 """, run);
     }

@@ -1,12 +1,8 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
-import dev.codespire.orchestrator.provider.ProviderClients;
-import dev.codespire.orchestrator.provider.ProviderRole;
-import dev.codespire.orchestrator.repository.RepositoryAccounts;
 import dev.codespire.worksource.WorkSource;
 import dev.codespire.worksource.WorkTicket;
 import io.quarkus.scheduler.Scheduled;
@@ -14,7 +10,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.*;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;

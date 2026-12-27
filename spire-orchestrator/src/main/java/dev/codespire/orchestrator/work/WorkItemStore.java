@@ -32,7 +32,7 @@ public class WorkItemStore {
     @Inject WorkIdleItems idle;
 
     private static void validateId(String id) {
-        if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
+        if (!validId(id)) throw new IllegalArgumentException("Invalid work item id");
     }
 
     WorkItemEvent latest(String id) {

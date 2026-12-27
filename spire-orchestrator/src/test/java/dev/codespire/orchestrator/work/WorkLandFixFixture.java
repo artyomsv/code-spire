@@ -31,7 +31,7 @@ abstract class WorkLandFixFixture extends WorkLandFixture {
 
     String itemBranch() {return heldCommands.getFirst().execution().branch();}
     RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();dispatcher.drain();
+        int before=heldCommands.size();drainFix();
         assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
         return heldCommands.getLast();
     }

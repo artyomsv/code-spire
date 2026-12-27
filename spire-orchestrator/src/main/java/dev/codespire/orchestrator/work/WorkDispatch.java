@@ -42,8 +42,9 @@ class WorkDispatch {
             };
         }
 
-        String update() {
-            return "UPDATE " + table + " SET state=?,reason=? WHERE "
+        String update(boolean restoreWait) {
+            String reason = restoreWait ? "COALESCE(wait_reason,?),wait_reason=NULL" : "?";
+            return "UPDATE " + table + " SET state=?,reason=" + reason + " WHERE "
                     + (this == MERGE ? "effect_id" : "attempt_id") + "=? AND work_item_id=? AND generation=? AND state=?";
         }
     }
@@ -90,23 +91,6 @@ class WorkDispatch {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    /** A broker miss proved by dispatch resolution is subject to the same lock as a direct miss. */
-    void recoverResolved(Kind kind) {
-        recoverUnsent(kind);
-        List<Coordinates> resolved = new ArrayList<>();
-        String sql = "SELECT work_item_id,generation,attempt_id FROM " + kind.table + " WHERE state='uncertain' AND "
-                + NEVER_RAN + " ORDER BY created_at LIMIT 20";
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) resolved.add(new Coordinates(kind, rs.getString(1), rs.getLong(2), rs.getObject(3, UUID.class)));
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        for (Coordinates row : resolved) change(row, Action.RESOLVED);
-    }
-
-    private static final String NEVER_RAN = """
-            result_payload IS NULL AND run_id IN
-            (SELECT run_id FROM factory_run WHERE status='failed' AND failure_cause='DISPATCH_FAILED')
-            """;
     /** Only the exact, still unconsumed claim read by this sweep can be withdrawn. */
     void recoverUnsent(Kind kind) {
         List<Coordinates> pending = new ArrayList<>();
@@ -120,7 +104,7 @@ class WorkDispatch {
         for (Coordinates row : pending) change(row, Action.RECOVER);
     }
 
-    private enum Action { AUTHORIZE, MISSED, RESOLVED, RECOVER }
+    private enum Action { AUTHORIZE, MISSED, RECOVER }
 
     boolean authorize(Coordinates send) {
         return change(send, Action.AUTHORIZE);
@@ -141,13 +125,9 @@ class WorkDispatch {
                 WorkItemEvent item = (WorkItemEvent) store.history(id).getLast().payload();
                 boolean current = generation == item.generation() && "active".equals(item.workflowStatus())
                         && kind.matches(item.phase()) && attempt.equals(item.progress().attemptId());
-                String update = kind.update();
-                if (kind == Kind.PUSH && action == Action.AUTHORIZE && current)
-                    update = update.replace("reason=?", "reason=COALESCE(wait_reason,?),wait_reason=NULL");
-                String sql = update + switch (action) {
+                String sql = kind.update(kind == Kind.PUSH && action == Action.AUTHORIZE && current) + switch (action) {
                     case AUTHORIZE, RECOVER -> " AND reason='awaiting_send'";
                     case MISSED -> " AND reason IS DISTINCT FROM 'awaiting_send'";
-                    case RESOLVED -> " AND " + NEVER_RAN;
                 };
                 boolean fenced = action == Action.RECOVER || send.token() != null;
                 if (fenced) sql += " AND send_claim IS NOT DISTINCT FROM ?";
@@ -156,7 +136,7 @@ class WorkDispatch {
                     String reason = switch (action) {
                         case AUTHORIZE -> null;
                         case MISSED -> kind == Kind.PUSH ? "publication_dispatch_missed" : null;
-                        case RECOVER, RESOLVED -> "dispatch_resolved_never_ran";
+                        case RECOVER -> "dispatch_resolved_never_ran";
                     };
                     ps.setString(1, current ? state : "refused");
                     ps.setString(2, current ? reason : "work_item_invalidated");

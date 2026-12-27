@@ -48,7 +48,7 @@ export interface WorkItemDetail extends WorkItemSummary {
   ignoredLabels: { label: string; reason: string; actorId: string | null; origin: string }[];
   /**
    * Each entry of the history. A resolved gate carries what it approved (`gateArtifact`, the head for land) and the
-   * channel its resolver answered on; a land command (Stop land, Retry land) carries its operator and note.
+   * channel its resolver answered on; a command (Stop, Retry land) carries its operator and note.
    */
   events: WorkItemMilestone[];
   /** The operators this item names, as they last signed in: never an email (live land acceptance, issue #62). */
@@ -110,9 +110,9 @@ export interface LandView {
   attemptsAllowed: number;
   /** A land fix is building, verifying, delivering or being reviewed; readmit would open a second pull request. */
   fixInProgress: boolean;
-  /** Land handed the item to the operator: Retry land and Stop land are the ways on. The server decides, from its own reasons. */
+  /** Land handed the item to the operator: Retry land is available. The server decides, from its own reasons. */
   handedOver: boolean;
-  /** Stop land may end the item now: handed over, waiting at land with nothing to move it, or a land that has sent no merge yet. */
+  /** Legacy land-specific flag. Work-item Stop depends on workflow status. */
   stoppable: boolean;
   /**
    * The reviewer's open threads that approving here resolves: of the open land decision, else of the attempt shown. Null when

@@ -18,7 +18,6 @@ public class WorkItemControl {
     @Inject WorkSourceRegistry sources;
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
-    @Inject WorkLandTransitions landTransitions;
     @Inject WorkItemStops stops;
     @Inject WorkLandRetry landRetry;
     @Inject WorkLandReads landReads;
@@ -91,7 +90,7 @@ public class WorkItemControl {
         change(id,new Activity(channel,delivery,actor,head,false,null,head==null?null:"push"),null);
     }
     public void retire(String id,String delivery,String reason) {
-        change(id,new Activity("tracker",delivery,null,null,true,null,Objects.requireNonNull(reason)),null);
+        trackerRetired(id, delivery, reason, null);
     }
     /**
      * The repository's CURRENT reviewer and factory identities, not only the ones recorded at build claim: a
@@ -106,7 +105,7 @@ public class WorkItemControl {
     }
     /** The tracker says the ticket was deleted or moved. */
     void trackerRetired(String id,String delivery,String reason,WorkActivityPoller.Interval interval) {
-        change(id,new Activity("tracker",delivery,null,null,true,null,reason),interval);
+        change(id,new Activity("tracker",delivery,null,null,true,null,Objects.requireNonNull(reason)),interval);
     }
     /** What the factory did with one tracker delivery. */
     record TrackerReceipt(String itemId,String delivery,String outcome) {}
