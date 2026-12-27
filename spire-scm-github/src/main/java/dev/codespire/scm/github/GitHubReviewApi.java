@@ -13,7 +13,6 @@ import dev.codespire.contract.scm.Side;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,8 +30,6 @@ final class GitHubReviewApi {
     private static final int UNPROCESSABLE = 422;
     /** GitHub's wording for a verdict on one's own pull request, lower-cased at the comparison. */
     private static final String OWN_PULL_REQUEST = "own pull request";
-    private static final int PAGE = 100;
-    private static final int MAX_PAGES = 20;
     /** The states that carry a reviewer's standing on a pull request; COMMENTED replaces nothing. */
     private static final Set<String> STATE_REVIEWS = Set.of("APPROVED", "CHANGES_REQUESTED", "DISMISSED");
 
@@ -57,7 +54,8 @@ final class GitHubReviewApi {
         String path = reviewsPath(repo, prId);
         JsonNode created;
         try {
-            created = client.postJson(path, body);
+            created = TimedCall.within(CommentSink.REVIEW_POST_TIMEOUT, "POST " + path,
+                    () -> client.withRequestLimit(CommentSink.REVIEW_POST_TIMEOUT).postJson(path, body));
         } catch (GitHubApiException e) {
             throw classify(e, review);
         }
@@ -75,7 +73,12 @@ final class GitHubReviewApi {
             // Preserve the accepted id even when the GET fails. The worker must settle every anchor.
             threads = Map.of();
         }
+<<<<<<< HEAD
         return new PostedReview(id, verdict, threads, row.path("html_url").asText(null));
+=======
+        PostedReview bare = new PostedReview(id, review.verdict(), Map.of(), created.path("html_url").asText(null));
+        return withThreads(reads(repo, prId), bare, review.comments());
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     }
 
     /** The per-comment mapping {@code GitHubCommentSink.postInline} uses, without {@code commit_id} (top-level). */
@@ -114,6 +117,7 @@ final class GitHubReviewApi {
         return e;
     }
 
+<<<<<<< HEAD
     /**
      * Each submitted anchor's comment id, keyed by {@link InlineAnchor#anchorKey()}, read back from the
      * pull request's comment list filtered to this review. Not from {@code /reviews/{id}/comments}: live
@@ -167,18 +171,30 @@ final class GitHubReviewApi {
     }
 
     /** The bot's latest review of {@code headCommit} with the exact submission header. */
+=======
+    /** The bot's latest review of {@code headCommit} whose body starts with the submission's first line. */
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     Optional<PostedReview> find(RepoRef repo, long prId, String headCommit, ReviewSubmission review, String botLogin) {
         if (botLogin == null || botLogin.isBlank()) {
             throw new CommentSink.LookupIncomplete();
         }
+<<<<<<< HEAD
         String header = review.firstLine();
+=======
+        String prefix = review.firstLine();
+        GitHubReviewReads reads = reads(repo, prId);
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
         JsonNode found = null;
+<<<<<<< HEAD
         for (JsonNode row : walkReviews(repo, prId)) {
             if (!row.isObject() || !row.has("body")) throw new CommentSink.LookupIncomplete();
             if (!matchesHeader(firstLine(row), header)) continue;
             if (!row.hasNonNull("commit_id") || !row.path("user").hasNonNull("login")) {
                 throw new CommentSink.LookupIncomplete();
             }
+=======
+        for (JsonNode row : reads.reviews()) {
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
             if (botLogin.equals(row.path("user").path("login").asText(""))
                     && headCommit.equals(row.path("commit_id").asText(""))) {
                 found = row;
@@ -187,6 +203,7 @@ final class GitHubReviewApi {
         if (found == null) {
             return Optional.empty();
         }
+<<<<<<< HEAD
         if (!found.hasNonNull("state")) throw new CommentSink.LookupIncomplete();
         return Optional.of(receipt(repo, prId, found, verdictOf(found.path("state").asText()), review.comments()));
     }
@@ -234,6 +251,11 @@ final class GitHubReviewApi {
             if (rows.size() < PAGE) return Optional.empty();
         }
         throw new CommentSink.LookupIncomplete();
+=======
+        PostedReview bare = new PostedReview(found.path("id").asText(), verdictOf(found.path("state").asText("")),
+                Map.of(), found.path("html_url").asText(null));
+        return Optional.of(withThreads(reads, bare, review.comments()));
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     }
 
     static ReviewVerdict verdictOf(String state) {
@@ -268,7 +290,7 @@ final class GitHubReviewApi {
             return Optional.empty();
         }
         JsonNode latest = null;
-        for (JsonNode row : walkReviews(repo, prId)) {
+        for (JsonNode row : reads(repo, prId).reviews()) {
             if (botLogin.equals(row.path("user").path("login").asText(""))
                     && STATE_REVIEWS.contains(row.path("state").asText(""))) {
                 latest = row;
@@ -282,6 +304,7 @@ final class GitHubReviewApi {
         return Optional.of(id);
     }
 
+<<<<<<< HEAD
     private List<JsonNode> walkReviews(RepoRef repo, long prId) {
         List<JsonNode> rows = new ArrayList<>();
         for (int page = 1; page <= MAX_PAGES; page++) {
@@ -291,15 +314,28 @@ final class GitHubReviewApi {
             if (pageRows.size() < PAGE) {
                 break;
             }
+=======
+    /** The reads of one look, which together take at most {@link CommentSink#REVIEW_READ_TIMEOUT}. */
+    private GitHubReviewReads reads(RepoRef repo, long prId) {
+        return new GitHubReviewReads(client, pullPath(repo, prId), CommentSink.REVIEW_READ_TIMEOUT);
+    }
+
+    /** {@code bare} with the threads of its comments. The review is on GitHub, so a failed read keeps it. */
+    private static PostedReview withThreads(GitHubReviewReads reads, PostedReview bare, List<InlineComment> comments) {
+        try {
+            return new PostedReview(bare.reviewRef(), bare.verdict(), reads.threads(bare.reviewRef(), comments),
+                    bare.reviewUrl());
+        } catch (RuntimeException unread) {
+            throw new CommentSink.ReviewThreadsUnread(bare, unread);
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
         }
-        return rows;
     }
 
     private static String reviewsPath(RepoRef repo, long prId) {
-        return "/repos/" + repo.full() + "/pulls/" + prId + "/reviews";
+        return pullPath(repo, prId) + "/reviews";
     }
 
-    private static String commentsPath(RepoRef repo, long prId) {
-        return "/repos/" + repo.full() + "/pulls/" + prId + "/comments";
+    private static String pullPath(RepoRef repo, long prId) {
+        return "/repos/" + repo.full() + "/pulls/" + prId;
     }
 }

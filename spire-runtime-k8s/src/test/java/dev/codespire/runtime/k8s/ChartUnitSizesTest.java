@@ -17,6 +17,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -105,6 +106,22 @@ class ChartUnitSizesTest {
             assertEquals(agentPodRequest("signInPod", request), requestsOf(pod), "requests with an agent of " + request);
             assertEquals(chart("signInPod", "limits"), limitsOf(pod));
         }
+    }
+
+    /** A new run worker makes them all while the one before it may still have every slot at work. */
+    @Test
+    void thePodsOfTheSelfCheckAreAsLargeAsTheChartCounts() {
+        SelfCheckManifests.Scope scope = new SelfCheckManifests.Scope("TEST-check", PodFixtures.CONFIG, PodFixtures.ANCHOR);
+        List<Pod> pods = new ArrayList<>(SelfCheckManifests.probes(scope, SelfCheckManifestsTest.WORKER, "192.0.2.40"));
+        pods.add(SelfCheckManifests.listener(scope));
+
+        assertEquals(CHART.path("selfCheck").path("pods").asInt(), pods.size());
+        assertEquals(chart("selfCheck", "requests"), sum(pods, ChartUnitSizesTest::requestsOf));
+        assertEquals(chart("selfCheck", "limits"), sum(pods, ChartUnitSizesTest::limitsOf));
+    }
+
+    private static Size sum(List<Pod> pods, Function<Pod, Size> side) {
+        return pods.stream().map(side).reduce(Size.NONE, Size::plus);
     }
 
     /** The chart counts none of them: each has the slot after the agent's pod is gone, and takes its place. */

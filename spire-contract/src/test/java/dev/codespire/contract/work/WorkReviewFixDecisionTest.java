@@ -49,6 +49,20 @@ class WorkReviewFixDecisionTest {
         assertEquals(item.progress().attemptId(),next.progress().attemptId());
         assertEquals("completed",next.progress().attemptState());
     }
+    @Test void onlyAnInterruptedBuildCanReclaimAnOpenBatch() {
+        WorkItemEvent review = atReview("auto");
+        WorkItemEvent request = WorkReviewFixLifecycle.requested(review);
+        WorkItemEvent build = enter(request, WorkItemLifecycle.EntryMode.REVIEW_FIX);
+        WorkItemEvent takeover = WorkItemLifecycle.state(build, "suspended", "human_takeover", "HUMAN_TAKEOVER",
+                null, build.progress().reserve(false));
+        List<WorkItemEvent> history = List.of(review, request, build, takeover);
+        assertTrue(WorkReviewFixLifecycle.interruptedBuild(history));
+        assertTrue(WorkReviewFixLifecycle.holdsPullRequest(history));
+        assertTrue(WorkReviewFixLifecycle.stoppable(takeover, history));
+        assertFalse(WorkReviewFixLifecycle.interruptedBuild(List.of(review, request, build)));
+        assertFalse(WorkReviewFixLifecycle.interruptedBuild(List.of(review, takeover)));
+    }
+
     @Test void onlyADeliveredReviewCanRequestAFix(){
         WorkItemEvent item=atReview("auto");
         assertThrows(IllegalStateException.class,()->WorkReviewFixLifecycle.requested(before(item,"land")));
@@ -91,6 +105,7 @@ class WorkReviewFixDecisionTest {
         WorkItemEvent landFix=item.decision(1,item.authority(),item.policy(),"build","awaiting_input","land_checks_failed","LAND_FIX_REQUESTED",null,item.progress());
         WorkItemEvent requested=WorkReviewFixLifecycle.requested(item);
         assertTrue(WorkItemLifecycle.landFixInProgress(List.of(item,landFix,item)));
+        assertFalse(WorkItemLifecycle.landFixInProgress(List.of(item, landFix, WorkItemStop.ordinary(landFix))));
         assertFalse(WorkItemLifecycle.landFixInProgress(List.of(item,landFix,item,requested)),"the review fix ends the land fix");
         assertEquals(WorkItemLifecycle.EntryMode.REVIEW_FIX,WorkStepLifecycle.entryMode(List.of(item,landFix,item,requested)));
         assertEquals(WorkItemLifecycle.EntryMode.LAND_FIX,WorkStepLifecycle.entryMode(List.of(item,requested,landFix)),"a land fix after it ends it too");
@@ -118,6 +133,27 @@ class WorkReviewFixDecisionTest {
                 building.progress().finish(0,0,0).start(UUID.randomUUID(),"verify",Instant.EPOCH).withExecution(built));
         return List.of(item,requested,building,verifying);
     }
+    @Test void directStopSupersedesOnlyAnOpenDecision() {
+        WorkItemEvent waiting = gateOpened(atReview("auto"), "verify");
+        WorkGate gate = waiting.gate();
+        WorkGate superseded = WorkItemStop.ordinary(waiting).gate();
+        assertEquals("SUPERSEDED", superseded.state());
+        assertEquals(gate.version() + 1, superseded.version());
+        assertEquals(gate.id(), superseded.id());
+        WorkGate answered = gate.resolve("APPROVED", "TEST-operator", "TEST-key", "TEST-note");
+        WorkItemEvent approved = WorkItemLifecycle.state(waiting, "active", "TEST-approved", "GATE_RESOLVED",
+                answered, waiting.progress());
+        assertEquals(answered, WorkItemStop.ordinary(approved).gate());
+    }
+
+    @Test void directStopEndsTheBatchWithoutHandingItBack() {
+        List<WorkItemEvent> history = fixingOn(atReview("auto"), "c".repeat(40));
+        WorkItemEvent stopped = WorkItemStop.ordinary(history.getLast());
+        assertNull(WorkReviewFixLifecycle.stopped(history, stopped, execution -> false));
+        assertEquals("stopped", stopped.workflowStatus());
+        assertFalse(stopped.progress().reserved());
+        assertEquals(history.getLast().progress().execution(), stopped.progress().execution());
+    }
     @Test void aStopDuringAReviewFixIsHandedOnTheReviewedHead(){
         WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));WorkItemEvent verifying=history.getLast();
         WorkItemEvent stopped=WorkItemLifecycle.state(verifying,"stopped","verify_stopped_by_operator","GATE_RESOLVED",null,verifying.progress().reserve(false));
@@ -125,7 +161,7 @@ class WorkReviewFixDecisionTest {
         assertNotNull(handed);
         assertEquals("review",handed.phase());assertEquals("review_fix_stopped",handed.reason());
         assertEquals(item.progress().execution(),handed.progress().execution(),"the reviewed head, never the batch's unpushed or unreviewed one");
-        assertEquals(verifying.progress().runs(),handed.progress().runs(),"the batch's run still counts");
+        assertEquals(1,handed.progress().repairs(),"the batch's repair still counts");assertEquals(verifying.progress().runs(),handed.progress().runs());
         assertNull(WorkItemLifecycle.landFixStopped(history,stopped),"a review fix is not a land fix");
     }
     @Test void onlyAStopInsideAReviewFixIsHanded(){
@@ -154,7 +190,13 @@ class WorkReviewFixDecisionTest {
         WorkItemEvent handed=WorkReviewFixLifecycle.stopped(history,WorkItemLifecycle.state(reviewing,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,reviewing.progress()),execution->false);
         assertEquals("c".repeat(40),handed.progress().execution().head(),"the pushed head, not the one the batch started from");
     }
-    /** Stop ends an item a review fix handed over, or one a person took over during a fix; nothing else here. */
+    @Test void explicitStopEndsAnActiveReviewFixWithoutHandOff() {
+        var history = fixingOn(atReview("auto"), "c".repeat(40));
+        var stopped = WorkReviewFixLifecycle.stoppedByOperator(history.getLast(), history);
+        assertTrue(WorkItemStop.byOperator(stopped));
+        assertEquals("review_fix_stopped_by_operator", stopped.reason());
+        assertNull(WorkReviewFixLifecycle.stopped(history, stopped, execution -> false));
+    }
     @Test void stopEndsAHandedOverOrTakenOverReviewFix(){
         WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));
         WorkItemEvent handed=WorkReviewFixLifecycle.handed(history.getLast(),"review_fix_run_failed",item.progress().execution());
@@ -165,6 +207,7 @@ class WorkReviewFixDecisionTest {
         WorkItemEvent suspended=WorkItemLifecycle.state(history.getLast(),"suspended","human_takeover","HUMAN_TAKEOVER",null,history.getLast().progress());
         List<WorkItemEvent> takenOver=new ArrayList<>(history);takenOver.add(suspended);
         assertTrue(WorkReviewFixLifecycle.inProgress(takenOver),"a takeover leaves the pull request open");
+        assertFalse(WorkReviewFixLifecycle.interruptedBuild(takenOver), "verify is not a build");
         assertTrue(WorkReviewFixLifecycle.stoppable(suspended,takenOver));
         assertFalse(WorkReviewFixLifecycle.stoppable(item,List.of(item)));
         // A recheck that leaves the handed head at review keeps Stop, and a takeover after a hand-off keeps the hold.
@@ -194,6 +237,7 @@ class WorkReviewFixDecisionTest {
             assertTrue(WorkReviewFixLifecycle.handedOver(hand));
             assertEquals(item.progress().execution(), hand.progress().execution());
             assertEquals(item.progress().runs(), hand.progress().runs());
+            assertEquals(item.progress().repairs(), hand.progress().repairs());
             assertEquals("stopped", WorkReviewFixLifecycle.stoppedByOperator(hand, List.of(item, hand)).workflowStatus());
         }
     }

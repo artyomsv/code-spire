@@ -48,6 +48,7 @@ class AbandonedPublicationTest {
 
         assertEquals("SALVAGE_FAILED", failed.cause());
         assertFalse(failed.retryable());
+        assertNull(failed.facts().pushed());
     }
 
     @Test
@@ -58,6 +59,7 @@ class AbandonedPublicationTest {
         assertEquals("SANDBOX_LOST", failed.cause());
         assertTrue(failed.detail().contains("nothing was pushed") && failed.detail().contains("TEST-no room"),
                 failed.detail());
+        assertEquals(false, failed.facts().pushed());
     }
 
     @Test
@@ -69,12 +71,24 @@ class AbandonedPublicationTest {
     }
 
     @Test
+    void aFailureThePublisherNamedSaysOfThePushWhatThePublisherSaid() {
+        String rejected = "{\"event\":\"failed\",\"cause\":\"PUSH_REJECTED\",\"detail\":\"TEST\",\"pushedBefore\":%s}";
+
+        for (boolean pushedBefore : new boolean[] {true, false}) {
+            RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
+                    publication(PublishEnd.ended(), rejected.formatted(pushedBefore)).resultOf(RUN, "TEST-lost"));
+            assertEquals(pushedBefore, failed.facts().pushed());
+        }
+    }
+
+    @Test
     void aUnitWithNoPublicationOfItsOwnIsALostSandbox() {
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
                 publication(PublishEnd.beside()).resultOf(RUN, "TEST-lost"));
 
         assertEquals("SANDBOX_LOST", failed.cause());
         assertEquals("TEST-lost", failed.detail());
+        assertNull(failed.facts().pushed(), "a publisher beside the agent may have pushed a checkpoint");
     }
 
     @Test

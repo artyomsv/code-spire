@@ -31,8 +31,11 @@ final class PublishStep {
     /** What it also reads: the moment when that work must have ended, however late the gate started. */
     static final String STORE_UNTIL = "SPIRE_STORE_UNTIL_EPOCH_SECONDS";
     private static final Duration GATE_RESERVE = Duration.ofSeconds(60);
-    /** What a publisher itself exits with; any other code is the cluster's or the JVM's doing. */
-    private static final int LAST_OWN_EXIT = 2;
+    /**
+     * What a publisher itself exits with; any other code is the cluster's or the JVM's doing. The last one says that the
+     * build store no longer has the build, and it comes before anything is pushed.
+     */
+    private static final int LAST_OWN_EXIT = 3;
 
     private final KubernetesRuntimeConfig config;
     private final UnitTeardown teardown;
@@ -98,6 +101,7 @@ final class PublishStep {
             if (blocked.isPresent()) {
                 return PublishEnd.notStarted(blocked.orElseThrow());
             }
+            pods.openNetwork(late.unit(), target.kind());
             pods.create(late.unit(), target.kind(), withBudget(store, Duration.ofNanos(System.nanoTime() - late.began())));
             // A cancel between the first read and the create found no publisher pod to delete. The seal still runs, so
             // this read may not wait long: after it the publisher may be at work.

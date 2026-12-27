@@ -135,6 +135,36 @@ class RunResultTest {
         }
     }
 
+    /** The CLAUDE.md trap: a component that one rebuild site forgets is dropped, and everything still compiles. */
+    @Test
+    void aFailuresFactsSurviveEveryRebuildAndTheWire() throws Exception {
+        RunFailureFacts facts = new RunFailureFacts("TEST_code", "TEST message", "TEST-session", "TEST-request", false);
+        RunResult.RunFailed failed = new RunResult.RunFailed("TEST-run", "WORKER_FAILED", "TEST-detail", true, null, List.of())
+                .withFacts(facts).withPayer(new HarnessPayer("TEST-member-id", 3)).withUsage(Map.of("INPUT", 1L))
+                .withEgress(List.of()).withStepSummary(null);
+        assertEquals(facts, failed.facts());
+
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode json = mapper.valueToTree(failed);
+        assertEquals(failed, mapper.treeToValue(json, RunResult.class));
+
+        json.remove("facts");
+        RunResult.RunFailed older = (RunResult.RunFailed) mapper.treeToValue(json, RunResult.class);
+        assertNull(older.facts(), "a worker from before the facts sent none");
+        assertEquals("TEST-detail", older.detail());
+    }
+
+    /** Each older constructor still makes a failure; the facts it does not name are null. */
+    @Test
+    void theConstructorsFromBeforeTheFactsStayValid() {
+        HarnessPayer payer = new HarnessPayer("TEST-member-id", 3);
+        RunResult.RunFailed failed = new RunResult.RunFailed("TEST-run", "WORKER_FAILED", "TEST", true, null, List.of(),
+                payer, null);
+
+        assertNull(failed.facts());
+        assertEquals(payer, failed.payer());
+    }
+
     @Test
     void anExecuteRunNeverPrintsACredential() {
         // A record prints every component, and log.info("dispatching {}", command) is the obvious

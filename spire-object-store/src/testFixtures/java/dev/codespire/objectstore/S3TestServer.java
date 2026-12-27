@@ -1,5 +1,6 @@
 package dev.codespire.objectstore;
 
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.Transferable;
@@ -45,6 +46,9 @@ public final class S3TestServer implements AutoCloseable {
     private static final Duration START_LIMIT = Duration.ofMinutes(2);
 
     private static final Duration PAUSE = Duration.ofMillis(500);
+
+    /** A small object can be kept beside its name, so it would not show that the storage is back. */
+    private static final int TOO_LARGE_FOR_THE_NAMES = 64 * 1024;
 
     private static final String RIGHTS_FILE = "/etc/seaweedfs/s3.json";
 
@@ -107,6 +111,39 @@ public final class S3TestServer implements AutoCloseable {
         return new StoreConnection(new StoreLocation(endpoint(), "", bucket, "TEST/builds", true), keys);
     }
 
+    /** From here it takes a connection and says nothing, as a store that hangs. Its objects stay. */
+    public void pause() {
+        DockerClientFactory.lazyClient().pauseContainerCmd(server.getContainerId()).exec();
+    }
+
+    /** Ends when it takes and gives an object again: that it answers at all does not show that. */
+    public void resume() {
+        DockerClientFactory.lazyClient().unpauseContainerCmd(server.getContainerId()).exec();
+        try (S3Client admin = admin()) {
+            Instant end = Instant.now().plus(START_LIMIT);
+            while (!isWhole(admin, end)) {
+                waitABit();
+            }
+        }
+    }
+
+    private static boolean isWhole(S3Client admin, Instant end) {
+        byte[] sent = new byte[TOO_LARGE_FOR_THE_NAMES];
+        try {
+            admin.putObject(request -> request.bucket(BUCKET).key("TEST-resumed"), RequestBody.fromBytes(sent));
+            int given = admin.getObjectAsBytes(request -> request.bucket(BUCKET).key("TEST-resumed")).asByteArray().length;
+            if (given != sent.length && Instant.now().isAfter(end)) {
+                throw new IllegalStateException("the S3 test server gave " + given + " bytes of an object of " + sent.length);
+            }
+            return given == sent.length;
+        } catch (SdkException e) {
+            if (Instant.now().isAfter(end)) {
+                throw e;
+            }
+            return false;
+        }
+    }
+
     @Override
     public void close() {
         server.stop();
@@ -117,7 +154,7 @@ public final class S3TestServer implements AutoCloseable {
         try (S3Client admin = admin()) {
             Instant end = Instant.now().plus(START_LIMIT);
             while (!isMade(admin, end)) {
-                pause();
+                waitABit();
             }
         }
     }
@@ -150,7 +187,7 @@ public final class S3TestServer implements AutoCloseable {
                 .build();
     }
 
-    private static void pause() {
+    private static void waitABit() {
         try {
             Thread.sleep(PAUSE);
         } catch (InterruptedException e) {

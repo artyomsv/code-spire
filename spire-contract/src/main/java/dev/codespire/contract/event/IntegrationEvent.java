@@ -75,10 +75,16 @@ public sealed interface IntegrationEvent {
 
     enum CloseReason { MERGED, DECLINED }
 
-    /** Signed actor id for authorization. Only a merge carries the forge's separate merger id. */
+    /** Signed actor id for authorization; only a merge has a merger id. {@code command}: a comment's {@code /word} or null. */
     record RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
                               String reviewId, String commentId, boolean fixCommand, String mergedBy,
-                              ActivityAttribution attribution) implements IntegrationEvent {
+                              ActivityAttribution attribution, ActivityCommand command) implements IntegrationEvent {
+        public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                                  String reviewId, String commentId, boolean fixCommand, String mergedBy,
+                                  ActivityAttribution attribution) {
+            this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, mergedBy, attribution, null);
+        }
+
         public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
                                   String reviewId, String commentId, boolean fixCommand) {
             this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, null);
@@ -91,12 +97,17 @@ public sealed interface IntegrationEvent {
 
         public RepositoryActivity withMergedBy(String value) {
             return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
-                    value, attribution);
+                    value, attribution, command);
         }
 
         public RepositoryActivity withAttribution(ActivityAttribution value) {
             return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
-                    mergedBy, value);
+                    mergedBy, value, command);
+        }
+
+        public RepositoryActivity withCommand(ActivityCommand value) {
+            return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
+                    mergedBy, attribution, value);
         }
     }
 
@@ -126,8 +137,11 @@ public sealed interface IntegrationEvent {
         }
     }
 
-    /** Triggers the cancel saga (ADR-013). */
-    record PullRequestClosed(RepoRef repo, long prId, CloseReason reason) implements IntegrationEvent {
+    /** Triggers the cancel saga (ADR-013). {@code found} is null for a webhook's close, and in every older message. */
+    record PullRequestClosed(RepoRef repo, long prId, CloseReason reason, FoundClose found) implements IntegrationEvent {
+        public PullRequestClosed(RepoRef repo, long prId, CloseReason reason) {
+            this(repo, prId, reason, null);
+        }
     }
 
     /**
@@ -234,8 +248,7 @@ public sealed interface IntegrationEvent {
             languages = languages == null ? null : List.copyOf(languages);
             references = references == null ? null : Set.copyOf(references);
             codeReferences = codeReferences == null ? CodeReferences.empty() : codeReferences;
-            linkSources = linkSources == null ? List.of()
-                    : List.copyOf(linkSources.subList(0, Math.min(linkSources.size(), LinkSource.MAX_SOURCES)));
+            linkSources = LinkSource.boundedSources(linkSources);
             ruleFiles = ruleFiles == null ? List.of() : List.copyOf(ruleFiles);
             ciContext = ciContext == null ? List.of() : List.copyOf(ciContext);
         }
@@ -362,15 +375,11 @@ public sealed interface IntegrationEvent {
      * is keyed to it, and only that run posts the answer.
      */
     record FindingsVerified(String reviewId, long prId, String commit, int run, ReviewResult result,
-                            List<FindingVerdict> verdicts, ModelUsage verifyUsage) implements IntegrationEvent {
+                            List<FindingVerdict> verdicts, ModelUsage verifyUsage)
+            implements IntegrationEvent, ChargedReview {
 
         public FindingsVerified {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
-        }
-
-        /** The {@code ReviewGenerated} the post that follows reads: the same review, its calls already charged. */
-        public ReviewGenerated asGenerated() {
-            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null, run);
         }
     }
 
@@ -445,16 +454,12 @@ public sealed interface IntegrationEvent {
      * the worker could not read is not among them and is a failed agent on the result. Empty means nothing finished.
      */
     record FindingsMerged(String reviewId, long prId, String commit, int run, ReviewResult result,
-                          List<FindingVerdict> verdicts, List<String> answered) implements IntegrationEvent {
+                          List<FindingVerdict> verdicts, List<String> answered)
+            implements IntegrationEvent, ChargedReview {
 
         public FindingsMerged {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
             answered = answered == null ? List.of() : List.copyOf(answered);
-        }
-
-        /** The {@code ReviewGenerated} the verify step reads: every call already charged, the reconcile on the plan. */
-        public ReviewGenerated asGenerated() {
-            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null, run);
         }
     }
 
@@ -781,10 +786,7 @@ public sealed interface IntegrationEvent {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
         }
 
-        /**
-         * The API path's event, applied the same way. Its {@code reconcileUsage} is null on purpose: the run was
-         * charged once, by {@code ReviewRunCharges}, so nothing here may charge it again.
-         */
+        /** The API path's event, applied the same way. No {@code reconcileUsage}: {@code ReviewRunCharges} charged the run. */
         public ReviewGenerated toReviewGenerated() {
             return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null, round);
         }

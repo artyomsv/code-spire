@@ -39,6 +39,11 @@ public final class KindRuntime {
         return KindCluster.newNamespace(prefix);
     }
 
+    /** Counts the publisher pods of a namespace from now on. */
+    public static PublisherPods watchPublishers(String namespace) {
+        return new PublisherPods(namespace);
+    }
+
     public static void deleteNamespace(String namespace) {
         if (namespace != null) {
             KindCluster.client().namespaces().withName(namespace).delete();

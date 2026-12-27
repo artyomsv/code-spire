@@ -14,3 +14,16 @@ it('shows requested and effective profiles with the clamp reason', () => {
   expect(policy.getByRole('row', { name: 'plan approve auto' })).toBeInTheDocument();
   expect(policy.getByRole('row', { name: 'deliver draft_pr pr' })).toBeInTheDocument();
 });
+
+const limited: Parameters<typeof WorkItemPolicy>[0]['item'] = { profile: null, ceiling: null, policyReason: 'policy_selected', effectiveModes: {}, admittedModes: {},
+  effectiveLimits: { gateTtlSeconds: 3600, maxRunsPerItem: 9, maxStepsPerPlan: 20, maxWallClockSeconds: 7200, maxCostMillicents: 1, maxCallsPerItem: 40, protectedPaths: [] } };
+it('shows the builds of the plan and the repairs as two limits', () => {
+  render(<WorkItemPolicy item={{ ...limited, progress: { runs: 9, repairs: 6 }, maxRepairs: 15 }} />);
+  expect(screen.getByText('Builds of the plan').nextElementSibling).toHaveTextContent(/^9$/);
+  expect(screen.getByText('Repairs per item').nextElementSibling).toHaveTextContent(/^6 of 15 used$/);
+});
+it('shows no repairs when the server could not count them', () => {
+  render(<WorkItemPolicy item={{ ...limited, maxRepairs: null }} />);
+  expect(screen.getByText('Builds of the plan')).toBeInTheDocument();
+  expect(screen.queryByText('Repairs per item')).toBeNull();
+});

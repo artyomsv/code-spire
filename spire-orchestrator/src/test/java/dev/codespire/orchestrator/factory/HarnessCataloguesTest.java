@@ -36,6 +36,41 @@ class HarnessCataloguesTest {
         }
     }
 
+    @Inject ToolchainImages toolchains;
+
+    private static final HarnessImage JAVA = new HarnessImage(HARNESS, "test-java");
+    private static final String JAVA_IMAGE = "TEST-java-image";
+
+    /** The toolchain image is another image with its own CLI: its list and its pin are kept beside the harness's own. */
+    @Test
+    void aToolchainImageAnswersForItselfAndNotForTheHarness() {
+        catalogues.record(new HarnessImageResult.Described("TEST-own", HARNESS, image(),
+                HarnessImageResult.Status.OK, List.of(model("TEST-own-model", true, 1)), "TEST-pin-own"));
+        catalogues.record(new HarnessImageResult.Described("TEST-java", HARNESS, JAVA_IMAGE,
+                HarnessImageResult.Status.OK, List.of(model("TEST-java-model", true, 1)), "TEST-pin-java"));
+
+        assertEquals("TEST-pin-own", catalogues.get(HARNESS).orElseThrow().pinnedImage());
+        assertEquals("TEST-pin-java", catalogues.admit(JAVA, "TEST-java-model", null).image());
+        assertEquals("model_not_run_by_harness", catalogues.admit(JAVA, "TEST-own-model", null).refusal());
+        assertEquals("TEST-pin-own", catalogues.admit(new HarnessImage(HARNESS, null), "TEST-own-model", null).image());
+    }
+
+    /** With no answer yet the build still runs in the image that was chosen, never in the harness's own. */
+    @Test
+    void aToolchainImageNobodyDescribedYetRunsAsConfigured() {
+        assertEquals(JAVA_IMAGE, catalogues.admit(JAVA, "TEST-any", null).image());
+        assertEquals("effort_unverifiable", catalogues.admit(JAVA, "TEST-any", "high").refusal());
+    }
+
+    @Test
+    void aNameTheDeploymentDoesNotListIsRefusedAndNeverReplaced() {
+        HarnessCatalogues.Admission refused = catalogues.admit(new HarnessImage(HARNESS, "test-gone"), "TEST-any", null);
+
+        assertEquals("toolchain_unconfigured", refused.refusal());
+        assertNull(refused.image());
+        assertEquals(List.of("test-java"), toolchains.namesFor(HARNESS));
+    }
+
     private String image() {
         return config.agentImage().get(HARNESS);
     }

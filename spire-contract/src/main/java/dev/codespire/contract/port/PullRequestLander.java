@@ -50,21 +50,44 @@ public interface PullRequestLander {
         }
     }
 
-    /** {@code failed} is capped in count ({@link #MAX_FAILED_CHECKS}) and size; {@code done} counts entries that are not pending. */
-    record CheckSummary(Checks state, int done, int total, List<FailedCheck> failed) {
+    /**
+     * {@code failed} is capped in count ({@link #MAX_FAILED_CHECKS}) and size; {@code done} counts entries that are not
+     * pending. {@code inconclusive} counts the ones among them that ended without a verdict, such as a skipped check: they
+     * hold nothing back, and they prove nothing.
+     */
+    record CheckSummary(Checks state, int done, int total, List<FailedCheck> failed, int inconclusive) {
         public CheckSummary {
             failed = List.copyOf(failed);
+        }
+
+        /** Every check that ended without a failure succeeded. */
+        public CheckSummary(Checks state, int done, int total, List<FailedCheck> failed) {
+            this(state, done, total, failed, 0);
+        }
+
+        /** Whether no check failed and at least one really succeeded. */
+        public boolean hasSuccess() {
+            return failed.isEmpty() && done > inconclusive;
         }
     }
 
     /**
      * {@code mergedBy} is the stable provider id of the account the forge names as the merger, never
      * the webhook sender. {@code mergeable} is null while the forge computes it, and
-     * {@code mergeableState} is passed through verbatim ({@code unknown} included).
+     * {@code mergeableState} is passed through verbatim ({@code unknown} included). {@code draft} is null when the
+     * read does not say.
      */
     record LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                      String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
-                     CheckSummary checks) {}
+                     CheckSummary checks, Boolean draft) {
+        /** A read that does not say whether the pull request is a draft. */
+        public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
+                         String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
+                         CheckSummary checks) {
+            this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
+                    checks, null);
+        }
+    }
 
     /** {@code checked} is false when the repository did not report its merge settings. */
     record AllowedMethods(boolean checked, Set<MergeMethod> allowed) {
@@ -86,9 +109,116 @@ public interface PullRequestLander {
         record Uncertain(String cause) implements MergeOutcome {}
     }
 
+    /** A rule of the forge that holds a merge back until a person acts. */
+    enum BlockRule {
+        /** Conversations on the pull request that nobody resolved. */
+        UNRESOLVED_THREADS,
+        /** A reviewer asked for changes and has not approved since. */
+        CHANGES_REQUESTED,
+        /** An approving review that counts is missing. */
+        MISSING_APPROVAL,
+        /** A code owner's approval may be missing. */
+        CODE_OWNER,
+        /** A required check that failed, or that never reported on the head. */
+        REQUIRED_CHECK,
+        /** Another rule of the target branch; the forge does not say whether the pull request meets it. */
+        BRANCH_RULES
+    }
+
+    /** What a block names: a thread, a person, a check or a rule. {@code url} is null when there is nothing to open. */
+    record BlockItem(String name, String url) {}
+
+    /** The most items a {@link Block} names; {@code have} still counts every thread. */
+    int MAX_BLOCK_ITEMS = 20;
+
+    /**
+     * One rule that stands in the way. {@code required} is false when the forge did not say that the target branch
+     * requires it, or that the pull request lacks it: it may be the cause and is not known to be. {@code have} counts the open threads, or the approvals
+     * given; {@code need} is the approvals asked for. Both are null when they are not known.
+     */
+    record Block(BlockRule rule, boolean required, Integer have, Integer need, List<BlockItem> items) {
+        public Block {
+            items = List.copyOf(items.size() > MAX_BLOCK_ITEMS ? items.subList(0, MAX_BLOCK_ITEMS) : items);
+        }
+    }
+
+    /**
+     * Why the forge does not merge. {@code unread} names the rules nobody could read: they are never evidence that the
+     * rule is met. Both lists empty means that no rule read here explains the refusal, not that nothing blocks.
+     */
+    record MergeBlocks(List<Block> found, List<BlockRule> unread) {
+        public MergeBlocks {
+            found = List.copyOf(found);
+            unread = List.copyOf(unread);
+        }
+
+        /** Nothing could be read: the honest answer of a forge or a call that cannot say. */
+        public static MergeBlocks unreadable() {
+            return new MergeBlocks(List.of(), List.of(BlockRule.values()));
+        }
+    }
+
     enum BranchDeletion { DELETED, ABSENT, STILL_PRESENT, MOVED }
 
+    /** Where a pull request is, as the forge says it. UNKNOWN is an answer nobody may act on. */
+    enum PullRequestPhase {
+        OPEN, MERGED, CLOSED, UNKNOWN;
+
+        /** From a read's own fields: only the word {@code closed} is a close, so an odd or empty answer ends nothing. */
+        public static PullRequestPhase of(String state, boolean merged) {
+            if (merged) return MERGED;
+            if ("closed".equalsIgnoreCase(state)) return CLOSED;
+            return "open".equalsIgnoreCase(state) ? OPEN : UNKNOWN;
+        }
+
+        public boolean ended() {
+            return this == MERGED || this == CLOSED;
+        }
+    }
+
+    /**
+     * The numbers of a repository's open pull requests. Only a {@code COMPLETE} list says anything about a number that
+     * is not in it, and even then only "ask for this one": a pull request can move between two pages while they are
+     * read. The other answers carry no numbers.
+     */
+    record OpenPullRequests(Answer answer, Set<Long> numbers) {
+        public enum Answer {
+            /** Every page was read. */
+            COMPLETE,
+            /** The repository has more open pull requests than one read asks for. */
+            CUT_SHORT,
+            /** This forge has no such read here. */
+            UNSUPPORTED
+        }
+
+        public OpenPullRequests {
+            numbers = Set.copyOf(numbers);
+        }
+
+        public static OpenPullRequests complete(Set<Long> numbers) {
+            return new OpenPullRequests(Answer.COMPLETE, numbers);
+        }
+
+        public static OpenPullRequests cutShort() {
+            return new OpenPullRequests(Answer.CUT_SHORT, Set.of());
+        }
+
+        public static OpenPullRequests unsupported() {
+            return new OpenPullRequests(Answer.UNSUPPORTED, Set.of());
+        }
+    }
+
     default boolean available() { return false; }
+
+    /** The repository's open pull requests; a read that fails throws, and never answers with a part of the list. */
+    default OpenPullRequests openPullRequests(RepoRef repo) {
+        return OpenPullRequests.unsupported();
+    }
+
+    /** Where one pull request is now. Asked only of a forge that answers {@link #openPullRequests}. */
+    default PullRequestPhase phaseOf(RepoRef repo, long pullRequest) {
+        throw new UnsupportedOperationException("pull request phase unavailable");
+    }
 
     default LandState read(RepoRef repo, long pullRequest) {
         throw new UnsupportedOperationException("land unavailable");
@@ -124,6 +254,14 @@ public interface PullRequestLander {
      */
     default ReviewChecks readForReview(ReviewRead read) {
         return new ReviewChecks(read(read.repo(), read.pullRequest()), CheckScope.ALL, List.of());
+    }
+
+    /**
+     * Which rules hold back a pull request the forge reports as blocked, {@code state} being that report. Only reads. A
+     * rule that cannot be read is in {@link MergeBlocks#unread}, and this never throws for one.
+     */
+    default MergeBlocks blocks(RepoRef repo, long pullRequest, LandState state) {
+        return MergeBlocks.unreadable();
     }
 
     default AllowedMethods allowedMethods(RepoRef repo) {

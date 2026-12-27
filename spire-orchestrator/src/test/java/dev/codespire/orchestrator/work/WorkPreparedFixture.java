@@ -28,6 +28,8 @@ abstract class WorkPreparedFixture extends WorkFixture {
     @Inject RunLaunch actualLaunch;
     final List<RunCommand.ExecuteRun> dispatched=new ArrayList<>();
     final List<RunCommand.ExecuteWorkRun> heldCommands=new ArrayList<>();
+    /** Where each run went, by run id, and each check, by its attempt. */
+    final Map<String,RunTarget> targets=new HashMap<>();
     /** Every verify sent to the run worker; the real dispatcher claims, only the bus is a TEST boundary (M4). */
     final List<RunCommand.VerifyWork> verifies=new ArrayList<>();
     @Inject WorkVerifyDispatcher checks;
@@ -44,37 +46,79 @@ abstract class WorkPreparedFixture extends WorkFixture {
     String specification="TEST-existing tracker specification: implement the named prepared task.";
     String plan;
     static final String BASE="a".repeat(40);
+    /** What the chart asks for. The topic of the test broker has as many as the broker gives by itself. */
+    static final int PARTITIONS=12;
+
+    @BeforeEach void knowThePartitions() {QuarkusMock.installMockForType(TestTopics.of(PARTITIONS),WorkTopic.class);}
+
+    /** Lose the first claimant and wake it again while its replacement holds a new claim. */
+    void interruptFirstClaim(WorkDispatch.Kind expected) {
+        WorkDispatch boundary = new WorkDispatch() {
+            Coordinates lost;
+
+            @Override boolean authorize(Coordinates send) {
+                if (send.kind() != expected) return super.authorize(send);
+                if (lost == null) {
+                    lost = send;
+                    throw new IllegalStateException("TEST-authorization failed");
+                }
+                assertNotEquals(lost.token(), send.token());
+                assertFalse(super.authorize(lost));
+                return super.authorize(send);
+            }
+        };
+        boundary.store = store;
+        boundary.dataSource = dataSource;
+        QuarkusMock.installMockForType(boundary, WorkDispatch.class);
+    }
+
+    /** Let Stop commit after the durable claim but before the transport gets permission. */
+    void stopBeforeSend(WorkItemControl control, WorkDispatch.Kind expected) {
+        WorkDispatch boundary = new WorkDispatch() {
+            @Override boolean authorize(Coordinates send) {
+                String id = send.id();
+                assertEquals(expected, send.kind());
+                var stop = control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop"));
+                assertEquals(200, stop.status(), stop.reason());
+                return super.authorize(send);
+            }
+        };
+        boundary.store = store;
+        boundary.dataSource = dataSource;
+        QuarkusMock.installMockForType(boundary, WorkDispatch.class);
+    }
 
     @BeforeEach void prepareFixture() throws Exception {
         dispatcher=EffectDrain.ofBuilds(queueRows,builds);verifier=EffectDrain.ofChecks(queueRows,checks);
         QuarkusMock.installMockForType(new RunCommandEmitter() {
-            @Override public void dispatch(RunCommand command) {
+            @Override public void dispatch(RunCommand command, RunTarget target) {
                 try { assertEquals(1,count("SELECT count(*) FROM work_run_effect e JOIN factory_run r ON r.run_id=e.run_id WHERE e.run_id=? AND e.state='uncertain' AND r.work_item_id=e.work_item_id",command.runId()),"The associated claim must be committed before dispatch"); }
                 catch(SQLException failure){throw new AssertionError(failure);}
                 var held=assertInstanceOf(RunCommand.ExecuteWorkRun.class,command);
-                heldCommands.add(held);dispatched.add(held.execution());
+                heldCommands.add(held);dispatched.add(held.execution());targets.put(command.runId(),target);
                 if(brokerFailure!=null)throw brokerFailure;
             }
+            @Override public void control(RunCommand command){onControl(command);}
         },RunCommandEmitter.class);
         QuarkusMock.installMockForType(new WorkRunTransport() {
             @Override public boolean available(){return publicationSupported && super.available();}
-            @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkRun command) {
+            @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkRun command, RunTarget target) {
                 // The real held-command launcher runs; only the final broker emitter is a TEST boundary.
-                assertTrue(publicationSupported);return actualLaunch.launch(command);
+                assertTrue(publicationSupported);return actualLaunch.launch(command,target);
             }
         },WorkRunTransport.class);
         QuarkusMock.installMockForType(new WorkVerifyTransport() {
-            @Override public RunLaunch.Outcome dispatch(RunCommand.VerifyWork command) {
+            @Override public RunLaunch.Outcome dispatch(RunCommand.VerifyWork command, RunTarget target) {
                 try { assertEquals(1,count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND state='uncertain'",command.attemptId()),"The verify claim must be committed before dispatch"); }
                 catch(SQLException failure){throw new AssertionError(failure);}
-                verifies.add(command);return new RunLaunch.Dispatched();
+                verifies.add(command);targets.put(command.attemptId().toString(),target);return new RunLaunch.Dispatched();
             }
         },WorkVerifyTransport.class);
         credential=TestPoolKeys.add("TEST-prepared-pool-"+UUID.randomUUID(), "openai", "TEST-prepared-key");
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("INSERT INTO llm_model(id,type,name,label,pricing_mode) VALUES (?,'openai',?,?,'UNMETERED')")) {
             ps.setObject(1,modelId);ps.setString(2,model);ps.setString(3,model);ps.executeUpdate();
         }
-        for(String name:List.of("suggest","assisted","autonomous","autonomous-draft","autonomous-land","autonomous-review-approve","autonomous-land-review-approve","autonomous-two-runs")) {
+        for(String name:List.of("suggest","assisted","autonomous","autonomous-draft","autonomous-land","autonomous-review-approve","autonomous-land-review-approve","autonomous-one-run","autonomous-two-runs")) {
             var modes=new EnumMap<WorkPolicy.Phase,String>(WorkPolicy.Phase.class);
             for(var phase:WorkPolicy.Phase.values())modes.put(phase,switch(phase){case DELIVER->"pr";case LAND->"auto_if_green";default->"auto";});
             if(name.equals("suggest"))for(var phase:List.of(WorkPolicy.Phase.BUILD,WorkPolicy.Phase.VERIFY,WorkPolicy.Phase.REVIEW,WorkPolicy.Phase.DELIVER,WorkPolicy.Phase.LAND))modes.put(phase,"off");
@@ -85,13 +129,13 @@ abstract class WorkPreparedFixture extends WorkFixture {
             // Review approve: the only Review mode but auto that observes a review, and in which a blocking review waits for a
             // person, as every mode did before the review fix loop (artyomsv/code-spire#623).
             if(name.equals("autonomous-review-approve"))modes.put(WorkPolicy.Phase.REVIEW,"approve");
-            // Two runs: the first build and one review fix; the next blocking review meets the run limit.
-            if(name.equals("autonomous-two-runs"))modes.put(WorkPolicy.Phase.LAND,"approve");
+            // Two builds: the first one and one retry of it. A repair of the pull request does not count here.
+            if(name.equals("autonomous-two-runs") || name.equals("autonomous-one-run"))modes.put(WorkPolicy.Phase.LAND,"approve");
             if(name.equals("autonomous-land-review-approve")){modes.put(WorkPolicy.Phase.LAND,"approve");modes.put(WorkPolicy.Phase.REVIEW,"approve");}
             if(name.equals("assisted")){modes.put(WorkPolicy.Phase.PLAN,"approve");modes.put(WorkPolicy.Phase.DELIVER,"draft_pr");modes.put(WorkPolicy.Phase.LAND,"approve");}
             UUID id=UUID.randomUUID();extraProfiles.add(id);
             profiles.put(name,policies.createVersion(new WorkPolicy.Profile(id,"TEST-"+name+"-"+id,1,1_000_000_401+profiles.size(),modes,
-                    new WorkPolicyLimits(3600,name.equals("autonomous-two-runs")?2:5,20,7200,2_000_000,40,Set.of("TEST-sensitive/**")))));
+                    new WorkPolicyLimits(3600,name.equals("autonomous-one-run")?1:name.equals("autonomous-two-runs")?2:5,20,7200,2_000_000,40,Set.of("TEST-sensitive/**")))));
         }
         Map<String,WorkPolicyRegistry.Pin> mapping=new HashMap<>();profiles.forEach((name,p)->mapping.put("TEST-"+name,new WorkPolicyRegistry.Pin(p.id(),1)));
         policies.save(repository,new WorkPolicyRegistry.Input(1,new WorkPolicyRegistry.Pin(profiles.get("autonomous").id(),1),mapping));
@@ -116,6 +160,12 @@ abstract class WorkPreparedFixture extends WorkFixture {
         var evidence=WorkEvidence.collect(()->sources.client(sourceRow),location,null);
         assertNull(evidence.failure());store.reconcile(sourceRow,policies.get(repository).revision(),evidence,"TEST-prepared-intake-"+number);
         return id;
+    }
+    /** The next intake pass reads the item's ticket again, as after a saved policy. */
+    void observedAgain(String id) {
+        WorkIssueLocation ticket=store.load(id).issue();var sourceRow=sources.get(source).orElseThrow();
+        var evidence=WorkEvidence.collect(()->sources.client(sourceRow),ticket,null);assertNull(evidence.failure());
+        assertEquals(id,store.reconcile(sourceRow,policies.get(repository).revision(),evidence,"TEST-observed-again-"+UUID.randomUUID()));
     }
     WorkPreparation preparation(String actor) {
         var row=sources.get(source).orElseThrow();
@@ -155,8 +205,19 @@ abstract class WorkPreparedFixture extends WorkFixture {
         executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES ('TEST-run-worker','DOCKER',?,1,now())",
                 slots+usage.inUse()-usage.byRepository().getOrDefault(repository,0));
     }
+    /** The turn of a real pass, which asks what {@link WorkTopic} is now. */
+    static FactoryTurn turnOfAPass(UUID attempt) {
+        return new FactoryTurn(attempt,counts->true,io.quarkus.arc.Arc.container().instance(WorkTopic.class).get().forOnePass());
+    }
+    /** For the moment of the question: whether the ticket was read since the last reset of the forge, and whether a claim is open. */
+    String momentOfTheQuestion(int ticket) {
+        int reads=forge.findAll(getRequestedFor(urlEqualTo("/repos/"+scope+"/issues/"+ticket))).size();
+        return (reads>0?"after":"before")+" the ticket, "+(io.quarkus.narayana.jta.QuarkusTransaction.isActive()?"in":"outside")+" the claim";
+    }
     int slotsInUse() {return factorySlots.usage().byRepository().getOrDefault(repository,0);}
     /** What waits for a slot in this test's repository. */
+    /** No control topic, unless a test takes the commands itself. */
+    void onControl(RunCommand command) {throw new IllegalStateException("TEST has no control topic");}
     List<FactoryOrder.Kind> queueKinds() {
         return queueRows.pending().stream().filter(row->repository.equals(row.repositoryId())).map(FactoryOrder.Pending::kind).toList();
     }

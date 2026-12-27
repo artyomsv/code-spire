@@ -1,8 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as gateway from '../../api';
 import * as auth from '../../auth';
 import * as preparation from './workPreparationApi';
+import * as recovery from './resumeApi';
+import { reviewPreview } from '../../test/resumeTestData';
 import WorkItemActions from './WorkItemActions';
 import { item } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -22,13 +24,20 @@ it('offers Stop with a note, and no readmit, when a review fix handed the item o
   vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
   const stop = vi.spyOn(gateway, 'stopLand').mockResolvedValue({ reason: 'review_fix_stopped_by_operator', detail: null } as never);
   show(handed);
-  const button = await screen.findByRole('button', { name: 'Stop' });
+  const button = await screen.findByRole('button', { name: 'Stop work item' });
   expect(button).toBeDisabled();
-  expect(screen.getByText('Write a stop note to unlock Stop.')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+  expect(screen.getByText('Write a stop note to unlock Stop work item.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull());
   fireEvent.change(screen.getByRole('textbox', { name: 'Stop note' }), { target: { value: 'TEST-stop note' } });
   fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm stop' }));
   await waitFor(() => expect(stop).toHaveBeenCalledWith(handed, 'TEST-stop note'));
+});
+
+it('does not wait for review fix data to offer Stop', async () => {
+  vi.spyOn(preparation, 'workReviewFixes').mockReturnValue(new Promise(() => {}));
+  show(handed);
+  expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
 });
 
 it('asks nothing about a review fix for an item that never began one', () => {
@@ -41,8 +50,50 @@ it.each(['review_fix_head_moved', 'review_fix_already_made', 'review_fix_checks_
   'review_fix_stopped', 'review_fix_item_limit_reached'])('keeps Stop available after %s', async reason => {
   vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
   show({ ...handed, reason, events: [{ ...requested, type: 'REVIEW_FIX_HANDED', reason }] });
-  expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
   fireEvent.change(screen.getByRole('textbox', { name: 'Stop note' }), { target: { value: 'TEST-check' } });
-  expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Stop work item' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+});
+
+it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head }))))(
+  'offers one $kind fix retry on the same pull request at head $head', async ({ kind, head }) => {
+    const preview = reviewPreview(item.revision);
+    preview.phase = 'build';
+    preview.runs = { spent: 2, remaining: 1, maxRunsPerItem: 3 };
+    preview.targets.workBranch.head = head.repeat(40);
+    const retry = preview.choices[0];
+    retry.startHead = preview.targets.workBranch.head;
+    retry.consequence = `Retry the ${kind} fix with its original targets from the current branch tip.`;
+    retry.builds = { immediate: 1, minimum: 1, shortfall: false };
+    vi.spyOn(recovery, 'resumePreview').mockResolvedValue(preview);
+    const post = vi.spyOn(recovery, 'resumeSuspended').mockResolvedValue({ reason: 'phase_started' });
+    vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: true, handedOver: false, stoppable: true, rounds: [] });
+    show({ ...handed, phase: 'build', workflowStatus: 'suspended', reason: 'human_takeover',
+      events: kind === 'review' ? [requested] : [{ ...requested, type: 'LAND_FIX_REQUESTED' }] });
+    if (kind === 'review') expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
+    const dialog = screen.getByRole('dialog');
+    for (const text of ['Pull request #901', 'Builds now 1', 'Minimum total 1', retry.consequence, head.repeat(40)])
+      expect(dialog).toHaveTextContent(text);
+    expect(dialog).not.toHaveTextContent('Retry step');
+    fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: 'TEST-retry' } });
+    fireEvent.click(screen.getByText('Resume work'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(item.id, { choice: 'CONTINUE', expectedRevision: item.revision,
+      binding: preview.binding, note: 'TEST-retry' }));
+  });
+
+it.each([true, false])('offers suspended fix review only with publication proof (%s)', async publishedReview => {
+  const read = vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({
+    inProgress: true, handedOver: false, stoppable: true, rounds: [], publishedReview,
+  });
+  show({ ...handed, workflowStatus: 'suspended', reason: 'human_takeover' });
+  await screen.findByRole('button', { name: 'Stop work item' });
+  // Stop does not wait for the review fix data, and the resume button depends on it.
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await act(async () => { await read.mock.results[0].value; });
+  await waitFor(() => expect(!!screen.queryByRole('button', { name: 'Recheck and resume' })).toBe(publishedReview));
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
 });

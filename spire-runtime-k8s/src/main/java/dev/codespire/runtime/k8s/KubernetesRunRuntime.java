@@ -3,7 +3,9 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.ImageDescription;
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.ModelProxyReport;
@@ -11,11 +13,9 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
-import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
-import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.OwnerReference;
@@ -32,26 +32,13 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
- * The Kubernetes arm of {@link RunRuntime}: a unit as two pods under default-deny network policy, and a third that
- * publishes the work of a unit that pushes, once its agent has ended
- * (docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md). Every object is created in the one
- * configured namespace and owned by the unit's anchor ConfigMap ({@link UnitAnchor}).
- *
- * <p>It holds builds too ({@link HeldUnits}): a held build's late pod is a gate, the unit is then parked, and a permit
- * makes the pod that pushes (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md). A parked build
- * is checked by a verify attempt of two pods and a claim of its own ({@link VerifyUnits}).
+ * The Kubernetes arm of {@link PublicationRuntime}: a unit as two pods under default-deny network policy, and a third that
+ * publishes the work of a unit that pushes, once its agent has ended. Every object is in the one configured namespace and owned
+ * by the unit's anchor ({@link UnitAnchor}). docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md
+ * <p>It holds builds too ({@link HeldUnits}): a held build's late pod is a gate, the unit is then parked, and a permit makes the
+ * pod that pushes (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md). {@link VerifyUnits} checks a parked one.
  */
 public final class KubernetesRunRuntime implements PublicationRuntime {
-    static final String ANCHOR_ROLE = UnitAnchor.ROLE;
-    static final String WALL_CLOCK_ANNOTATION = UnitAnchor.WALL_CLOCK_ANNOTATION;
-    /** The unit pod's termination grace plus a margin for the last log read. */
-    static final Duration DRAIN_WINDOW = Duration.ofSeconds(60);
-    static final String CANNOT_BUILD = "kubernetes_cannot_build";
-    static final Duration STOP_GRACE = Duration.ofSeconds(5); // The Docker arm's.
-    static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
-    static final String CHECKPOINT_GONE = "the checkpoint this build starts from is gone: run ";
-    static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
-
     private final KubernetesClient client;
     private final KubernetesRuntimeConfig config;
     private final RegistryImageReader images;
@@ -73,7 +60,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         this.anchors = new UnitAnchor(client, config.namespace());
         this.creating = new UnitCreate(client, config, handoff);
         this.teardown = new UnitTeardown(client, config.namespace());
-        this.unitSalvage = new UnitSalvage(client, config, DRAIN_WINDOW);
+        this.unitSalvage = new UnitSalvage(client, config, UnitSalvage.DRAIN_WINDOW);
         this.records = new ProxyRecords(client, config.namespace());
         this.publishing = new PublishStep(client, config, handoff);
         this.held = new HeldUnits(client, config, handoff);
@@ -90,17 +77,9 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return new RuntimeCapabilities(true, true, false, false, false, true);
     }
 
-    /**
-     * A parked unit is found by its anchor alone, so the anchor must still be held and the claim with the agent's work
-     * must still be there. An API fault is thrown, never read as a missing checkpoint.
-     */
     @Override
     public boolean checkpointReadable(RunHandle handle) {
-        try {
-            return held.keepsItsWork(handle.runId());
-        } catch (KubernetesClientException refused) {
-            throw ApiServerFault.failed("read of the checkpoint of run " + handle.runId(), refused);
-        }
+        return held.keepsItsWork(handle.runId());
     }
 
     /** Refuses before any object exists; then {@link UnitCreate}. Returns once the agent runs. */
@@ -123,23 +102,14 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     private RunHandle created(RunUnitSpec spec, PublicationKey hold) {
-        String runId = spec.runId();
-        UnitRefusals.of(spec).ifPresent(reason -> {
-            throw new UnitRefusedException(runId, reason);
-        });
+        UnitRefusals.require(spec);
         // Once more, before any object: the run worker asked earlier, and the claim can go in between.
-        CheckpointClaim.of(spec).map(Mount::run).ifPresent(this::requireCheckpoint);
+        CheckpointClaim.of(spec).map(Mount::run).ifPresent(held::requireCheckpoint);
         OwnerReference anchor = creating.create(spec, hold);
         if (UnitRefusals.writesToTheClaim(spec)) {
             publishing.hold(new UnitContext(spec, config, anchor));
         }
-        return new RunHandle(runId, UnitNames.anchor(runId));
-    }
-
-    private void requireCheckpoint(String previousRun) {
-        if (!checkpointReadable(new RunHandle(previousRun, UnitNames.anchor(previousRun)))) {
-            throw UnitNotStartedException.runtime(CHECKPOINT_GONE + previousRun);
-        }
+        return new RunHandle(spec.runId(), UnitNames.anchor(spec.runId()));
     }
 
     /** Follows a log from its start until it ends, the unit is cancelled or destroyed, or the thread is interrupted. */
@@ -205,9 +175,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     /** A held unit is refused: only {@link #destroyHeld} with its binding removes the work it keeps. */
     @Override
     public void destroy(RunHandle handle) {
-        if (held.isHeld(handle.runId())) {
-            throw new IllegalStateException(HELD + handle.runId());
-        }
+        held.requireNotHeld(handle.runId());
         attachments.closeAll(handle.runId());
         publishing.forget(handle.runId());
         try {
@@ -239,7 +207,32 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     @Override
     public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec publication,
                                     Consumer<String> lines, BooleanSupplier mayStart) {
-        return held.publish(new HeldUnits.Request(handle, binding, permitId, publication), lines, mayStart);
+        return publishHeld(handle, new HeldPublish(binding, permitId, publication, lines, mayStart));
+    }
+
+    @Override
+    public Finalization publishHeld(RunHandle handle, HeldPublish publish) {
+        return held.publish(handle, publish);
+    }
+
+    @Override
+    public boolean dropsKeptWork() {
+        return true;
+    }
+
+    @Override
+    public boolean dropKeptWork(RunHandle handle, PublicationKey binding) {
+        return held.dropWork(handle, binding);
+    }
+
+    @Override
+    public boolean takesBackPermits() {
+        return true;
+    }
+
+    @Override
+    public void takeBackPermit(RunHandle handle, PublicationKey binding, UUID permitId) {
+        held.takeBack(handle, binding, permitId);
     }
 
     @Override
@@ -248,8 +241,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     @Override
-    public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec,
-                                BooleanSupplier mayContinue) {
+    public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
         if (!handle.runId().equals(spec.runId())) {
             throw new IllegalArgumentException(VerifyUnits.WRONG_RUN);
         }
@@ -279,12 +271,17 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
 
     @Override
     public Duration drainWindow() {
-        return DRAIN_WINDOW;
+        return UnitSalvage.DRAIN_WINDOW;
     }
 
     @Override
     public Duration unitHoldWindow() {
         return VerifyUnits.holdWindow(config);
+    }
+
+    @Override
+    public Duration removalWindow(LaneWork work) {
+        return RemovalTimes.of(work);
     }
 
     public KubernetesRuntimeConfig config() {
@@ -294,5 +291,10 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     @Override
     public ImageDescription describeImage(String image) {
         return images.describe(image);
+    }
+
+    @Override
+    public Duration describeWindow() {
+        return RegistryImageReader.DESCRIBE_DEADLINE;
     }
 }

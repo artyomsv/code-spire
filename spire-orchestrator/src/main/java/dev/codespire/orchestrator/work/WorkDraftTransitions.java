@@ -168,12 +168,16 @@ public class WorkDraftTransitions {
         store.appendDecision(locked.c(), locked.history(), next, "draft-written:" + result.attempt());
         String opened = WorkDraftComments.internet(internet.get(locked.c(), item.repositoryId()).setting());
         PlanReview review = specification ? null : PlanReview.inspect(next, validated.plan().steps());
-        comments.enqueue(locked.c(), next, markup -> specification ? WorkDraftComments.specification(text, sha256, markup)
-                : WorkDraftComments.plan(validated.plan(), sha256, markup, review) + opened);
         List<EventEnvelope> history = store.history(item.workItemId());
         WorkItemEvent after = WorkDraftLifecycle.afterWritten(next,
                 new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID()),
                 review != null && !review.findings().isEmpty());
+        // The comment names the decision it opens, so it is written once the gate is known, in this same transaction.
+        WorkGate gate = after.gate();
+        comments.enqueue(locked.c(), next, markup -> new WorkSourceEffects.Intent(WorkSourceEffects.Kind.COMMENT,
+                specification ? WorkDraftComments.specification(text, sha256, markup)
+                        : WorkDraftComments.plan(validated.plan(), sha256, markup, review) + opened,
+                WorkGateCommand.invitation(gate, markup, clock.now())));
         if ("DRAFT_APPROVED".equals(after.milestone())) {
             store.appendDecision(locked.c(), history, after, "draft-approved:" + result.attempt());
             after = registration.afterApproval(locked.c(), store.history(item.workItemId()), after);
@@ -218,7 +222,9 @@ public class WorkDraftTransitions {
      * new generation enters intake at once and parks where the draft sweep looks (decision 10).
      */
     WorkItemTransitions.Outcome regenerate(String id, long expectedRevision) {
-        WorkItemEvent reference = transitions.require(id);
+        var source = transitions.sourceState(id);
+        WorkItemEvent reference = source.item();
+        if (source.retired()) return new WorkItemTransitions.Outcome(409, "readmission_unavailable", reference);
         WorkItemTransitions.Observation observed = transitions.observe(reference.sourceId(), reference.issue());
         return transitions.underLock(id, (c, history, item) -> {
             if (!transitions.current(c, observed)) return new WorkItemTransitions.Outcome(503, "authority_changed_during_read", item);
@@ -230,10 +236,7 @@ public class WorkDraftTransitions {
             WorkItemEvent checked = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                     transitions.select(observed, null), item.phase(), item.workflowStatus(), item.reason(), "POLICY_CHECKED", item.gate(), item.progress());
             WorkItemEvent next = WorkDraftLifecycle.regenerated(checked);
-            store.appendDecision(c, history, next, "regenerate:" + UUID.randomUUID());
-            List<EventEnvelope> regenerated = store.history(id);
-            next = transitions.enterPrepared(c, regenerated, next, false, clock.now(), WorkItemTransitions.entryMode(regenerated), WorkArtifacts.Evidence.absent());
-            return decided(new Locked(c, store.history(id), next), next, "transition:" + UUID.randomUUID());
+            return transitions.enterRegenerated(c, history, next, "regenerate:" + UUID.randomUUID());
         });
     }
 

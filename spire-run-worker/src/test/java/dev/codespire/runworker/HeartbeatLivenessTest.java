@@ -7,10 +7,12 @@ import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -35,7 +37,7 @@ class HeartbeatLivenessTest {
     /** A liveness started at the epoch with the default limit, stale horizon and stop budget. */
     static HeartbeatLiveness started() {
         HeartbeatLiveness bean = unstarted();
-        bean.check(null);
+        bean.started(null);
         return bean;
     }
 
@@ -48,6 +50,80 @@ class HeartbeatLivenessTest {
         bean.heartbeatEvery = HEARTBEAT;
         bean.clock = at(Duration.ZERO);
         return bean;
+    }
+
+    /** A worker that wrote its heartbeats up to now, for as long as the limit. */
+    static HeartbeatLiveness steady() {
+        HeartbeatLiveness bean = started();
+        bean.written();
+        bean.clock = at(LIMIT);
+        bean.written();
+        return bean;
+    }
+
+    @Test
+    void aWorkerIsSteadyOnceItWroteHeartbeatsForThatLong() {
+        assertFalse(liveness.isSteadyFor(Duration.ZERO), "none was written");
+        writtenAt(Duration.ZERO);
+        writtenAt(LIMIT);
+
+        assertTrue(liveness.isSteadyFor(LIMIT));
+        assertFalse(liveness.isSteadyFor(JUST_PAST));
+    }
+
+    /** The database was away, or the machine slept. */
+    @Test
+    void aGapPastTheLimitStartsTheSteadyTimeAgain() {
+        writtenAt(Duration.ZERO);
+        writtenAt(JUST_PAST);
+        assertFalse(liveness.isSteadyFor(HEARTBEAT));
+
+        writtenAt(JUST_PAST.plus(HEARTBEAT));
+        assertTrue(liveness.isSteadyFor(HEARTBEAT));
+    }
+
+    /** A recovery pass can come before the first heartbeat after the gap. */
+    @Test
+    void aWorkerIsNotSteadyInAGapPastTheLimit() {
+        writtenAt(Duration.ZERO);
+        writtenAt(LIMIT);
+
+        liveness.clock = at(LIMIT.plus(JUST_PAST));
+
+        assertFalse(liveness.isSteadyFor(HEARTBEAT));
+    }
+
+    /** The first heartbeat after a gap is written while a recovery asks. With one old and one new time it would look steady. */
+    @Test
+    void aHeartbeatThatComesDuringTheQuestionIsSeenWholeOrNotAtAll() {
+        writtenAt(Duration.ZERO);
+        writtenAt(LIMIT);
+        Duration back = LIMIT.plus(JUST_PAST);
+        liveness.clock = new Clock() {
+            @Override
+            public Instant instant() {
+                writtenAt(back);
+                return liveness.clock.instant();
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+        };
+
+        assertFalse(liveness.isSteadyFor(HEARTBEAT));
+        assertTrue(liveness.isSteadyFor(Duration.ZERO), "the heartbeat was written");
+    }
+
+    private void writtenAt(Duration sinceStart) {
+        liveness.clock = at(sinceStart);
+        liveness.written();
     }
 
     /** A clock stopped this long after the epoch, where {@link #started} starts. */
@@ -89,9 +165,21 @@ class HeartbeatLivenessTest {
         bean.written();
         bean.clock = at(LIMIT);
 
-        bean.check(null);
+        bean.started(null);
 
         assertEquals(LIMIT, bean.age(), "the start counts only while no heartbeat was written");
+    }
+
+    /** The self-check of a cluster comes after it and may take longer than the limit. */
+    @Test
+    void theEarlyCheckDoesNotStartTheCount() {
+        HeartbeatLiveness bean = unstarted();
+        bean.check(null);
+        bean.clock = at(JUST_PAST);
+
+        bean.started(null);
+
+        assertEquals(Duration.ZERO, bean.age());
     }
 
     @Test

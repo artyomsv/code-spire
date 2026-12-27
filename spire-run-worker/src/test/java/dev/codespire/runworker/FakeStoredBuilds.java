@@ -1,6 +1,8 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.runtime.RuntimeType;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -14,22 +16,58 @@ class FakeStoredBuilds extends StoredBuilds {
 
     StoreAnswer answer = StoreAnswer.ON_DISK;
     boolean isConfirmed;
+    /** Whether another arm holds the builds. */
+    boolean isForeign;
     List<String> owedDrops = List.of();
     final List<String> dropped = new ArrayList<>();
+    /** Runs while a disk is freed. */
+    Runnable whenDropped = () -> { };
     final List<SealedBuildStore> learned = new ArrayList<>();
     int asked;
+    /** Runs when the store is asked for a build. */
+    Runnable whenAsked = () -> { };
+    Duration gateLife;
 
-    @Override void learn(String runId, SealedBuildStore... sent) {
+    @Override boolean learn(String runId, SealedBuildStore... sent) {
         Arrays.stream(sent).filter(store -> store != null).forEach(learned::add);
+        return true;
+    }
+
+    @Override boolean isSaidWhole(String commandRunId, SealedBuildStore store, String runId) {
+        learn(commandRunId, store);
+        return isWhole(runId);
     }
 
     @Override Optional<HeldObject.Place> confirmed(String runId) {
         return isConfirmed ? Optional.of(new HeldObject.Place(STORE, "TEST-object")) : Optional.empty();
     }
 
+    @Override boolean isKeptBy(String runId, RuntimeType arm) {
+        return isConfirmed;
+    }
+
+    @Override boolean isOfAnotherArm(String runId, RuntimeType arm) {
+        return isForeign;
+    }
+
     @Override StoreAnswer ask(String runId) {
         asked++;
+        whenAsked.run();
         return answer;
+    }
+
+    @Override boolean isWhole(String runId) {
+        return ask(runId) == StoreAnswer.THERE;
+    }
+
+    @Override boolean isPlain(String runId) {
+        return false;
+    }
+
+    /** StoredBuildsTest proves the rule. */
+    @Override boolean mayReplaceTheDisk(String runId, Duration given) {
+        gateLife = given;
+        return isWhole(runId);
     }
 
     @Override List<String> owedDrops() {
@@ -38,6 +76,7 @@ class FakeStoredBuilds extends StoredBuilds {
 
     /** Nobody uses the build here; HeldBuildStoreTest proves who is in the way. */
     @Override boolean drop(String runId, BooleanSupplier removal) {
+        whenDropped.run();
         return removal.getAsBoolean() && dropped.add(runId);
     }
 }

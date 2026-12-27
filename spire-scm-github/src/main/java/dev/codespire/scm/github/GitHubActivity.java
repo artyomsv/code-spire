@@ -2,13 +2,18 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.event.ActivityAttribution;
+import dev.codespire.contract.event.ActivityCommand;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.worksource.SlashCommand;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Factory activity from a verified delivery. Only the root sender identifies the actor. */
+/**
+ * Factory activity from a verified delivery. Only the root sender identifies the actor. GitHub has no comment that only
+ * some readers of the pull request can read.
+ */
 final class GitHubActivity {
     private static final Pattern LOGIN = Pattern.compile(
             "(?=[A-Za-z0-9_-]{1,100}(?:\\[|$))[A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]+)?(?:\\[bot\\])?");
@@ -51,12 +56,21 @@ final class GitHubActivity {
         };
     }
 
+    /**
+     * GitHub also reports each inline comment, a reply in a thread included, as a submitted review in state
+     * {@code commented} without a body. The comment has its own delivery, which carries its command or its takeover, so
+     * the empty review says nothing more: read as a comment it would pause the work that a {@code /fix} asks for.
+     */
     private List<IntegrationEvent> review(String action) {
         if (!"submitted".equals(action) && !"dismissed".equals(action)) return List.of();
         JsonNode review = root.path("review");
         String kind = "commented".equalsIgnoreCase(review.path("state").asText()) ? "comment" : "approval";
+        String body = review.path("body").asText("");
+        boolean submittedComment = "submitted".equals(action) && "comment".equals(kind);
+        if (submittedComment && body.isBlank()) return List.of();
         String description = "submitted".equals(action) ? "submitted a review" : "dismissed a review";
-        return List.of(onPull(kind, review.path("id").asText(null)).withAttribution(attribution(description)));
+        return List.of(onPull(kind, review.path("id").asText(null)).withAttribution(attribution(description))
+                .withCommand(submittedComment ? ActivityCommand.readByEveryone(SlashCommand.word(body)) : null));
     }
 
     private RepositoryActivity onPull(String kind, String reviewId) {
@@ -70,9 +84,10 @@ final class GitHubActivity {
     private List<IntegrationEvent> comment(String action, JsonNode target, String description) {
         if (!"created".equals(action)) return List.of();
         JsonNode comment = root.path("comment");
+        String body = comment.path("body").asText("");
         return List.of(new RepositoryActivity(repo(), "comment", actorId(), null, null, target.path("number").asLong(),
-                null, comment.path("id").asText(null), ingress.isFixCommand(comment.path("body").asText("")))
-                .withAttribution(attribution(description)));
+                null, comment.path("id").asText(null), ingress.isFixCommand(body))
+                .withAttribution(attribution(description)).withCommand(ActivityCommand.readByEveryone(SlashCommand.word(body))));
     }
 
     private RepoRef repo() {

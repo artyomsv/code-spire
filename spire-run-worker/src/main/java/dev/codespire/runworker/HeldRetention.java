@@ -31,6 +31,9 @@ public class HeldRetention {
     HeldReleases releases;
 
     @Inject
+    HeldHosts hosts;
+
+    @Inject
     RunRuntime runtime;
 
     @Inject
@@ -43,6 +46,7 @@ public class HeldRetention {
     @Scheduled(every = "${spire.run.held-retention-sweep}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public void sweep() {
+        hosts.nameOldRows(); // An older worker may have claimed a build after this one started.
         if (retention.isZero() || retention.isNegative() || !(runtime instanceof PublicationRuntime publication)) {
             return;
         }
@@ -65,7 +69,7 @@ public class HeldRetention {
     }
 
     /**
-     * Marked released only after the removal returned, or when this worker's arm held the unit and it is gone. A
+     * Marked released only after the removal returned, or when the unit is gone and this worker may say so. A
      * removal that fails marks nothing, and the row comes back in a later sweep. A row that a build has started from
      * since the list was read is left.
      *
@@ -81,10 +85,10 @@ public class HeldRetention {
             boolean found = publication.publicationHeld(handle);
             if (found) {
                 publication.destroyHeld(handle, new PublicationKey(held.execution().work().publicationKey()));
-                store.released(id);
-                LOG.debugf("run %s: its kept work was released", id);
-            } else if (!store.releasedWhenGone(id)) {
-                return false;
+                LOG.debugf("run %s: its kept work was removed", id);
+            }
+            if (!store.released(id)) {
+                return found;
             }
             leases.release(id);
             LiveSecrets.forget(id);

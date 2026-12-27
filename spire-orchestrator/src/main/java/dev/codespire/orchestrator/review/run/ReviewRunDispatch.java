@@ -109,7 +109,7 @@ public class ReviewRunDispatch {
     private Outcome fundAndAdmit(ReviewRunRequest request, Target target) {
         RunFunding.Funded funded;
         try {
-            funded = funding.fund(request.choice());
+            funded = funding.fund(request.choice(), request.binding().reviewId());
         } catch (CapReachedException capped) {
             // The axis, the measured figure and the field to raise, on the review's note and attention row.
             return new Refused(capped.refusal().runRefusal());

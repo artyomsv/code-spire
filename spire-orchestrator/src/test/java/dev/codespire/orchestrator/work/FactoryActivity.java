@@ -73,6 +73,12 @@ final class FactoryActivity {
                 fixture.forge.baseUrl(),RepositoryEventKind.FACTORY,"TEST-delivery-"+number,activity));
     }
 
+    /** A signed delivery that GitHub sends and that holds nothing for the factory. */
+    void nothingToDeliver(Webhook hook,Sender sender,int number) throws Exception {
+        RawWebhook raw=signed(hook.event(),fixture.mapper.writeValueAsBytes(payload(hook,sender,number)));
+        assertTrue(new GitHubIngress(WorkFixture.SECRET,fixture.mapper,Set.of("fix")).activity(raw).isEmpty());
+    }
+
     private ObjectNode payload(Webhook hook,Sender sender,int number) {
         String event=hook.event(),action=hook.action(),content=hook.content();
         ObjectNode root=fixture.mapper.createObjectNode();

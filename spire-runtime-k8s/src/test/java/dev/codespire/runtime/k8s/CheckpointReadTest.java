@@ -117,7 +117,7 @@ class CheckpointReadTest {
         UnitNotStartedException refused = assertThrows(UnitNotStartedException.class,
                 () -> runtime.createHeld(TestUnits.continued(RUN, PREVIOUS), HeldMocks.BINDING));
 
-        assertTrue(refused.getMessage().contains(KubernetesRunRuntime.CHECKPOINT_GONE + PREVIOUS), refused.getMessage());
+        assertTrue(refused.getMessage().contains(HeldUnits.CHECKPOINT_GONE + PREVIOUS), refused.getMessage());
         assertEquals(List.of(), held.left(RUN));
     }
 }

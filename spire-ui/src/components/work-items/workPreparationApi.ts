@@ -25,13 +25,19 @@ export interface Preparation {
   verifyTimeoutSeconds?: number;
   /** What the build's agent may open on the internet; bound when it is set. */
   agentInternet?: import('./agentInternet').AgentInternet | null;
+  /** The agent image the build and its checks run in, by its listed name; bound when it is set. */
+  toolchain?: string | null;
   /** 6 for a plan the factory wrote and builds step by step (M4 slice 3); absent on an older server. */
   bindingVersion?: number;
 }
 /** The preparation binding of a plan the factory wrote and builds step by step (M4 slice 3, WorkPreparation.STEPS_BINDING). */
 export const STEPS_BINDING = 6;
 export interface ArtifactReference { artifact: Artifact; title: string }
-export interface WorkBuild { attemptId: string; state: string; runId: string | null; reason: string | null; generation: number }
+export interface WorkBuild {
+  attemptId: string; state: string; runId: string | null; reason: string | null; generation: number;
+  /** Why the delivery of this build waits, or null; absent from an older server. */
+  deliveryReason?: string | null;
+}
 /** One verify attempt's result (M4). Only PASSED ever renders as a pass. */
 export interface WorkVerification {
   attemptId: string;
@@ -159,9 +165,11 @@ export interface ReviewFixView {
   createdAt: string;
   runId: string | null;
   verification: string | null;
+  /** Set aside, so another round may take its commit; absent from an older server. */
+  superseded?: boolean;
 }
 /** The item's review fix state and rounds. `stoppable`: Stop (`/stop-land`) ends the item; readmit and resume are refused meanwhile. */
-export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
+export interface ReviewFixesView { publishedReview?: boolean; inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
   /** Set when the latest failed checks had logs longer than the CI log limit. */
   logNotice?: CheckLogNotice | null }
 /** `largestBytes` is the real size of the largest log; null when GitHub did not say it. */

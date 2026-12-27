@@ -126,6 +126,34 @@ it('says in words why the run of a round was refused', async () => {
   expect(rounds).not.toHaveTextContent('key_budget_reached');
 });
 
+it('says which round a later one replaced', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', reason: 'review_fix_checks_left', superseded: true }),
+    round({ id: 'TEST-fix-2', round: 2, targetKind: 'conflict', superseded: false }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds.children[0]).toHaveTextContent('A later round replaced this one');
+  expect(rounds.children[1]).not.toHaveTextContent('A later round replaced this one');
+});
+
+it('names no later round while a set-aside round has none', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', reason: 'review_fix_conflict_run_failed', superseded: true }),
+    round({ id: 'TEST-fix-2', round: 2, reviewedHead: 'f'.repeat(40), superseded: false }),
+  ));
+  show(item([requested]));
+  expect(await screen.findByRole('list', { name: 'Review fix rounds' })).not.toHaveTextContent('A later round replaced this one');
+});
+
+it('says in words why a repair stopped', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', reason: 'review_fix_stopped', note: 'publication_failed' }),
+  ));
+  show(item([requested]));
+  expect(await screen.findByRole('list', { name: 'Review fix rounds' })).toHaveTextContent('The push did not succeed. The repair stopped.');
+});
+
 it.each([
   ['review_fix_checks_unreported', 'did not report which failed checks'],
   ['review_fix_checks_left', 'left a failed check unresolved'],
@@ -133,16 +161,17 @@ it.each([
   ['review_fix_merge_missing', 'did not finish the merge'],
   ['review_fix_protected_paths', 'changed protected files'],
   ['review_fix_stopped', 'repair stopped'],
-  ['review_fix_item_limit_reached', 'maxRunsPerItem'],
+  ['review_fix_item_limit_reached', 'Limit reached: repairs per item.'],
 ])('explains %s in the check round', async (reason, message) => {
   const limit = reason === 'review_fix_item_limit_reached';
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
-    round({ targetKind: 'checks', state: 'handed', reason, note: limit ? 'maxRunsPerItem' : null, runId: limit ? null : 'TEST-run' }),
+    round({ targetKind: 'checks', state: 'handed', reason, note: limit ? 'maxRepairsPerItem' : null, runId: limit ? null : 'TEST-run' }),
   ));
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
   const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent(message);
-  expect(rounds).not.toHaveTextContent(/finding/);
+  if (reason === 'review_fix_checks_left') expect(rounds).toHaveTextContent('Recheck and resume');
+  expect(rounds).not.toHaveTextContent(/finding|maxRunsPerItem/);
   if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
 });
 

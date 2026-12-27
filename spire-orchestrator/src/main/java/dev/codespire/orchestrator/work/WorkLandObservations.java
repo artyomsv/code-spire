@@ -16,7 +16,7 @@ import javax.sql.DataSource;
 
 /**
  * A merge made by hand that the pull request read has not confirmed (M4 land, spec §7.8): GitHub could not be read,
- * or did not show the merge yet. The webhook leaves one row in the same transaction as its receipt, and each land
+ * or did not show the merge yet. The webhook saves the observation before its remote read, and each land
  * sweep asks {@link WorkLandTransitions#landedByHuman} again until the read settles it. An uncertain observation is
  * recovered by reading, so a transient read failure never leaves through the dead-letter topic, which nothing drains.
  */
@@ -38,13 +38,34 @@ public class WorkLandObservations {
         return outcome.status() >= 500 || MERGE_NOT_CONFIRMED.equals(outcome.reason());
     }
 
+    /** Commit the guard before either webhook path leaves the database to read the forge. */
+    Observation begin(WorkItemEvent item, WorkLandTransitions.HandMerge merge) {
+        return QuarkusTransaction.requiringNew().call(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                WorkItemTransitions.lockItem(c, item.workItemId());
+                var current = (WorkItemEvent) store.history(item.workItemId()).getLast().payload();
+                if (current.generation() != item.generation() || FINAL.contains(current.workflowStatus())) return null;
+                try (PreparedStatement ps = c.prepareStatement("""
+                        INSERT INTO work_land_observation(work_item_id,generation,pr_number,delivery_id,merged_by,reason,next_check_at)
+                        VALUES (?,?,?,?,?,'reading',?) ON CONFLICT DO NOTHING
+                        """)) {
+                    ps.setString(1, item.workItemId()); ps.setLong(2, item.generation()); ps.setLong(3, merge.pullRequest());
+                    ps.setString(4, merge.delivery()); ps.setString(5, merge.mergedBy());
+                    ps.setTimestamp(6, Timestamp.from(clock.now().plus(WorkLandSweep.RECHECK)));
+                    ps.executeUpdate();
+                }
+                return new Observation(item.workItemId(), item.generation(), merge.pullRequest(), merge.delivery(), merge.mergedBy());
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        });
+    }
+
     /** Keeps the merge for the sweep and receipts the delivery, both or neither; the first observation of a merge wins. */
     void observe(WorkItemEvent item, WorkLandTransitions.HandMerge merge, String reason) {
         QuarkusTransaction.requiringNew().run(() -> {
             try (Connection c = dataSource.getConnection()) {
                 try (PreparedStatement ps = c.prepareStatement("""
                         INSERT INTO work_land_observation(work_item_id,generation,pr_number,delivery_id,merged_by,reason)
-                        VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING
+                        VALUES (?,?,?,?,?,?) ON CONFLICT (work_item_id,generation,pr_number) DO UPDATE SET reason=excluded.reason,next_check_at=NULL
                         """)) {
                     ps.setString(1, item.workItemId()); ps.setLong(2, item.generation()); ps.setLong(3, merge.pullRequest());
                     ps.setString(4, merge.delivery()); ps.setString(5, merge.mergedBy()); ps.setString(6, reason);
@@ -87,7 +108,7 @@ public class WorkLandObservations {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    private void end(Observation observation) {
+    void end(Observation observation) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "DELETE FROM work_land_observation WHERE work_item_id=? AND generation=? AND pr_number=?")) {
             ps.setString(1, observation.item()); ps.setLong(2, observation.generation()); ps.setLong(3, observation.pullRequest());

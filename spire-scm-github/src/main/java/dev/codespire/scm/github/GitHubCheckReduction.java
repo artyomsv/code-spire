@@ -23,7 +23,8 @@ final class GitHubCheckReduction {
     static final int MAX_ANNOTATIONS = 5;
     static final int MAX_ANNOTATION = 300;
 
-    private static final Set<String> PASSING_CONCLUSIONS = Set.of("success", "neutral", "skipped");
+    /** They pass, because nothing failed, but they say nothing about the commit. */
+    private static final Set<String> INCONCLUSIVE_CONCLUSIONS = Set.of("neutral", "skipped");
     private static final Set<String> RUNNING_STATUSES = Set.of("queued", "in_progress", "waiting", "requested", "pending");
 
     private GitHubCheckReduction() {}
@@ -38,6 +39,7 @@ final class GitHubCheckReduction {
         Checks state = Checks.PASSED;
         int done = 0;
         int total = 0;
+        int inconclusive = 0;
         List<FailedCheck> failed = new ArrayList<>();
         for (JsonNode status : statuses) {
             Checks entry = statusVerdict(status.path("state").asText(""));
@@ -52,11 +54,16 @@ final class GitHubCheckReduction {
         for (JsonNode run : checkRuns) {
             Checks entry = runVerdict(run);
             total++;
+            if (entry == Checks.PASSED && inconclusive(run)) inconclusive++;
             if (entry != Checks.PENDING) done++;
             state = worse(state, entry);
             if (keep(entry, failed)) failed.add(failedRun(run, entry, annotations));
         }
-        return new CheckSummary(state, done, total, failed);
+        return new CheckSummary(state, done, total, failed, inconclusive);
+    }
+
+    private static boolean inconclusive(JsonNode run) {
+        return INCONCLUSIVE_CONCLUSIONS.contains(run.path("conclusion").asText(""));
     }
 
     static Checks statusVerdict(String state) {
@@ -73,7 +80,7 @@ final class GitHubCheckReduction {
         String status = run.path("status").asText("");
         if (!"completed".equals(status)) return RUNNING_STATUSES.contains(status) ? Checks.PENDING : Checks.NOT_CODE;
         String conclusion = run.path("conclusion").asText("");
-        if (PASSING_CONCLUSIONS.contains(conclusion)) return Checks.PASSED;
+        if ("success".equals(conclusion) || inconclusive(run)) return Checks.PASSED;
         if ("failure".equals(conclusion)) return Checks.FAILED;
         // cancelled, timed_out, action_required, stale and anything unknown.
         return Checks.NOT_CODE;
@@ -88,7 +95,7 @@ final class GitHubCheckReduction {
             if (failed.size() == MAX_FAILED) break;
             failed.add(check);
         }
-        return new CheckSummary(Checks.NOT_CODE, reduced.done(), reduced.total(), failed);
+        return new CheckSummary(Checks.NOT_CODE, reduced.done(), reduced.total(), failed, reduced.inconclusive());
     }
 
     /** NOT_CODE > FAILED > PENDING > PASSED: the enum is declared in that ascending order. */

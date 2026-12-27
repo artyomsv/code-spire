@@ -27,7 +27,7 @@ interface ItemOptions {
 function item({ costMillicents = 0, counts = {}, usageUnknown = false, runs = [] }: ItemOptions): api.WorkItemDetail {
   return {
     id: 'TEST-item', sourceId: 'TEST-source', repositoryId: 'TEST-repo', repository: 'TEST-owner/repo',
-    issueKey: 'TEST-1', trackerUrl: 'https://example.test/1', generation: 1, phase: 'done',
+    issueKey: 'TEST-1', title: 'TEST-ticket', trackerUrl: 'https://example.test/1', generation: 1, phase: 'done',
     workflowStatus: 'completed', reason: 'completed', revision: 1, updatedAt: '2026-09-13T12:00:00Z',
     profile: null, ceiling: null, effectiveModes: {}, admittedModes: {}, policyReason: '',
     appliedLabels: [], ignoredLabels: [], events: [], progress: { costMillicents: 0, usageUnknown },

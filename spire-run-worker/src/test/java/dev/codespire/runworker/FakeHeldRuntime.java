@@ -8,6 +8,7 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import java.util.ArrayList;
@@ -23,9 +24,17 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
     /** Whether the arm frees disks at all, and whether a removal works. */
     boolean canDrop = true;
     boolean drops = true;
+    RuntimeException dropFails;
 
     /** Whether the disk still has the build of the test's run. Every other unit that is listed has its work. */
     boolean onDisk;
+
+    /** Whether the agent of a build that is on the disk is gone: then it can be cloned and not published. */
+    boolean isCut;
+
+    /** Whether something of a unit still runs after a stop, and what is thrown in place of that answer. */
+    boolean stillRuns;
+    RuntimeException lookFails;
 
     /** Thrown in place of an answer about the disk, and in place of the list of units. */
     RuntimeException diskUnread;
@@ -33,6 +42,11 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
 
     FakeHeldRuntime(WorkRunWorkerTest test) {
         this.test = test;
+    }
+
+    @Override
+    public RuntimeType type() {
+        return RuntimeType.DOCKER;
     }
 
     @Override
@@ -51,6 +65,14 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
     }
 
     @Override
+    public boolean hasLiveProcess(RunHandle run) {
+        if (lookFails != null) {
+            throw lookFails;
+        }
+        return stillRuns;
+    }
+
+    @Override
     public boolean dropsKeptWork() {
         return canDrop;
     }
@@ -64,9 +86,17 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
     }
 
     @Override
+    public boolean isWholeOnDisk(RunHandle run) {
+        return checkpointReadable(run) && !isCut;
+    }
+
+    @Override
     public boolean dropKeptWork(RunHandle run, PublicationKey key) {
         assertEquals(test.command.work().publicationKey(), key.value());
         test.events.add("drop");
+        if (dropFails != null) {
+            throw dropFails;
+        }
         return drops;
     }
 

@@ -71,7 +71,7 @@ public class ChecksWaitStore {
                 ON CONFLICT (review_id) DO UPDATE SET repository_id = EXCLUDED.repository_id,
                        head_commit = EXCLUDED.head_commit, round = EXCLUDED.round, untrusted = EXCLUDED.untrusted,
                        state = EXCLUDED.state, waiting_since = EXCLUDED.waiting_since, next_read_at = EXCLUDED.next_read_at,
-                       failed_checks = NULL, checks_done = NULL, checks_failed = NULL, checks_total = NULL,
+                       ended_read_at = NULL, failed_checks = NULL, checks_done = NULL, checks_failed = NULL, checks_total = NULL,
                        checks_scope = NULL, conflicting = NULL, conflicting_since = NULL, conflict_read_at = NULL, merge_unknown_since = NULL
                  WHERE review_checks_wait.round < EXCLUDED.round
                 """, statement -> {
@@ -140,13 +140,13 @@ public class ChecksWaitStore {
     public boolean claim(ChecksWait claimed) { return claim(claimed, null); }
 
     /**
-     * Claims the waiting run as {@code claimed.stage()}; true for exactly one caller. The sweep finishes the claim if
-     * the claimant dies before {@link #finish}. With {@code asked}, only while the repository still waits for that set.
+     * Claims the waiting run as {@code claimed.stage()}; true for exactly one caller, never while {@link ChecksWaitEnds}
+     * marks it. The sweep finishes a claim left before {@link #finish}. {@code asked} must still be the repository's set.
      */
     public boolean claim(ChecksWait claimed, CheckScope asked) {
         return update("UPDATE review_checks_wait SET state = ?, failed_checks = ?,"
-                + " next_read_at = now() + make_interval(secs => ?)" + ROUND + " AND state = 'waiting' AND round = "
-                + CURRENT_ROUND + (asked == null ? "" : StartReviewSetting.STILL_ASKED), statement -> {
+                + " next_read_at = now() + make_interval(secs => ?)" + ROUND + " AND state = 'waiting' AND ended_read_at IS NULL"
+                + " AND round = " + CURRENT_ROUND + (asked == null ? "" : StartReviewSetting.STILL_ASKED), statement -> {
             statement.setString(1, claimed.stage().stored());
             statement.setString(2, claimed.failedChecks());
             statement.setDouble(3, ChecksWaitDecision.SWEEP.toSeconds());

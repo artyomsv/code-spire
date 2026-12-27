@@ -29,7 +29,7 @@ import java.util.Objects;
 public final class RegistryImageReader {
 
     /** One describe makes up to six requests; this bounds all of them together, bodies included. */
-    private static final Duration DESCRIBE_DEADLINE = Duration.ofSeconds(90);
+    static final Duration DESCRIBE_DEADLINE = Duration.ofSeconds(90);
 
     private static final String ACCEPT_MANIFESTS = "application/vnd.oci.image.index.v1+json, "
             + "application/vnd.docker.distribution.manifest.list.v2+json, "

@@ -24,6 +24,70 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
 class WorkReviewFixIT extends WorkReviewFixFixture {
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void continueReclaimsOnlyTheInterruptedBatch(boolean advanced) throws Exception {
+        String id = delivered(61);
+        String head = advanced ? MOVED : HEAD;
+        RunCommand.ExecuteWorkRun first = firstBatch(id);
+        String batch = batchColumn(id, 1, "fix_id");
+        resumeFix(id, head, first);
+        assertEquals("fixing", batchColumn(id, 1, "state"));
+        RunCommand.ExecuteWorkRun retry = dispatchedFix();
+        assertNotEquals(first.runId(), retry.runId());
+        assertEquals(first.execution().branch(), retry.execution().branch());
+        assertEquals(head, retry.execution().baseCommit());
+        assertNull(retry.execution().startFromRunId());
+        assertTrue(retry.execution().prompt().contains("TEST unresolved blocker"));
+        assertEquals(head, pushed(id, retry, built(id, retry, FIXED)).permit().expectedRemoteHead());
+        assertEquals(1, pullRequestsOpened());
+        reviewedAt(id, FIXED);
+        observer.advance(id);
+        assertEquals("land", store.load(id).phase());
+        assertEquals(batch, batchColumn(id, 1, "fix_id"));
+        assertEquals("done", batchColumn(id, 1, "state"));
+        assertEquals(HEAD, batchColumn(id, 1, "reviewed_head"));
+        assertEquals(1, store.load(id).progress().runs());
+        assertEquals(2, store.load(id).progress().repairs());
+    }
+
+    @Test void rejectingVerifyEndsTheBatchWithoutHandOff() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9));
+        verifier.drain();
+        verifyResults.apply(failed(verifies.getLast()));
+        var gate = store.load(id).gate();
+        assertEquals(200, transitions.answer(gate.id(), gate.version(), "TEST-stop", false, null, "TEST-admin").status());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("REJECTED", store.load(id).gate().state());
+        assertEquals("ended", batchColumn(id, 1, "state"));
+        assertFalse(WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(id))));
+    }
+
+    @Test void directStopDuringABatchEndsItAndHoldsBothRuns() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        assertTrue(reviewFixes.fixing(review));
+        assertEquals(200, stop(id).status());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("review_fix_stopped_by_operator", store.load(id).reason());
+        assertEquals("REVIEW_FIX_STOPPED", store.load(id).milestone());
+        control.suspend(id, "scm", "TEST-after-stop", "900123", FIXED);
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("ended", batchColumn(id, 1, "state"));
+        assertTrue(reviewFixes.fixing(review), "a manual fix waits until the held run ends");
+        runEnded(fix.runId(), "cancelled");
+        assertFalse(reviewFixes.fixing(review));
+        assertEquals(2, count("""
+                SELECT count(*) FROM work_run_hold_outbox h JOIN work_run_effect e
+                ON h.run_id=e.run_id AND h.work_item_id=e.work_item_id AND h.generation=e.generation
+                AND h.build_attempt_id=e.attempt_id AND h.preparation_binding=e.preparation_binding
+                WHERE h.work_item_id=?
+                """, id));
+    }
+
     /**
      * Two blocking rounds, then a review with only a lesser finding open: each round is one batch from the head its review
      * held, pushed to the same branch with that head as the lease, and the loop ends at the land gate on the last head.
@@ -82,18 +146,34 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
     }
 
-    /** The item's run limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
+    /** The item's repair limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
     @Test void anItemLimitEndsTheLoop() throws Exception {
-        String id=delivered(61,"autonomous-two-runs");
+        String id=delivered(61);repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-1);
         RunCommand.ExecuteWorkRun fix=firstBatch(id);pushed(id,fix,built(id,fix,FIXED));
         reviewedAt(id,FIXED,blocker("TEST still unresolved"));observer.advance(id);
         handedAtReview(id,"review_fix_item_limit_reached",FIXED);
-        assertEquals("handed",batchColumn(id,2,"state"));assertEquals("maxRunsPerItem",batchColumn(id,2,"note"));
+        assertEquals("handed",batchColumn(id,2,"state"));assertEquals("maxRepairsPerItem",batchColumn(id,2,"note"));
         int dispatched=heldCommands.size();dispatcher.drain();assertEquals(dispatched,heldCommands.size(),"nothing is dispatched beyond the limit");
         assertFalse(reviewFixes.fixing(review),"a person's /fix is answered again");
         assertEquals(200,transitions.resume(id,store.history(id).size(),false).status());observer.advance(id);
         handedAtReview(id,"review_fix_item_limit_reached",FIXED);
         assertEquals(2,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id),"the limit's row is asked again, not added");
+    }
+
+    /** A policy save refuses the last allowed fix while it waits, and its repair is counted; the head is fixed again after a raise. */
+    @Test void aFixRefusedByAPolicySaveIsMadeAgain() throws Exception {
+        String id=delivered(61,"autonomous-two-runs");repairsUsed(id,WorkProgress.REPAIRS_PER_ITEM-1);
+        reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));observer.advance(id);
+        assertEquals("build",store.load(id).phase(),store.load(id).reason());
+        saveCeiling("autonomous");dispatcher.drain();
+        handedAtReview(id,"review_fix_stopped",HEAD);
+        assertEquals("policy_changed_before_dispatch",batchColumn(id,1,"note"));
+        assertEquals(1,store.load(id).progress().runs());assertEquals(15,store.load(id).progress().repairs());
+        LimitRaiseCalls.post(id,store.history(id).size(),LimitRaiseCalls.Raise.moreRepairs(1,new WorkLimitRaise.Numbers(3600,2,20,7200,2_000_000,40,16))).statusCode(200);
+        observer.advance(id);
+        assertEquals(HEAD,dispatchedFix().execution().baseCommit());
+        assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded AND reason='review_fix_stopped'",id));
+        assertEquals("fixing",batchColumn(id,2,"state"));
     }
 
     /** Option A: a blocking finding the fixer leaves hands the item over; nothing is verified or pushed. */
@@ -107,7 +187,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(publicationsBefore,publications.size(),"nothing is pushed");
         assertEquals("handed",batchColumn(id,1,"state"));
         assertEquals(List.of(new WorkReviewFixPrompt.Left(1,"TEST the reviewer misread the caller")),fixResource.get(id).rounds().getFirst().left());
-        assertEquals(2,store.load(id).progress().runs(),"the batch's run is charged");
+        assertEquals(1,store.load(id).progress().runs());assertEquals(1,store.load(id).progress().repairs(),"the batch's repair is counted");
     }
 
     /** A lesser finding the fixer leaves asks nobody: the rest is verified and pushed, and the next review sees it again. */
@@ -162,7 +242,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
 
     /**
      * The factory's own push and the reviewer's activity are machine activity; a person's push takes the item over. While
-     * the fix's run may still push, the loop keeps the pull request; resume is refused and Stop ends the item.
+     * the fix's run may still push, the loop keeps the pull request; a competing fix blocks Continue and Stop ends the item.
      */
     @Test void onlyAPersonTakesTheLoopOver() throws Exception {
         factoryIdentity(FACTORY_ID);
@@ -175,8 +255,15 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertTrue(reviewFixes.fixing(review),"the fix's run may still push, so a person's /fix still waits");
         runEnded(fix.runId(),"cancelled");
         assertFalse(reviewFixes.fixing(review),"once it cannot, the person who took the pull request over may /fix it");
-        var refused=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",FIXED);
-        assertEquals(409,refused.status());assertEquals("readmission_review_fix_pending",refused.reason());
+        tip(id, FIXED);
+        WorkResumePreview.Checked checked = previews.observe(id);
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                checked.preview().revision(), checked.preview().binding(), "TEST-note");
+        String manual = queueManualFix();
+        WorkResumeDecision command = new WorkResumeDecision("TEST-operator", request, checked);
+        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING, transitions.resumeControlled(id, command).reason());
+        assertEquals("handed", batchColumn(id, 1, "state"));
+        runEnded(manual, "cancelled");
         assertTrue(fixResource.get(id).stoppable());
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
     }
@@ -223,7 +310,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         String id=handedAfterAFailedRun();
         control.suspend(id,"scm","TEST-person-push-"+UUID.randomUUID(),"900123",FIXED);
         assertEquals("suspended",store.load(id).workflowStatus());
-        var refused=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",FIXED);
+        var refused=control.resume(id,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(id).size(),"TEST-binding","TEST-note"));
         assertEquals(409,refused.status());assertEquals("readmission_review_fix_pending",refused.reason());
         assertTrue(fixResource.get(id).stoppable());
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
@@ -245,9 +332,23 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         String id=delivered(61);reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
         String fixRun=queueManualFix();queuedSince(fixRun,29);observer.advance(id);
         assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING,store.load(id).reason(),"a recent one is waited for");
+        assertEquals(List.of(),withdrawn);
         queuedSince(fixRun,31);observer.advance(id);
         assertEquals("build",store.load(id).phase(),store.load(id).reason());
         assertEquals("failed",runs.find(fixRun).orElseThrow().status());
+        assertEquals(List.of(),cancels,"the broker is not waited for under the locks of the item and the review");
+        dispatchedFix();
+        assertEquals(List.of(fixRun),withdrawn,"its command may still be on the topic, and a worker would run it beside the batch");
+    }
+
+    /** Without its cancel a worker could still run it, so nothing begins beside it. */
+    @Test void theBatchIsNotSentBeforeTheCancelOfTheFixIs() throws Exception {
+        String id=delivered(61);reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
+        String fixRun=staleManualFix();controlFails=true;observer.advance(id);
+        assertEquals("build",store.load(id).phase(),store.load(id).reason());
+        fixIsHeldBack();
+        controlFails=false;dispatchedFix();
+        assertEquals(List.of(fixRun),withdrawn);
     }
 
     /** A confirmed push stays evidence after its delivery is refused: a stop then keeps the pushed head. */

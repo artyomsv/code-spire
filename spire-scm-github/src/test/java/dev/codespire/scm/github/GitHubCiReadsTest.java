@@ -133,11 +133,12 @@ class GitHubCiReadsTest {
     /** Past the read cap nothing is counted to the end, so the size is what the log's host declares. */
     @Test
     void aLogPastTheReadCapHasTheSizeItsHostDeclares() {
+        assertEquals(16L * 1024 * 1024, BodyTail.MAX_READ_BYTES);
         byte[] body = new byte[(int) BodyTail.MAX_READ_BYTES + 10];
         server.stubFor(get(urlEqualTo(LOG)).willReturn(aResponse().withStatus(200)
                 .withHeader("Content-Length", String.valueOf(body.length)).withBody(body)));
 
-        LogTail tail = source.fetchCheckLogTail(REPO, new CheckRun("TEST-build", "failure", "101"), 100);
+        LogTail tail = source.fetchCheckLogTail(REPO, new CheckRun("TEST-build", "failure", "101"), 4096 * 1024);
 
         assertFalse(tail.reachedEnd());
         assertEquals(body.length, tail.totalBytes());

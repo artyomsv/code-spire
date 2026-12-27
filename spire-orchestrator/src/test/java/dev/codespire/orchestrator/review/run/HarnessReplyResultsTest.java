@@ -98,7 +98,7 @@ class HarnessReplyResultsTest {
     void aFailedRunFailsTheReplyWithItsCause() {
         results().accept(failed("AGENT_FAILED"), REPLY);
 
-        assertFailed("Harness reply run failed: AGENT_FAILED");
+        assertFailed("Harness reply run failed: The agent stopped with an error [AGENT_FAILED]");
     }
 
     @Test
@@ -127,7 +127,8 @@ class HarnessReplyResultsTest {
     void aLimitedKeyStillFailsTheReply() {
         results().accept(failed("CREDENTIAL_RATE_LIMITED"), REPLY);
 
-        assertFailed("Harness reply run failed: CREDENTIAL_RATE_LIMITED");
+        assertFailed("Harness reply run failed: "
+                + "The credential of the run reached a limit of the model vendor [CREDENTIAL_RATE_LIMITED]");
     }
 
     /** Step 8: an unproxied fork says why, as a refusal under the thread; the pill clears. */
@@ -156,7 +157,7 @@ class HarnessReplyResultsTest {
         results().accept(new RunResult.RunFailed(RUN_ID, "BAD_COMMAND",
                 "X: IllegalStateException: fork_requires_credential_proxy", false, null, List.of()), REPLY);
 
-        assertFailed("Harness reply run failed: BAD_COMMAND");
+        assertFailed("Harness reply run failed: The run could not be started as it was asked for [BAD_COMMAND]");
     }
 
     @Test
@@ -164,7 +165,7 @@ class HarnessReplyResultsTest {
         results().accept(new RunResult.RunFailed(RUN_ID, "AGENT_FAILED", "IllegalStateException: fork_requires_credential_proxy",
                 false, null, List.of()), REPLY);
 
-        assertFailed("Harness reply run failed: AGENT_FAILED");
+        assertFailed("Harness reply run failed: The agent stopped with an error [AGENT_FAILED]");
     }
 
     @Test
@@ -172,7 +173,7 @@ class HarnessReplyResultsTest {
         results().accept(new RunResult.RunFailed(RUN_ID, "BAD_COMMAND", "x fork_requires_credential_proxy y",
                 false, null, List.of()), REPLY);
 
-        assertFailed("Harness reply run failed: BAD_COMMAND");
+        assertFailed("Harness reply run failed: The run could not be started as it was asked for [BAD_COMMAND]");
     }
 
     @Test
@@ -180,7 +181,7 @@ class HarnessReplyResultsTest {
         results().accept(new RunResult.RunFailed(RUN_ID, "BAD_COMMAND", "IllegalStateException: something_else",
                 false, null, List.of()), REPLY);
 
-        assertFailed("Harness reply run failed: BAD_COMMAND");
+        assertFailed("Harness reply run failed: The run could not be started as it was asked for [BAD_COMMAND]");
     }
 
     @Test

@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.WorkPublicationPermit;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -26,7 +28,8 @@ import org.junit.jupiter.api.BeforeEach;
 abstract class HeldBuildCase {
     static final String COULD_NOT_RUN = "verify_could_not_run";
     static final List<String> TABLES =
-            List.of("work_verify", "work_publication_revocation", "work_publication_declined", "work_run", "run_claim", "run_lease");
+            List.of("work_verify", "work_publication_revocation", "work_publication_declined", "work_guest", "work_run", "run_claim",
+                    "run_lease");
 
     @Inject
     WorkRunStore runs;
@@ -44,6 +47,12 @@ abstract class HeldBuildCase {
     DeclinedPermits declined;
 
     @Inject
+    PublicationPlaces places;
+
+    @Inject
+    GuestRows guests;
+
+    @Inject
     DataSource dataSource;
 
     final ExecutorService threads = Executors.newCachedThreadPool();
@@ -54,8 +63,31 @@ abstract class HeldBuildCase {
     HeldBuildFixture fixture;
 
     @BeforeEach
-    void wire() {
-        users = new HeldBuildUsers() {
+    void wire() throws SQLException {
+        // The start of the application is its only sign of life here, and a case has host A silent or alive as it needs it.
+        execute("UPDATE runworker.run_host SET seen_at=NULL WHERE host=?", "docker:" + TestHosts.APPLICATION);
+        users = limitedUsers();
+        fixture = new HeldBuildFixture(runs, verifies, users);
+        users.runtime = fixture.runtime;
+        users.registry = fixture.builds.registry;
+        users.host = TestHosts.of(fixture.runtime, TestHosts.APPLICATION);
+        publications = new WorkPublicationClaims();
+        publications.dataSource = dataSource;
+        publications.store = runs;
+        publications.leases = leases;
+        publications.users = users;
+        publications.host = users.host;
+        fixture.builds.publications = publications;
+        fixture.builds.declined = declined;
+        fixture.builds.places = places;
+        fixture.builds.guests = guests;
+        fixture.builds.claims = claims;
+        fixture.checks.claims = claims;
+        fixture.builds.leases = leases;
+    }
+
+    HeldBuildUsers limitedUsers() {
+        HeldBuildUsers limited = new HeldBuildUsers() {
             @Override boolean endChecks(String heldRunId, Duration asked) {
                 return super.endChecks(heldRunId, asked.compareTo(limit) < 0 ? asked : limit);
             }
@@ -64,21 +96,10 @@ abstract class HeldBuildCase {
                 return super.end(heldRunId, attempts, asked.compareTo(limit) < 0 ? asked : limit);
             }
         };
-        users.dataSource = dataSource;
-        users.pause = Duration.ofMillis(20);
-        fixture = new HeldBuildFixture(runs, verifies, users);
-        users.runtime = fixture.runtime;
-        users.registry = fixture.builds.registry;
-        publications = new WorkPublicationClaims();
-        publications.dataSource = dataSource;
-        publications.store = runs;
-        publications.leases = leases;
-        publications.users = users;
-        fixture.builds.publications = publications;
-        fixture.builds.declined = declined;
-        fixture.builds.claims = claims;
-        fixture.checks.claims = claims;
-        fixture.builds.leases = leases;
+        limited.dataSource = dataSource;
+        limited.staleAfterSeconds = TwoWorkersCase.STALE_AFTER_SECONDS;
+        limited.pause = Duration.ofMillis(20);
+        return limited;
     }
 
     @AfterEach
@@ -151,23 +172,42 @@ abstract class HeldBuildCase {
         return new RunResult.RunFailed(build.runId(), "CANCELLED", "TEST superseded", false, null, List.of());
     }
 
+    /** As the orchestrator issues it: the database has no smaller part of a second. */
+    static RunCommand.PublishWorkRun permitOf(RunCommand.ExecuteWorkRun held) {
+        WorkPublicationPermit permit = HeldBuildFixture.permitOf(held).permit();
+        return HeldBuildFixture.permitOf(held).withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(),
+                permit.head(), permit.issuedAt().truncatedTo(ChronoUnit.MICROS), permit.expiresAt(), permit.protectedPaths()));
+    }
+
+    /** The next permit of the same delivery. */
+    static RunCommand.PublishWorkRun later(RunCommand.PublishWorkRun declined) {
+        WorkPublicationPermit permit = declined.permit();
+        return declined.withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
+                permit.issuedAt().plusSeconds(1), permit.expiresAt(), permit.protectedPaths()));
+    }
+
     /** The checks of the build that the next user must end or remove. */
     List<UUID> owedChecks(RunCommand.ExecuteWorkRun held) {
         try (Connection c = dataSource.getConnection()) {
-            return HeldBuildRows.owedChecks(c, held.runId());
+            return HeldBuildRows.owedChecks(c, users.host, held.runId());
         } catch (SQLException unreadable) {
             throw new IllegalStateException(unreadable);
         }
     }
 
-    /** Someone who holds the build's lock, and how many claims wait for exactly that lock. */
+    /** Someone who has a build for itself, on this host and on all others, and how many wait for exactly that. */
     final class LockHolder implements AutoCloseable {
         private final Connection connection;
         private final int process;
 
         LockHolder(RunCommand.ExecuteWorkRun held) throws SQLException {
+            this(held, users.host);
+        }
+
+        LockHolder(RunCommand.ExecuteWorkRun held, RunHost host) throws SQLException {
             connection = dataSource.getConnection();
             connection.setAutoCommit(false);
+            HeldBuildRows.lockAlone(connection, host, held.runId());
             HeldBuildRows.lock(connection, held.runId());
             try (PreparedStatement ps = connection.prepareStatement("SELECT pg_backend_pid()"); ResultSet row = ps.executeQuery()) {
                 row.next();
@@ -186,6 +226,15 @@ abstract class HeldBuildCase {
                 return count(ps);
             } catch (SQLException unreadable) {
                 throw new IllegalStateException(unreadable);
+            }
+        }
+
+        /** The database ends the statements that wait for a lock of this holder, as it does after a lock timeout. */
+        void refuseWaiting() throws SQLException {
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT pg_cancel_backend(pid) FROM pg_locks WHERE NOT granted AND ?=ANY(pg_blocking_pids(pid))")) {
+                ps.setInt(1, process);
+                ps.executeQuery().close();
             }
         }
 

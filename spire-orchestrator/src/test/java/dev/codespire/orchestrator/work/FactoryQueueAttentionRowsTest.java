@@ -33,6 +33,10 @@ class FactoryQueueAttentionRowsTest {
 
     private static final int LISTED = 5;
 
+    private static final String WORKER = "TEST-bell-worker";
+
+    private static final String NEWER = "TEST-bell-newer";
+
     @Inject javax.sql.DataSource dataSource;
     @Inject FactoryRunProjection runs;
     @Inject FactoryQueueAttentionRows attention;
@@ -42,6 +46,8 @@ class FactoryQueueAttentionRowsTest {
 
     @AfterEach
     void clean() throws SQLException {
+        execute("DELETE FROM run_worker WHERE worker_id=?", WORKER);
+        execute("DELETE FROM run_worker WHERE worker_id=?", NEWER);
         for (String run : made) {
             execute("DELETE FROM factory_run WHERE run_id=?", run);
         }
@@ -86,6 +92,45 @@ class FactoryQueueAttentionRowsTest {
         AttentionView summary = rows.getLast();
         assertNull(summary.subject());
         assertNull(summary.dismiss(), "it stands for runs it does not name, so it cannot be dismissed");
+    }
+
+    /** Its thread is taken, so it still counts, and the row says that it does not. */
+    @Test
+    void aRunThatAWorkerStillListsHasNoRow() throws SQLException {
+        String run = overdue("TEST-listed");
+        execute("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES (?,'DOCKER',1,1,now())", WORKER);
+        execute("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES ('" + WORKER + "',?,true,now())", run);
+        assertFalse(isInTheBell(run));
+
+        for (String gone : List.of("seen_at=now()-interval '91 seconds'", "seen_at=now(),is_stopped=true")) {
+            execute("UPDATE run_worker SET " + gone + " WHERE worker_id=?", WORKER);
+            assertTrue(isInTheBell(run), gone);
+        }
+        execute("UPDATE run_worker SET is_stopped=false WHERE worker_id=?", WORKER);
+        execute("UPDATE run_worker_hold SET is_held=false,seen_at=now()-interval '1 minute' WHERE hold_id=?", run);
+        assertFalse(isInTheBell(run), "it left the list a moment ago, so it keeps its slot for its result");
+        execute("UPDATE run_worker_hold SET seen_at=now()-interval '3 minutes' WHERE hold_id=?", run);
+        assertTrue(isInTheBell(run), "its slot was given back");
+    }
+
+    /** The worker was killed, and its last status still counts for 90 s. The slot was given back already, so the row must say so. */
+    @Test
+    void aRunOfAWorkerWhosePartitionsMovedHasARow() throws SQLException {
+        String run = overdue("TEST-moved");
+        execute("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions)"
+                + " VALUES (?,'DOCKER',1,1,now()-interval '50 seconds','{0}')", WORKER);
+        execute("INSERT INTO run_worker_hold(worker_id,hold_id,is_held,seen_at) VALUES ('" + WORKER + "',?,true,now())", run);
+        assertFalse(isInTheBell(run));
+
+        execute("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at,partitions) VALUES (?,'DOCKER',1,1,now(),'{0}')", NEWER);
+        assertTrue(isInTheBell(run));
+
+        attention.dismiss(run);
+        assertFalse(isInTheBell(run), "the row that is shown can be dismissed");
+    }
+
+    private boolean isInTheBell(String run) throws SQLException {
+        return rows().stream().anyMatch(row -> run.equals(row.subject()));
     }
 
     /** A fix run's id holds the forge's own thread reference, and the dashboard calls the address as it is. */

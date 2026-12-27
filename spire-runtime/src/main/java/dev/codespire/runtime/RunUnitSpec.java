@@ -194,7 +194,7 @@ public record RunUnitSpec(String runId,
     private UnitDeployment.Placement placementOf(ContainerSpec container) {
         if (modelProxy != null && container == modelProxy) return UnitDeployment.Placement.BEHIND_EGRESS;
         if (container != agent) return UnitDeployment.Placement.OUTSIDE;
-        if (modelProxy == null) return UnitDeployment.Placement.BEHIND_EGRESS;
+        if (modelProxy == null) return UnitDeployment.Placement.AGENT_BEHIND_EGRESS;
         return web != null ? UnitDeployment.Placement.BEHIND_WEB : UnitDeployment.Placement.TRUST_ONLY;
     }
 

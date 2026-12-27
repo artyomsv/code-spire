@@ -44,6 +44,7 @@ public class WorkPullRequestWatch {
     @Inject WorkLandReads reads;
     @Inject WorkLandTransitions landTransitions;
     @Inject WorkLandObservations observations;
+    @Inject WorkAutomaticRetries retries;
     /** The last item id the periodic check read; the next one starts after it and wraps around. */
     private final AtomicReference<String> cursor = new AtomicReference<>("");
 
@@ -62,7 +63,10 @@ public class WorkPullRequestWatch {
         }
     }
 
-    /** No webhook at all: reads the pull request of each delivered item land does not own, a bounded batch per check. */
+    /**
+     * No webhook at all: reads the pull request of each delivered item land does not own, a bounded batch per check. The same
+     * read tells {@link WorkAutomaticRetries} what changed for an item that waits for a person.
+     */
     @Scheduled(every="${spire.work-pr-state-interval:2m}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void check() {
         for(String id:batch()) {
@@ -76,12 +80,15 @@ public class WorkPullRequestWatch {
 
     private void merged(WorkItemEvent item,String key) {
         String id=item.workItemId();long number=item.progress().execution().pullRequest().number();
-        PullRequestLander.LandState pr=reads.readPullRequest(item,number);
-        if(pr!=null && pr.merged() && machine(item,pr.mergedBy())){receipt(id,key,RECORDED_MACHINE);return;}
         WorkLandTransitions.HandMerge merge=new WorkLandTransitions.HandMerge(key,number,null);
+        var pending = observations.begin(item, merge);
+        if (pending == null) return;
+        PullRequestLander.LandState pr=reads.readPullRequest(item,number);
+        if(pr!=null && pr.merged() && machine(item,pr.mergedBy())){receipt(id,key,RECORDED_MACHINE);observations.end(pending);return;}
         WorkItemTransitions.Outcome result=pr==null?new WorkItemTransitions.Outcome(503,"land_read_failed",null,item):landTransitions.landedByHuman(id,merge);
         if(WorkLandObservations.unsettled(result)){observations.observe(item,merge,result.reason());return;}
         receipt(id,key,"landed:"+result.reason());
+        observations.end(pending);
     }
 
     private void closedUnmerged(WorkItemEvent item,String key) {
@@ -103,7 +110,8 @@ public class WorkPullRequestWatch {
         WorkItemTransitions.Outcome result;
         if(pr.merged() && !machine(item,pr.mergedBy()))result=landTransitions.landedByHuman(id,new WorkLandTransitions.HandMerge(key,number,null));
         else if(!pr.merged() && "closed".equals(pr.state()))result=landTransitions.closedByHuman(id,key,number);
-        else return;
+        // Still open: a change of it can let an item that waits for a person go on (artyomsv/code-spire#754).
+        else {retries.consider(item,pr);return;}
         LOG.infof("Work item %s: pull request #%d was %s by hand with no webhook reporting it (%d %s)",id,number,pr.merged()?"merged":"closed",result.status(),result.reason());
     }
 

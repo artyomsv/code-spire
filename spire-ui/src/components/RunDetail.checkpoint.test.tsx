@@ -64,7 +64,7 @@ it('says of a delivered build where it was kept, not where it is', async () => {
     publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: null, activeWallSeconds: null, heldIn: 'STORE', heldWhy: null } }));
   await loaded();
   const label = within(screen.getByRole('region', { name: 'Build checkpoint' })).getByText('Kept in when finished');
-  expect(label.nextElementSibling).toHaveTextContent('S3 build store, and a copy on disk');
+  expect(label.nextElementSibling).toHaveTextContent('S3 build store');
 });
 
 it('names no plan step for a build that is none', async () => {

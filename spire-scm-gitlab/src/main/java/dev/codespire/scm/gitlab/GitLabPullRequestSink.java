@@ -1,6 +1,7 @@
 package dev.codespire.scm.gitlab;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.port.PullRequestCloser;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.PullRequestRef;
@@ -27,7 +28,7 @@ import java.util.Optional;
  * branch succeeds and opens a second merge request. So the find-first call is not belt-and-braces
  * here; it is the only thing standing between a redelivered record and two merge requests.
  */
-public class GitLabPullRequestSink implements PullRequestSink {
+public class GitLabPullRequestSink implements PullRequestSink, PullRequestCloser {
 
     /**
      * <b>Unverified, and the least certain constant in this module.</b>
@@ -89,6 +90,40 @@ public class GitLabPullRequestSink implements PullRequestSink {
         } catch (GitLabApiException e) {
             return recover(repo, request, e);
         }
+    }
+
+    @Override
+    public Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
+        requireBranch(claim.headBranch(), "head");
+        requireBranch(claim.baseBranch(), "base");
+        String path = mergeRequestsPath(repo) + "?state=all&per_page=100&target_branch=" + encode(claim.baseBranch())
+                + "&source_branch=" + encode(claim.headBranch());
+        for (JsonNode row : client.getJson(path)) {
+            JsonNode source = row.path("source_project_id");
+            if (!source.isIntegralNumber() || !source.equals(row.path("target_project_id"))) continue;
+            if (!claim.identifies(row.path("description").asText(null))) continue;
+            var match = proposal(read(row, "GET", path), row);
+            if (match.isPresent()) return match;
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<Proposal> readProposal(RepoRef repo, long number) {
+        String path = mergeRequestsPath(repo) + "/" + number;
+        JsonNode row = client.getJson(path);
+        PullRequestRef ref = read(row, "GET", path);
+        if (ref.number() != number) return Optional.empty();
+        return proposal(ref, row);
+    }
+
+    private static Optional<Proposal> proposal(PullRequestRef ref, JsonNode row) {
+        String state = row.path("state").asText();
+        if ("opened".equals(state)) return Optional.of(Proposal.open(ref));
+        if ("closed".equals(state)) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+        if (!"merged".equals(state)) return Optional.empty();
+        return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
+                row.path("merge_user").path("id").asText(null)));
     }
 
     @Override
@@ -165,5 +200,37 @@ public class GitLabPullRequestSink implements PullRequestSink {
 
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public State inspect(Target target) {
+        String path = mergeRequestsPath(target.repository()) + "/" + target.number();
+        JsonNode pr = client.getIdentityJson(path);
+        if (!pr.path("iid").isIntegralNumber() || !pr.path("iid").canConvertToLong())
+            throw new IllegalStateException("Invalid pull request number");
+        PullRequestRef actual = read(pr, "GET", path);
+        if (actual.number() != target.number() || !actual.url().equals(target.url()))
+            throw new IllegalStateException("Unexpected pull request");
+
+        if (!pr.path("project_id").isIntegralNumber() || !pr.path("project_id").equals(pr.path("source_project_id"))
+                || !pr.path("project_id").equals(pr.path("target_project_id"))
+                || !target.author().equals(pr.at("/author/id").asText(""))
+                || !target.branch().equals(pr.path("source_branch").textValue())
+                || !target.base().equals(pr.path("target_branch").textValue())
+                || !target.head().equals(pr.path("sha").textValue()))
+            throw new IllegalStateException("Merge request identity changed");
+        if ("merged".equals(pr.path("state").textValue())) return State.MERGED;
+        if (!pr.path("merged_at").isNull()) throw new IllegalStateException("Merge state unknown");
+        return switch (pr.path("state").asText("")) {
+            case "opened" -> State.OPEN;
+            case "closed" -> State.CLOSED;
+            default -> throw new IllegalStateException("Unknown pull request state");
+        };
+    }
+
+    @Override
+    public void close(Target target) {
+        if (inspect(target) != State.OPEN) throw new IllegalStateException("Pull request is not open");
+        client.putJson(mergeRequestsPath(target.repository()) + "/" + target.number(), Map.of("state_event", "close"));
     }
 }

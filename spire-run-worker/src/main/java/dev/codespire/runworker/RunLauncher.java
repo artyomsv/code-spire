@@ -132,7 +132,7 @@ public class RunLauncher {
             // Persist the exact topology before any resource exists; a resumed publisher must
             // neither rebuild an agent invocation nor depend on today's deployment image settings.
             prepared.accept(unit);
-            handle = new UnitWaits(runtime, launch).created(unit);
+            handle = new UnitWaits(runtime, launch).created(launch.observer().startUnit(unit));
         } catch (RuntimeException e) {
             // RUNTIME_UNAVAILABLE or the arm's own named cause (RunFailures), not SANDBOX_LOST: nothing has started,
             // so nothing was lost. The daemon is down or refusing, which is a different person looking in a different
@@ -187,7 +187,7 @@ public class RunLauncher {
             LOG.warnf("run %s: its unit could not be announced (%s); the sandbox is labelled either way",
                     command.runId(), e.getClass().getSimpleName());
         }
-        WorkerStopped.check(watchers.observer()::isAbandoned); // It waited for the broker.
+        WorkerStopped.check(watchers.observer()::isAbandoned); // It asked the database, and a stop may have come.
     }
 
     /**
@@ -242,7 +242,7 @@ public class RunLauncher {
         RunResult result = EgressResults.attach(decided, sidecars.egress());
         RunResult settled = new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
                 live.watchers().observer(), finalization, live.launch(), outcome.stored()), result, failures);
-        return new HeldResults(failures, live.launch().work()).explained(settled, outcome);
+        return new EndedRun(live.launch(), readers.late(), outcome).explained(settled, failures);
     }
 
     /**
@@ -279,7 +279,7 @@ public class RunLauncher {
                 Finalization.faulted(e.getClass().getSimpleName() + ": " + e.getMessage()),
                 sidecars.egress(), sidecars.modelProxy());
         RunResult result = EgressResults.attach(new RunOutcomes(failures).unobserved(live.launch(), observed), sidecars.egress());
-        return new HeldResults(failures, live.launch().work()).explained(result, observed.outcome());
+        return new EndedRun(live.launch(), readers.late(), observed.outcome()).explained(result, failures);
     }
 
     /** The result of a salvaged or unobserved unit: interpreted, then shaped for a held build or a read-only unit. */

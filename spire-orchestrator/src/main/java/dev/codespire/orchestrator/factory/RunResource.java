@@ -28,7 +28,6 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,11 +86,16 @@ public class RunResource {
     RunLaunch launch;
 
     /**
-     * Still injected for CONTROL. Cancel and steer publish to a different topic and record no row
-     * state on failure, so they have nothing to share with the dispatch leg and did not move.
+     * For a steer, which records no row state on failure. A cancel is stored first ({@link RunCancels}).
      */
     @Inject
     RunCommandEmitter emitter;
+
+    @Inject
+    RunCancels cancels;
+
+    @Inject
+    LiveRuns liveRuns;
 
     @Inject
     FactoryConfig config;
@@ -480,7 +484,7 @@ public class RunResource {
                 Response.status(Response.Status.BAD_REQUEST).entity(message).build());
     }
 
-    private static ClientErrorException conflict(String message) {
+    static ClientErrorException conflict(String message) {
         return new ClientErrorException(
                 Response.status(Response.Status.CONFLICT).entity(message).build());
     }
@@ -497,18 +501,20 @@ public class RunResource {
      * must pass over both quietly. This can see the row: an unknown run is 404 and a finished one is
      * 409, answered synchronously, instead of an operator watching a timeline that never changes.
      *
-     * <p>202, not 204: the broker has acknowledged the command, and the run stopping is what happens
-     * afterwards. A 2xx here means the instruction was accepted for delivery, never that the sandbox
-     * is already down.
+     * <p>202, not 204: the cancel is stored and sent ({@link RunCancels}), also to a run worker that comes later. A 2xx
+     * here never means that the sandbox is already down.
      */
     @POST
     @Path("/{runId:.+}/cancel")
     @Consumes(MediaType.APPLICATION_JSON)
     public Response cancel(@PathParam("runId") String runId, Map<String, Object> body) {
-        requireLive(runId, "cancelled");
+        liveRuns.requireCancellable(runId);
         String reason = text(body, "reason", "an operator cancelled this run");
-        emitter.control(new RunCommand.CancelRun(runId, reason));
-        LOG.infof("run %s: a cancel was published to the control topic", runId);
+        if (reason.length() > RunCancels.MAX_REASON_CHARS) {
+            throw badRequest("the reason has " + reason.length() + " characters; the most is " + RunCancels.MAX_REASON_CHARS);
+        }
+        cancels.request(runId, reason);
+        LOG.infof("run %s: a cancel was stored", runId);
         return Response.accepted().build();
     }
 
@@ -527,7 +533,7 @@ public class RunResource {
     @Path("/{runId:.+}/steer")
     @Consumes(MediaType.APPLICATION_JSON)
     public Response steer(@PathParam("runId") String runId, Map<String, Object> body) {
-        requireLive(runId, "steered");
+        liveRuns.requireLive(runId, "steered");
         String instruction = text(body, "instruction", "");
         // Constructed here so a blank or oversized instruction is a 400 the caller can read, rather
         // than a record the worker's deserializer rejects into silence: the compact constructor's
@@ -541,27 +547,6 @@ public class RunResource {
         emitter.control(command);
         LOG.infof("run %s: a steer was published to the control topic", runId);
         return Response.accepted().build();
-    }
-
-    /**
-     * The run exists and has not finished, or the caller is told which of those is false.
-     *
-     * @param verb what the caller was trying to do, so the 409 names it
-     */
-    private void requireLive(String runId, String verb) {
-        FactoryRunProjection.RunView run = projection.find(runId)
-                .orElseThrow(() -> new NotFoundException("no such run: " + runId));
-        if (!FactoryRunProjection.QUEUED.equals(run.status())
-                && !FactoryRunProjection.RUNNING.equals(run.status())
-                // An uncertain dispatch may be executing RIGHT NOW — that is the entire premise of
-                // the state — so it is exactly when a stop is wanted, and refusing here left it as
-                // the only live state with no lever on live spend. A `queued` run, where nothing can
-                // possibly be running yet, accepted one. A control record for a run nobody is running
-                // is passed over quietly by every replica, so allowing this costs nothing.
-                && !FactoryRunProjection.DISPATCH_UNCERTAIN.equals(run.status())) {
-            throw conflict("run " + runId + " is " + run.status() + " and cannot be " + verb
-                    + "; only a queued, running or unresolved run accepts control.");
-        }
     }
 
     /** A string field from a small JSON body, defaulted rather than demanded. */
@@ -629,7 +614,7 @@ public class RunResource {
     @GET
     @RolesAllowed({"spire-viewer", "spire-admin"})
     public ListPage<FactoryRunProjection.RunListEntry> list(@BeanParam RunListParams params) {
-        return projection.page(new FactoryRunProjection.RunFilter(knownStatus(params.status), knownKind(params.kind),
+        return projection.page(new FactoryRunProjection.RunFilter(knownStatus(params.status), RunKindFilter.of(blankToNull(params.kind)),
                 blankToNull(params.reviewId), PageParams.parse(params.offset, params.limit)));
     }
 
@@ -671,20 +656,6 @@ public class RunResource {
         }
         throw DispatchRequestParser.badRequest("unknown run status '" + value + "'; one of "
                 + FactoryRunProjection.STATUSES);
-    }
-
-    /** And a kind RunKind names, for the same reason. */
-    private static String knownKind(String kind) {
-        String value = blankToNull(kind);
-        if (value == null) {
-            return null;
-        }
-        try {
-            return RunKind.valueOf(value.toUpperCase(Locale.ROOT)).name();
-        } catch (IllegalArgumentException notAKind) {
-            throw DispatchRequestParser.badRequest("unknown run kind '" + value + "'; one of "
-                    + Arrays.toString(RunKind.values()));
-        }
     }
 
     /**

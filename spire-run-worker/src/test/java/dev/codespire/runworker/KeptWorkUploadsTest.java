@@ -3,10 +3,14 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
+import dev.codespire.runtime.RunHandle;
+import java.util.Map;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
 /** When a finished build is sent to its build store, and what the ready says when it was not. */
@@ -29,6 +33,33 @@ class KeptWorkUploadsTest extends KeptWorkUploadsCase {
         assertEquals(RUN, arm.environment.get("SPIRE_STORE_RUN"));
         assertEquals(BUNDLE, arm.environment.get("SPIRE_STORE_BUNDLE"));
         assertEquals(5, arm.environment.size(), "and nothing else");
+    }
+
+    /** Its container must reach the store as every other one of this worker does, and nothing there replaces what it is told. */
+    @Test
+    void theContainerGetsTheCompanysProxyAndNotItsWordForTheLink() {
+        deployment = Map.of("HTTPS_PROXY", "http://proxy.example.test:3128", "SPIRE_STORE_KEY", "TEST-other");
+        SendingRuntime arm = new SendingRuntime(STORED);
+
+        keep(arm);
+
+        assertEquals("http://proxy.example.test:3128", arm.environment.get("HTTPS_PROXY"));
+        assertEquals(DATA_KEY, arm.environment.get("SPIRE_STORE_KEY"));
+    }
+
+    /** The stop cut the wait for the upload, so nobody knows its end: the next worker finds the build as it is. */
+    @Test
+    void aWorkerThatStopsDuringAnUploadSaysNothingAboutIt() {
+        SendingRuntime arm = new SendingRuntime(STORED) {
+            @Override public boolean storeKeptWork(RunHandle handle, Map<String, String> given, Consumer<String> lines) {
+                isAbandoned = true;
+                return super.storeKeptWork(handle, given, lines);
+            }
+        };
+
+        assertThrows(WorkerStopped.class, () -> keep(arm));
+
+        assertEquals(0, asked);
     }
 
     @Test

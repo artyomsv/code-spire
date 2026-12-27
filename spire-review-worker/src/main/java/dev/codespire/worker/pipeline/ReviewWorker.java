@@ -95,10 +95,11 @@ public class ReviewWorker {
      *  Budgeted against the ack threshold, NOT max.poll.interval.ms: SmallRye pauses fetching
      *  rather than polling, so a long hold cannot trip the poll interval or cause a rebalance —
      *  what it can do is age the record past throttled.unprocessed-record-max-age.ms and fail the
-     *  channel. LlmTimeoutBudget.NON_LLM_OVERHEAD_MS covers this sleep and refuses a pairing that
-     *  does not leave room for it. */
+     *  channel. LlmTimeoutBudget.NON_LLM_OVERHEAD_MS covers this sleep and refuses a pairing without room for it. */
     @ConfigProperty(name = "spire.scm.rate-limit-budget-seconds", defaultValue = "180")
     long rateLimitBudgetSeconds;
+    /** Settles a review whose post the forge did not confirm; tests replace it to skip the waits. */
+    UncertainPost uncertain = new UncertainPost();
 
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";
@@ -281,6 +282,62 @@ public class ReviewWorker {
                 ReviewPartStore.Key key = ReviewPart.primary(command);
                 result = store.exclusive(key, () -> resume(command, store, key));
             }
+<<<<<<< HEAD
+=======
+            // The target head this review saw, so the next round knows whether the base moved back (PR #535).
+            new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
+            // Anchors are resolved against the diff — one more idempotent GET.
+            Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
+            ReviewResult review = command.findings();
+            Map<String, String> previouslyPosted = idempotency.postedFor(command.reviewId(), command.commit());
+
+            // Reconciliation (ADR-019): reply into (and where supported, resolve) each
+            // verdict's existing thread BEFORE posting genuinely new findings. Idempotent
+            // per-thread, so redelivery reconstructs outcomes from the claim map for free.
+            List<CommentsPosted.ThreadOutcome> outcomes = actOnVerdicts(commentSink, command);
+
+            // Fix 1: one budget per message, shared across every finding's retry loop.
+            BackoffBudget backoffBudget = new BackoffBudget(rateLimitBudgetSeconds);
+            if (command.assessment() != null) {
+                NativeReviewPost.Rendering rendering = new NativeReviewPost.Rendering(
+                        (unanchored, failed) -> renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
+                                + DeclinedSection.after(command),
+                        this::renderInline,
+                        (anchor, body) -> {
+                            CommentRef ref = postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
+                            pace();
+                            return ref;
+                        });
+                Optional<NativeReviewPost.Outcome> nativeOutcome = new NativeReviewPost(
+                        new NativeReviewPost.Ports(idempotency, commentSink, rendering, uncertain), command, diff).run();
+                if (nativeOutcome.isPresent()) {
+                    NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
+                    List<CommentsPosted.PostedInline> posted = new ArrayList<>(outcome.inline());
+                    InlineRecovery.recover(previouslyPosted, posted);
+                    results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
+                            NativeReviewPost.REF_PREFIX + outcome.reviewRef(), posted, outcomes)
+                            .withPostedReview(outcome.postedVerdict(), outcome.reviewRef(), outcome.reviewUrl())
+                            .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
+                            .withRunToken(command.runToken()));
+                    return;
+                }
+            }
+
+            List<CommentsPosted.PostedInline> posted = new ArrayList<>();
+            List<Finding> unanchored = new ArrayList<>();
+            List<Finding> failed = new ArrayList<>();
+            for (Finding finding : review.findings()) {
+                postOneInline(commentSink, command, diff, finding, posted, unanchored, failed, backoffBudget);
+            }
+
+            String summaryThreadRef = postSummary(commentSink, command, review, unanchored, failed);
+            if (summaryThreadRef == null) {
+                return; // summary failure already emitted ReviewFailed
+            }
+            InlineRecovery.recover(previouslyPosted, posted);
+            results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
+                    summaryThreadRef, posted, outcomes).withRunToken(command.runToken()));
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
         } catch (RuntimeException e) {
             if (e instanceof CheckpointFailure) throw e;
             LOG.warnf("PostComments failed for %s", command.reviewId());
@@ -709,8 +766,7 @@ public class ReviewWorker {
             }
             case CommentIdempotencyStore.Claim.Post ignored -> {
                 try {
-                    String body = renderSummary(review, unanchored, failed, command.commit(),
-                            command.suppressedCount())
+                    String body = renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
                             + DeclinedSection.after(command);
                     CommentRef summary = updateOrPost(commentSink, command, body);
                     // The THREAD, matching what inline slots record: it is what core needs as the

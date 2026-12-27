@@ -3,6 +3,7 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.StoreLink;
 import io.fabric8.kubernetes.api.model.Affinity;
 import io.fabric8.kubernetes.api.model.AffinityBuilder;
 import io.fabric8.kubernetes.api.model.Container;
@@ -35,6 +36,8 @@ final class UnitPod {
     static final String FETCH_CLOSED_COMMAND = "spire-fetch-closed";
     static final String STAY_UNTIL_TERM = "--stay-until-term";
     static final String AGENT_TMP_VOLUME = "agent-tmp";
+    /** The clone's own scratch, for a checkpoint that it reads from the build store. No other container mounts it. */
+    static final String FETCH_TMP_VOLUME = "fetch-tmp";
     static final String INIT_INPUTS_SUFFIX = "-init";
     static final String HOSTNAME_TOPOLOGY = "kubernetes.io/hostname";
 
@@ -90,7 +93,7 @@ final class UnitPod {
      * The agent speaks plain HTTP to the model proxy (the prompts quote the reviewed source and diff) and to the fetch
      * proxy, so the unit pod is required on its own proxy pod's node: that traffic never crosses the cluster network.
      * An affinity, not a nodeName, so the scheduler still checks the node's resources; a node with no room leaves the
-     * pod Unschedulable, and the bounded start wait fails the unit naming that condition. The control-plane
+     * pod Unschedulable, and {@link PairStart} then makes the unit's pods again on another node. The control-plane
      * preference is the proxy pod's too; the required term decides, so it only agrees with the proxy pod's choice.
      */
     static Affinity onTheProxyPodsNode(String runId) {
@@ -183,6 +186,9 @@ final class UnitPod {
         for (Mount mount : spec.init().mounts()) {
             mounts.add(volumeMount(initVolumeOf(spec, mount), mount));
         }
+        if (StoreLink.isIn(spec.init())) {
+            mounts.add(PodSupport.writableMount(FETCH_TMP_VOLUME, PodSupport.TMP_PATH));
+        }
         return mounts;
     }
 
@@ -225,6 +231,10 @@ final class UnitPod {
             volumes.add(inputsSecretVolume(spec));
         }
         volumes.add(PodSupport.memoryEmptyDir(AGENT_TMP_VOLUME, size));
+        if (StoreLink.isIn(spec.init())) {
+            volumes.add(PodSupport.diskEmptyDir(FETCH_TMP_VOLUME,
+                    new Quantity(String.valueOf(PublisherPod.STORE_SCRATCH_BYTES))));
+        }
         CheckpointClaim.of(spec).ifPresent(start -> volumes.add(handoff.reader(start.run(), CheckpointClaim.VOLUME)));
         return volumes;
     }

@@ -3,6 +3,7 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.StoreLink;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -32,7 +33,8 @@ final class PublisherPod {
     private static final long LARGEST_BUNDLE_BYTES = 256L << 20;
 
     /**
-     * What a gate needs beside its clone to send the build to a build store. It works in two phases, and the first removes
+     * What a container needs beside its clone to send a build to a build store, or to read one there. A reader has at most
+     * the encrypted copy and the bundle at once, and the bundle and its import. A gate works in two phases, and the first removes
      * its files before the second starts. The proof has a copy of the bundle and the repository that it rebuilds from it.
      * The upload has a copy of the bundle and the encrypted copy. So each phase needs about two bundles. The other two are
      * for the proof: git adds objects of the base to a rebuilt pack. A pod over its limit is evicted, so this limit is
@@ -103,7 +105,8 @@ final class PublisherPod {
         for (Mount mount : spec.publisher().mounts()) {
             volumes.add(handoff.reader(spec.runId(), mount.volume()));
         }
-        long scratch = kind == LatePublisher.GATE ? spec.diskBytes() + STORE_SCRATCH_BYTES : spec.diskBytes();
+        boolean usesAStore = kind == LatePublisher.GATE || StoreLink.isIn(spec.publisher());
+        long scratch = usesAStore ? spec.diskBytes() + STORE_SCRATCH_BYTES : spec.diskBytes();
         volumes.add(PodSupport.diskEmptyDir(TMP_VOLUME, new Quantity(String.valueOf(scratch))));
         return volumes;
     }

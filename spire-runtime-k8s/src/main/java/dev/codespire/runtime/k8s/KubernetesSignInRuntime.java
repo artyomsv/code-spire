@@ -125,6 +125,11 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
                 : watch.courierLine(SignInNames.pod(handle.unitId())).flatMap(line -> SealedEnvelope.open(line, key));
     }
 
+    @Override
+    public Duration endWindow() {
+        return SignInWatch.COURIER_WAIT.plus(DESTROY_WAIT);
+    }
+
     /** Deletes the pod; a pod that is already gone is the outcome asked for. */
     @Override
     public void cancel(Handle handle) {
@@ -225,13 +230,8 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
 
     /** Owned by the pod as it was created, by its uid, so the pod's deletion removes the policy too. */
     private NetworkPolicy createPolicy(String unitId, Pod created) {
-        OwnerReference owner = new OwnerReferenceBuilder()
-                .withApiVersion("v1")
-                .withKind("Pod")
-                .withName(created.getMetadata().getName())
-                .withUid(created.getMetadata().getUid())
-                .withController(true)
-                .build();
+        OwnerReference owner = new OwnerReferenceBuilder().withApiVersion("v1").withKind("Pod").withController(true)
+                .withName(created.getMetadata().getName()).withUid(created.getMetadata().getUid()).build();
         return client.network().v1().networkPolicies().inNamespace(config.namespace())
                 .resource(SignInPod.policy(unitId, config, owner)).create();
     }

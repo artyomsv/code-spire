@@ -14,8 +14,8 @@ import java.util.List;
 import javax.sql.DataSource;
 
 /**
- * The factory queue's rows for the bell: work waits and no run worker can take it, and a run without news whose slot
- * was given back. No text holds a count or a time: the bell pushes the whole list on every change of a row.
+ * The factory queue's rows for the bell: work waits and no run worker can take it, work waits for the host that has its build,
+ * and a run without news whose slot was given back. No text holds a count or a time: the bell pushes the whole list on every change of a row.
  */
 @ApplicationScoped
 public class FactoryQueueAttentionRows {
@@ -24,21 +24,24 @@ public class FactoryQueueAttentionRows {
 
     static final String LIMIT_CODE = "RUN_SLOT_LIMIT_PASSED";
 
+    static final String HOST_AWAY_CODE = "FACTORY_HOST_AWAY";
+
     private static final int MAX_ROWS = 5;
 
+    private static final String WAITS_FOR_A_HOST = "SELECT EXISTS (SELECT 1 FROM work_run_effect WHERE state = 'pending'"
+            + " AND waits_for_host_since IS NOT NULL) OR EXISTS (SELECT 1 FROM work_verify_effect WHERE state = 'pending'"
+            + " AND waits_for_host_since IS NOT NULL)";
+
     /**
-     * One bind: the hold limit. An unconfirmed dispatch has its own row already (RUN_DISPATCH_UNCERTAIN), and one cause
-     * is one row.
+     * One bind: the runs whose slot was given back ({@link FactorySlots#pastTheLimit}). Which ones these are is decided there and
+     * nowhere else. An unconfirmed dispatch has its own row already (RUN_DISPATCH_UNCERTAIN), and one cause is one row.
      */
-    private static final String IS_OVERDUE = FactorySlots.OPEN_RUN + " AND r.status <> 'dispatch_uncertain' AND now() >= "
-            + FactorySlots.SLOT_ENDS_AT;
+    private static final String IS_OVERDUE = FactorySlots.OPEN_RUN + " AND r.status <> 'dispatch_uncertain' AND r.run_id = ANY(?)";
 
     /** A person can dismiss a row, because a run left queued by a crash never ends by itself. */
     private static final String PAST_THE_LIMIT = "SELECT r.run_id, " + FactorySlots.SLOT_ENDS_AT + " AS since FROM factory_run r"
             + " WHERE " + IS_OVERDUE
             + " AND (r.slot_ack_at IS NULL OR " + FactorySlots.SLOT_ENDS_AT + " > r.slot_ack_at) ORDER BY since DESC, r.run_id LIMIT " + (MAX_ROWS + 1);
-
-    private static final int PAST_THE_LIMIT_BINDS = 3;
 
     private static final String DISMISS = "UPDATE factory_run r SET slot_ack_at = now() WHERE r.run_id = ? AND " + IS_OVERDUE;
 
@@ -50,6 +53,7 @@ public class FactoryQueueAttentionRows {
 
     public void collect(Connection c, List<AttentionView> rows) throws SQLException {
         noWorker(c, rows);
+        hostAway(c, rows);
         runsPastTheLimit(c, rows);
     }
 
@@ -57,7 +61,7 @@ public class FactoryQueueAttentionRows {
     void dismiss(String runId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(DISMISS)) {
             ps.setString(1, runId);
-            ps.setLong(2, slots.holdLimit().toSeconds());
+            ps.setArray(2, c.createArrayOf("text", slots.pastTheLimit(c).toArray()));
             ps.executeUpdate();
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
@@ -73,12 +77,26 @@ public class FactoryQueueAttentionRows {
         }
     }
 
+    /** One row for all checks and builds. The list says which of them wait; a delivery has a row of its own ({@link WorkAttentionRows}). */
+    private static void hostAway(Connection c, List<AttentionView> rows) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(WAITS_FOR_A_HOST); ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            if (rs.getBoolean(1)) {
+                rows.add(new AttentionView(HOST_AWAY_CODE, Severity.WARNING, null,
+                        "A check or a build waits, because no run worker that can read its finished build takes work. Start the run"
+                                + " worker of the host that made it. If it runs already, its build lane is off, or the command topic"
+                                + " has fewer partitions than there are run workers (SPIRE_RUN_TOPIC_PARTITIONS). The wait ends after "
+                                + WorkHostWait.VARIABLE + ".", "/work-items"));
+            }
+        }
+    }
+
     private void runsPastTheLimit(Connection c, List<AttentionView> rows) throws SQLException {
         int listed = 0;
         try (PreparedStatement ps = c.prepareStatement(PAST_THE_LIMIT)) {
-            for (int bind = 1; bind <= PAST_THE_LIMIT_BINDS; bind++) {
-                ps.setLong(bind, slots.holdLimit().toSeconds());
-            }
+            ps.setLong(1, slots.holdLimit().toSeconds());
+            ps.setArray(2, c.createArrayOf("text", slots.pastTheLimit(c).toArray()));
+            ps.setLong(3, slots.holdLimit().toSeconds());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     if (listed == MAX_ROWS) {

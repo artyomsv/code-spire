@@ -32,7 +32,7 @@ final class S3Clients {
     private static final Duration READ_LIMIT = Duration.ofSeconds(10);
 
     /** For one whole call, the name lookup and a slow answer included. */
-    private static final Duration CALL_LIMIT = Duration.ofSeconds(15);
+    static final Duration CALL_LIMIT = Duration.ofSeconds(15);
 
     private S3Clients() {
     }

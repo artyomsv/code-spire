@@ -6,11 +6,15 @@ import dev.codespire.runtime.RunRuntime;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.reactive.messaging.Acknowledgment;
 import org.eclipse.microprofile.reactive.messaging.Incoming;
+import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 import org.jboss.logging.MDC;
 
 import java.util.Optional;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
 
 /**
  * Control that must not queue behind the run it controls.
@@ -22,18 +26,14 @@ import java.util.Optional;
  *
  * <p>So control has its own topic and its own listener, running beside the executor rather than
  * behind it. <b>{@code ordered = false} is load-bearing and is the reactive-messaging annotation,
- * not the common one.</b> The class previously used {@code io.smallrye.common.annotation.Blocking},
- * whose javadoc here claimed it left execution unordered — it has no such attribute, and Quarkus
- * maps its absence to {@code setBlockingExecutionOrdered(true)}. Control records were therefore
- * processed strictly one at a time, so a {@code cancel} hung on an unresponsive daemon blocked every
- * later cancel, for every other run. That is the outage this topic exists to prevent, reached from
- * inside instead of from the work channel.
+ * not the common one.</b> With {@code io.smallrye.common.annotation.Blocking}, which has no such
+ * attribute, Quarkus processes the records strictly one at a time, so a {@code cancel} hung on an
+ * unresponsive daemon would block every later cancel, for every other run.
  *
  * <p><b>Every replica reads every control record</b> (the channel's group id is per instance), so a
  * command for a run this replica is not executing is the ordinary case rather than an error, and is
  * passed over quietly. Whether the run exists at all is answered synchronously by the endpoint that
- * publishes the command, which can see the run's status; a listener cannot, because "not here" and
- * "nowhere" look identical from one replica.
+ * publishes the command; a listener cannot, because "not here" and "nowhere" look identical to it.
  */
 @ApplicationScoped
 public class RunControlListener {
@@ -49,35 +49,67 @@ public class RunControlListener {
     /** Written when a human stopped the run, so the timeline says who ended it and why. */
     private static final String CANCELLED = "CANCELLED";
 
-    @Inject
-    RunRegistry registry;
-
-    @Inject
-    RunClaimStore claims;
-
-    @Inject
-    RunRuntime runtime;
-
-    @Inject
-    HarnessRegistry harnesses;
-
+    @Inject RunRegistry registry;
+    @Inject RunClaimStore claims;
+    @Inject RunRuntime runtime;
+    @Inject HarnessRegistry harnesses;
     @Inject WorkRunWorker workRuns;
 
+    /**
+     * Where permits run: one can wait for minutes, and must hold nothing that a cancel needs. The method below runs on Vert.x's
+     * default worker pool, which the whole process shares (8 for each processor, at least 200), and the channel hands out at
+     * most 256 records at once. {@link PermitTurns} bounds what the permits ask. Replaceable for a test.
+     */
+    Executor permits = task -> Thread.ofVirtual().name("permit").start(task);
+
+    /** The record of a permit is acked at the permit's end ({@link RunAckBudget}), although this returns at once. */
     @Incoming("run-control-in")
+    @Acknowledgment(Acknowledgment.Strategy.MANUAL)
     @Blocking(ordered = false)
-    public void onControl(RunCommand command) {
-        if (command == null) {
-            // A poison record: the deserializer already logged it and the failure strategy has it.
-            return;
+    public CompletionStage<Void> onMessage(Message<RunCommand> message) {
+        try {
+            if (message.getPayload() instanceof RunCommand.PublishWorkRun permit) {
+                begin(message, workRuns.taken(permit));
+                return RunExecution.DONE;
+            }
+            onControl(message.getPayload());
+        } catch (Throwable failure) { // Thrown on, it would end the channel; the failure strategy only logs it.
+            return message.nack(failure);
         }
+        return message.ack();
+    }
+
+    private void begin(Message<RunCommand> message, TakenPermit permit) {
+        try {
+            permits.execute(() -> untilItsEnd(message, permit));
+        } catch (Throwable noThread) { // With no memory for one it is an Error.
+            permit.drop();
+            throw noThread;
+        }
+    }
+
+    private void untilItsEnd(Message<RunCommand> message, Runnable publication) {
+        try {
+            guarded(message.getPayload(), publication);
+        } finally {
+            RunExecution.ack(message);
+        }
+    }
+
+    /** On the caller's thread, a permit too. */
+    void onControl(RunCommand command) {
+        if (command != null) { // Else a poison record, which the deserializer already logged.
+            guarded(command, () -> dispatch(command));
+        }
+    }
+
+    private void guarded(RunCommand command, Runnable work) {
         MDC.put(RunDispatcher.RUN_ID_MDC, command.runId());
         try {
-            dispatch(command);
+            work.run();
         } catch (RuntimeException e) {
-            // The channel's failure strategy is `ignore`, so anything escaping here is dropped with
-            // no record at all — the precise silence this class exists to remove. Everything below
-            // is guarded individually; this is the backstop for whatever is not, and it must never
-            // rethrow: a control channel that fails stops delivering the cancels that still matter.
+            // The backstop for what is not guarded below. The channel's failure strategy is `ignore`, so
+            // anything thrown on would be dropped, which is the silence this class exists to remove.
             LOG.errorf(e, "run %s: its control command could not be handled (%s) and was not applied",
                     command.runId(), e.getClass().getSimpleName());
         } finally {
@@ -86,12 +118,12 @@ public class RunControlListener {
     }
 
     private void dispatch(RunCommand command) {
-        if(command instanceof RunCommand.HoldWorkRun hold) {
+        if (command instanceof RunCommand.HoldWorkRun hold) {
             workRuns.hold(hold);
             return;
         }
         if (command instanceof RunCommand.PublishWorkRun publication) {
-            workRuns.publish(publication);
+            workRuns.taken(publication).run();
             return;
         }
         if (command instanceof RunCommand.CancelRun cancel) {
@@ -196,7 +228,10 @@ public class RunControlListener {
         // deliberate stop from a fault. Sharper here than for a steer — when the run had already
         // pushed a checkpoint the result is a RunFinished carrying its ref, deliberately not
         // relabelled, so without this line nothing anywhere says a human ended it.
-        run.notes().note(CANCELLED, "stopped by an operator: " + request.reason(), false);
+        // Once: the orchestrator sends the same cancel again while the run goes on. The stop itself is tried each time.
+        if (!run.cancelled()) {
+            run.notes().note(CANCELLED, "stopped by an operator: " + request.reason(), false);
+        }
         stop(run, request.runId());
     }
 
@@ -209,7 +244,8 @@ public class RunControlListener {
      * and reads the unit's own cancel mark between them, so every unit of this run is cancelled: that sets
      * the mark and stops the create. A cancel that arrives before the unit has any object finds nothing
      * here; the claim recorded above stops it once {@code create} returns, before anything is attached
-     * ({@code RunLeaseKeeper.stopIfCancelledWhileCreating}).
+     * ({@code RunLeaseKeeper.stopIfCancelledWhileCreating}). The check of a build that only a build store has is in no
+     * list, so it is asked for by its run ({@link HeldUnits#cancelUnlisted}).
      */
     private void cancelDiscoveredUnits(String runId) {
         for (RunHandle unit : runtime.discoverUnits()) {
@@ -217,6 +253,7 @@ public class RunControlListener {
                 runtime.cancel(unit);
             }
         }
+        HeldUnits.cancelUnlisted(runtime, runId);
     }
 
     /**

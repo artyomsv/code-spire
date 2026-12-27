@@ -9,7 +9,7 @@ import * as preparation from './workPreparationApi';
 import * as draft from './workDraftApi';
 import DecisionPanel from './DecisionPanel';
 import PastDecisions from './PastDecisions';
-import { evidence, item, row } from '../../test/decisionPanelFixture';
+import { evidence, failedItem, item, resultGateRow, row } from '../../test/decisionPanelFixture';
 import { workKeys } from './workQueries';
 import { createQueryClient } from '../../queryClient';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -50,7 +50,7 @@ it('shows what the gate binds before offering an answer', async () => {
   expect(screen.getByRole('link', { name: '#71' })).toHaveAttribute('href', 'https://TEST.example/issues/71');
   expect(screen.getByText('main @ a0f8a41')).toBeInTheDocument();
   expect(screen.getByText('TEST-harness · TEST-model')).toBeInTheDocument();
-  expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('One build starts. It stops at $20.000 or after 2 hours, and this item may use up to 5 runs.');
+  expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('One build starts. It stops at $20.000 or after 2 hours, and the plan may use up to 5 builds. Repairs of the pull request have a limit of their own.');
   expect(screen.getByText('TEST-ticket title · TEST-42 · TEST-owner/TEST-repo')).toBeInTheDocument();
 });
 it('names the agent by its harness label, not its config key', async () => {
@@ -65,8 +65,11 @@ it('names a moved ticket instead of showing its unapproved text', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('The plan ticket changed after it was checked.');
   expect(screen.queryByLabelText('The step the build runs')).toBeNull();
 });
-it('says so when the item has no open decision', async () => {
-  vi.mocked(api.approvals).mockResolvedValue([]);
+it.each([
+  { result: 'no decisions', rows: [] },
+  { result: 'only a decision for another item', rows: [{ ...row, workItemId: 'TEST-other' }] },
+])('shows no open decision when the query returns $result', async ({ rows }) => {
+  vi.mocked(api.approvals).mockResolvedValue(rows);
   show();
   expect(await screen.findByText(/has no open decision/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
@@ -237,8 +240,6 @@ it('offers no Approve for a decision whose prepared task the item no longer has'
   expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
 });
 
-const resultGateRow = { ...row, gate: { ...row.gate, phase: 'verify' } };
-const failedItem = { ...item, phase: 'verify', reason: 'verify_failed', gate: resultGateRow.gate };
 it('a verify result gate offers Retry build and Stop', async () => {
   vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
   vi.mocked(gateway.getWorkItem).mockResolvedValue(failedItem);

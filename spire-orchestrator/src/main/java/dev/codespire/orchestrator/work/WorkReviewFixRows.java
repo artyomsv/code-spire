@@ -4,8 +4,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemStop;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.readmodel.ReviewFixFindings;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -18,7 +20,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 
 /**
@@ -31,10 +35,10 @@ public class WorkReviewFixRows {
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
 
-    /** One batch as the item's journey shows it. */
+    /** One batch as the item's journey shows it. @param superseded a later batch may take, or took, its head */
     public record Batch(UUID id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt, String targetKind) {}
+                        boolean sameModel, Instant createdAt, String targetKind, boolean superseded) {}
 
     /** What a batch merges to repair a conflict: the pull request's base branch and its commit when the conflict was read. */
     record Base(String branch, String tip) {}
@@ -47,6 +51,12 @@ public class WorkReviewFixRows {
     record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets, String targetKind, Base base) {
         /** Every target must be repaired and reported on; a review's findings may be left. */
         boolean strict() { return !"findings".equals(targetKind); }
+
+        /** How many targets a later review still holds open, by the key it tracks each finding by. */
+        int stillOpen(ReviewFixFindings.Snapshot later) {
+            Set<String> open = later.open().stream().map(ReviewFixFindings.Open::key).collect(Collectors.toSet());
+            return (int) targets.stream().filter(target -> open.contains(target.key())).count();
+        }
     }
 
     /**
@@ -56,8 +66,7 @@ public class WorkReviewFixRows {
     private static final String MANUAL_FIX_LIVE = """
             SELECT 1 FROM factory_run
              WHERE kind = 'FIX' AND review_id = ?
-               AND status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')
-             LIMIT 1""";
+               AND status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')""";
     /**
      * The factory owns the review's pull request: a batch is fixing, or a build of the item started since a batch began
      * may still push, as one a person took over while its permit was out.
@@ -70,8 +79,6 @@ public class WorkReviewFixRows {
                                 WHERE r.work_item_id = f.work_item_id AND r.kind <> 'FIX' AND r.started_at >= f.created_at
                                   AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')))
              LIMIT 1""";
-    /** How long a queued {@code /fix} that never started counts as live. */
-    static final String STALE_QUEUED = "interval '30 minutes'";
     /** What ends every fixing batch of an item when it is appended, beside a hand-off, which records its own reason. */
     private static final Map<String, String> ENDED_BY = Map.of("HUMAN_TAKEOVER", "handed", "WORK_ITEM_RETIRED", "handed");
 
@@ -84,19 +91,22 @@ public class WorkReviewFixRows {
     }
 
     /**
-     * A person's {@code /fix} run recorded queued and never started for {@link #STALE_QUEUED}: its process died between
-     * the row and the launch, so nothing will start it. It is marked failed, as a refused dispatch is, so the loop does not
-     * wait for it for ever. Caller holds {@link #lock}. A launch that did land later pushes against the reviewed head and
-     * loses to the batch's lease, or wins it and the batch's push is refused.
+     * Whether a {@code /fix} holds a batch back: one that has started, or is recent. One that never started does not
+     * ({@link StaleManualFixes}): the batch withdraws it when it starts. Each row is locked first, and the caller holds
+     * {@link #lock}, so the answer stays true until the transaction ends. Ask before anything is written for the batch.
      */
-    static void withdrawStale(Connection c, String reviewId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET status = 'failed', failure_cause = 'DISPATCH_FAILED',"
-                + " failure_detail = ?, ended_at = now() WHERE kind = 'FIX' AND review_id = ? AND status = 'queued'"
-                + " AND agent_started_at IS NULL AND started_at < now() - " + STALE_QUEUED)) {
-            ps.setString(1, "Withdrawn: queued for 30 minutes and never started, so the factory's review fix went ahead.");
-            ps.setString(2, reviewId);
-            ps.executeUpdate();
+    static boolean manualFixHolds(Connection c, String reviewId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM factory_run WHERE kind = 'FIX' AND review_id = ? ORDER BY run_id FOR UPDATE")) {
+            ps.setString(1, reviewId);
+            ps.execute();
         }
+        return manualFixHoldsNow(c, reviewId);
+    }
+
+    /** {@link #manualFixHolds} without the locks, for a reader that starts nothing: the answer can change at once. */
+    static boolean manualFixHoldsNow(Connection c, String reviewId) throws SQLException {
+        return exists(c, MANUAL_FIX_LIVE + " AND NOT (" + StaleManualFixes.STALE + ")", reviewId);
     }
 
     /**
@@ -122,9 +132,18 @@ public class WorkReviewFixRows {
         catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
+    static boolean fixHeld(Connection c, String review) throws SQLException {
+        return exists(c, OWNED, review) || exists(c, "SELECT 1 FROM work_item WHERE resumed_fix_review_id=?", review);
+    }
+
+    private static boolean owned(Connection c, String review) throws SQLException {
+        return fixHeld(c, review) || exists(c,
+                "SELECT 1 FROM work_restart_close WHERE review_id=? AND state <> 'applied'", review);
+    }
+
     /** Whether the factory owns this review's pull request now, so a person's {@code /fix} must wait. */
     public boolean fixing(String reviewId) {
-        try (Connection c = dataSource.getConnection()) { return exists(c, OWNED, reviewId); }
+        try (Connection c = dataSource.getConnection()) { return owned(c, reviewId); }
         catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
@@ -136,7 +155,7 @@ public class WorkReviewFixRows {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 lock(c, reviewId);
-                return exists(c, OWNED, reviewId);
+                return owned(c, reviewId);
             }
         });
     }
@@ -149,7 +168,7 @@ public class WorkReviewFixRows {
      */
     static void endedBy(Connection c, WorkItemEvent event) throws SQLException {
         String state = ENDED_BY.get(event.milestone());
-        if (state == null && (!WorkReviewFixLifecycle.REVIEW_FIX_ENDS.contains(event.milestone())
+        if (state == null && !WorkItemStop.rejected(event) && (!WorkReviewFixLifecycle.REVIEW_FIX_ENDS.contains(event.milestone())
                 || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(event.milestone()))) return;
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE work_review_fix SET state=?,reason=?,updated_at=now() WHERE work_item_id=? AND state='fixing'")) {
@@ -235,7 +254,7 @@ public class WorkReviewFixRows {
         List<Batch> batches = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at,target_kind
+                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at,target_kind,superseded
                        FROM work_review_fix WHERE work_item_id=? AND generation=? ORDER BY created_at, fix_id
                      """)) {
             ps.setString(1, itemId);
@@ -248,7 +267,8 @@ public class WorkReviewFixRows {
                             rs.getString(6), rs.getString(7), decodeTargets(id, rs.getBytes(8)),
                             leftStored == null ? List.of() : decode(leftStored, "work-review-fix-left:" + id,
                                     new TypeReference<List<WorkReviewFixPrompt.Left>>() {}),
-                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13)));
+                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13),
+                            rs.getBoolean(14)));
                 }
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

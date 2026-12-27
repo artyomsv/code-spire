@@ -48,7 +48,8 @@ class ReviewAttentionRows {
      * Non-terminal reviews that have stopped moving, and recent terminal failures.
      *
      * <p>Restricted to {@code pr_state = 'OPEN'}: cancel-on-close should already have ended a review whose PR was
-     * merged or closed. Both rows are aggregates carrying a count: one stalled broker should not produce thirty rows.
+     * merged or closed, and a failed review of one cannot be run again, so nobody can act on it
+     * (artyomsv/code-spire#777). Both rows are aggregates carrying a count: one stalled broker should not produce thirty rows.
      *
      * <p>{@code review_status.status} is the READ MODEL's lowercase vocabulary ({@code ReviewProjection}), NOT
      * {@code ReviewState.Status}'s enum names: comparing against the enum spelling made every completed review on an
@@ -89,6 +90,7 @@ class ReviewAttentionRows {
         rows.addAll(perReviewRows(c, """
                 SELECT workspace, slug, pr_id, updated_at FROM review_status
                  WHERE lower(status) = 'failed'
+                   AND pr_state = 'OPEN'
                    AND archived_at IS NULL
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
                    AND NOT EXISTS (SELECT 1 FROM review_restart r
@@ -114,12 +116,16 @@ class ReviewAttentionRows {
      * otherwise raise this row about a review happening right now, a round that later failed would
      * raise it alongside {@code REVIEW_FAILED} with stale advice, and a {@code refused} review —
      * which was never charged this round — would be told it had been.
+     *
+     * <p>The {@code pr_state} predicate is there because a re-run of a merged or closed pull request is refused. Without
+     * it, the close itself would bring a dismissed row back: it moves {@code updated_at} (artyomsv/code-spire#777).
      */
     private void degradedReviewRows(Connection c, List<AttentionView> rows) throws SQLException {
         rows.addAll(perReviewRows(c, """
                 SELECT workspace, slug, pr_id, updated_at FROM review_status
                  WHERE degraded
                    AND lower(status) = 'completed'
+                   AND pr_state = 'OPEN'
                    AND archived_at IS NULL
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
                  ORDER BY updated_at DESC, review_id

@@ -36,9 +36,12 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class DockerSocketMountsAreOptInTest {
 
-    /** Both packaged stacks. A service added to one and not the other is its own defect. */
+    /**
+     * Both packaged stacks, and the run worker of a second host. A service added to one stack and not the other is its own
+     * defect.
+     */
     private static final List<String> COMPOSE_FILES =
-            List.of("deploy/compose.yml", "deploy/compose.ghcr.yml");
+            List.of("deploy/compose.yml", "deploy/compose.ghcr.yml", "deploy/compose.worker.yml");
 
     /** What makes a mount root-equivalent. Matched loosely so a rootless path is caught too. */
     private static final String SOCKET = "docker.sock";
@@ -66,14 +69,14 @@ class DockerSocketMountsAreOptInTest {
     }
 
     /**
-     * And the run worker really is one of them, in both files.
+     * And the run worker really is one of them, in each file.
      *
      * <p>Without this, deleting the service entirely would leave the rule above vacuously satisfied —
      * a test that passes because there is nothing to check is the failure mode this repository has
      * hit repeatedly, and it passes loudest right after someone removes the thing it guards.
      */
     @Test
-    void theRunWorkerIsPresentInBothStacksAndCarriesTheProfile() {
+    void theRunWorkerIsPresentInEachFileAndCarriesTheProfile() {
         for (String file : COMPOSE_FILES) {
             Map<String, String> services = servicesIn(repoRoot().resolve(file));
 

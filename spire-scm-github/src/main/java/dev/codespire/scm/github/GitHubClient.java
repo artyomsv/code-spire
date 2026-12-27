@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.http.usage.ForgeApiMeter;
 import dev.codespire.http.usage.ForgeApiRequest;
-import dev.codespire.http.usage.GitHubLimitHeaders;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,9 +39,10 @@ public class GitHubClient {
 
     private final HttpClient http;
     private final ObjectMapper mapper;
-    private final URI baseUri;
+    final URI baseUri;
     private final String authorization;
     private final ForgeApiMeter meter;
+    private final Duration limit;
 
     public GitHubClient(GitHubConfig config, ObjectMapper mapper) {
         this(config, mapper, ForgeApiMeter.NONE);
@@ -58,10 +58,34 @@ public class GitHubClient {
         this.mapper = mapper;
         this.baseUri = URI.create(config.baseUrl().replaceAll("/$", ""));
         this.authorization = "Bearer " + config.apiToken();
+        this.limit = TIMEOUT;
+    }
+
+    private GitHubClient(GitHubClient from, Duration limit) {
+        this.http = from.http;
+        this.mapper = from.mapper;
+        this.baseUri = from.baseUri;
+        this.authorization = from.authorization;
+        this.meter = from.meter;
+        this.limit = limit;
+    }
+
+    /** This client with another time limit for each request; everything else, the refused redirects included, is shared. */
+    GitHubClient withRequestLimit(Duration requestLimit) {
+        return new GitHubClient(this, requestLimit);
     }
 
     public JsonNode getJson(String path) {
         return parse(send("GET", path, JSON_MEDIA, null));
+    }
+
+    /**
+     * {@link #getIdentityJson} that ends within {@code left}, its redirects and body included. It establishes what the
+     * forge holds, so another host may not answer it (artyomsv/code-spire#727).
+     */
+    JsonNode getJsonWithin(String path, Duration left) {
+        GitHubClient bounded = left.compareTo(limit) < 0 ? withRequestLimit(left) : this;
+        return TimedCall.within(left, "GET " + path, () -> bounded.getIdentityJson(path));
     }
 
     /** Identity and permission evidence may never be supplied by a redirected foreign origin. */
@@ -105,7 +129,7 @@ public class GitHubClient {
                     HttpResponse.BodyHandlers.ofInputStream());
             int status = response.statusCode();
             if (status / 100 == 3) {
-                closeQuietly(response.body());
+                BodyTail.closeQuietly(response.body());
                 String location = response.headers().firstValue("Location")
                         .orElseThrow(() -> new GitHubApiException(status, "GET", path));
                 target = redirectTarget(target, location, status, "GET", path);
@@ -113,20 +137,12 @@ public class GitHubClient {
                 continue;
             }
             if (status / 100 != 2) {
-                closeQuietly(response.body());
+                BodyTail.closeQuietly(response.body());
                 throw new GitHubApiException(status, "GET", path);
             }
             return BodyTail.read(response, new BodyTail.Ask(maxBytes, end, path));
         }
         throw new GitHubApiException(310, "GET", path); // too many redirects
-    }
-
-    static void closeQuietly(InputStream in) {
-        try {
-            in.close();
-        } catch (IOException ignored) {
-            // The answer is already decided by its status; a failed close changes nothing.
-        }
     }
 
     public JsonNode postJson(String path, Object body) {
@@ -162,7 +178,7 @@ public class GitHubClient {
         HttpResponse<String> response = execute("DELETE", path, URI.create(baseUri + path), JSON_MEDIA, null);
         int status = response.statusCode();
         if (status / 100 != 2) {
-            throw failure(status, "DELETE", path, response);
+            throw GitHubApiException.of("DELETE", path, response);
         }
         return status;
     }
@@ -178,9 +194,8 @@ public class GitHubClient {
         try {
             String body = mapper.writeValueAsString(Map.of("query", query, "variables", variables));
             JsonNode response = parse(send("POST", path, target, JSON_MEDIA, body));
-            JsonNode errors = response.path("errors");
-            if (!errors.isEmpty()) {
-                throw new GitHubGraphQlException(path, errors);
+            if (!response.path("errors").isEmpty()) {
+                throw new GitHubGraphQlException(path, response);
             }
             return response.path("data");
         } catch (JsonProcessingException e) {
@@ -233,7 +248,7 @@ public class GitHubClient {
                 continue;
             }
             if (status / 100 != 2) {
-                throw failure(status, method, path, response);
+                throw GitHubApiException.of(method, path, response);
             }
             return response.body();
         }
@@ -291,6 +306,7 @@ public class GitHubClient {
         return raw.length == 16 && (raw[0] & 0xFE) == 0xFC; // IPv6 unique-local fc00::/7
     }
 
+<<<<<<< HEAD
     /** Truncated response-body excerpt for error messages — no headers, so no secrets. */
     private static String bodySnippet(String body) {
         if (body == null || body.isBlank()) {
@@ -319,6 +335,8 @@ public class GitHubClient {
                 rateLimited, GitHubLimitHeaders.retryAfterSeconds(response.headers()), content);
     }
 
+=======
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     private HttpResponse<String> execute(String method, String path, URI target, String accept, String jsonBody) {
         return execute(method, path, target, accept, jsonBody, HttpResponse.BodyHandlers.ofString());
     }
@@ -326,7 +344,7 @@ public class GitHubClient {
     private <T> HttpResponse<T> execute(String method, String path, URI target, String accept, String jsonBody,
                                         HttpResponse.BodyHandler<T> handler) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(target)
-                .timeout(TIMEOUT)
+                .timeout(limit)
                 .header("Accept", accept)
                 .header("X-GitHub-Api-Version", API_VERSION);
         if (sameOrigin(target)) {

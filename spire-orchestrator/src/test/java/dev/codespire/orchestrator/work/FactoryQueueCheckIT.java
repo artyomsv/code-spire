@@ -1,12 +1,12 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.VerifyWait;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -46,8 +46,8 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals(1, slotsInUse());
         assertEquals(0, deadline.expire(Instant.now()));
 
-        // A row that was sent before the clock and the limit had their own columns.
-        executeWith("UPDATE work_verify_effect SET sent_at=NULL,sent_limit_seconds=NULL WHERE attempt_id=?", check);
+        // A row that was sent before the clock, the limit and the end had their own columns.
+        executeWith("UPDATE work_verify_effect SET sent_at=NULL,sent_limit_seconds=NULL,expires_at=NULL WHERE attempt_id=?", check);
         assertEquals(1, deadline.expire(Instant.now()));
         assertEquals(0, slotsInUse());
     }
@@ -64,9 +64,27 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         long sent = verifies.getFirst().timeoutSeconds();
         assertTrue(sent <= 20, "the item had less time than the check may take: " + sent);
 
-        assertEquals(0, deadline.expire(Instant.now().plus(WorkVerifyDeadline.GRACE)));
-        assertEquals(1, deadline.expire(Instant.now().plus(WorkVerifyDeadline.GRACE).plusSeconds(30)));
+        assertEquals(0, deadline.expire(Instant.now().plus(VerifyWait.GRACE)));
+        assertEquals(1, deadline.expire(Instant.now().plus(VerifyWait.GRACE).plusSeconds(30)));
         assertEquals(0, slotsInUse());
+    }
+
+    /** Else a worker could begin a check that this side has given up, or leave one that it still waits for. */
+    @Test
+    void theWorkerGetsTheEndThatThisSideKeeps() throws Exception {
+        buildsWait(1);
+        queue.pass();
+        checkpoint(heldCommands.getFirst());
+        UUID check = attempt(items.getFirst());
+        queue.pass();
+        Instant end = verifies.getFirst().expiresAt();
+        assertEquals(1, count("SELECT count(*) FROM work_verify_effect WHERE attempt_id=? AND expires_at=?", check,
+                java.sql.Timestamp.from(end)));
+        // The other clocks say much later, and are not asked.
+        executeWith("UPDATE work_verify_effect SET sent_at=now()+interval '1 day' WHERE attempt_id=?", check);
+
+        assertEquals(0, deadline.expire(end.minusSeconds(1)));
+        assertEquals(1, deadline.expire(end));
     }
 
     /** The pass had no slot for these. One may be free by now, and it belongs to a row further ahead. */
@@ -92,7 +110,7 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals("refused", effect("work_verify_effect", check));
     }
 
-    /** Taken over by a person while its check ran, then resumed: no build is there to name, but the check held a slot. */
+    /** Taken over by a person while its check ran, then superseded: no build is there to name, but the check held a slot. */
     @Test
     void aSilentCheckOfAnOlderGenerationGivesItsSlotBack() throws Exception {
         buildsWait(1);
@@ -103,12 +121,15 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         queue.pass();
         assertEquals("sent", effect("work_verify_effect", check));
         control.suspend(id, "scm", "TEST-takeover-" + UUID.randomUUID(), "900123", store.load(id).progress().execution().head());
-        String base = store.load(id).preparation().baseCommit();
-        assertEquals(200, transitions.resumeControlled(id, store.history(id).size(), transitions.observe(store.load(id)),
-                "TEST-operator", "TEST-note", base).status());
-        assertEquals("build", store.load(id).phase());
-        assertNull(store.load(id).progress().execution());
-        assertEquals(List.of(FactoryOrder.Kind.FIRST_BUILD), queueKinds(), "a new generation starts with a first build");
+        // Capture the old restart shape directly. Verification cannot resume through intake.
+        transitions.underLock(id, (connection, history, current) -> {
+            var restarted = current.readmit();
+            store.appendDecision(connection, history, restarted.decision(restarted.policyRevision(), restarted.authority(),
+                    restarted.policy(), "build", "awaiting_input", "TEST-restarted", "READMITTED", null,
+                    restarted.progress().withExecution(null)), "TEST-restarted");
+            return null;
+        });
+        assertEquals(2, store.load(id).generation());
 
         assertEquals(1, deadline.expire(Instant.now().plus(Duration.ofHours(2))));
 

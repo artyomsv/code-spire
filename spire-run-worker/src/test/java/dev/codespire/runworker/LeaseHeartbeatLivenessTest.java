@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 
 import static dev.codespire.runworker.HeartbeatLivenessTest.JUST_PAST;
 import static dev.codespire.runworker.HeartbeatLivenessTest.at;
@@ -26,9 +27,16 @@ class LeaseHeartbeatLivenessTest {
     private final HeartbeatLiveness liveness = HeartbeatLivenessTest.started();
 
     private WorkspaceLeases leasesOn(DataSource source) {
+        return leasesOn(source, source);
+    }
+
+    private WorkspaceLeases leasesOn(DataSource source, DataSource ofTheChecks) {
         WorkspaceLeases leases = new WorkspaceLeases();
         leases.dataSource = source;
         leases.liveness = liveness;
+        leases.checks = new CheckHeartbeat();
+        leases.checks.dataSource = ofTheChecks;
+        leases.checks.host = TestHosts.of(new HeldBuildArm(List.of(), List.of()), TestHosts.APPLICATION);
         return leases;
     }
 
@@ -60,6 +68,16 @@ class LeaseHeartbeatLivenessTest {
         leasesOn(answering()).heartbeat();
 
         assertEquals(Duration.ZERO, liveness.age(), "the database ran the write; an idle worker is live");
+    }
+
+    /** Another worker ends the checks of one that gave no sign of life, whatever its leases say. */
+    @Test
+    void aHeartbeatWithoutTheChecksDoesNotCount() {
+        liveness.clock = at(JUST_PAST);
+
+        leasesOn(answering(), unreachable()).heartbeat();
+
+        assertEquals(JUST_PAST, liveness.age());
     }
 
     @Test

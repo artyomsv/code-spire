@@ -2,16 +2,20 @@ package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
+import dev.codespire.orchestrator.work.RunPlacement;
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -39,11 +43,13 @@ class RunLaunchTest {
     /** What the emitter does when asked. Null means it succeeds. */
     private IllegalStateException publishFault;
 
-    private RunLaunch launch() {
-        RunLaunch launch = new RunLaunch();
-        launch.emitter = new RunCommandEmitter() {
+    private static final RunTarget PLACED = new RunTarget("TEST-worker", 3);
+
+    private RunCommandEmitter emitter() {
+        return new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
+                assertSame(PLACED, target, "the worker that was chosen and written down");
                 published.add(command.runId());
                 if (publishFault != null) {
                     throw publishFault;
@@ -57,6 +63,21 @@ class RunLaunchTest {
                 throw new AssertionError("a dispatch must not travel on the control topic");
             }
         };
+    }
+
+    private static RunPlacement placement() {
+        return new RunPlacement() {
+            @Override
+            public RunTarget place(String runId) {
+                return PLACED;
+            }
+        };
+    }
+
+    private RunLaunch launch() {
+        RunLaunch launch = new RunLaunch();
+        launch.emitter = emitter();
+        launch.placement = placement();
         launch.projection = new FactoryRunProjection() {
             @Override
             protected void push(String runId) {
@@ -99,6 +120,21 @@ class RunLaunchTest {
         assertEquals(List.of(RUN_ID), published);
         assertTrue(failed.isEmpty(), failed.toString());
         assertTrue(uncertain.isEmpty(), uncertain.toString());
+    }
+
+    /** The emitter of {@link #launch()} refuses any other target. */
+    @Test
+    void aDraftGoesToTheWorkerThatItsClaimChose() {
+        UUID attempt = UUID.randomUUID();
+        RunCommand.ExecuteRun like = command();
+        RunCommand.ExecuteRun execution = new RunCommand.ExecuteRun(RUN_ID, like.repo(), like.remoteUri(), like.baseBranch(),
+                "a".repeat(40), RunCommand.ExecuteWorkDraftRun.DRAFT_BRANCH_PREFIX + attempt, like.prompt(), like.harness(),
+                like.model(), like.agentImage(), List.of(), 900, like.scmCredential(), like.harnessCredential());
+
+        launch().launch(new RunCommand.ExecuteWorkDraftRun(RUN_ID, execution,
+                new WorkDraftBinding("TEST-item", 1, attempt, WorkDraftBinding.Kind.SPEC, "d".repeat(64))), PLACED);
+
+        assertEquals(List.of(RUN_ID), published);
     }
 
     /**

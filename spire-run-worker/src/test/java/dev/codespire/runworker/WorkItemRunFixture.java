@@ -45,7 +45,7 @@ abstract class WorkItemRunFixture {
     @BeforeAll static void start() throws Exception {TestImages.buildAll();origin=TestOrigin.start();}
     @AfterAll static void stop(){if(origin!=null)origin.close();}
     @BeforeEach void observations() {
-        QuarkusMock.installMockForType(new RunResultReporter(){@Override public boolean report(RunResult result){reports.add(result);return true;}},RunResultReporter.class);
+        QuarkusMock.installMockForType(new RunResultReporter(){@Override public boolean report(RunResult result){reports.add(result);return true;}@Override public void post(RunResult result){report(result);}},RunResultReporter.class);
         QuarkusMock.installMockForType(new HarnessRegistry(){@Override public HarnessAdapter forName(String name){return testHarness(builds);}},HarnessRegistry.class);
     }
     @AfterEach void deleteExactFixtures() throws Exception {

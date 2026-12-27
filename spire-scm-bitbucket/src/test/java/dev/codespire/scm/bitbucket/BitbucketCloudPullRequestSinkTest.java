@@ -74,6 +74,32 @@ class BitbucketCloudPullRequestSinkTest {
     }
 
     @Test
+    void recoveryFindsOnlyTheClaimedProposalAfterClose() {
+        wireMock.stubFor(get(urlPathEqualTo(PRS)).willReturn(json("""
+                {"values":[{"id":40,"links":{"html":{"href":"https://example.test/40"}},"description":"body","state":"DECLINED"},
+                {"source":{"repository":{"uuid":"{fork}"}},"destination":{"repository":{"uuid":"{repo}"}},"id":41,"links":{"html":{"href":"https://example.test/41"}},"description":"body","state":"DECLINED"},
+                {"source":{"repository":{"uuid":"{repo}"}},"destination":{"repository":{"uuid":"{repo}"}},"id":42,"links":{"html":{"href":"https://example.test/42"}},"description":"body","state":"DECLINED"}]}
+                """)));
+        var observed = sink.recoverProposal(REPO, request()).orElseThrow();
+        assertEquals(PullRequestSink.ProposalState.CLOSED, observed.state());
+        assertEquals(42L, observed.ref().number());
+        var another = new PullRequestSink.NewPullRequest("spire/run_1", "main", "[factory] fix it", "another");
+        assertTrue(sink.recoverProposal(REPO, another).isEmpty());
+    }
+
+    @Test
+    void readsTheReturnedNumberAfterTheProposalClosed() {
+        wireMock.stubFor(get(urlEqualTo(PRS + "/42")).willReturn(json("""
+                {"id":42,"links":{"html":{"href":"https://example.test/42"}},"state":"DECLINED"}
+                """)));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readProposal(REPO, 42).orElseThrow().state());
+        wireMock.stubFor(get(urlEqualTo(PRS + "/43")).willReturn(json("""
+                {"id":42,"links":{"html":{"href":"https://example.test/42"}},"state":"DECLINED"}
+                """)));
+        assertTrue(sink.readProposal(REPO, 43).isEmpty());
+    }
+
+    @Test
     void namesItsScm() {
         assertEquals(ScmType.BITBUCKET_CLOUD, sink.type());
     }

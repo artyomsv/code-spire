@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunCredentialObserved;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
@@ -20,7 +21,8 @@ final class HeldCancellation {
             return result;
         }
         return failures.of(command.execution(), "CANCELLED",
-                "The held run was cancelled; its unpublished workspace is retained").withUsage(usageOf(result));
+                "The held run was cancelled; its unpublished workspace is retained").withUsage(usageOf(result))
+                .withFacts(result instanceof RunResult.RunFailed failed ? failed.facts() : null);
     }
 
     private static Map<String, Long> usageOf(RunResult result) {
@@ -35,6 +37,7 @@ final class HeldCancellation {
             case RunResult.RunStarted ignored -> null;
             case RunCredentialObserved ignored -> null;
             case RunWorkStoreUnavailable ignored -> null;
+            case RunWorkHeldElsewhere ignored -> null;
         };
     }
 }

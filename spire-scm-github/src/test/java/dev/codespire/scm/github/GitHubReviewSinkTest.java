@@ -285,9 +285,14 @@ class GitHubReviewSinkTest {
     }
 
     @Test
+<<<<<<< HEAD
     void unknownBotCannotEstablishAbsence() {
+=======
+    void findReviewIsEmptyWhenTheTokenMayNotReadItsLogin() {
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
         GitHubCommentSink anonymous = new GitHubCommentSink(new GitHubClient(
                 new GitHubConfig(server.baseUrl(), "TEST-token-do-not-print", "unused"), new ObjectMapper()));
+<<<<<<< HEAD
         server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(503)));
         assertThrows(CommentSink.LookupIncomplete.class, () -> anonymous.findReview(REPO, 42, HEAD,
                 new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())));
@@ -342,6 +347,11 @@ class GitHubReviewSinkTest {
                 """.formatted(HEAD, HEAD));
         assertEquals(Optional.of("2"), sink.findInline(REPO, 42, HEAD, single("a", 4).anchor(), "mark"));
         assertTrue(sink.findInline(REPO, 42, OLD_HEAD, single("a", 4).anchor(), "mark").isEmpty());
+=======
+        server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(403)));
+        assertTrue(anonymous.findReview(REPO, 42, HEAD, new ReviewSubmission(ReviewVerdict.APPROVE, BODY, List.of())).isEmpty(),
+                "an unknown login cannot identify the bot's review; the caller posts");
+>>>>>>> spire-base-ac4df5e2122da32be2985b1e39fd06419f2cf4aa
     }
 
     @Test

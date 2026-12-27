@@ -5,6 +5,7 @@ import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
 import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
 import dev.codespire.orchestrator.review.checks.ChecksWaitDecision.Action;
 import dev.codespire.orchestrator.readmodel.CheckCounts;
@@ -144,9 +145,11 @@ class ChecksWaitDecisionTest {
         LandState closed = new LandState("closed", false, null, null, HEAD, "TEST-feature", "main", "c".repeat(40),
                 null, null, passed);
         org.junit.jupiter.api.Assertions.assertFalse(ChecksVerdict.of(closed, HEAD).pullRequestOpen());
+        assertEquals(PullRequestPhase.CLOSED, ChecksVerdict.of(closed, HEAD).phase());
         LandState merged = new LandState("open", true, null, null, HEAD, "TEST-feature", "main", "c".repeat(40),
                 null, null, passed);
         org.junit.jupiter.api.Assertions.assertFalse(ChecksVerdict.of(merged, HEAD).pullRequestOpen());
+        assertEquals(PullRequestPhase.MERGED, ChecksVerdict.of(merged, HEAD).phase());
         org.junit.jupiter.api.Assertions.assertEquals(ChecksVerdict.Kind.GREEN, ChecksVerdict.of(closed, HEAD).kind());
     }
 

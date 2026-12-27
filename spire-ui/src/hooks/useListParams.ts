@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 /** Rows a page of a server-paged list holds. */
@@ -14,6 +14,8 @@ export interface ListParams<F extends string> {
   /** The one repository shown (`?repo=`), or empty for all. */
   repo: string;
   setFilter: (filter: F) => void;
+  /** Opens a filter without the search, so it shows every row that its count promises. */
+  setFilterOnly: (filter: F) => void;
   setQuery: (q: string) => void;
   setOffset: (offset: number) => void;
   setArchived: (on: boolean) => void;
@@ -25,14 +27,15 @@ export interface ListParams<F extends string> {
 interface ListParamsOptions<F extends string> {
   filters: readonly F[];
   fallback: F;
-  /** Other URL keys a new filter, search or archive choice clears, such as an open panel's. */
+  /** Other URL keys a new filter, repository or archive choice clears, such as an open panel's. */
   resetKeys?: readonly string[];
 }
 
 /**
  * A list's filter, search and page, kept in the URL so Back and a shared link land on the same rows. The page is
  * 1-based in the URL and an offset here; a default value is left out of the URL. A new filter, search, repository or archive choice
- * starts at page 1. A page change is a history entry; a search keystroke and a clamp replace the current one.
+ * starts at page 1. A search clears no `resetKeys`: it is sent 300 ms after the typing, and would close a panel opened since.
+ * A page change is a history entry; a search keystroke and a clamp replace the current one.
  */
 export function useListParams<F extends string>({ filters, fallback, resetKeys = [] }: ListParamsOptions<F>): ListParams<F> {
   const [params, setParams] = useSearchParams();
@@ -59,7 +62,8 @@ export function useListParams<F extends string>({ filters, fallback, resetKeys =
     archived: params.get('archived') === '1',
     repo: params.get('repo') ?? '',
     setFilter: (f) => change((next) => put(next, 'filter', f === fallback ? null : f), false, true),
-    setQuery: (q) => change((next) => put(next, 'q', q.trim() || null), true, true),
+    setFilterOnly: (f) => change((next) => { put(next, 'filter', f === fallback ? null : f); next.delete('q'); }, false, true),
+    setQuery: (q) => change((next) => { put(next, 'q', q.trim() || null); next.delete('page'); }, true, false),
     setOffset: (o) => change((next) => put(next, 'page', o > 0 ? String(Math.floor(o / PAGE_SIZE) + 1) : null), false, false),
     setArchived: (on) => change((next) => put(next, 'archived', on ? '1' : null), false, true),
     setRepo: (repo) => change((next) => put(next, 'repo', repo || null), false, true),
@@ -71,12 +75,33 @@ export function useListParams<F extends string>({ filters, fallback, resetKeys =
   };
 }
 
-/** `value`, once it has stopped changing for `ms`: a search waits for the typing to pause. */
-export function useDebounced<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value);
+/** How long the typing pauses before a search is sent. */
+const SEARCH_PAUSE_MS = 300;
+
+/**
+ * The search box's text, sent once typing pauses; a URL change (Back, a shared link) puts its search in the box, and what was
+ * typed but not sent yet is dropped.
+ */
+export function useSearchText(q: string, setQuery: (q: string) => void) {
+  const [text, setText] = useState(q);
+  /** The search the box last sent or took from the URL. A URL with another one was changed by something else. */
+  const known = useRef(q);
+  // setQuery writes the URL of its own render, so the newest one is used, or a filter chosen while typing would be undone.
+  const send = useRef(setQuery);
+  useEffect(() => { send.current = setQuery; });
+
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms);
+    if (text.trim() === q) return;
+    const timer = setTimeout(() => {
+      known.current = text.trim();
+      send.current(text);
+    }, SEARCH_PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [value, ms]);
-  return settled;
+  }, [text, q]);
+
+  useEffect(() => {
+    if (q !== known.current) setText(q);
+    known.current = q;
+  }, [q]);
+  return [text, setText] as const;
 }

@@ -84,6 +84,16 @@ class ForgeApiMeterTest {
         assertEquals("/user", seen.getFirst().pathTemplate());
     }
 
+    /** A caller's time limit ends a request by an interrupt: it was sent, so it is counted. */
+    @Test
+    void anInterruptedRequestIsReportedAsStatusZeroToo() {
+        assertThrows(InterruptedException.class, () -> meter.sending(READ_USER, () -> {
+            throw new InterruptedException("TEST-time-limit");
+        }));
+        assertEquals(1, seen.size());
+        assertEquals(0, seen.getFirst().status());
+    }
+
     @Test
     void anObserverThatThrowsNeverFailsTheRequest() {
         ForgeApiMeter broken = new ForgeApiMeter(call -> {

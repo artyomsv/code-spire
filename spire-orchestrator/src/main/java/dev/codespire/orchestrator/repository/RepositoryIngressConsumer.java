@@ -24,6 +24,7 @@ public class RepositoryIngressConsumer {
     @Inject UnregisteredRepositoryEvents unregistered;
     @Inject IntegrationSaga reviews;
     @Inject WorkPullRequestWatch workPullRequests;
+    @Inject dev.codespire.orchestrator.pipeline.PullRequestClose closes;
     /** Review waits for CI: a commit's checks changed, so the reviews waiting on it read them now. */
     @Inject dev.codespire.orchestrator.review.checks.ChecksWaitResolver checksWaits;
     @Inject @Channel("repository-activity-out") Emitter<RepositoryDelivery> activities;
@@ -53,8 +54,10 @@ public class RepositoryIngressConsumer {
         } else if (delivery.eventKind() == RepositoryEventKind.REVIEWER) {
             reviews.onRepository(delivery.event(), repository.id());
             // A repository may have no FACTORY webhook; the reviewer's close then is the only report of a hand merge or close
-            // of a pull request the factory delivered (live land acceptance, issue #64).
-            if (delivery.event() instanceof dev.codespire.contract.event.IntegrationEvent.PullRequestClosed closed)
+            // of a pull request the factory delivered (live land acceptance, issue #64). A found close that came too late
+            // ends no work item either: the pull request may be open again (artyomsv/code-spire#777).
+            if (delivery.event() instanceof dev.codespire.contract.event.IntegrationEvent.PullRequestClosed closed
+                    && !closes.isLate(closed))
                 workPullRequests.reviewerClosed(repository.id(), closed, delivery.deliveryId());
         } else if (delivery.eventKind() == RepositoryEventKind.FACTORY) {
             KafkaSends.sendAndAwait(activities, repository.id().toString(), delivery, "Repository activity");

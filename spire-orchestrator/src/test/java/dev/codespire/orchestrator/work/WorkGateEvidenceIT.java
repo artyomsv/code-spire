@@ -3,7 +3,6 @@ package dev.codespire.orchestrator.work;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.provider.ProviderInput;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.sql.Connection;
@@ -18,49 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-gate-admin", roles = "spire-admin")
-class WorkGateEvidenceIT extends WorkPolicyFixture {
-    private WorkItemEvent open() throws Exception {
-        configureClamp();
-        WorkItemEvent running = startSpecification();
-        assertEquals(200, transitions.complete(itemId, completed(running)).status());
-        WorkItemEvent item = store.load(itemId);
-        assertEquals("plan", item.phase());
-        assertEquals("OPEN", item.gate().state());
-        return item;
-    }
-
-    private void scan(WorkGate gate) {
-        assertEquals(itemId, intake.reconcile(sources.get(source).orElseThrow(), issue, null, "TEST-scan-" + UUID.randomUUID()));
-        assertEquals(gate, store.load(itemId).gate());
-    }
-
-    private void approve(WorkGate gate) {
-        given().contentType("application/json").body(new WorkGateResource.Answer(gate.version(), "TEST-answer", true, "TEST-note"))
-                .post("/api/approvals/" + gate.id() + "/answer").then().statusCode(200);
-        assertEquals("APPROVED", transitions.gateFromHistory(itemId, gate.id()).state());
-        assertEquals("active", store.load(itemId).workflowStatus());
-    }
-
-    private void refused(WorkGate gate, String reason) throws Exception {
-        given().contentType("application/json").body(new WorkGateResource.Answer(gate.version(), "TEST-answer", true, "TEST-note"))
-                .post("/api/approvals/" + gate.id() + "/answer").then().statusCode(409).body("reason", is(reason));
-        WorkItemEvent item = store.load(itemId);
-        assertEquals(reason, item.reason());
-        assertEquals("SUPERSEDED", item.gate().state());
-        assertFalse(item.progress().reserved());
-        assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=?", itemId));
-    }
-
-    private void append(WorkItemEvent item) {
-        QuarkusTransaction.requiringNew().run(() -> {
-            try (Connection c = dataSource.getConnection()) {
-                store.appendDecision(c, store.history(itemId), item, "TEST-event");
-            } catch (Exception failure) {
-                throw new IllegalStateException(failure);
-            }
-        });
-    }
-
+class WorkGateEvidenceIT extends WorkGateEvidenceFixture {
     @Test
     void unchangedScanKeepsTheOriginalPlanApproval() throws Exception {
         WorkGate gate = open().gate();
@@ -156,6 +113,9 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
         var answer = new ResolveGate(gate.id(), gate.version(), "TEST-tracker", true, null, "900123",
                 ResolveGate.Channel.TRACKER, gate.generation(), gate.artifact());
         assertEquals(403, transitions.answer(answer).status());
+        var reject = new ResolveGate(gate.id(), gate.version(), "TEST-reject", false, null, "900123",
+                ResolveGate.Channel.TRACKER, gate.generation(), gate.artifact());
+        assertEquals(403, transitions.answer(reject).status());
         assertEquals(gate, store.load(itemId).gate());
         refused(gate, "authority_changed_requires_new_decision");
     }

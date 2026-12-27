@@ -30,6 +30,7 @@ class WorkRunAssemblyRefusalsTest {
         assertEquals("harness_credential_unavailable", reason("harness_credential_unavailable"));
         assertEquals("model_disabled", reason("model_disabled"));
         assertEquals("catalogue_unavailable", reason("catalogue_unavailable"));
+        assertEquals("toolchain_unconfigured", reason("toolchain_unconfigured"));
     }
 
     /** A resting seat keeps its own token on the item (2026-12-02). */

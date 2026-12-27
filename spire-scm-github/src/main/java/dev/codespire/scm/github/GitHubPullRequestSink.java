@@ -1,6 +1,7 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.port.PullRequestCloser;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.PullRequestRef;
@@ -25,7 +26,7 @@ import java.util.Optional;
  * composition root's choice and cannot be checked from here — the client holds an opaque bearer
  * token and no identity.
  */
-public class GitHubPullRequestSink implements PullRequestSink {
+public class GitHubPullRequestSink implements PullRequestSink, PullRequestCloser {
 
     /**
      * GitHub's own wording for "the head has no commits the base lacks".
@@ -89,6 +90,44 @@ public class GitHubPullRequestSink implements PullRequestSink {
     }
 
     @Override
+    public Optional<Proposal> readProposal(RepoRef repo, long number) {
+        String path = pullsPath(repo) + "/" + number;
+        JsonNode row = client.getJson(path);
+        PullRequestRef ref = read(row, "GET", path);
+        if (ref.number() != number) return Optional.empty();
+        if (!row.path("merged").isBoolean()) return Optional.empty();
+        if (row.path("merged").booleanValue())
+            return Optional.of(new Proposal(ref, ProposalState.MERGED, row.path("merge_commit_sha").asText(null),
+                    row.path("merged_by").path("id").asText(null)));
+        return switch (row.path("state").asText()) {
+            case "open" -> Optional.of(Proposal.open(ref));
+            case "closed" -> Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+            default -> Optional.empty();
+        };
+    }
+
+    @Override
+    public Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
+        requireBranch(claim.headBranch(), "head");
+        requireBranch(claim.baseBranch(), "base");
+        String path = pullsPath(repo) + "?state=all&per_page=100&base=" + encode(claim.baseBranch())
+                + "&head=" + encode(repo.workspace() + ":" + claim.headBranch());
+        for (JsonNode row : client.getJson(path)) {
+            if (!claim.identifies(row.path("body").asText(null))) continue;
+            PullRequestRef ref = read(row, "GET", path);
+            String state = row.path("state").asText();
+            if ("open".equals(state)) return Optional.of(Proposal.open(ref));
+            if (!"closed".equals(state)) continue;
+            if (!row.hasNonNull("merged_at")) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+            JsonNode merged = client.getJson(pullsPath(repo) + "/" + ref.number());
+            if (!merged.path("merged").asBoolean()) continue;
+            return Optional.of(new Proposal(ref, ProposalState.MERGED, merged.path("merge_commit_sha").asText(null),
+                    merged.path("merged_by").path("id").asText(null)));
+        }
+        return Optional.empty();
+    }
+
+    @Override
     public Optional<PullRequestRef> findByHead(RepoRef repo, String headBranch, String baseBranch) {
         requireBranch(headBranch, "head");
         requireBranch(baseBranch, "base");
@@ -139,24 +178,10 @@ public class GitHubPullRequestSink implements PullRequestSink {
         return new PullRequestRef(observed.number(), observed.url(), false);
     }
 
-    /** ADR-047 D9. GitHub answers 422 for a login that is not a collaborator of the repository. */
     @Override
     public void requestReviewers(RepoRef repo, PullRequestRef pullRequest, List<String> logins) {
         String path = pullsPath(repo) + "/" + pullRequest.number() + "/requested_reviewers";
-        try {
-            client.postJson(path, Map.of("reviewers", logins));
-        } catch (GitHubApiException e) {
-            if (e.status() == UNPROCESSABLE) {
-                throw new PullRequestSink.DeliveryUnavailable(
-                        isAboutCollaborators(e) ? "reviewer_not_collaborator" : "reviewer_request_unprocessable");
-            }
-            throw e;
-        }
-    }
-
-    /** GitHub's 422 for a login outside the repository says "collaborators"; any other 422 keeps a name of its own (M-6). */
-    private static boolean isAboutCollaborators(GitHubApiException e) {
-        return e.getMessage() != null && e.getMessage().toLowerCase(Locale.ROOT).contains("collaborator");
+        new GitHubReviewerRequest(client).send(path, logins);
     }
 
     private static final String READY_FOR_REVIEW = """
@@ -227,5 +252,38 @@ public class GitHubPullRequestSink implements PullRequestSink {
     /** The filters travel in a query string, and a branch name may legitimately contain a slash. */
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public State inspect(Target target) {
+        String path = pullsPath(target.repository()) + "/" + target.number();
+        JsonNode pr = client.getIdentityJson(path);
+        if (!pr.path("number").isIntegralNumber() || !pr.path("number").canConvertToLong())
+            throw new IllegalStateException("Invalid pull request number");
+        PullRequestRef actual = read(pr, "GET", path);
+        if (actual.number() != target.number() || !actual.url().equals(target.url()))
+            throw new IllegalStateException("Unexpected pull request");
+        String repo = target.repository().full();
+        if (!repo.equalsIgnoreCase(pr.at("/head/repo/full_name").asText(""))
+                || !repo.equalsIgnoreCase(pr.at("/base/repo/full_name").asText(""))
+                || !target.author().equals(pr.at("/user/id").asText(""))
+                || !target.branch().equals(pr.at("/head/ref").textValue())
+                || !target.base().equals(pr.at("/base/ref").textValue())
+                || !target.head().equals(pr.at("/head/sha").textValue())
+                || !pr.path("merged").isBoolean())
+            throw new IllegalStateException("Pull request identity or merge evidence changed");
+        if (pr.path("merged").booleanValue()) return State.MERGED;
+        if (!pr.path("merged_at").isNull()) throw new IllegalStateException("Merge state unknown");
+        return switch (pr.path("state").asText("")) {
+            case "open" -> State.OPEN;
+            case "closed" -> State.CLOSED;
+            default -> throw new IllegalStateException("Unknown pull request state");
+        };
+    }
+
+    @Override
+    public void close(Target target) {
+        if (inspect(target) != State.OPEN) throw new IllegalStateException("Pull request is not open");
+        client.patchJson(pullsPath(target.repository()) + "/" + target.number(), Map.of("state", "closed"));
     }
 }

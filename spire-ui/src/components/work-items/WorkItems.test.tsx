@@ -3,6 +3,8 @@ import { Link, MemoryRouter, Route, Routes, useParams } from 'react-router';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
+import * as recovery from './resumeApi';
+import { prepared, reviewPreview } from '../../test/resumeTestData';
 import * as auth from '../../auth';
 import type { WorkItemDetail as Detail } from '../../api';
 import * as approvalsApi from './approvalsApi';
@@ -24,10 +26,6 @@ function detail(): Detail {
     ceiling: item().profile, appliedLabels: [{ label: 'TEST-autonomous', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
     ignoredLabels: [], events: [{ sequence: 0, type: 'Admitted', reason: 'Allowed current label.', occurredAt: item().updatedAt }] };
 }
-function prepared(): NonNullable<Detail['preparation']> {
-  const artifact = (key: string) => ({ sha256: key.repeat(64).slice(0, 64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });
-  return { specification: artifact('71'), plan: artifact('72'), baseBranch: 'main', baseCommit: 'c'.repeat(40), harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'TEST-operator' };
-}
 function showDetail() {
   render(<MemoryRouter initialEntries={['/work-items/TEST-item-0']}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
     <Route path="/work-items/:id" element={<WorkItemDetail />} />
@@ -45,17 +43,17 @@ it('rechecks the displayed item revision before resuming', async () => {
 
 it('requires an operator note to resume suspended work and shows the recorded head', async () => {
   const suspended = { ...detail(), workflowStatus: 'suspended', preparation: prepared(), control: { operator: '900123', note: 'TEST-human takeover', observedHead: 'b'.repeat(40) } };
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue(suspended);
-  vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
-  vi.spyOn(api, 'resumeWorkItem').mockResolvedValue({ reason: 'phase_started' });showDetail();
-  const resume = await screen.findByRole('button', { name: 'Recheck and resume' });expect(resume).toBeDisabled();
-  expect(resume).toHaveAccessibleDescription('Write a resume note to unlock Recheck and resume.');
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue(suspended);trackerAnswers();
+  vi.spyOn(recovery, 'resumePreview').mockResolvedValue(reviewPreview(suspended.revision));
+  vi.spyOn(recovery, 'resumeSuspended').mockResolvedValue({ reason: 'phase_started' });showDetail();
+  fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
   expect(screen.getByText(/Operator: 900123/)).toHaveTextContent('TEST-human takeover');
   expect(screen.getByText(/Observed head:/)).toHaveTextContent('b'.repeat(40));
-  fireEvent.change(screen.getByLabelText('Resume note', { selector: 'textarea' }), { target: { value: 'TEST-reviewed human changes' } });
-  expect(resume).toBeEnabled();fireEvent.click(resume);
-  await waitFor(() => expect(api.resumeWorkItem).toHaveBeenCalledWith(suspended, false, 'TEST-reviewed human changes'));
+  fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
+  fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: ' TEST-reviewed human changes ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Resume work' }));
+  await waitFor(() => expect(recovery.resumeSuspended).toHaveBeenCalledOnce());
 });
 
 it('never offers resume or readmission for a retired identity', async () => {
@@ -318,95 +316,6 @@ it('the readmit dialog offers Regenerate only for generated items', async () => 
   fireEvent.click(screen.getByRole('checkbox', { name: 'Regenerate specification and plan' }));
   fireEvent.click(screen.getByRole('button', { name: 'Re-admit under current policy' }));
   await waitFor(() => expect(api.resumeWorkItem).toHaveBeenCalledWith(generated, true, undefined, true));
-});
-// M4 land slice 8 (spec §7.6, A3): a handed item goes on with Retry land or Stop, both with a note; Recheck would reopen land without one.
-/** The land view the server sends; whether the item was handed over, and whether Stop land ends it, are the server's to say. */
-function landView(state: string, handedOver: boolean, stoppable: boolean): NonNullable<Detail['land']> {
-  return { state, reason: null, message: null, checks: null, method: 'merge', ticketRule: 'comment', branchDeleted: null, note: null,
-    attempt: 0, attemptsAllowed: 3, fixInProgress: false, handedOver, stoppable };
-}
-function handedItem(reason = 'land_blocked'): Detail {
-  return { ...detail(), phase: 'land', workflowStatus: 'awaiting_input', reason, progress: { execution: deliveredExecution(false) },
-    land: { ...landView('handed', true, true), reason } };
-}
-async function showHanded(reason = 'land_blocked') {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue(handedItem(reason));
-  vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
-  showDetail();await screen.findByText('TEST-title');await act(async () => {});
-}
-it('handed item shows Retry land and not Recheck', async () => {
-  vi.spyOn(api, 'retryLand').mockResolvedValue({ reason: 'approval_required' });
-  await showHanded();
-  expect(screen.queryByRole('button', { name: 'Recheck and resume' })).toBeNull();
-  const retry = screen.getByRole('button', { name: 'Retry land' });expect(retry).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Land note', { selector: 'textarea' }), { target: { value: 'TEST-the code owners approved' } });
-  expect(retry).toBeEnabled();fireEvent.click(retry);
-  await waitFor(() => expect(api.retryLand).toHaveBeenCalledWith(handedItem(), 'TEST-the code owners approved'));
-});
-it('handed item offers Stop with the note', async () => {
-  vi.spyOn(api, 'stopLand').mockResolvedValue({ reason: 'land_stopped_by_operator' });
-  await showHanded();
-  const stop = screen.getByRole('button', { name: 'Stop land' });expect(stop).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Land note', { selector: 'textarea' }), { target: { value: 'TEST-merging it by hand' } });
-  fireEvent.click(stop);
-  await waitFor(() => expect(api.stopLand).toHaveBeenCalledWith(handedItem(), 'TEST-merging it by hand'));
-});
-// Live land acceptance: Stop land looked enabled with an empty note and a click did nothing. The page says why it waits.
-it('says a land note unlocks Retry land and Stop land, and the hint leaves once it is written', async () => {
-  vi.spyOn(api, 'stopLand').mockResolvedValue({ reason: 'land_stopped_by_operator' });
-  await showHanded();
-  const stop = screen.getByRole('button', { name: 'Stop land' });
-  expect(stop).toBeDisabled();
-  expect(stop).toHaveAccessibleDescription('Write a land note to unlock Retry land and Stop land.');
-  expect(screen.getByRole('button', { name: 'Retry land' })).toHaveAccessibleDescription('Write a land note to unlock Retry land and Stop land.');
-  fireEvent.click(stop);
-  expect(api.stopLand).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('Land note', { selector: 'textarea' }), { target: { value: '   ' } });
-  expect(stop).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Land note', { selector: 'textarea' }), { target: { value: 'TEST-merging it by hand' } });
-  expect(stop).toBeEnabled();
-  expect(screen.queryByText('Write a land note to unlock Retry land and Stop land.')).toBeNull();
-});
-it('names only Stop land in the hint when Retry land is not offered', async () => {
-  await readmitOffered({ ...detail(), phase: 'land', workflowStatus: 'not_eligible', reason: 'land_off', progress: { execution: deliveredExecution(false) },
-    land: landView('not_started', false, true) });
-  expect(screen.getByRole('button', { name: 'Stop land' })).toHaveAccessibleDescription('Write a land note to unlock Stop land.');
-});
-// Review of slice 9: land unavailable on this forge or for this repository has no other way on, and once land is off
-// the item is not eligible at land with its pull request still open. Stop ends either; Retry land follows only a hand-off.
-it('offers Stop land but not Retry land while land is unavailable', async () => {
-  expect(await readmitOffered({ ...detail(), phase: 'land', workflowStatus: 'capability_unavailable', reason: 'land_capability_unavailable', progress: { execution: deliveredExecution(false) },
-    land: landView('not_started', false, true) })).toBe(false);
-  expect(screen.getByRole('button', { name: 'Stop land' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Retry land' })).toBeNull();
-});
-it('offers Stop land and no re-admission at land once land is off', async () => {
-  expect(await readmitOffered({ ...detail(), phase: 'land', workflowStatus: 'not_eligible', reason: 'land_off', progress: { execution: deliveredExecution(false) },
-    land: landView('not_started', false, true) })).toBe(false);
-  expect(screen.getByRole('button', { name: 'Stop land' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Retry land' })).toBeNull();
-});
-// Review of the branch: the hand-off reasons are the server's. A reason the screen has no copy of still offers Retry land.
-it('offers Retry land for any reason the server says handed the item over', async () => {
-  await showHanded('TEST-land-future-reason');
-  expect(screen.getByRole('button', { name: 'Retry land' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Recheck and resume' })).toBeNull();
-});
-// A land waiting hours for its checks has sent no merge, so Stop land ends it; once the merge was sent it cannot.
-it('offers Stop land but not Retry land while land waits for checks', async () => {
-  expect(await readmitOffered({ ...detail(), phase: 'land', workflowStatus: 'active', reason: 'phase_started', progress: { execution: deliveredExecution(false) },
-    land: landView('waiting_checks', false, true) })).toBe(false);
-  expect(screen.getByRole('button', { name: 'Stop land' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Retry land' })).toBeNull();
-});
-it('offers no Stop land once the merge was sent', async () => {
-  await readmitOffered({ ...detail(), phase: 'land', workflowStatus: 'active', reason: 'phase_started', progress: { execution: deliveredExecution(false) },
-    land: landView('uncertain', false, false) });
-  expect(screen.queryByRole('button', { name: 'Stop land' })).toBeNull();
-});
-it('still offers re-admission for a completed item that did not land', async () => {
-  expect(await readmitOffered({ ...detail(), phase: 'complete', workflowStatus: 'completed', reason: 'all_phases_completed', progress: { execution: deliveredExecution(false) } })).toBe(true);
 });
 // Review finding: a re-read blanked the item, which unmounted an open panel and hid the notice.
 it('keeps the item and an open panel on screen while the page re-reads', async () => {

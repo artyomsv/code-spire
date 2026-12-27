@@ -19,6 +19,13 @@ it('sends no status when the filter is every status', async () => {
   await getWorkItems({ repo: '' });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50');
 });
+it('sends a search in the body, with the filter and the repository, so its words are in no address', async () => {
+  await getWorkItems({ statuses: ['active', 'preparing'], repo: 'TEST-a', q: '50% & more' });
+  const [address, request] = vi.mocked(auth.apiFetch).mock.calls[0];
+  expect(address).toBe('/api/work-items/search');
+  expect(request).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } });
+  expect(JSON.parse(String(request?.body))).toEqual({ offset: '0', limit: '50', status: 'active,preparing', repo: 'TEST-a', q: '50% & more' });
+});
 it('encodes the repository as a single parameter alongside the status', async () => {
   await getWorkItems({ statuses: ['active'], repo: 'TEST-a&b+c' });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50&status=active&repo=TEST-a%26b%2Bc');

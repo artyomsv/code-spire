@@ -28,20 +28,24 @@ public class WorkReviewFixResource {
      * One batch: the round, the head the review held, what the batch was asked to fix, the last run that fixed it and the
      * last verify outcome inside the batch, the head the next review saw and how many targets it still holds, what the
      * fixer left, and why the item was handed over.
+     *
+     * @param superseded it no longer keeps its head from another round; a Recheck can set it and then start none
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind) {}
+                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind,
+                        boolean superseded) {}
 
     /**
      * The item's review fix state and its rounds.
      *
-     * @param inProgress a review fix runs or waits for its review; readmit and resume are refused
+     * @param inProgress a review fix holds the pull request. Readmission stays blocked
      * @param handedOver a review fix handed the item to the operator: Recheck observes the review again
      * @param stoppable Stop may end the item now, through {@code POST /api/work-items/{id}/stop-land}
+     * @param publishedReview a suspended review can continue on the fix's delivered pull request
      * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted
      */
-    public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds,
+    public record View(boolean inProgress, boolean handedOver, boolean stoppable, boolean publishedReview, List<Round> rounds,
                        CheckLogNotice logNotice) {}
 
     /** What a batch's span holds: its last run and its last verify outcome. */
@@ -59,11 +63,11 @@ public class WorkReviewFixResource {
             Span span = spanOf(facts, item.generation(), batch);
             rounds.add(new Round(batch.id().toString(), batch.round(), batch.pullRequest(), batch.reviewedHead(), batch.fixedHead(),
                     batch.state(), batch.reason(), batch.note(), targets(batch), left(batch), batch.stillOpen(), batch.sameModel(),
-                    batch.createdAt(), span.runId(), span.verification(), batch.targetKind()));
+                    batch.createdAt(), span.runId(), span.verification(), batch.targetKind(), batch.superseded()));
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
-                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()));
+                WorkReviewFixLifecycle.stoppable(item, facts), WorkReviewFixLifecycle.publishedReview(facts), rounds, logNotices.find(id, item.generation()));
     }
 
     /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */

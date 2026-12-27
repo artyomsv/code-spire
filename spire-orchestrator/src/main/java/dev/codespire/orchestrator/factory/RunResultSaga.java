@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import io.smallrye.common.annotation.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -27,6 +28,9 @@ public class RunResultSaga {
     FactoryRunProjection projection;
 
     @Inject
+    RunCancels cancels;
+
+    @Inject
     RunCharges charges;
 
     @Inject
@@ -40,6 +44,9 @@ public class RunResultSaga {
 
     @Inject
     dev.codespire.orchestrator.work.WorkDeliveryStores deliveryStores;
+
+    @Inject
+    dev.codespire.orchestrator.work.WorkMisplaced misplaced;
 
     @Inject
     dev.codespire.orchestrator.work.WorkDraftResults drafts;
@@ -73,6 +80,11 @@ public class RunResultSaga {
             deliveryStores.onUnavailable(unanswered);
             return;
         }
+        // Nor is this one: a worker got work for a build of another host, and started nothing.
+        if (result instanceof RunWorkHeldElsewhere givenBack) {
+            misplaced.onHeldElsewhere(givenBack);
+            return;
+        }
         MDC.put(MDC_RUN_ID, result.runId());
         try {
             LOG.infof("run result %s", result.getClass().getSimpleName());
@@ -80,6 +92,9 @@ public class RunResultSaga {
             // and so is a review answer naming a call its row does not store (harness reviews, step 4).
             if(!workItems.acceptsBinding(result) || !drafts.acceptsBinding(result) || !reviewRuns.acceptsBinding(result))return;
             projection.apply(result);
+            // A cancel that was sent before this worker was there reached nobody (artyomsv/code-spire#678). It is only made
+            // due here: the results of the other runs must not wait for the control topic.
+            if (result instanceof RunResult.RunStarted) cancels.started(result.runId());
             // AFTER the projection, deliberately. The run's outcome is the fact an operator is
             // waiting on; the ledger write is best-effort and says so if it fails, so ordering it
             // first would let a ledger outage delay a terminal status that is already known.

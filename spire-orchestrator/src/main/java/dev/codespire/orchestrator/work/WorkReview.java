@@ -26,12 +26,9 @@ public class WorkReview {
     @Inject ReviewProjection reviews;
     @Inject dev.codespire.orchestrator.factory.MachineAccounts accounts;
     @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
-    /** The REVIEWER registration, for the login the factory asks the forge to request (ADR-047 D9). */
-    @Inject dev.codespire.orchestrator.repository.RepositoryAccounts repositoryAccounts;
-    /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
-    @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
-    /** The posted reviews of a pull request: which step of the severity ladder the round is on (V134, V146). */
-    @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
+    /** The factory's request for the reviewer bot (ADR-047 D9). */
+    @Inject WorkReviewerRequests requests;
+    @Inject WorkContinuedReview continued;
     /** The factory's own fix of a blocking review when Review mode is auto (artyomsv/code-spire#623). */
     @Inject WorkReviewFixes reviewFixes;
     @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings fixFindings;
@@ -43,8 +40,6 @@ public class WorkReview {
     @Inject WorkReviewCheckRepairs checkRepairs;
     @Inject WorkReviewCheckQueue checkQueue;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
-    /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
-    static final String REQUEST_CHANNEL="factory";
     /** Pull requests this process has marked ready, so a pending review does not read the forge on every pass. */
     private final Set<String> markedReady=java.util.concurrent.ConcurrentHashMap.newKeySet();
     /**
@@ -73,34 +68,52 @@ public class WorkReview {
         WorkExecution execution=item.progress().execution();
         if(execution==null || execution.pullRequest()==null){waiting(item,"delivered_pr_required");return Optional.empty();}
         if(Boolean.TRUE.equals(execution.pullRequest().draft()) && !ensureMarkedReady(item,execution))return Optional.empty();
-        ensureReviewerRequested(item,execution);
-        var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item));
+        int minimum = 0;
+        if (continued.applies(item)) {
+            minimum = continued.round(item);
+            if (minimum == 0) { waiting(item, "review_request_pending"); return Optional.empty(); }
+        } else requests.ensure(item,0,()->sameAttempt(item,store.load(id))); // marking it ready asked the forge
+        var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item, minimum));
         if(checkRepairs.repairable(skip))return Optional.of(skip);
         String reason=skip.observed().reason();
         // A person's /fix the loop waited for has pushed: hand over, since nothing re-reviews the head the item holds.
         if("review_head_not_observed".equals(reason) && WorkReviewFixes.waitedForManualFix(WorkItemTransitions.facts(store.history(id)),item)
                 && !fixRows.manualFixLiveNow(skip.observed().review()))reviewFixes.manualFixPushed(item,skip.observed().review());
-        else if(reason!=null)waiting(item,reason);
+        else if(reason!=null)waiting(item,waitReason(item,skip.observed()));
         else posted(item,skip.observed());
         return Optional.empty();
     }
+    /** While no review of this head is known, a refused request for the reviewer is what the operator can act on. */
+    private String waitReason(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
+        boolean known=observed.review()!=null && !"review_head_not_observed".equals(observed.reason());
+        return known?observed.reason():requests.refusal(item).orElse(observed.reason());
+    }
     /** The reviewer posted a result on the delivered head: end the round it answers, then complete, fix or wait. */
     private void posted(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
+        Posted posted=result(item,observed).orElse(null);
+        if(posted==null){waiting(item,"review_result_pending");return;}
+        if(fixRows.anyFixing(item.workItemId(),item.generation()) && !roundEnded(item,observed,posted))return;
+        if(!posted.clear()){blocked(item,observed,posted.rule());return;}
+        // Review spend already belongs to the existing reviewer ledger. Merely observing it is not another call.
+        transitions.complete(item.workItemId(),new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,
+                item.progress().execution().reviewed(observed.review())));
+    }
+    /** The whole result that the observed run posted on the item's head; empty when it is not one. */
+    Optional<Posted> result(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
         WorkExecution execution=item.progress().execution();
         var detail=reviews.loadDetail(observed.workspace(),observed.slug(),execution.pullRequest().number()).orElse(null);
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
-                || !"completed".equals(detail.status()) || detail.degraded()) {waiting(item,"review_result_pending");return;}
-        BlockingRule rule=ruleOf(item,detail.id());
+                || !"completed".equals(detail.status()) || detail.degraded())return Optional.empty();
+        BlockingRule rule=statuses.ruleOf(item,detail.id());
         // One read of the review: what blocks and what is open come from the same result, the posted run observed above.
         var open=fixFindings.read(detail.id(),rule);
-        if(!open.postedAt(execution.head(),observed.runToken())){waiting(item,"review_result_pending");return;}
-        if(fixRows.anyFixing(item.workItemId(),item.generation()) && !roundEnded(item,observed,new Posted(rule,open)))return;
-        if(!open.blocking().isEmpty()){blocked(item,observed,rule);return;}
-        // Review spend already belongs to the existing reviewer ledger. Merely observing it is not another call.
-        transitions.complete(item.workItemId(),new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,execution.reviewed(observed.review())));
+        return open.postedAt(execution.head(),observed.runToken())?Optional.of(new Posted(rule,open)):Optional.empty();
     }
     /** The findings of the posted review and the rule they were read under. */
-    private record Posted(BlockingRule rule,ReviewFixFindings.Snapshot open) {}
+    record Posted(BlockingRule rule,ReviewFixFindings.Snapshot open) {
+        /** Whether nothing in the review blocks the pull request. */
+        boolean clear() {return open.blocking().isEmpty();}
+    }
     /** @return false when the review or the item changed since it was observed; the next pass looks again */
     private boolean roundEnded(WorkItemEvent item,WorkReviewStatusReader.Observation observed,Posted posted) {
         var result=rounds.holding(observed.review(),()->transitions.underLock(item.workItemId(),(c,history,current)->{
@@ -137,17 +150,7 @@ public class WorkReview {
                 && seen.progress().execution().equals(item.progress().execution());
     }
 
-    /**
-     * The rule the open findings that hold the item's pull request are counted with: the one the last posted verdict was
-     * decided with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
-     */
-    private BlockingRule ruleOf(WorkItemEvent item,String reviewId) {
-        dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
-                .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
-        // At every level, not only Minor: a finding in a document does not hold a repository at Major either.
-        return BlockingRule.of(level,
-                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null));
-    }
+
     /** Whether the item's admitted profile reviews in {@code auto}: the only mode in which the factory fixes its findings. */
     static boolean reviewAuto(WorkItemEvent item) {
         return "auto".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW));
@@ -177,44 +180,6 @@ public class WorkReview {
             LOG.warnf("work item %s: pull request %d could not be marked ready (%s); the next pass tries again",
                     item.workItemId(),execution.pullRequest().number(),fault.getClass().getSimpleName());
             waiting(item,"ready_for_review_pending");return false;
-        }
-    }
-    /**
-     * D9: the reviewer bot is asked for the review once per attempt and pull request, with a receipt
-     * (channel {@code factory}) so a restart does not ask twice; a refusal is a receipt, never a wait.
-     * Skipped once the bot has posted for this head: a request then shows as "re-requested" noise.
-     */
-    private void ensureReviewerRequested(WorkItemEvent item,WorkExecution execution) {
-        long pr=execution.pullRequest().number();String delivery="reviewer-request:"+item.progress().attemptId()+":"+pr;
-        try(Connection c=dataSource.getConnection()) {
-            if(WorkItemControl.received(c,item.workItemId(),REQUEST_CHANNEL,delivery) || reviewPostedForHead(c,item,execution))return;
-            String outcome=requestReviewer(item,execution);
-            if(outcome!=null)WorkItemControl.receipt(c,item.workItemId(),REQUEST_CHANNEL,delivery,outcome);
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
-    /** On row absence or a different head, not on observe()'s reason: that string is the same for no row and a degraded one. */
-    private boolean reviewPostedForHead(Connection c,WorkItemEvent item,WorkExecution execution) throws SQLException {
-        try(PreparedStatement ps=c.prepareStatement("SELECT commit_sha,status FROM review_status WHERE repository_id=? AND pr_id=?")) {
-            ps.setObject(1,item.repositoryId());ps.setLong(2,execution.pullRequest().number());
-            try(ResultSet rs=ps.executeQuery()) {
-                return rs.next() && execution.head().equals(rs.getString("commit_sha")) && !WorkReviewStatusReader.UNDER_WAY.contains(rs.getString("status"));
-            }
-        }
-    }
-    /** @return the receipt outcome, or null on a fault: a fault is not an answer, so the next pass asks again (M-5) */
-    private String requestReviewer(WorkItemEvent item,WorkExecution execution) {
-        String login=repositoryAccounts.resolve(item.repositoryId(),dev.codespire.orchestrator.provider.ProviderRole.REVIEWER)
-                .map(dev.codespire.orchestrator.provider.ScmProvider::botUsername).orElse("");
-        if(login==null || login.isBlank())return "reviewer_login_unknown";
-        var sink=accounts.resolve(item.repositoryId()).map(clients::pullRequestSink);
-        if(sink.isEmpty())return "reviewer_request_refused:factory_account_unavailable";
-        try{sink.orElseThrow().requestReviewers(repositoryOf(item),execution.pullRequest(),List.of(login));return "reviewer_requested";}
-        catch(dev.codespire.contract.port.PullRequestSink.DeliveryUnavailable refusal) {
-            LOG.warnf("work item %s: the forge refused to request reviewer %s on pull request %d (%s)",item.workItemId(),login,execution.pullRequest().number(),refusal.getMessage());
-            return "reviewer_request_refused:"+refusal.getMessage();
-        }catch(RuntimeException fault) {
-            LOG.warnf("work item %s: requesting reviewer %s on pull request %d failed (%s); it is tried again on the next pass",item.workItemId(),login,execution.pullRequest().number(),fault.getClass().getSimpleName());
-            return null;
         }
     }
     private dev.codespire.contract.scm.RepoRef repositoryOf(WorkItemEvent item) {

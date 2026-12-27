@@ -15,6 +15,15 @@ export function formatCost(millicents: number | null): string {
   return `$${(millicents / 100_000).toFixed(3)}`;
 }
 
+/**
+ * A cost to the last millicent, for a number that a person confirms: `formatCost` shows $20.000 for 2,000,000 and
+ * for 2,000,001. The digits come from whole numbers, because a division rounds a very large amount.
+ */
+export function formatExactCost(millicents: number): string {
+  const fraction = millicents % 100_000;
+  return `$${(millicents - fraction) / 100_000}.${String(fraction).padStart(5, '0')}`;
+}
+
 /** Model price: dollars per 1M tokens -> millicents per 1M tokens (integer storage). */
 export function dollarsToMillicentsPerMillion(dollars: number): number {
   return Math.round(dollars * 100_000);

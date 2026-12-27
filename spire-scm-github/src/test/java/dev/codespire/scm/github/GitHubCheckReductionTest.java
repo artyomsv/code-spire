@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The land check reduction reads the entries themselves, never GitHub's combined state (A4). */
@@ -113,6 +114,19 @@ class GitHubCheckReductionTest {
         assertEquals(Checks.PASSED, summary.state());
         assertEquals(4, summary.done());
         assertEquals(4, summary.total());
+        assertEquals(2, summary.inconclusive());
+        assertTrue(summary.hasSuccess());
+    }
+
+    @Test
+    void onlyNeutralAndSkippedChecksPassWithoutASuccess() {
+        CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
+                List.of(completed("TEST-b", "neutral"), completed("TEST-c", "skipped")));
+        assertEquals(Checks.PASSED, summary.state());
+        assertEquals(2, summary.inconclusive());
+        assertFalse(summary.hasSuccess());
+        assertFalse(GitHubCheckReduction.reduce(statuses(), List.of()).hasSuccess());
+        assertTrue(GitHubCheckReduction.reduce(statuses("TEST-ci", "success"), List.of()).hasSuccess());
     }
 
     @Test

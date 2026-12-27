@@ -86,6 +86,22 @@ class WorkspaceLeasesIT {
                 "the run has not finished, so its lease must not look abandoned");
     }
 
+    /** Another worker took the run while this one still finished with it: that lease must go on living. */
+    @Test
+    void aLeaseOfAnotherWorkerIsNotPreserved() {
+        String runId = runId();
+        WorkspaceLeases other = new WorkspaceLeases();
+        other.dataSource = dataSource;
+        assertTrue(other.take(runId));
+
+        leases.preserve(runId);
+
+        assertFalse(leases.find(runId).orElseThrow().preserved());
+        other.preserve(runId);
+        assertTrue(leases.find(runId).orElseThrow().preserved());
+        other.release(runId);
+    }
+
     @Test
     void aReleasedLeaseIsGone() {
         String runId = runId();

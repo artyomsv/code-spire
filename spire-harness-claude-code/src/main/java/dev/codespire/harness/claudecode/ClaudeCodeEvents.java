@@ -3,6 +3,7 @@ package dev.codespire.harness.claudecode;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.TokenBucket;
 import dev.codespire.harness.UsageReport;
@@ -13,6 +14,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * One {@code --output-format stream-json} line to its normalized events. The shapes are those Claude Code 2.1.319
@@ -32,6 +34,8 @@ final class ClaudeCodeEvents {
 
     /** The state a result line reports under; {@code classify} and the run worker's fold read it. */
     static final String RESULT = "result";
+
+    private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
     /** The prefix of a result's detail when the CLI said it failed. */
     static final String ERROR_PREFIX = "error:";
@@ -136,7 +140,18 @@ final class ClaudeCodeEvents {
             events.add(new RunEvent.Usage(at, usage));
         }
         events.add(new RunEvent.StateChange(at, RESULT, outcome(node)));
+        if (node.path("is_error").asBoolean(false)) {
+            events.add(new RunEvent.Reported(at, reported(node)));
+        }
         return List.copyOf(events);
+    }
+
+    /** An error result in parts: its reason, the CLI's own text whole, and the session a report to the vendor names. */
+    private static ReportedFailure reported(JsonNode node) {
+        JsonNode text = node.path(RESULT);
+        String session = node.path("session_id").asText("");
+        return new ReportedFailure(errorReason(node), text.isTextual() && !text.asText().isBlank() ? text.asText() : "",
+                SESSION_ID.matcher(session).matches() ? session : "");
     }
 
     private static String outcome(JsonNode node) {

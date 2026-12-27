@@ -35,8 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A worker with {@code SPIRE_RUN_BUILD_LANE=off} starts, runs reviews, and is no member of the build lane's consumer
- * group, so Kafka can give it no build. The membership is asserted rather than a command that goes unread: the build
- * lane reads from {@code latest}, so a command may also go unread because it was sent too early.
+ * group, so Kafka can give it no build. The membership is asserted rather than a command that goes unread: a
+ * command may also go unread for a while because the group is not assigned yet.
  */
 @QuarkusTest
 @QuarkusTestResource(KafkaCompanionResource.class)

@@ -8,6 +8,8 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import io.restassured.response.ValidatableResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static io.restassured.RestAssured.given;
@@ -23,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
-class WorkLandRetryIT extends WorkLandFixture {
+class WorkLandRetryIT extends WorkContinuedLandFixture {
     static final String FIXED="f".repeat(40);
 
     /** An approved land GitHub refuses for something only a person can give. */
@@ -43,6 +45,55 @@ class WorkLandRetryIT extends WorkLandFixture {
     WorkGate lastApproved(String id) {
         return store.history(id).stream().map(event->((WorkItemEvent)event.payload()).gate())
                 .filter(gate->gate!=null && "land".equals(gate.phase()) && "APPROVED".equals(gate.state())).reduce((first,second)->second).orElseThrow();
+    }
+
+    @Test void supersedingReviewHoldsTheNewDecision() throws Exception {
+        String id = atLandGate();
+        var gate = continueLand(id, HEAD).gate();
+        reviews.updateStatus(review, "reviewing");
+        var answer = transitions.answer(gate.id(), gate.version(), "TEST-review-running", true, null, "TEST-admin");
+        assertEquals("land_review_required", answer.reason());
+        assertEquals(gate, store.load(id).gate());
+        assertEquals(0, effects(id, "pending"));
+    }
+
+    @Test void unconfirmedHandMergeBlocksContinuation() throws Exception {
+        String id = atLandGate();
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        var preview = previews.preview(id);
+        assertTrue(preview.choices().getFirst().isAvailable());
+        executeWith("INSERT INTO work_land_observation(work_item_id,generation,pr_number,delivery_id,reason) VALUES (?,?,901,?,?)",
+                id, preview.generation(), "TEST-merge", "merge_not_confirmed");
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-note");
+        assertEquals("readmission_merge_unconfirmed", control.resume(id, "TEST-admin", request).reason());
+        assertEquals("suspended", store.load(id).workflowStatus());
+    }
+
+    @Test void continuedGateAtTheRunLimitRejectsOldAnswersAndAnInterveningPush() throws Exception {
+        String id = atLandGate("autonomous-one-run");
+        WorkGate old = store.load(id).gate();
+        var resumed = continueLand(id, HEAD);
+        assertEquals(resumed.policy().limits().maxRunsPerItem(), resumed.progress().runs());
+        WorkGate fresh = resumed.gate();
+        assertNotEquals(old.id(), fresh.id());
+        assertEquals("OPEN", fresh.state());
+        assertEquals(HEAD, fresh.artifact());
+        given().queryParam("item", id).get("/api/approvals").then().statusCode(200)
+                .body("size()", is(1)).body("[0].gate.id", is(fresh.id().toString()))
+                .body("[0].prReviewAvailable", is(false))
+                .body("[0].prReviewDetail", org.hamcrest.Matchers.containsString("after review and checks pass"));
+        assertEquals(409, transitions.answer(old.id(), old.version(), "TEST-stale", true, null, "TEST-admin").status());
+        var delayed = new ResolveGate(fresh.id(), fresh.version(), "TEST-delayed", true, null, "900123",
+                ResolveGate.Channel.PR_REVIEW, fresh.generation(), HEAD);
+        assertEquals("explicit_land_answer_required", transitions.answer(delayed).reason());
+        stubBranch(resumed.control().branch(), MOVED);
+        assertEquals("land_head_moved", transitions.answer(fresh.id(), fresh.version(), "TEST-lag", true, null, "TEST-admin").reason());
+        tip(id, MOVED);
+        assertEquals("land_head_moved", transitions.answer(fresh.id(), fresh.version(), "TEST-race", true, null, "TEST-admin").reason());
+        assertEquals(0, effects(id, "pending"));
+        assertEquals(0, merges());
     }
 
     @Test void retryLandNeedsANoteAndTheRevision() throws Exception {
@@ -67,6 +118,15 @@ class WorkLandRetryIT extends WorkLandFixture {
         openAt(MOVED,"clean",null);
         retry(id,"TEST-retry note").statusCode(409).body("reason",is("land_head_moved"));
         assertEquals(revision,store.history(id).size(),"no gate opens on a head nobody reviewed");
+        assertNull(store.load(id).gate());assertEquals("land_blocked",store.load(id).reason());
+    }
+    enum Ended { CLOSED, MERGED }
+    /** The head is still the verified one, and each case meets one refusal only: a forge can report a merge before it closes. */
+    @ParameterizedTest @EnumSource(Ended.class) void aClosedPullRequestOpensNoGate(Ended ended) throws Exception {
+        String id=handedBlocked();long revision=store.history(id).size();
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson(ended==Ended.MERGED?"open":"closed",ended==Ended.MERGED,HEAD,"unknown",FACTORY_ID))));
+        retry(id,"TEST-retry note").statusCode(409).body("reason",is("retry_land_unavailable"));
+        assertEquals(revision,store.history(id).size());
         assertNull(store.load(id).gate());assertEquals("land_blocked",store.load(id).reason());
     }
     @Test void anEarlierApprovedGateIsNeverReused() throws Exception {
@@ -118,6 +178,7 @@ class WorkLandRetryIT extends WorkLandFixture {
         stop(id," ").statusCode(400);
         assertEquals(revision,store.history(id).size());
         stop(id,"TEST-merged by hand later").statusCode(200);
+        retry(id,"TEST-retry after stop").statusCode(409).body("reason",is("retry_land_unavailable"));
         WorkItemEvent stopped=store.load(id);
         assertEquals("stopped",stopped.workflowStatus());assertEquals("land_stopped_by_operator",stopped.reason());assertEquals("LAND_STOPPED",stopped.milestone());
         assertEquals("TEST-land-admin",stopped.control().operator());assertEquals("TEST-merged by hand later",stopped.control().note());
@@ -125,11 +186,39 @@ class WorkLandRetryIT extends WorkLandFixture {
         assertEquals(0,merges());assertEquals(0,deletes());
         forge.verify(0,patchRequestedFor(urlPathEqualTo(pulls())));
     }
-    @Test void stopLandOutsideAHandOffIsRefused() throws Exception {
-        String id=delivered(61);long revision=store.history(id).size();
-        stop(id,"TEST-stop note").statusCode(409).body("reason",is("retry_land_unavailable"));
-        assertEquals(revision,store.history(id).size());
+    private WorkGate lastReviewApproval(String id) {
+        return store.history(id).stream().map(event -> ((WorkItemEvent) event.payload()).gate())
+                .filter(gate -> gate != null && "review".equals(gate.phase()) && "APPROVED".equals(gate.state()))
+                .findFirst().orElseThrow();
     }
+    @Test void stopDuringReviewLeavesTheDeliveredPullRequestOpen() throws Exception {
+        String id = delivered(61, "autonomous-land-review-approve");
+        WorkItemEvent before = store.load(id);
+        WorkGate approved = lastReviewApproval(id);
+        stop(id, "TEST-stop note").statusCode(200);
+        WorkItemEvent stopped = store.load(id);
+        assertEquals("stopped", stopped.workflowStatus());
+        assertEquals(before.progress().execution(), stopped.progress().execution());
+        assertEquals(before.gate(), stopped.gate());
+        assertEquals(approved, transitions.gateFromHistory(id, approved.id()));
+        forge.verify(0, patchRequestedFor(urlPathEqualTo(pulls())));
+    }
+    @Test void explicitStopDuringALandFixEndsItsQueuedBuildWithoutHandOff() throws Exception {
+        String id = approved();
+        openAt(HEAD,"unstable","failure");
+        land.drain();
+        assertEquals("fixing", effect(id,"state"));
+        int before = heldCommands.size();
+        stop(id,"TEST-end the fix").statusCode(200);
+        dispatcher.drain();
+        land.drain();
+        assertEquals(before, heldCommands.size());
+        assertEquals("land_stopped_by_operator", store.load(id).reason());
+        assertEquals("refused", effect(id,"state"));
+        assertEquals(0, merges());
+        retry(id,"TEST-no handoff").statusCode(409).body("reason",is("retry_land_unavailable"));
+    }
+
     // A fix stopped before delivery (review of slice 7b) goes back to the approved head, so retry decides on that head.
     @Test void retryLandAfterAStoppedFixLandsTheApprovedHead() throws Exception {
         String id=approved();openAt(HEAD,"unstable","failure");land.drain();

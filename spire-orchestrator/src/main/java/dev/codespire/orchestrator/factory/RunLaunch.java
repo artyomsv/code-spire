@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
+import dev.codespire.orchestrator.work.RunPlacement;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -39,6 +40,13 @@ public class RunLaunch {
 
     @Inject
     FactoryRunProjection projection;
+
+    @Inject
+    RunPlacement placement;
+
+    /** For a work item's build, which can be sent again while the answer to its first send is still on the way. */
+    @Inject
+    RunSends sends;
 
     /**
      * What became of a command handed to the broker.
@@ -84,18 +92,22 @@ public class RunLaunch {
      * {@code queued}, so a run nobody will start sat looking as though it were about to. Anything
      * that is not a classified ack failure counts as AMBIGUOUS, because a fault we cannot read tells
      * us nothing about whether the record left — which is the whole rule here.
+     *
+     * <p>This one, a {@code /fix} or a manual run, waits for no slot, so its worker is chosen here.
      */
     public Outcome launch(RunCommand.ExecuteRun command) {
-        return dispatch(command, emitter::dispatch);
+        RunTarget target = placement.place(command.runId());
+        return dispatch(command, run -> emitter.dispatch(run, target));
     }
 
-    public Outcome launch(RunCommand.ExecuteWorkRun command) {
-        return dispatch(command, emitter::dispatch);
+    /** @param target the worker that the claim chose and wrote down */
+    public Outcome launch(RunCommand.ExecuteWorkRun command, RunTarget target) {
+        return dispatch(command, run -> emitter.dispatch(run, target));
     }
 
     /** A specification or plan run (M4 slice 3): the same three outcomes, the same row updates. */
-    public Outcome launch(RunCommand.ExecuteWorkDraftRun command) {
-        return dispatch(command, emitter::dispatch);
+    public Outcome launch(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {
+        return dispatch(command, run -> emitter.dispatch(run, target));
     }
 
     /** A harness review run: the same three outcomes, the same row updates, on the review lane. */
@@ -116,15 +128,28 @@ public class RunLaunch {
         } catch (IllegalStateException e) {
             if (e instanceof BrokerAckFailure ack && !ack.mayHaveLanded()) {
                 LOG.errorf(e, "run %s was recorded but the broker refused its dispatch outright", runId);
-                projection.dispatchFailed(runId, DISPATCH_FAILED_DETAIL);
+                if (!isRecordedAsWork(command, RunSends.Answer.REFUSED, DISPATCH_FAILED_DETAIL)) {
+                    projection.dispatchFailed(runId, DISPATCH_FAILED_DETAIL);
+                }
                 return new DefiniteMiss(e);
             }
             LOG.errorf(e, "run %s was recorded and its dispatch attempted, but no acknowledgement came"
                     + " back; whether it is running is unknown until its result arrives or an operator"
                     + " says", runId);
-            projection.dispatchUncertain(runId, uncertainDetail(runId));
+            if (!isRecordedAsWork(command, RunSends.Answer.UNKNOWN, uncertainDetail(runId))) {
+                projection.dispatchUncertain(runId, uncertainDetail(runId));
+            }
             return new Uncertain(e);
         }
+    }
+
+    /** @return whether it is a build of a work item. Nothing changes then when a later send of the same run has the row */
+    private boolean isRecordedAsWork(RunCommand command, RunSends.Answer answer, String detail) {
+        if (!(command instanceof RunCommand.ExecuteWorkRun work)) {
+            return false;
+        }
+        sends.record(answer, new RunSends.Send(work.runId(), work.dispatchedAt()), detail);
+        return true;
     }
 
     /**

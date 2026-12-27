@@ -68,6 +68,32 @@ class GitLabPullRequestSinkTest {
     }
 
     @Test
+    void recoveryFindsOnlyTheClaimedProposalAfterClose() {
+        wireMock.stubFor(get(urlPathEqualTo(MRS)).willReturn(json("""
+                [{"iid":40,"web_url":"https://example.test/40","description":"body","state":"closed"},
+                {"source_project_id":8,"target_project_id":7,"iid":41,"web_url":"https://example.test/41","description":"body","state":"closed"},
+                {"source_project_id":7,"target_project_id":7,"iid":42,"web_url":"https://example.test/42","description":"body","state":"closed"}]
+                """)));
+        var observed = sink.recoverProposal(REPO, request()).orElseThrow();
+        assertEquals(PullRequestSink.ProposalState.CLOSED, observed.state());
+        assertEquals(42L, observed.ref().number());
+        var another = new PullRequestSink.NewPullRequest("spire/run_1", "main", "[factory] fix it", "another");
+        assertTrue(sink.recoverProposal(REPO, another).isEmpty());
+    }
+
+    @Test
+    void readsTheReturnedNumberAfterTheProposalClosed() {
+        wireMock.stubFor(get(urlEqualTo(MRS + "/42")).willReturn(json("""
+                {"iid":42,"web_url":"https://example.test/42","state":"closed"}
+                """)));
+        assertEquals(PullRequestSink.ProposalState.CLOSED, sink.readProposal(REPO, 42).orElseThrow().state());
+        wireMock.stubFor(get(urlEqualTo(MRS + "/43")).willReturn(json("""
+                {"iid":42,"web_url":"https://example.test/42","state":"closed"}
+                """)));
+        assertTrue(sink.readProposal(REPO, 43).isEmpty());
+    }
+
+    @Test
     void namesItsScm() {
         assertEquals(ScmType.GITLAB, sink.type());
     }

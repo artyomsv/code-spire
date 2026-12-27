@@ -43,6 +43,9 @@ class ReviewRerunRoundLockTest {
     /** What the review row says about the pull request; a re-run reviews only an open one (spired.dev #468). */
     private String prState = "OPEN";
 
+    /** What another holder of the round lock does before this one gets it. */
+    private Runnable whileWaiting = () -> { };
+
     private final List<String> clearedClaims = new ArrayList<>();
 
     private final List<String> restartCalls = new ArrayList<>();
@@ -143,6 +146,20 @@ class ReviewRerunRoundLockTest {
         assertTrue(fetches.isEmpty(), fetches.toString());
     }
 
+    /** A close held the lock while this Re-run waited: no round starts after it, and nothing is deleted. */
+    @Test
+    void aPullRequestThatEndedWhileTheRerunWaitedStartsNoRound() {
+        whileWaiting = () -> prState = "MERGED";
+
+        ClientErrorException refused = assertThrows(ClientErrorException.class,
+                () -> service().rerunFull("TEST-WS", "TEST-REPO", 7L));
+
+        assertEquals(409, refused.getResponse().getStatus());
+        assertEquals(List.of("lock " + REVIEW_ID), steps, "no reset, no request and no fetch");
+        assertTrue(restartCalls.isEmpty(), restartCalls.toString());
+        assertTrue(clearedClaims.isEmpty(), "the worker claims are kept: " + clearedClaims);
+    }
+
     private ReviewRerunService service() {
         ReviewRerunService service = new ReviewRerunService();
         service.projection = projection();
@@ -220,6 +237,7 @@ class ReviewRerunRoundLockTest {
         return new ReviewRoundLock() {
             @Override
             public <T> T holding(String reviewId, Supplier<T> work) {
+                whileWaiting.run();
                 steps.add("lock " + reviewId);
                 T done = work.get();
                 steps.add("unlock");

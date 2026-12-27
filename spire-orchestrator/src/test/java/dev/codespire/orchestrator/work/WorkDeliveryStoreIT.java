@@ -16,6 +16,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
@@ -93,6 +94,26 @@ class WorkDeliveryStoreIT extends WorkBuildStoreCase {
         saga.on(unanswered());
 
         assertEquals(1, effects(attempt, "state = 'pending' AND not_before > now()"));
+    }
+
+    /** The store answered all the time, so another item that needs it must not wait, and this one asks it nothing. */
+    @Test
+    void aPublisherThatWasNotReadyIsTriedAgainAndTheStoreIsNotBlamed() throws Exception {
+        aDeliveryFromAStore();
+        delivery.advance(attempt);
+        RunWorkStoreUnavailable unanswered = unanswered();
+        asked.clear();
+
+        saga.on(new RunWorkStoreUnavailable(unanswered.runId(), attempt, unanswered.permitIssuedAt(),
+                RunWorkStoreUnavailable.PUBLISHER_NOT_READY));
+
+        assertEquals(1, effects(attempt, "state = 'pending' AND reason = 'publisher_not_ready' AND not_before > now()"));
+        assertTrue(silent.isEmpty(), "the store counts as silent");
+        delivery.advance(attempt);
+        assertEquals(2, permits.size());
+        assertEquals(List.of(), asked);
+        assertEquals(1, effects(attempt, "state = 'publishing' AND reason = 'publisher_not_ready'"));
+        assertTrue(cancelled.isEmpty());
     }
 
     private RunWorkStoreUnavailable unanswered() {
