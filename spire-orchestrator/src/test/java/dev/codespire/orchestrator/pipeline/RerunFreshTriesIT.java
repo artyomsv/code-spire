@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.PostComments;
 import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.DomainEvent;
+import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.lifecycle.ReviewState;
@@ -49,6 +51,9 @@ class RerunFreshTriesIT {
     @Inject
     PostPendingStore posts;
 
+    @Inject
+    DomainEventSink sink;
+
     @BeforeEach
     void aReviewerAccountIsSelected() {
         QuarkusMock.installMockForType(new WorkerCredentials() {
@@ -90,6 +95,24 @@ class RerunFreshTriesIT {
         assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(reviewId).status(),
                 "the failed dispatch cannot acknowledge its retry");
         saga.on(posted.withDispatchRevision(1));
+        assertEquals(ReviewState.Status.COMPLETED, lifecycle.currentState(reviewId).status());
+    }
+
+    @Test
+    void lateSupersessionCannotBlockPostingOnTheSameHead() {
+        long pr = ReviewFixtures.newPr();
+        String reviewId = ReviewFixtures.reviewIdFor(pr);
+        String commit = "TESTSHA" + pr;
+        ReviewFixtures.seedReviewingReview(projection, pr);
+        lifecycle.handle(reviewId, new RecordCommand.RequestReview(commit, "OPENED", false));
+        lifecycle.handle(reviewId, new RecordCommand.RequestReview(commit, ReviewRerunService.RERUN, true));
+        projection.markRerunStarted(reviewId, 2);
+        PostRun rerun = dispatch(reviewId, pr, commit);
+
+        // Replay the supersession between the original request (0) and its replacement (2).
+        sink.on(EventEnvelope.domain(reviewId, 1, reviewId, null, new DomainEvent.ReviewSuperseded(commit)));
+        saga.on(new CommentsPosted(reviewId, pr, commit, "review:TEST-502", List.of())
+                .withRunToken(rerun.token()));
         assertEquals(ReviewState.Status.COMPLETED, lifecycle.currentState(reviewId).status());
     }
 

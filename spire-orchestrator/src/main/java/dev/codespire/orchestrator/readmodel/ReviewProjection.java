@@ -281,6 +281,23 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
+    /** A delayed supersession must leave the replacement reviewing so its post can complete.
+     * A forced re-run can reuse the commit, so check the stream position as well. */
+    public void projectSuperseded(String reviewId, String commit, long sequence) {
+        update("""
+                UPDATE review_status SET status = 'superseded', updated_at = now()
+                 WHERE review_id = ? AND commit_sha = ? AND lower(status) = 'reviewing'
+                   AND NOT EXISTS (SELECT 1 FROM event_log WHERE stream_id = ?
+                                   AND event_type = 'ReviewRequested' AND sequence > ?)
+                """, ps -> {
+            ps.setString(1, reviewId);
+            ps.setString(2, commit);
+            ps.setString(3, reviewId);
+            ps.setLong(4, sequence);
+        });
+        broadcast(reviewId);
+    }
+
     /** Current runs complete in the posting transaction. A delayed event for a legacy run must
      * never complete a newer request, even if it reused the same head and summary thread. */
     public void projectCompletion(String reviewId, String commit, String summary, long sequence) {

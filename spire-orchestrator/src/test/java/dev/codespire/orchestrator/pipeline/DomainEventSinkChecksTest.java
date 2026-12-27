@@ -52,9 +52,9 @@ class DomainEventSinkChecksTest {
     }
 
     @Test
-    void aSupersededHeadWithNoWaitIsProjectedSuperseded() {
+    void aSupersededHeadWithNoWaitCarriesItsCommitAndStreamPosition() {
         sink().on(event(new DomainEvent.ReviewSuperseded("TEST-old-head")));
-        assertEquals(List.of("superseded"), statuses);
+        assertEquals(List.of("TEST-old-head@2"), statuses);
     }
 
     private static EventEnvelope event(Object payload) {
@@ -77,6 +77,11 @@ class DomainEventSinkChecksTest {
             @Override
             public void projectCompletion(String reviewId, String commit, String summary, long sequence) {
                 statuses.add(commit + "/" + summary + "@" + sequence);
+            }
+
+            @Override
+            public void projectSuperseded(String reviewId, String commit, long sequence) {
+                statuses.add(commit + "@" + sequence);
             }
 
             @Override

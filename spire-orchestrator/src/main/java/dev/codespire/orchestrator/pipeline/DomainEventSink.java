@@ -74,8 +74,10 @@ public class DomainEventSink {
                 else projection.updateStatus(reviewId, "cancelled");
             }
             // The new head's run starts in the same step; when it waits for checks, that is what the review shows.
-            case DomainEvent.ReviewSuperseded ignored -> {
-                if (!checksWaits.isWaiting(reviewId)) projection.updateStatus(reviewId, "superseded");
+            case DomainEvent.ReviewSuperseded e -> {
+                if (!checksWaits.isWaiting(reviewId)) {
+                    projection.projectSuperseded(reviewId, e.commit(), envelope.sequence());
+                }
             }
             default -> { /* non-terminal: event already appended above */ }
         }

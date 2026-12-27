@@ -118,6 +118,8 @@
 - **Completion:** only one logical `CommentsPosted` with the primary reference, URL and actual
   verdict plus all inline thread references can complete the round. A partial delivery leaves
   the work item waiting. The saved result supports replay after a lost acknowledgement.
+  A late `ReviewSuperseded` stays on the timeline but cannot change the status of a later
+  `ReviewRequested`, even when both runs share a commit.
 
 ### S7 — State View: live status
 - **View `ReviewStatusView`:** folds S2–S6 events into per-PR progress; pushed over WebSockets to

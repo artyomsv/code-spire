@@ -2182,6 +2182,8 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   If GitHub refuses content creation, record the status, delay, attempted and accepted counts
   and next write time. Confirm the reduced request and continued delivery after a scheduler
   restart. The wording and real-world effectiveness of shrinking remain unverified.
+- **Delayed supersession** remains unverified live. During a push or same-head re-run, confirm
+  that a late supersession leaves the replacement able to complete after posting.
 - **Live posting waits (V196, 2026-12-24)** remain unverified. Keep the linked work item
   open during delivery and compare its reason and next attempt with the scheduler. Check a
   deadline change without reloading, clearing on dispatch, completion and same-head replacement,
