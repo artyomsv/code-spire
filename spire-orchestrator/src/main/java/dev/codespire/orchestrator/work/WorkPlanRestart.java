@@ -35,7 +35,7 @@ final class WorkPlanRestart {
                 }
             }
         }
-        if (!WorkStepAssembly.ordinaryBuild(item) || WorkItemTransitions.entryMode(history).fixesPullRequest())
+        if (!beforePublication(item) || WorkItemTransitions.entryMode(history).fixesPullRequest())
             return "resume_choice_not_supported";
         // Only an applied closure discharges an earlier generation's publication evidence.
         var closed = new java.util.HashMap<Long, Long>();
@@ -65,6 +65,13 @@ final class WorkPlanRestart {
             }
         }
         return null;
+    }
+
+    /** A prepared item with no pull request yet, whose publication cannot have begun: that starts in deliver. */
+    private static boolean beforePublication(WorkItemEvent item) {
+        WorkExecution execution = item.progress().execution();
+        return List.of("build", "verify").contains(item.phase()) && item.preparation() != null
+                && (execution == null || execution.pullRequest() == null);
     }
 
     static String draftRefusal(WorkItemEvent item) {

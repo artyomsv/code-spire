@@ -33,7 +33,9 @@ class WorkPhaseProgression {
      */
     public Outcome verified(String id,dev.codespire.contract.event.RunVerification.RunWorkVerified result) {
         WorkItemEvent item=transitions.require(id);WorkVerification verification=result.verification();
-        boolean superseded = !verification.attemptId().equals(item.progress().attemptId());
+        // A restart supersedes the check and drops its build, and the progress keeps its id until the next attempt.
+        boolean superseded = !verification.attemptId().equals(item.progress().attemptId())
+                || "superseded".equals(item.progress().attemptState());
         WorkItemEvent bound = superseded ? facts(store.history(id)).stream()
                 .filter(event -> "PHASE_STARTED".equals(event.milestone()) && "verify".equals(event.phase())
                         && verification.attemptId().equals(event.progress().attemptId()))
