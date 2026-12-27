@@ -113,16 +113,19 @@ public class ReviewLifecycleService {
     }
 
     /**
-     * Publishes the stored cancel again when it is the review's last event and carries {@code reason}. For a close that
-     * is repeated because its first try failed: the append may have been stored and its publish lost, and the aggregate
-     * then answers "nothing" to the same command (artyomsv/code-spire#777).
+     * Publishes the stored cancel of the current round again when it carries {@code reason}. For a close that is repeated
+     * because its first try failed: the append may have been stored and its publish lost, and the aggregate then answers
+     * "nothing" to the same command (artyomsv/code-spire#777). A reply can be recorded after the cancel, so it is not
+     * always the last event; a round requested after it makes it an old one.
      */
     public void publishCancelAgain(String reviewId, String reason) {
         List<EventEnvelope> history = eventStore.load(reviewId);
-        if (history.isEmpty()) return;
-        EventEnvelope last = history.getLast();
-        if (last.payload() instanceof DomainEvent.ReviewCancelled cancelled && reason.equals(cancelled.reason())) {
-            publish(last);
+        for (EventEnvelope envelope : history.reversed()) {
+            if (envelope.payload() instanceof DomainEvent.ReviewRequested) return;
+            if (envelope.payload() instanceof DomainEvent.ReviewCancelled cancelled) {
+                if (reason.equals(cancelled.reason())) publish(envelope);
+                return;
+            }
         }
     }
 

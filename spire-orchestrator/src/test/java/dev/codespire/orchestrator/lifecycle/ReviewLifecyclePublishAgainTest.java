@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.lifecycle;
 
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.scm.ThreadRef;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -28,6 +29,19 @@ class ReviewLifecyclePublishAgainTest {
         service.publishCancelAgain(REVIEW, "MERGED");
         assertEquals(before.size() + 1, log.published().size());
         assertEquals(before.getLast(), log.published().getLast(), "the same envelope, at the same position");
+    }
+
+    /** A reply that was recorded after the cancel does not hide it. */
+    @Test
+    void aCancelBeforeAReplyIsPublishedAgain() {
+        requested("a".repeat(40));
+        service.handle(REVIEW, new RecordCommand.CancelReview("MERGED"));
+        EventEnvelope cancel = log.published().getLast();
+        service.handle(REVIEW, new RecordCommand.RecordFollowUp(new ThreadRef("TEST-thread"), "TEST-comment"));
+        int before = log.published().size();
+        service.publishCancelAgain(REVIEW, "MERGED");
+        assertEquals(before + 1, log.published().size());
+        assertEquals(cancel, log.published().getLast());
     }
 
     /** Another close's cancel, a run that goes on, and a review with no history. */
