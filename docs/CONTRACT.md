@@ -1334,14 +1334,17 @@ A read of the forge that finds a pull request merged or closed ends nothing itse
   requests is asked nothing more in that pass, its next pass begins with the review that was refused, and other accounts go on. All pages of one list have 2 minutes together, and one pull request has 30 seconds.
 - **The wait for checks** (`ChecksWaitResolver`). The read of the checks already says how the pull request is, so this costs no request. Merged or closed sends the close and starts no
   run. The wait stays: the close cancels the round, and the next read drops the wait. If the event is lost, the next read sends it again. The one GraphQL query still asks for the checks, but for an ended pull request they are not looked at, an error that is only about them does not fail the read, and the
-  target branch's requirements are not asked for. A read that failed never sends a close, and the timeout starts no run that an earlier read found ended.
+  target branch's requirements are not asked for. A read that failed never sends a close.
+  Until the close is handled, nothing starts that round: the waiting row keeps when the read that found the end began (`ended_read_at`, V190), and the statement that claims a start or a skip refuses the
+  row while it is set. So it holds in each orchestrator, after a restart, and against an older read that ends later. Only a readable answer "open" of a read that began after the mark removes it, and a new
+  round starts without it. The times are from the database's clock, which all orchestrators share.
 
 **A late answer.** `found.lastReport` is the place of the last `PullRequestEventReceived` in the review's history, read before the forge was asked. The consumer compares it with the review's last report before it does
 anything. When they differ (a reopening or a push was handled since), nothing is ended and nothing is cancelled, and no work item hears of it.
 
 **What a close does** (`PullRequestClose`, for both kinds): the run is cancelled, `pr_state` is set, "answering" ends, the review's harness runs are stopped, and last the history gets `PullRequestClosed`, with how it was found. Each step can be repeated. The
-history line says that the close is complete: a second close with the same state and no newer report writes no second line and sends no second cancel, but a redelivery or a dead-letter replay of a close that stopped half way does all steps again. A cancel that was
-stored but not published is then published again. The close holds the review's round lock, and a Re-run reads the state again under it before it deletes or starts anything.
+history line says that the close is complete: a second close with the same state and no newer report writes no second line and sends no second cancel, but a redelivery or a dead-letter replay of a close that stopped half way does all steps again. A cancel of the current round that was
+stored but not published is then published again, also when a reply was recorded after it. The close holds the review's round lock, and a Re-run reads the state again under it before it deletes or starts anything.
 
 A found close of a pull request that a work item delivered is also its land observation, as the webhook's is. Its `deliveryId` (`found-close:<reviewId>:<lastReport>:<reason>`) is the same for each repeat and another one after a new report, so an item takes it once.
 GitHub only: another forge answers `UNSUPPORTED` and is left alone. A lost "reopened" webhook is not found.
