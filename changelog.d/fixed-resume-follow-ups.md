@@ -7,3 +7,4 @@ refs: artyomsv/code-spire#774
 - When the branch moved while a review waited for your approval, the review no longer starts on the old commit. The item asks you what to do.
 - `/approve` alone on the ticket no longer approves a merge after a person took the item over at land, or a merge of a commit that a person pushed. The reply gives the complete command.
 - An item with a generated plan that you take over while its build is checked can now go back to the plan or start over.
+- If a restart could not confirm that it closed the old pull request, open "Recheck and resume" again after a moment. Close the pull request by hand only when the dialog calls the close uncertain, and only after you checked its number, author, branches and commit. Keep its branch. If the dialog cannot verify the pull request, leave it alone.

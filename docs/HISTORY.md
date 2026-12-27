@@ -5352,14 +5352,15 @@ The two deploys ran live from v0.6.0 on a local cluster, with nothing at work. F
 If you come from an older version, follow the sections above too.
 
 - **Stop every old orchestrator before the new one starts.** The chart does not do this by itself. An old one does not know the new marks of a send, a Stop and a restart. Let the factory work end first, with the query of "Upgrading from v0.4.0", and make a backup of the database.
-- **V186 to V193 of the orchestrator** add columns, one table, indexes and triggers. V186 also marks each open land whose merge was already sent once, and V192 allows one more state of an attempt. The run worker has no migration.
+- **V186 to V193 of the orchestrator** add columns, one table, indexes and triggers. V186 also marks a land in the state `checking` or `waiting_checks` when a merge was already sent for it. A land in any other state gets no mark. V192 allows one more state of an attempt. The run worker has no migration.
 - **`SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` is new** (1h; `off` stops it). You have nothing to set.
-- **A check starts by itself** about 3 minutes after the start and then each hour. It ends the stored reviews whose GitHub pull request is merged or closed. The first passes can end many old ones.
+- **A check starts by itself** about 3 minutes after the start and then each hour. It reads the list of open pull requests of each GitHub repository. A stored review ends only when that list was read completely and GitHub then says that its pull request is merged or closed. A repository with more than 3,000 open pull requests is left out. The first passes can end many old reviews.
 - **Reload the dashboard after the update.** Resume of a suspended item now needs a choice, and an old page does not send one.
-- **An item that was suspended before the update** can be continued only when its step starts from the base. A step that needs an earlier checkpoint is refused with `checkpoint_unconfirmed`.
+- **A build that was suspended before the update, and has no pull request yet,** can be continued only when its step can start from the prepared base. A step that needs an earlier checkpoint is refused with `checkpoint_unconfirmed`. An item with a delivered pull request, at review or at land, does not have this limit.
+- **An item that was suspended while its build was checked** (`verify`) cannot be continued. With a generated plan it can go back to the plan or start over. During delivery no choice is possible.
 - **To go back to v0.7.0,** let the work end, and finish each restart that has begun: `work_restart_close` may have only rows with the state `applied`. Then set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on the old orchestrator (chart: `orchestrator.extraEnv`).
-  Without it that version refuses to start on the newer database. Never use the repair setting of Flyway. An item that you stopped before its preparation can start again there, so remove its factory label first. This comes from reading the code and was not tried.
-- **The same setting is needed for each older way back in this file that crosses a migration,** on the service that owns the migration (orchestrator or run worker), also where a section says that nothing is needed in the database.
+  Without it that version refuses to start on the newer database: Quarkus turns off the rule of Flyway that lets newer migrations pass. Never use the repair setting of Flyway. An item that you stopped before its preparation can start again there, so remove its factory label first. This comes from reading the code and was not tried.
+- **The same setting is needed for each older way back in this file that crosses a migration,** on the service that owns the migration, also where a section says that nothing is needed in the database.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
@@ -5419,7 +5420,7 @@ It separates the prepared and configured bases from the delivered head, checks c
 estimates build costs from cumulative usage and the step cursor. Recheck and resume now requires a
 deliberate choice and a note bound to that preview. Continue at delivered review keeps the generation,
 drafts, completed steps, pull request and build count while asking for a fresh round on the verified
-branch head. Before publication, Continue can also retry the interrupted build from its validated
+branch head. When the policy asks for approval of a review, a new review decision opens first. Before publication, Continue can also retry the interrupted build from its validated
 checkpoint or prepared base. A superseded build can still report usage once without completing the step.
 Continue during a delivered review or land fix now reuses the original request and targets. It queues
 one retry at the observed branch tip and requires the same tip for publication on the existing pull

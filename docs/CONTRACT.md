@@ -583,7 +583,7 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   Drafting consumes zero build runs. The plan prompt and validation use `WorkProgress.planStepBound`.
   A bound of 0 refuses Start over before a pull request is closed (`maxRunsPerItem` or `maxStepsPerPlan`).
 - Both restarts keep the builds and repairs of "Raise limits". Stop is refused `restart_close_pending` while a
-  restart still holds the pull request: only that restart can finish it.
+  restart still holds the pull request: only that restart can finish it. A retired item cannot resume, so its Stop is not refused.
 - Continuing land requires a matching delivery, open pull request, work branch, prepared target and
   current authority. Pending merge observations or uncertain merge effects block it. The generation
   and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.
