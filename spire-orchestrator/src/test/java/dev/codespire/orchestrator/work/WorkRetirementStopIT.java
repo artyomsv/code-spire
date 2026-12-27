@@ -60,11 +60,15 @@ class WorkRetirementStopIT extends WorkStopFixture {
 
         // A read begun before retirement and two stale listings after it must all leave the same stream.
         store.reconcile(row, policies.get(repository).revision(), observed, "TEST-in-flight");
-        String listing = "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=1";
-        forge.stubFor(get(urlEqualTo(listing)).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())));
+        String issues = "/repos/" + scope + "/issues";
+        String listing = issues + "?state=open&sort=created&direction=asc&per_page=100&page=1";
+        String stale = mapper.createArrayNode().add(ticket()).toString();
+        forge.stubFor(get(urlEqualTo(listing)).willReturn(okJson(stale)));
+        forge.stubFor(get(urlPathEqualTo(issues)).withQueryParam("since", matching(".+")).willReturn(okJson(stale)));
         assertTrue(scanner.scan(source));
         assertTrue(scanner.scan(source));
-        forge.verify(2, getRequestedFor(urlEqualTo(listing)));
+        forge.verify(1, getRequestedFor(urlEqualTo(listing)));
+        forge.verify(1, getRequestedFor(urlPathEqualTo(issues)).withQueryParam("since", matching(".+")));
         forge.verify(0, getRequestedFor(urlEqualTo(path)));
         assertEquals(events, resource.get(itemId).events());
     }
