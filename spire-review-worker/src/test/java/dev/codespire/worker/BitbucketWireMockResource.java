@@ -35,7 +35,7 @@ public class BitbucketWireMockResource implements QuarkusTestResourceLifecycleMa
         String prPath = "/repositories/sandbox/demo-repo/pullrequests/42";
         server.stubFor(get(urlEqualTo(prPath))
                 .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("""
-                        { "id": 42, "title": "E2E: add feature", "description": "e2e test PR",
+                        { "id": 42, "state": "OPEN", "title": "E2E: add feature", "description": "e2e test PR",
                           "source": { "branch": {"name": "feature/e2e"}, "commit": {"hash": "e2ecafe00001"} },
                           "destination": { "branch": {"name": "main"} },
                           "author": { "account_id": "author-e2e", "nickname": "e2e", "display_name": "E2E" },

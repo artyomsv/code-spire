@@ -135,7 +135,8 @@ class WorkerPipelineTest {
         sendCommand(new ActionCommand.PostComments(REVIEW_ID, REPO, 42, COMMIT, findings, cred()));
         List<String> results = consumeResults(5);
         String posted = results.stream()
-                .filter(v -> v.contains("\"type\":\"CommentsPosted\"")).findFirst().orElseThrow();
+                .filter(v -> v.contains("\"type\":\"CommentsPosted\"")).findFirst()
+                .orElseThrow(() -> new AssertionError("The open pull request must receive CommentsPosted"));
         // The summary's THREAD, supplied by the adapter — core never derives it from a comment id.
         assertTrue(posted.contains("\"summaryThreadRef\":\"991\""), posted);
         BitbucketWireMockResource.server.verify(2, postRequestedFor(urlEqualTo(COMMENTS)));
