@@ -5643,7 +5643,7 @@ GitHub does not send a failed webhook again. When the "closed" one was lost, the
 orchestrator reads the open pull requests of each GitHub repository once per hour and ends the reviews whose pull request is merged or closed. A review that waits for checks sees it in the read
 that it makes anyway. The webhook and both reads use one class (`PullRequestClose`). docs/CONTRACT.md, "A close that no webhook reported", has the rules, and docs/UNVERIFIED.md has what did not run live.
 
-The bell no longer shows a failed review of a merged or closed pull request: its Re-run is refused, so nobody could act on the row.
+The bell no longer shows a review of a merged or closed pull request that failed or gave no usable result: its Re-run is refused, so nobody could act on the row. The second one also came back after it was dismissed, because the close changed its time.
 
 No migration and nothing to do at an update. `SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` changes the interval, and `off` stops the check. The first check after an update can end many old reviews: 100 per hour at most.
 
@@ -5651,3 +5651,6 @@ Worth remembering:
 
 - **A list of what is open is no proof of what is closed.** A pull request can move between two pages while they are read. The one that is missing is asked for alone.
 - **An answer is older than the act on it.** A pull request can be opened again between the read and the write. So the round and the last report are noted before the question, and compared under the lock.
+- **Do not write first and take it back later.** The first version stored "closed", looked for a new report, and stored "open" again. A fault between the two left an open pull request closed for good. Now one transaction locks the row, looks, and then writes.
+- **What a check looks for must stay until the check is complete.** The check looks for open reviews. The state was stored first, so a fault after it hid the unfinished rest from every later check.
+- **A read can know the answer and still fail.** GitHub said "merged", and then the read of the deleted base branch failed and took that answer with it.

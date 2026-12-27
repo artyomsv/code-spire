@@ -1330,12 +1330,14 @@ history gets `PullRequestClosed`, and the review's harness runs are stopped. The
 
 - **The hourly check** (`ClosedPullRequestCheck`, `spire.review.closed-check-interval`, default `1h`, first after 3 minutes). For each repository with a stored open review it reads the
   list of open pull requests with the reviewer's account. A review that is not in the list is read alone, and only the answer merged or closed ends it. A list that failed or was
-  cut short (over 30 pages of 100) ends nothing. One check reads at most 100 pull requests alone, and the next goes on after the last of them.
+  cut short (over 30 pages of 100) ends nothing. One check reads at most 100 pull requests alone, and the next goes on after the last of them. An account that the forge refuses for too many
+  requests is asked nothing more in that check, and the next check begins with the first review that this kept back. All pages of one list have 2 minutes together, and one pull request has 30 seconds.
 - **The wait for checks** (`ChecksWaitResolver`). The read of the checks already says how the pull request is, so this costs no request. Merged or closed ends the review and drops the wait, and
-  no run starts. A read that failed never does.
+  no run starts. The checks and the target branch's requirements of an ended pull request are not asked for, so they cannot fail that read. A read that failed never ends a review.
 
 `found` acts only on the review that was there before the forge was asked. It holds the review's round lock and compares the round and the last `PullRequestEventReceived` in the
-history. A new round or a new report (a reopening, for example) ends nothing, and the next read decides. The webhook takes no lock, as before. GitHub only: another forge answers `UNSUPPORTED` and is left
+history. A new round or a new report (a reopening, for example) ends nothing, and the next read decides. The state, the end of
+"answering" and the history line are one transaction (`PullRequestEnd`), decided under the lock of the review's row; the harness runs are stopped after it. A Re-run looks at the state again under the round lock, so it starts no round after a found close. The webhook takes no lock, as before. GitHub only: another forge answers `UNSUPPORTED` and is left
 alone. A lost "reopened" webhook is not found.
 
 ## 8. Context-aggregation policy

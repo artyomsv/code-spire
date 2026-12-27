@@ -4062,5 +4062,7 @@ two statements on a test database. Not proven live:
 - **A restart that is planned.** A failed review of a merged pull request keeps its restart until that is due. It then ends, because the pull request is not open, and the bell shows no row. Tests cover the parts, not the chain.
 - **GitHub only.** GitLab and Bitbucket reviews stay open after a lost close.
 - **A lost "reopened" webhook** is not found. The review stays closed until the next push or a new event.
-- **A push during the close.** A push whose review starts at once does not take the round lock. The aggregate, and a second look at the history, guard that moment; no test with two real connections shows it.
-- **An orchestrator that stops inside a close,** after it wrote the state, leaves no history line and does not stop the harness runs of that review. A later check does not see the review as open.
+- **A push during the close.** A push whose review starts at once does not take the round lock. The aggregate and the write under the row's lock guard that moment. A test with two real connections shows it for a reopening; the round is shown with fakes only.
+- **A reopening in the middle of a close.** The run is ended before the state is decided. When the pull request is reported again between the two, it stays open, but its run is cancelled: a Re-run or the next push reviews it.
+- **An orchestrator that stops inside a close,** after it stored the end, does not stop the harness runs of that review. They run to their own end. A later check does not see the review as open. A fault of the database before that leaves the review open, and the next check ends it.
+- **A real rate limit during the check.** Tests show it with fakes: the account is asked nothing more, and the next check begins with the first review that was kept back.
