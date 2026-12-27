@@ -827,7 +827,7 @@ starts a new deliver attempt in the same transaction as the encrypted permit. It
 After Continue, the branch lease uses the head the operator observed. A policy save or limit
 raise that preserves the hand-off keeps the offer subject to the latest revision and limits.
 
-**Recheck.** An explicit resume with the current revision locks the item and review. The migration keeps
+**Recheck.** An explicit resume with the current revision locks the item and review. V162 keeps
 all earlier batches protected by default. Recheck can mark a handed batch `superseded` when
 its exact delivery was parked after observing the original head, or its linked terminal run
 records a transport failure with an unchanged destination or a gate refusal through either `push_gate_refused` or `GATE_REFUSED`. A push, an

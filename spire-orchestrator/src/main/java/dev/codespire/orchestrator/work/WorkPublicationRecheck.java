@@ -180,8 +180,7 @@ class WorkPublicationRecheck {
     private boolean unpublished(Connection c, Dispatch evidence) throws SQLException {
         var item = evidence.item();
         var dispatch = evidence.control();
-        boolean gate;
-        boolean confirmed;
+        Proof proof;
         try (var ps = c.prepareStatement("""
                 SELECT r.status, r.failure_cause, r.ended_at, r.unpublished_attempt_id
                   FROM work_run_effect e JOIN factory_run r ON r.run_id=e.run_id
@@ -197,19 +196,26 @@ class WorkPublicationRecheck {
             ps.setString(6, dispatch.build().preparationBinding());
             try (var rs = ps.executeQuery()) {
                 if (!rs.next()) return false;
-                String status = rs.getString(1);
-                gate = rs.getTimestamp(3) != null && ("push_gate_refused".equals(status)
-                        || "failed".equals(status) && "GATE_REFUSED".equals(rs.getString(2)));
-                // A failed conflict build never reached publication. deliveriesAgree also requires no delivery row.
-                if ("build".equals(item.progress().attemptPhase()) && "review_fix_conflict_run_failed".equals(item.reason())
-                        && "failed".equals(status) && rs.getTimestamp(3) != null) gate = true;
-                if (rs.getObject(4) != null && !item.progress().attemptId().equals(rs.getObject(4))) return false;
-                confirmed = "failed".equals(status) && rs.getTimestamp(3) != null
-                        && item.progress().attemptId().equals(rs.getObject(4));
-                if (!gate && !confirmed && !"awaiting_delivery".equals(status) && !"cancelled".equals(status)) return false;
+                proof = runProof(rs, item);
             }
         }
-        return deliveriesAgree(c, evidence, new Proof(gate, confirmed));
+        return proof != null && deliveriesAgree(c, evidence, proof);
+    }
+
+    private static Proof runProof(java.sql.ResultSet row, WorkItemEvent item) throws SQLException {
+        String status = row.getString(1);
+        boolean ended = row.getTimestamp(3) != null;
+        boolean failed = "failed".equals(status) && ended;
+        boolean gate = ended && "push_gate_refused".equals(status)
+                || failed && "GATE_REFUSED".equals(row.getString(2));
+        // A failed conflict build must also have no delivery row.
+        if (failed && "build".equals(item.progress().attemptPhase())
+                && "review_fix_conflict_run_failed".equals(item.reason())) gate = true;
+        UUID attempt = row.getObject(4, UUID.class);
+        if (attempt != null && !attempt.equals(item.progress().attemptId())) return null;
+        boolean confirmed = failed && attempt != null;
+        if (!gate && !confirmed && !"awaiting_delivery".equals(status) && !"cancelled".equals(status)) return null;
+        return new Proof(gate, confirmed);
     }
 
     private record Proof(boolean gate, boolean confirmed) {}
