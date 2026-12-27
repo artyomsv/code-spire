@@ -71,8 +71,8 @@ final class PairRemoval {
     /**
      * Nothing is removed when the pod got a node in the meantime, or when its unit gains nothing by leaving. The unit pod
      * alone is, when that became so just before the delete, as when its disk got this node: a new unit pod must then start
-     * beside the same proxies. Only the unit pod makes the scheduler choose a node for the disk, so only then the claim is
-     * read again.
+     * beside the same proxies. Only the unit pod makes the scheduler choose a node for the disk, so only then that is
+     * asked again. The removal can be slow, so the next pair goes by what the claim says after it.
      *
      * <p>A disk on another node is a reason to leave: when it is tied to that node, or not made yet, the unit can never
      * start here. Network storage that is bound could be mounted here too, but the claim does not show that, so it is
@@ -80,19 +80,18 @@ final class PairRemoval {
      */
     Removed removed(Request request) {
         Removal removal = new Removal(request, deadline(System.nanoTime(), request.end()));
-        Removed seen = withoutTheRefusedPod(removal);
-        if (seen.part() == Part.NOTHING) {
-            return seen;
+        if (!isTheRefusedPodRemoved(removal)) {
+            return Removed.NOTHING;
         }
         awaitGone(removal.full().pod(), removal);
         if (removal.isForTheUnitPod()) {
-            seen = new Removed(Part.ALL_PODS, diskNode(removal));
-            if (removal.staysHere(seen.diskNode())) {
-                return new Removed(Part.THE_UNIT_POD, seen.diskNode());
+            String diskNode = diskNode(removal);
+            if (removal.staysHere(diskNode)) {
+                return new Removed(Part.THE_UNIT_POD, diskNode);
             }
         }
         removeEveryPod(removal);
-        return seen;
+        return new Removed(Part.ALL_PODS, diskNode(removal));
     }
 
     private void removeEveryPod(Removal removal) {
@@ -111,21 +110,19 @@ final class PairRemoval {
         return Math.min(end, now + GONE_WAIT.toNanos());
     }
 
-    /** Deletes the refused pod, unless it got a node or its unit stays. The answer has what the claim said just before. */
-    private Removed withoutTheRefusedPod(Removal removal) {
+    /** False when the pod got a node or its unit stays. */
+    private boolean isTheRefusedPodRemoved(Removal removal) {
         String name = removal.full().pod();
         while (true) {
             Pod pod = read(name, removal.deadline());
-            if (pod != null && FullNodeWait.unplaced(pod).isEmpty()) {
-                return Removed.NOTHING;
+            if (pod == null) {
+                return true;
             }
-            String diskNode = diskNode(removal);
-            if (pod != null && removal.staysHere(diskNode)) {
-                return Removed.NOTHING;
+            if (FullNodeWait.unplaced(pod).isEmpty() || removal.staysHere(diskNode(removal))) {
+                return false;
             }
-            if (pod == null
-                    || within(removal.deadline(), "could not delete the pod " + name, () -> isDeletedAsRead(pod))) {
-                return new Removed(Part.ALL_PODS, diskNode);
+            if (within(removal.deadline(), "could not delete the pod " + name, () -> isDeletedAsRead(pod))) {
+                return true;
             }
             failWhenOver(name, removal);
             UnitStart.pause(name);

@@ -37,7 +37,7 @@ evidence would settle it**.
 
 **The claim.** When the unit pod gets no node for 60 seconds because its proxy pod's node is full, the run worker makes the pods again on another node. The run then starts after about two minutes. When no node has room, the run fails after the same time as before, and the message says it.
 
-**What tests show.** `MoveToAnotherNodeTest`, `MoveWithAClaimTest`, `MoveToTheDiskTest`, `MoveWithASlowProxyTest`, `MoveRefusedLateTest` and `MoveStoppedTest` play the scheduler against a mock API server: the move, the way back, the last failure, a claim whose node is chosen, a cancel, a stop of the worker and a removal that is refused. `FullNodeIT` fills one node of a kind cluster with two nodes and looks where the unit starts. It has a CI job of its own.
+**What tests show.** `MoveToAnotherNodeTest`, `MoveWithAClaimTest`, `MoveToTheDiskTest`, `MoveWithASlowProxyTest`, `MoveWithASlowRemovalTest`, `MoveRefusedLateTest` and `MoveStoppedTest` play the scheduler against a mock API server: the move, the way back, the last failure, a claim whose node is chosen, a cancel, a stop of the worker and a removal that is refused. `NodeRuleTest` walks through every state of the search without a server. `FullNodeIT` fills one node of a kind cluster with two nodes and looks where the unit starts. It has a CI job of its own.
 
 **What is open.**
 - **The last repairs did not run live.** They came after the third live run: the time is read again after a slow removal, and pods at the node of their disk are free again when the disk loses that node.

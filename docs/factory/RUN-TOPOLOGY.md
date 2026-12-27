@@ -719,14 +719,17 @@ must follow it. So P can be on a node with no room for U, while another node has
 
   | The present pods | The claim names no node | The claim names P's node | The claim names another node |
   |---|---|---|---|
-  | Free, and nodes can still be left out | U or W refused: leave out P's node. With too little time: stay | Stay | Go to that node |
+  | Free, and fewer than two moves used | U or W refused: leave out P's node. With too little time: stay | Stay | Go to that node |
   | Leaves out nodes | U or W refused: leave out one more node, two at most. P refused, both used, or too little time: go back to any node | Stay | Go to that node |
   | Bound to the disk's node | The same as the line above | Stay | Go to that node |
-  | Free again, after the way back | Stay | Stay | Go to that node |
+  | Free, and both moves used | Stay | Stay | Go to that node |
 
   The pods follow the disk two times at most. After that a pair with a rule goes back to any node, and a free pair stays.
-  The way back ends the search for other nodes. So one create makes **at most 7 new pairs** after the first one: two that
-  leave out a node, one way back, and two times one that follows the disk with one way back.
+  A move is a pair that leaves out one more node. The way back keeps the moves that are left, because another node can have
+  room some minutes later. So one create makes **at most 8 new pairs** after the first one: two moves and two that follow
+  the disk, each with one way back. The claim is read once more when the old pods are gone. When the time or the disk's
+  node went away during that removal, a free pair is made again without a rule. That uses up its moves and counts as one
+  time that it followed the disk, so the number stays.
 - A free pair that waits can still start when room comes on its node. When only U was removed and the pair then stays, U
   alone is made again. That is not a new pair, and it happens at most one time in 60 seconds.
 - The whole wait does not grow. The agent's limit (start timeout + seal deadline + init timeout, 11 minutes by default)

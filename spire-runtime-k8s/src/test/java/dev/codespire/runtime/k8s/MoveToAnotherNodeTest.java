@@ -102,17 +102,22 @@ class MoveToAnotherNodeTest {
     @Test
     void withNoOtherNodeThePairGoesBackAndWaitsThere() throws Exception {
         String runId = "TEST-run-goes-back";
-        MovingUnit unit = unitOf(TestUnits.proxiedReview(runId));
+        MovingUnit unit = new MovingUnit(client, TestUnits.proxiedReview(runId), 19);
         CompletableFuture<RunHandle> creating = unit.create();
         unit.placeProxy(NODE_A, IP_A);
         unit.refuseUnitPod();
         Pod away = unit.refuse(UnitNames.proxyPod(runId), NO_OTHER_NODE);
         Pod back = unit.placeProxy(NODE_A, IP_B);
+        unit.refuseUnitPod();
+        Pod awayAgain = unit.refuse(UnitNames.proxyPod(runId), NO_OTHER_NODE);
+        Pod last = unit.placeProxy(NODE_A, IP_C);
         Pod waiting = unit.refuseUnitPod();
         MovingUnit.pause(5_000);
 
         assertEquals(List.of(NODE_A), avoided(away));
         assertEquals(List.of(), avoided(back));
+        assertEquals(List.of(NODE_A), avoided(awayAgain), "another node may have room by now");
+        assertEquals(List.of(), avoided(last));
         assertEquals(waiting.getMetadata().getUid(), unit.unitPod().getMetadata().getUid(), "it moved again");
         unit.runAgent(NODE_A);
         assertEquals(handle(runId), creating.get(30, TimeUnit.SECONDS));

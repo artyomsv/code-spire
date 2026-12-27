@@ -18,7 +18,7 @@ class NodeRuleTest {
     private static final List<String> NODES = List.of("A", "B", "C", "D");
 
     /** The new pairs of one create, after the first: named in RUN-TOPOLOGY.md 6B.3. */
-    private static final int MAX_NEW_PAIRS = 7;
+    private static final int MAX_NEW_PAIRS = 8;
 
     /** Far more than any search may need. */
     private static final int ENDLESS = 50;
@@ -72,6 +72,8 @@ class NodeRuleTest {
         "2 2 - A,   A, B, true,  ANY_NODE",
         "2 2 - A,   -, B, true,  ANY_NODE",
         // It went back, free again
+        "1 0 - -,   A, -, true,  ANOTHER_NODE",
+        "1 0 - -,   A, -, false, STAYS",
         "2 0 - -,   A, -, true,  STAYS",
         "2 0 - -,   A, A, true,  STAYS",
         "2 0 - -,   A, B, true,  THE_NODE_OF_THE_DISK",
@@ -95,14 +97,21 @@ class NodeRuleTest {
     }
 
     @Test
-    void theWayBackLeavesOutNoNodeAndEndsTheSearch() {
-        assertEquals(rule("2 1 - -"), rule("1 1 A A").after(new NodeRule.Refusal(null, null, true)));
-        assertEquals(rule("2 0 - -"), rule("1 0 A -").after(new NodeRule.Refusal("B", null, false)));
+    void theWayBackLeavesOutNoNodeAndKeepsTheMovesThatAreLeft() {
+        assertEquals(rule("1 1 - -"), rule("1 1 A A").after(new NodeRule.Refusal(null, null, true)));
+        assertEquals(rule("1 0 - -"), rule("1 0 A -").after(new NodeRule.Refusal("B", null, false)));
+    }
+
+    /** The time ran out during the removal, or the disk lost its node then. */
+    @Test
+    void aFreePairThatIsMadeAgainWithoutARuleCountsToo() {
+        assertEquals(rule("2 1 - -"), rule("0 0 - -").after(new NodeRule.Refusal("A", null, false)));
+        assertEquals(rule("2 1 - -"), rule("2 0 - -").after(new NodeRule.Refusal("A", null, true)));
     }
 
     /** Whatever the scheduler, the disk and the clock do: it ends, and at the number that the documents name. */
     @Test
-    void everySearchEndsAfterSevenNewPairs() {
+    void everySearchEndsAfterEightNewPairs() {
         assertEquals(MAX_NEW_PAIRS, longestFrom(NodeRule.FIRST, new HashMap<>(), 0));
     }
 
@@ -130,11 +139,9 @@ class NodeRuleTest {
         if (!rule.isFree()) {
             places.add(null);
         }
-        List<String> disks = new ArrayList<>(NODES);
-        disks.add(null);
         List<NodeRule.Refusal> all = new ArrayList<>();
         for (String place : places) {
-            for (String disk : disks) {
+            for (String disk : claims()) {
                 all.add(new NodeRule.Refusal(place, disk, true));
                 all.add(new NodeRule.Refusal(place, disk, false));
             }
@@ -142,11 +149,17 @@ class NodeRuleTest {
         return all;
     }
 
+    private static List<String> claims() {
+        List<String> claims = new ArrayList<>(NODES);
+        claims.add(null);
+        return claims;
+    }
+
     /**
      * No rule may outlive its use: a pair stays under one only where its disk is, and a new pair gets one only for the disk
      * or with time to go back.
      *
-     * @return the next rules. The time can run out during the removal, so there can be two.
+     * @return the next rules. The time can run out during the removal, and the claim can change.
      */
     private static List<NodeRule> check(NodeRule rule, NodeRule.Refusal refusal) {
         String place = refusal.node() == null ? rule.only() : refusal.node();
@@ -156,14 +169,20 @@ class NodeRuleTest {
             return List.of();
         }
         List<NodeRule> next = new ArrayList<>();
-        for (boolean hasTime : refusal.hasTimeToSearch() ? new boolean[] {true, false} : new boolean[] {false}) {
-            NodeRule.Refusal atTheEnd = new NodeRule.Refusal(refusal.node(), refusal.diskNode(), hasTime);
-            NodeRule after = rule.after(atTheEnd);
-            boolean isAtItsDisk = after.only() != null && after.only().equals(refusal.diskNode());
-            boolean canGoBack = after.only() == null && hasTime;
-            assertTrue(after.isFree() || isAtItsDisk || canGoBack, after + " can start nowhere after " + atTheEnd);
-            next.add(after);
+        for (String disk : claims()) {
+            next.add(checkedNext(rule, new NodeRule.Refusal(refusal.node(), disk, false)));
+            if (refusal.hasTimeToSearch()) {
+                next.add(checkedNext(rule, new NodeRule.Refusal(refusal.node(), disk, true)));
+            }
         }
+        return next;
+    }
+
+    private static NodeRule checkedNext(NodeRule rule, NodeRule.Refusal afterTheRemoval) {
+        NodeRule next = rule.after(afterTheRemoval);
+        boolean isAtItsDisk = next.only() != null && next.only().equals(afterTheRemoval.diskNode());
+        boolean canGoBack = next.only() == null && afterTheRemoval.hasTimeToSearch();
+        assertTrue(next.isFree() || isAtItsDisk || canGoBack, next + " can start nowhere after " + afterTheRemoval);
         return next;
     }
 }

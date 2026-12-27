@@ -62,8 +62,10 @@ record NodeRule(int moves, int follows, List<String> full, String only) {
             case THE_NODE_OF_THE_DISK -> new NodeRule(moves, follows + 1, full, refusal.diskNode());
             case ANOTHER_NODE -> new NodeRule(moves + 1, follows,
                     Stream.concat(full.stream(), Stream.of(refusal.node())).distinct().toList(), null);
-            // Room can come free on every node, so this pair leaves out none, and the search does not begin again.
-            case ANY_NODE -> new NodeRule(MAX_MOVES, follows, List.of(), null);
+            // Without a rule there is nothing to drop: the time or the disk's node went away during the removal. That counts
+            // too, or a free pair could be made again for ever.
+            case ANY_NODE -> isFree() ? new NodeRule(MAX_MOVES, follows + 1, List.of(), null)
+                    : new NodeRule(moves, follows, List.of(), null);
         };
     }
 

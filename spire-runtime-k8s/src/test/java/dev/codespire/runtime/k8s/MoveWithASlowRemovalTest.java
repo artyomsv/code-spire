@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import static dev.codespire.runtime.k8s.MockUnits.NAMESPACE;
 import static dev.codespire.runtime.k8s.MovingUnit.NODE_A;
+import static dev.codespire.runtime.k8s.MovingUnit.NODE_B;
 import static dev.codespire.runtime.k8s.MovingUnit.avoided;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -36,6 +37,11 @@ class MoveWithASlowRemovalTest {
                 .andReturn(HttpURLConnection.HTTP_OK, new StatusBuilder().withStatus("Success").build()).once();
     }
 
+    private void awaitTheEndOfTheUnitPod() {
+        client.pods().inNamespace(NAMESPACE).withName(UnitNames.unitPod(RUN))
+                .waitUntilCondition(pod -> pod == null, 15, TimeUnit.SECONDS);
+    }
+
     private void removeTheProxyPod() {
         client.pods().inNamespace(NAMESPACE).withName(UnitNames.proxyPod(RUN)).delete();
     }
@@ -49,12 +55,11 @@ class MoveWithASlowRemovalTest {
         MovingUnit unit = new MovingUnit(client, TestUnits.proxiedReview(RUN), MovingUnit.config(20, 1));
         CompletableFuture<RunHandle> creating = unit.create();
         unit.placeProxy(NODE_A, IP);
-        Pod refused = unit.awaitNew(UnitNames.unitPod(RUN));
+        unit.awaitNew(UnitNames.unitPod(RUN));
         letTheProxyPodOutliveOneDelete();
         MovingUnit.pause(6_500);
         unit.refuseUnitPod();
-        client.pods().inNamespace(NAMESPACE).withName(refused.getMetadata().getName())
-                .waitUntilCondition(pod -> pod == null, 15, TimeUnit.SECONDS);
+        awaitTheEndOfTheUnitPod();
         assertNotNull(unit.proxyPod(), "the removal was not slow");
         MovingUnit.pause(6_000);
 
@@ -62,5 +67,29 @@ class MoveWithASlowRemovalTest {
 
         assertEquals(List.of(), avoided(unit.awaitNew(UnitNames.proxyPod(RUN))));
         assertInstanceOf(UnitNotStartedException.class, MockUnits.failureOf(creating));
+    }
+
+    /** The claim named node B when the unit pod was deleted, and no node when the old proxy pod was gone. */
+    @Test
+    void aDiskThatLosesItsNodeDuringTheRemovalDoesNotBindTheNewPair() throws Exception {
+        MovingUnit unit = new MovingUnit(client, TestUnits.pushing(RUN), 19);
+        CompletableFuture<RunHandle> creating = unit.create();
+        unit.placeProxy(NODE_A, IP);
+        letTheProxyPodOutliveOneDelete();
+        unit.awaitNew(UnitNames.unitPod(RUN));
+        unit.chooseTheNodeOfTheDisk(NODE_B);
+        unit.refuseUnitPod();
+        awaitTheEndOfTheUnitPod();
+        MovingUnit.pause(2_000);
+        assertNotNull(unit.proxyPod(), "the removal was not slow");
+
+        unit.takeBackTheNodeOfTheDisk();
+        removeTheProxyPod();
+
+        Pod next = unit.placeProxy(NODE_B, IP);
+        unit.awaitNew(UnitNames.unitPod(RUN));
+        unit.runAgent(NODE_B);
+        assertEquals(MockUnits.handle(RUN), creating.get(30, TimeUnit.SECONDS));
+        assertEquals(List.of(NODE_A), avoided(next));
     }
 }

@@ -101,8 +101,8 @@ class MoveWithASlowProxyTest {
     }
 
     /**
-     * The limit of an image is 10 s here. The web pod is refused every 2 s, and the whole time ends after about 33 s. The
-     * proxy pod is made three times meanwhile.
+     * The limit of an image is 10 s here. The web pod without room makes the unit move, and no other node takes it, so the
+     * third proxy pod stands near second 6. The failure comes near second 10, and near second 16 if the time began again.
      */
     @Test
     void aMissingProxyImageFailsInItsTimeAlsoWhenTheWebPodHasNoRoom() {
@@ -113,14 +113,13 @@ class MoveWithASlowProxyTest {
         unit.refuse(UnitNames.webPod(RUN), MovingUnit.FULL);
         unit.refuse(UnitNames.proxyPod(RUN), MovingUnit.FULL);
         unit.placeProxyWithoutAnImage(NODE_A, IP_B);
-        unit.refuse(UnitNames.webPod(RUN), MovingUnit.FULL);
 
         UnitNotStartedException failed =
                 assertInstanceOf(UnitNotStartedException.class, MockUnits.failureOf(creating));
 
         Duration took = Duration.ofNanos(System.nanoTime() - missing);
         assertTrue(failed.imageProblem(), failed.detail());
-        assertTrue(took.compareTo(Duration.ofSeconds(20)) < 0, "the time of the image began again: " + took);
+        assertTrue(took.compareTo(Duration.ofSeconds(13)) < 0, "the time of the image began again: " + took);
     }
 
     /** One look every half second, at the two pods in turn: 10 in 5 s, and 20 without the second pause. */
