@@ -5478,7 +5478,7 @@ Run history on the detail page links each run ID and shows its kind and individu
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
 
-- **Review posting recovery (V165, 2026-12-24).** The saga saves the credential-free command before
+- **Review posting recovery (V194, 2026-12-24).** The saga saves the credential-free command before
   dispatch, and tracks posting independently of the ciphertext. A terminal posting failure retains
   the encrypted result. The scheduler claims the original run, checks the decrypted destination and
   stops with an explanation if recovery is impossible. A same-head replacement retires its predecessor.
@@ -5490,7 +5490,7 @@ A work-item notice refreshes the run rows and totals together from the same deta
   references, the review snapshot, the aggregate append and hold retirement in one transaction.
   A delayed completion cannot finish the next run. Live verification remains pending.
 
-- **Paced GitHub reviews (V166, 2026-12-24).** Each request carries at most 50 anchor groups,
+- **Paced GitHub reviews (V195, 2026-12-24).** Each request carries at most 50 anchor groups,
   highest severity first. The worker saves the remaining parts and a one-minute deadline.
   The scheduler resumes with current credentials after a restart. The round stays open until
   every part settles, then records the primary verdict and all inline threads together.
@@ -5502,7 +5502,7 @@ A work-item notice refreshes the run rows and totals together from the same deta
   and retains the deadline when automatic retries stop. The cause and exact threshold of the
   refusals on artyomsv/code-spire#720 remain unverified.
 
-- **Review posting on work items (V167, 2026-12-24).** The Review step distinguishes a pause
+- **Review posting on work items (V196, 2026-12-24).** The Review step distinguishes a pause
   between parts, a content creation limit and a retry after another error. A changed deadline
   refreshes the page even when the workflow revision stays the same. Failed posts report whether
   the saved review is readable and hide the internal minimum retry time.
