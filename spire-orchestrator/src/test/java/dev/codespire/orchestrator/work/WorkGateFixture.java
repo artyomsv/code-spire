@@ -63,8 +63,8 @@ abstract class WorkGateFixture extends WorkPolicyFixture {
         repositories.update(repository,repo.revision(),new RepositoryInput("github",forge.baseUrl(),repo.workspace(),repo.slug(),true,reviewer,account));
         configureClamp();intake.accept(signed("900123"));var item=store.load(itemId);
         var binding=new WorkRunBinding(itemId,item.generation(),UUID.randomUUID(),"c".repeat(64));
-        var passed=new WorkVerification(UUID.randomUUID(),HEAD,WorkVerification.Outcome.PASSED,null,List.of(new WorkVerification.CheckResult("TEST-check",0,1,"")));
-        var execution=new WorkExecution("TEST-run",binding,HEAD,null,new PullRequestRef(42,forge.baseUrl()+"/"+scope+"/pull/42",false),"TEST-review").verified(passed);
+        WorkVerification passed=new WorkVerification(UUID.randomUUID(),HEAD,WorkVerification.Outcome.PASSED,null,List.of(new WorkVerification.CheckResult("TEST-check",0,1,"")));
+        WorkExecution execution=new WorkExecution("TEST-run",binding,HEAD,null,new PullRequestRef(42,forge.baseUrl()+"/"+scope+"/pull/42",false),"TEST-review").verified(passed);
         var gate=new WorkGate(UUID.randomUUID(),1,"OPEN","land",item.generation(),store.history(itemId).size()+1,item.policyRevision(),item.authority(),HEAD,
                 java.time.Instant.now(),java.time.Instant.now().plusSeconds(3600),null,null,null,null);
         append(item.decision(item.policyRevision(),item.authority(),item.policy(),"land","waiting_approval","approval_required","GATE_OPENED",gate,item.progress().withExecution(execution))

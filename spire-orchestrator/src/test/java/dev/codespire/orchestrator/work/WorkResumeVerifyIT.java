@@ -24,7 +24,7 @@ class WorkResumeVerifyIT extends WorkStepsFixture {
     }
 
     private WorkItemTransitions.Outcome resume(String id, Choice choice) {
-        var preview = previews.preview(id);
+        WorkResumePreview.Preview preview = previews.preview(id);
         return control.resume(id, "TEST-admin", new WorkItemControl.ResumeRequest(choice, preview.revision(), preview.binding(), "TEST-go on"));
     }
 
@@ -42,7 +42,7 @@ class WorkResumeVerifyIT extends WorkStepsFixture {
         takenOver(id);
         assertTrue(refusals(id, Choice.CONTINUE).contains("unsupported_resume_phase"), "its build is released");
 
-        var outcome = resume(id, Choice.BACK_TO_PLAN);
+        WorkItemTransitions.Outcome outcome = resume(id, Choice.BACK_TO_PLAN);
         assertEquals(200, outcome.status(), outcome.reason());
         WorkItemEvent waiting = store.load(id);
         assertState(waiting, "plan", "waiting_approval", "approval_required");
@@ -62,10 +62,10 @@ class WorkResumeVerifyIT extends WorkStepsFixture {
     void startingOverFromAFailedCheckWritesTheSpecificationAgain() throws Exception {
         String id = building("three-runs", 232, 1);
         failVerify(id, "1".repeat(40), "TEST-first-try");
-        var old = store.load(id);
+        WorkItemEvent old = store.load(id);
         takenOver(id);
 
-        var outcome = resume(id, Choice.START_OVER);
+        WorkItemTransitions.Outcome outcome = resume(id, Choice.START_OVER);
         assertEquals(200, outcome.status(), outcome.reason());
         WorkItemEvent fresh = store.load(id);
         assertState(fresh, "spec", "awaiting_input", "specification_to_write");
