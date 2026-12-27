@@ -98,11 +98,7 @@ public final class PublisherOutcome {
     /** Whether the last checkpoint said the build committed nothing (M4 slice 3, §6.7). */
     private boolean checkpointEmpty;
 
-    private String failureCause;
-
-    private String failureDetail;
-
-    private boolean unchanged;
+    private PublisherFailureReport failure;
 
     private boolean failedAfterPush;
 
@@ -126,19 +122,18 @@ public final class PublisherOutcome {
         }
         evidence.accept(node);
         // A publisher can report a generic finish/close error after a terminal refusal.
-        if ("PUSH_REJECTED".equals(failureCause)) return;
+        if (failure != null && "PUSH_REJECTED".equals(failure.cause())) return;
         report(node);
     }
 
-    boolean unchanged() { return unchanged; }
+    boolean unchanged() { return failure != null && failure.unchanged(); }
 
     private void checkpoint(JsonNode node) {
         String head = node.path("head").asText("");
         if (!head.matches("[0-9a-f]{40}")) {
             checkpointHead = null;
             checkpointEmpty = false;
-            failureCause = "PUBLISHER_FAILED";
-            failureDetail = "The publisher checkpoint did not carry a full head";
+            failure = new PublisherFailureReport("PUBLISHER_FAILED", "The publisher checkpoint did not carry a full head", false);
             failedAfterCheckpoint = true;
             return;
         }
@@ -174,12 +169,9 @@ public final class PublisherOutcome {
     }
 
     private void failed(JsonNode node) {
-        var failure = PublisherFailureReport.parse(node);
-        failureCause = failure.cause();
-        unchanged = failure.unchanged();
-        failureDetail = failure.detail();
-        failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
-        failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
+        failure = PublisherFailureReport.parse(node);
+        failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failure.cause());
+        failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failure.cause());
     }
 
     /**
@@ -189,7 +181,7 @@ public final class PublisherOutcome {
      */
     boolean publicationReported() {
         return nothingToPublish || pushedRef != null || refused()
-                || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+                || (failure != null && !NON_TERMINAL_CAUSES.contains(failure.cause()));
     }
 
     /** Whether a commit of this run reached the forge, or null when what the publisher said does not settle it. */
@@ -200,7 +192,7 @@ public final class PublisherOutcome {
     /** Whether a held build's gate said how it ended: a checkpoint, no build at all, a refusal or a failure of its own. */
     boolean gateAnswered() {
         return checkpointHead != null || nothingToPublish || refused()
-                || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+                || (failure != null && !NON_TERMINAL_CAUSES.contains(failure.cause()));
     }
 
     /** What the unit said about sending its work to a build store. */
@@ -239,11 +231,11 @@ public final class PublisherOutcome {
     }
 
     public Optional<String> failureCause() {
-        return Optional.ofNullable(failureCause);
+        return Optional.ofNullable(failure).map(PublisherFailureReport::cause);
     }
 
     public String failureDetail() {
-        return failureDetail == null ? "" : failureDetail;
+        return failure == null ? "" : failure.detail();
     }
 
     /** The specification or plan a read-only run handed over; empty when none arrived or it was over the cap. */

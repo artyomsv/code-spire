@@ -123,7 +123,9 @@ class ParkedOutboxTest extends WorkStoreFixture {
         assertEquals(ready, store.find(id).orElseThrow().ready());
     }
 
-    @Test void aSpentPermitAndItsOutboxSurviveBothCrashWindows() {
+    @ParameterizedTest
+    @ValueSource(strings = {"cancel", "revoke"})
+    void aSpentPermitAndItsOutboxSurviveBothCrashWindows(String stop) {
         var command = prepared();
         String id = command.runId();
         var ready = ready(command);
@@ -178,7 +180,8 @@ class ParkedOutboxTest extends WorkStoreFixture {
         store.update("UPDATE runworker.work_run SET published_on='TEST-other' WHERE run_id=?", id);
         restarted.inspect(parked, row -> fail("Only the publishing host can inspect storage"));
         assertTrue(restarted.parkedDue().stream().noneMatch(row -> id.equals(row.execution().runId())));
-        store.revoke(new RunCommand.HoldWorkRun(id, command.work()));
+        if ("cancel".equals(stop)) assertTrue(claims.claim(id, RunDispatcher.CANCEL_SLOT));
+        else store.revoke(new RunCommand.HoldWorkRun(id, command.work()));
         assertTrue(restarted.parkedDue().stream().anyMatch(row -> id.equals(row.execution().runId())));
         restarted.dropParked(parked, cancelled);
         assertEquals(List.of(cancelled), pending(id));

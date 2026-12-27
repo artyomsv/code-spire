@@ -116,7 +116,7 @@ public class WorkDeliveryPermits {
     void acknowledge(javax.sql.DataSource dataSource, RunPublicationClaimed notice) {
         io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> {
             try (var c = dataSource.getConnection()) {
-                if (!isCurrent(c, notice)) return;
+                if (!isCurrent(c, new Identity(notice.runId(), notice.deliveryAttemptId(), notice.permitIssuedAt()))) return;
                 try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET reason='publication_claimed' WHERE attempt_id=?")) {
                     ps.setObject(1, notice.deliveryAttemptId());
                     ps.executeUpdate();
@@ -129,10 +129,12 @@ public class WorkDeliveryPermits {
 
     /** Whether the delivery still waits for the permit that this message names. The row is held if it does. */
     boolean isCurrent(Connection c, RunWorkStoreUnavailable unanswered) throws SQLException, IOException {
-        return isCurrent(c, new RunPublicationClaimed(unanswered.runId(), unanswered.attemptId(), unanswered.permitIssuedAt()));
+        return isCurrent(c, new Identity(unanswered.runId(), unanswered.attemptId(), unanswered.permitIssuedAt()));
     }
 
-    boolean isCurrent(Connection c, RunPublicationClaimed unanswered) throws SQLException, IOException {
+    private record Identity(String runId, UUID deliveryAttemptId, Instant permitIssuedAt) {}
+
+    private boolean isCurrent(Connection c, Identity unanswered) throws SQLException, IOException {
         if (unanswered.permitIssuedAt() == null) return false; // Older acknowledgements cannot identify a renewal.
         UUID attempt = unanswered.deliveryAttemptId();
         try (PreparedStatement ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id = ?"
