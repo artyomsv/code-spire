@@ -3,7 +3,9 @@ package dev.codespire.orchestrator.review.checks;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,9 @@ class InMemoryChecksWaits extends ChecksWaitStore {
     private static final Set<Stage> WAITING = Set.of(Stage.ADMITTED, Stage.WAITING);
     /** One row per review; package-private so the recheck store in memory (InMemoryChecksRechecks) shares it. */
     final Map<String, ChecksWait> rows = new LinkedHashMap<>();
+    /** When the read that found the row's pull request ended began, by review ({@link ChecksWaitEnds}). */
+    private final Map<String, Instant> ended = new HashMap<>();
+    private long asked;
     /** The review's current round, as the aggregate counts it; the real store reads event_log in the same statement. */
     java.util.function.IntSupplier currentRound = () -> Integer.MIN_VALUE;
     /** Fails the next registration once, as a lost database would after the aggregate accepted the run. */
@@ -47,7 +52,9 @@ class InMemoryChecksWaits extends ChecksWaitStore {
             throw failure;
         }
         ChecksWait row = rows.get(wait.reviewId());
-        if (row == null || row.round() < wait.round()) rows.put(wait.reviewId(), wait);
+        if (row != null && row.round() >= wait.round()) return;
+        rows.put(wait.reviewId(), wait);
+        ended.remove(wait.reviewId());
     }
 
     @Override
@@ -81,6 +88,7 @@ class InMemoryChecksWaits extends ChecksWaitStore {
     public boolean claim(ChecksWait claimed) {
         ChecksWait row = rows.get(claimed.reviewId());
         if (row == null || row.round() != claimed.round() || row.stage() != Stage.WAITING || !isCurrent(row)) return false;
+        if (ended.containsKey(claimed.reviewId())) return false;
         rows.put(claimed.reviewId(), claimed);
         return true;
     }
@@ -114,7 +122,33 @@ class InMemoryChecksWaits extends ChecksWaitStore {
         ChecksWait row = rows.get(observed.reviewId());
         if (row != null && row.round() == observed.round() && row.stage() == observed.stage()) {
             rows.remove(observed.reviewId());
+            ended.remove(observed.reviewId());
         }
+    }
+
+    /** The marks of these rows; each time is later than the one before, as the database's clock gives them. */
+    ChecksWaitEnds ends() {
+        return new ChecksWaitEnds() {
+            @Override
+            public Instant now() {
+                return Instant.EPOCH.plusSeconds(++asked);
+            }
+
+            @Override
+            public void ended(ChecksWait.Run run, Instant began) {
+                if (waits(run)) ended.merge(run.reviewId(), began, (old, read) -> read.isAfter(old) ? read : old);
+            }
+
+            @Override
+            public void open(ChecksWait.Run run, Instant began) {
+                if (waits(run)) ended.computeIfPresent(run.reviewId(), (id, mark) -> mark.isBefore(began) ? null : mark);
+            }
+        };
+    }
+
+    private boolean waits(ChecksWait.Run run) {
+        ChecksWait row = rows.get(run.reviewId());
+        return row != null && row.round() == run.round() && row.stage() == Stage.WAITING;
     }
 
     @Override

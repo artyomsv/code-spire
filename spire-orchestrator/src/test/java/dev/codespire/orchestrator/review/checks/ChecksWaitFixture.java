@@ -136,6 +136,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
         resolver.rechecks = rechecks;
         resolver.settings = restartSettings();
         resolver.closes = recordingCloses();
+        resolver.ends = waits.ends();
         return resolver;
     }
 

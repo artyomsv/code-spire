@@ -5,6 +5,7 @@ import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -103,28 +104,68 @@ class ChecksWaitClosedTest extends ChecksWaitFixture {
         assertTrue(waits.isWaiting(REVIEW_ID));
     }
 
-    /** The timeout starts a review on a read that failed. Not here: an earlier read said that the pull request ended. */
+    /**
+     * The timeout starts a review on a read that knows nothing. Not here: an earlier read, of another orchestrator, said
+     * that the pull request ended. Each read has its own resolver.
+     */
     @Test
     void theTimeoutStartsNoWaitWhosePullRequestEnded() {
-        ChecksWaitResolver resolver = resolver();
         ChecksWait wait = longWait();
         verdict = green().in(PullRequestPhase.MERGED);
-        resolver.resolve(wait);
+        resolver().resolve(wait);
+        for (ChecksVerdict unknown : List.of(ChecksVerdict.unreadable("HTTP 502"), ChecksVerdict.refused("HTTP 403"),
+                ChecksVerdict.PENDING.in(PullRequestPhase.UNKNOWN), ChecksVerdict.unreadable("HTTP 502"))) {
+            verdict = unknown;
+            resolver().resolve(wait);
+            assertStillWaiting(unknown);
+        }
+    }
+
+    /** An open answer whose read began first and ends last, for each kind of start. */
+    @Test
+    void anOlderOpenAnswerStartsNothing() {
+        ChecksWait wait = longWait();
+        for (ChecksVerdict open : List.of(green(), new ChecksVerdict(ChecksVerdict.Kind.NO_CHECKS, List.of()),
+                ChecksVerdict.PENDING)) {
+            duringRead = () -> {
+                verdict = green().in(PullRequestPhase.MERGED);
+                resolver().resolve(wait);
+                verdict = open;
+            };
+            resolver().resolve(wait);
+            assertStillWaiting(open);
+        }
+        assertEquals(List.of(MERGED, MERGED, MERGED), sentCloses);
+    }
+
+    /** The drop of an earlier round's wait, read before the new round began, leaves the new round's mark. */
+    @Test
+    void theDropOfAnEarlierRoundKeepsTheMark() {
+        waiting();
+        ChecksWait earlier = waits.rowOf(REVIEW_ID);
+        requestRun(HEAD);
+        verdict = green().in(PullRequestPhase.MERGED);
+        wake();
+        resolver().resolve(earlier);
+        waits.age(REVIEW_ID, Duration.ofSeconds(TWO_HOURS));
         verdict = ChecksVerdict.unreadable("HTTP 502");
-        resolver.resolve(wait);
-        assertTrue(emitted.isEmpty(), emitted.toString());
-        assertTrue(waits.isWaiting(REVIEW_ID));
+        wake();
+        assertStillWaiting(verdict);
+    }
+
+    private void assertStillWaiting(ChecksVerdict read) {
+        assertTrue(emitted.isEmpty(), read + ": " + emitted);
+        assertTrue(waits.isWaiting(REVIEW_ID), read.toString());
     }
 
     /** The control: reopened, so the timeout starts it as before. */
     @Test
     void aReopenedPullRequestStartsOnTheTimeout() {
-        ChecksWaitResolver resolver = resolver();
         ChecksWait wait = longWait();
         verdict = green().in(PullRequestPhase.MERGED);
-        resolver.resolve(wait);
+        resolver().resolve(wait);
         verdict = ChecksVerdict.PENDING;
-        resolver.resolve(wait);
+        resolver().resolve(wait);
         assertEquals(1, fetches().size());
     }
 
