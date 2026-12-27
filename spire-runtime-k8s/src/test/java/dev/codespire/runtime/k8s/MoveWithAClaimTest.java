@@ -40,17 +40,11 @@ class MoveWithAClaimTest {
         unit = new MovingUnit(client, TestUnits.pushing(RUN), 9);
     }
 
-    private void chooseTheNodeOfTheClaim(String node) {
-        client.persistentVolumeClaims().inNamespace(NAMESPACE).withName(UnitNames.handoffClaim(RUN))
-                .edit(claim -> new PersistentVolumeClaimBuilder(claim).editMetadata()
-                        .addToAnnotations("volume.kubernetes.io/selected-node", node).endMetadata().build());
-    }
-
     @Test
     void aUnitWhoseDiskIsBeingMadeIsNotMoved() throws Exception {
         CompletableFuture<RunHandle> creating = unit.create();
         unit.placeProxy(NODE_A, IP_A);
-        chooseTheNodeOfTheClaim(NODE_A);
+        unit.chooseTheNodeOfTheDisk(NODE_A);
         unit.refuseUnitPod();
 
         MovingUnit.pause(5_000);
@@ -79,22 +73,5 @@ class MoveWithAClaimTest {
 
         assertEquals(handle(RUN), creating.get(30, TimeUnit.SECONDS));
         assertEquals(List.of(NODE_A), avoided(secondProxy));
-    }
-
-    /** The proxy pod does not mount the claim. Kept where it can go nowhere, it would use up the whole time. */
-    @Test
-    void aProxyPodThatNoOtherNodeTakesGoesBackWhateverTheClaimSays() throws Exception {
-        CompletableFuture<RunHandle> creating = unit.create();
-        unit.placeProxy(NODE_A, IP_A);
-        unit.refuseUnitPod();
-        unit.refuse(UnitNames.proxyPod(RUN), MovingUnit.FULL);
-        chooseTheNodeOfTheClaim(NODE_A);
-
-        Pod back = unit.placeProxy(NODE_A, IP_B);
-        unit.awaitNew(UnitNames.unitPod(RUN));
-        unit.runAgent(NODE_A);
-
-        assertEquals(handle(RUN), creating.get(30, TimeUnit.SECONDS));
-        assertEquals(List.of(), avoided(back));
     }
 }

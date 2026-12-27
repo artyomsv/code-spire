@@ -16,6 +16,7 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -45,12 +46,12 @@ class MoveRefusedLateTest {
         }
 
         @Override
-        public boolean hasANode(String runId) {
+        public Optional<String> nodeOf(String runId) {
             looks++;
             if (looks == 2) {
                 atTheSecondLook.run();
             }
-            return looks >= 2;
+            return looks >= 2 ? Optional.of(NODE_A) : Optional.empty();
         }
     }
 

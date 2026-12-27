@@ -1,6 +1,8 @@
 package dev.codespire.runtime.k8s;
 
+import io.fabric8.kubernetes.api.model.Pod;
 import java.time.Duration;
+import java.util.function.Consumer;
 
 /**
  * The time of one create's waits. The proxies have the start timeout. Everything after them has one limit, which begins
@@ -15,14 +17,27 @@ final class StartTime {
     /** Null until the first proxies have started, or were really removed. */
     private Long end;
 
+    /** Made when the first proxy pods are created: a slow API server takes nothing from their time. */
     StartTime(KubernetesRuntimeConfig config) {
         this.unitStartTimeout = config.unitStartTimeout();
         this.agentLimit = config.unitStartTimeout().plus(config.sealDeadline()).plus(config.initTimeout());
         this.proxiesBy = System.nanoTime() + unitStartTimeout.toNanos();
     }
 
-    /** One wait: its limit as a failure names it, its end, and how long its pod may be without a node. */
-    record Wait(Duration limit, long deadline, FullNodeWait room) {
+    /**
+     * One wait: its limit as a failure names it, its end, and how long its pod may be without a node.
+     *
+     * @param betweenLooks what is done after each look at the pod that did not end the wait
+     */
+    record Wait(Duration limit, long deadline, FullNodeWait room, Consumer<Pod> betweenLooks) {
+
+        Wait(Duration limit, long deadline, FullNodeWait room) {
+            this(limit, deadline, room, pod -> { });
+        }
+
+        Wait doing(Consumer<Pod> between) {
+            return new Wait(limit, deadline, room, between);
+        }
     }
 
     Wait forProxies(FullNodeWait room) {

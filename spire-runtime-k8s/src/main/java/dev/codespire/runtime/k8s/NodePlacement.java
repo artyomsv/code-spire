@@ -30,6 +30,7 @@ final class NodePlacement {
     static final int PREFERENCE_WEIGHT = 100;
     static final String NODE_NAME_FIELD = "metadata.name";
     static final String NOT_IN = "NotIn";
+    static final String IN = "In";
 
     private NodePlacement() {
     }
@@ -100,12 +101,24 @@ final class NodePlacement {
             return proxy;
         }
         // One requirement for each node, all in one term: the API server takes one value in a field requirement.
-        List<NodeSelectorRequirement> others = fullNodes.stream().map(node -> new NodeSelectorRequirementBuilder()
-                .withKey(NODE_NAME_FIELD).withOperator(NOT_IN).withValues(node).build()).toList();
-        NodeSelector elsewhere = new NodeSelectorBuilder()
-                .addNewNodeSelectorTerm().withMatchFields(others).endNodeSelectorTerm().build();
+        return requiring(proxy, fullNodes.stream().map(node -> nodeName(NOT_IN, node)).toList());
+    }
+
+    /** The proxy pod, on the node where the unit's disk is and nowhere else. */
+    static Pod onlyOn(Pod proxy, String node) {
+        return requiring(proxy, List.of(nodeName(IN, node)));
+    }
+
+    private static NodeSelectorRequirement nodeName(String operator, String node) {
+        return new NodeSelectorRequirementBuilder()
+                .withKey(NODE_NAME_FIELD).withOperator(operator).withValues(node).build();
+    }
+
+    private static Pod requiring(Pod proxy, List<NodeSelectorRequirement> fields) {
+        NodeSelector required = new NodeSelectorBuilder()
+                .addNewNodeSelectorTerm().withMatchFields(fields).endNodeSelectorTerm().build();
         return new PodBuilder(proxy).editSpec().editAffinity().editNodeAffinity()
-                .withRequiredDuringSchedulingIgnoredDuringExecution(elsewhere)
+                .withRequiredDuringSchedulingIgnoredDuringExecution(required)
                 .endNodeAffinity().endAffinity().endSpec().build();
     }
 }

@@ -16,7 +16,7 @@ class FullNodeWaitTest {
     private static final Duration LIMIT = Duration.ofSeconds(60);
     private static final Optional<String> NOT_YET = Optional.empty();
 
-    private final FullNodeWait wait = FullNodeWait.of(LIMIT, at(300));
+    private final FullNodeWait wait = FullNodeWait.of(LIMIT, () -> at(300));
 
     private static Pod refused(String reason, String message) {
         return new PodBuilder().withNewMetadata().withName("TEST-pod").endMetadata().withNewSpec().endSpec()
@@ -52,9 +52,20 @@ class FullNodeWaitTest {
         wait.over(full(), at(240));
         assertEquals(Optional.of(MovingUnit.FULL), wait.over(full(), at(300)));
 
-        FullNodeWait late = FullNodeWait.of(LIMIT, at(300));
+        FullNodeWait late = FullNodeWait.of(LIMIT, () -> at(300));
         late.over(full(), at(241));
         assertEquals(NOT_YET, late.over(full(), at(301)));
+    }
+
+    /** A caller that removes nothing waits again; asked at once, it would never pause. */
+    @Test
+    void afterARipeRefusalTheTimeBeginsAgain() {
+        wait.over(full(), at(0));
+        assertEquals(Optional.of(MovingUnit.FULL), wait.over(full(), at(60)));
+
+        assertEquals(NOT_YET, wait.over(full(), at(61)));
+        assertEquals(NOT_YET, wait.over(full(), at(120)));
+        assertEquals(Optional.of(MovingUnit.FULL), wait.over(full(), at(121)));
     }
 
     @Test

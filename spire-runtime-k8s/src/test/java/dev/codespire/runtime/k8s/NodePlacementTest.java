@@ -47,6 +47,17 @@ class NodePlacementTest {
         assertEquals(1, term.getPreference().getMatchExpressions().size());
     }
 
+    @Test
+    void aProxyPodThatFollowsADiskKeepsEverythingElse() {
+        Pod proxy = PodFixtures.proxyPod();
+
+        Pod there = NodePlacement.onlyOn(proxy, "test-node-a");
+
+        assertEquals("test-node-a", MovingUnit.onlyNode(there));
+        there.getSpec().getAffinity().getNodeAffinity().setRequiredDuringSchedulingIgnoredDuringExecution(null);
+        assertEquals(proxy, there);
+    }
+
     /** The nodes to stay away from are the only change: the preferences still spread the units. */
     @Test
     void aProxyPodThatStaysAwayFromFullNodesKeepsEverythingElse() {

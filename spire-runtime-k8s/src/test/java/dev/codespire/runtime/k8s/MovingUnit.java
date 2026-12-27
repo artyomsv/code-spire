@@ -11,6 +11,7 @@ import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.NodeSelector;
 import io.fabric8.kubernetes.api.model.NodeSelectorRequirement;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaimBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.PodStatus;
@@ -149,8 +150,22 @@ final class MovingUnit {
 
     /** The scheduler puts the new proxy pod on {@code node}, and its proxies start. */
     Pod placeProxy(String node, String ip) {
-        return place(UnitNames.proxyPod(runId), new Place(node, ip),
-                List.of(started(ProxyPod.MODEL_PROXY), started(ProxyPod.EGRESS_PROXY), started(ProxyPod.FETCH_PROXY)));
+        return place(UnitNames.proxyPod(runId), new Place(node, ip), startedProxies());
+    }
+
+    /** The new proxy pod gets its node, and its proxies do not start yet. */
+    void placeSlowProxy(String node) {
+        String name = UnitNames.proxyPod(runId);
+        awaitNew(name);
+        bind(name, node);
+    }
+
+    void startSlowProxy(String ip) {
+        listen(UnitNames.proxyPod(runId), ip, startedProxies());
+    }
+
+    private static List<ContainerStatus> startedProxies() {
+        return List.of(started(ProxyPod.MODEL_PROXY), started(ProxyPod.EGRESS_PROXY), started(ProxyPod.FETCH_PROXY));
     }
 
     Pod placeWeb(String node, String ip) {
@@ -164,10 +179,21 @@ final class MovingUnit {
     private Pod place(String name, Place place, List<ContainerStatus> proxies) {
         Pod created = awaitNew(name);
         bind(name, place.node());
-        client.pods().inNamespace(NAMESPACE).withName(name).editStatus(pod -> new PodBuilder(pod).withNewStatus()
-                .withPhase("Running").withPodIP(place.ip()).withInitContainerStatuses(ended(PodSupport.SEAL, 0))
-                .withContainerStatuses(proxies).endStatus().build());
+        listen(name, place.ip(), proxies);
         return created;
+    }
+
+    private void listen(String name, String ip, List<ContainerStatus> proxies) {
+        client.pods().inNamespace(NAMESPACE).withName(name).editStatus(pod -> new PodBuilder(pod).withNewStatus()
+                .withPhase("Running").withPodIP(ip).withInitContainerStatuses(ended(PodSupport.SEAL, 0))
+                .withContainerStatuses(proxies).endStatus().build());
+    }
+
+    /** The scheduler chooses the node of the unit's own disk, and has not written the unit pod's. */
+    void chooseTheNodeOfTheDisk(String node) {
+        client.persistentVolumeClaims().inNamespace(NAMESPACE).withName(UnitNames.handoffClaim(runId))
+                .edit(claim -> new PersistentVolumeClaimBuilder(claim).editMetadata()
+                        .addToAnnotations("volume.kubernetes.io/selected-node", node).endMetadata().build());
     }
 
     void bind(String name, String node) {
@@ -209,6 +235,19 @@ final class MovingUnit {
 
     /** The nodes that a pod may not go to, by the nodes' own names. */
     static List<String> avoided(Pod pod) {
+        return required(pod, "NotIn");
+    }
+
+    /** The one node that a pod may go to. */
+    static String onlyNode(Pod pod) {
+        List<String> nodes = required(pod, "In");
+        if (nodes.size() != 1) {
+            throw new AssertionError("not bound to one node: " + nodes);
+        }
+        return nodes.getFirst();
+    }
+
+    private static List<String> required(Pod pod, String operator) {
         NodeSelector required = pod.getSpec().getAffinity().getNodeAffinity()
                 .getRequiredDuringSchedulingIgnoredDuringExecution();
         List<String> nodes = new ArrayList<>();
@@ -216,7 +255,7 @@ final class MovingUnit {
             return nodes;
         }
         for (NodeSelectorRequirement field : required.getNodeSelectorTerms().getFirst().getMatchFields()) {
-            if (!"metadata.name".equals(field.getKey()) || !"NotIn".equals(field.getOperator())
+            if (!"metadata.name".equals(field.getKey()) || !operator.equals(field.getOperator())
                     || field.getValues().size() != 1) {
                 throw new AssertionError("the API server refuses this requirement, or it names no node: " + field);
             }

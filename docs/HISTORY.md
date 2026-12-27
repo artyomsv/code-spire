@@ -5586,7 +5586,7 @@ The review found these faults worth remembering:
 ## 2026-12-27 — A run moves when its first node is full (artyomsv/code-spire#763)
 
 On Kubernetes the pod of the agent must be on the node of its small proxy pod. When that node had no room for it, the run waited 11 minutes and failed, also when another node was free. Now the pods are made again on another node after 60 seconds without room, at most two times.
-Then they go back to any node and wait there (`PairStart`, `NodeSearch`, `PairRemoval`). The whole wait does not grow. A run does not move when a disk of its own already has a node, or when less than 60 seconds are left. docs/factory/RUN-TOPOLOGY.md §6B.3 has the rules, and docs/UNVERIFIED.md has what did not run live.
+Then they go back to any node and wait there (`PairStart`, `NodeSearch`, `PairRemoval`). The whole wait does not grow. A run does not move when a disk of its own already has this node, or when less than 80 seconds are left. When the disk has another node, the pods go to that node. docs/factory/RUN-TOPOLOGY.md §6B.3 has the rules, and docs/UNVERIFIED.md has what did not run live.
 
 No setting, no migration and no new right in the cluster: at an update there is nothing to do.
 
@@ -5596,3 +5596,6 @@ The checks found these faults worth remembering:
 - **The last try must not leave out a node.** The third pair avoided the first two nodes, so room that came free there did not help. The last pair may go to every node.
 - **Check the time when you act, not when you begin to wait.** A refusal that began late was ripe with one second left, and the move then hid the words of the scheduler.
 - **Do not settle a time before you know what happened.** A move that removed nothing had already changed the time of the proxies.
+- **A second look only makes the gap smaller.** The scheduler can write the node of the disk after it. "The disk has a node" was read as "stay", also when that was another node, and the run then waited for nothing. Compare the two nodes.
+- **Keep time for the way back.** A pair that leaves out a node can find no other one, and it needs time to see that and to go back.
+- **Start a clock where the old code started it.** The time of the proxies began before their pods were made, so a slow API server took a part of it.

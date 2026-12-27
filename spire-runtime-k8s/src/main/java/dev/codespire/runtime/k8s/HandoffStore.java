@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.Volume;
+import java.util.Optional;
 
 /**
  * Where a pushing unit's handoff lives between the agent's pod, which writes it, and the publisher's pod, which reads it
@@ -32,6 +33,6 @@ interface HandoffStore {
     /** Whether the run's handoff is still there to read: false once it is gone or is being removed. */
     boolean isKept(String runId);
 
-    /** Whether the scheduler has chosen a node for what {@link #writer} mounts: the agent's pod must go there. */
-    boolean hasANode(String runId);
+    /** The node that the scheduler has chosen for what {@link #writer} mounts, if it has: the agent's pod must go there. */
+    Optional<String> nodeOf(String runId);
 }

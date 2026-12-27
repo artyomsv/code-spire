@@ -30,28 +30,61 @@ final class PairRemoval {
     }
 
     /** What a removal took away. */
-    enum Removed { NOTHING, THE_UNIT_POD, ALL_PODS }
+    enum Part { NOTHING, THE_UNIT_POD, ALL_PODS }
 
-    /** One removal: the pod without a node is {@code full}'s. */
-    private record Removal(String runId, NodeFullException full, long deadline) {
+    /** @param diskNode the node of the unit's disk after the removal, or null when it has none */
+    record Removed(Part part, String diskNode) {
+
+        private static final Removed NOTHING = new Removed(Part.NOTHING, null);
+    }
+
+    /**
+     * What is asked for.
+     *
+     * @param full   the pod that has no node, and what the scheduler says
+     * @param search where the unit is now
+     * @param end    when the create gives up
+     */
+    record Request(String runId, NodeFullException full, NodeSearch search, long end) {
+    }
+
+    /** One removal, with its own end. */
+    private record Removal(Request request, long deadline) {
+
+        String runId() {
+            return request.runId();
+        }
+
+        NodeFullException full() {
+            return request.full();
+        }
+
+        boolean isForTheUnitPod() {
+            return UnitNames.unitPod(runId()).equals(full().pod());
+        }
     }
 
     /**
      * Nothing is removed when the pod got a node in the meantime, or is about to. The unit pod alone is, when its disk got
-     * a node just before the delete: a new unit pod must then start beside the same proxies.
-     *
-     * @param full the pod that has no node, and what the scheduler says
-     * @param end  when the create gives up
+     * this node just before the delete: a new unit pod must then start beside the same proxies. A disk on another node is
+     * no reason to stay, because the unit can never start here.
      */
-    Removed removed(String runId, NodeFullException full, long end) {
-        Removal removal = new Removal(runId, full, deadline(System.nanoTime(), end));
+    Removed removed(Request request) {
+        Removal removal = new Removal(request, deadline(System.nanoTime(), request.end()));
         if (!isRemovedWithoutANode(removal)) {
             return Removed.NOTHING;
         }
-        awaitGone(full.pod(), removal);
-        if (isItsDiskPlaced(removal)) {
-            return Removed.THE_UNIT_POD;
+        awaitGone(removal.full().pod(), removal);
+        String diskNode = diskNode(removal);
+        if (removal.isForTheUnitPod() && diskNode != null && request.search().isAt(diskNode)) {
+            return new Removed(Part.THE_UNIT_POD, diskNode);
         }
+        removeEveryPod(removal);
+        return new Removed(Part.ALL_PODS, diskNode);
+    }
+
+    private void removeEveryPod(Removal removal) {
+        String runId = removal.runId();
         List<String> pods = List.of(UnitNames.unitPod(runId), UnitNames.webPod(runId), UnitNames.proxyPod(runId));
         for (String pod : pods) {
             within(removal.deadline(), "could not delete the pod " + pod, () -> client.pods().inNamespace(namespace)
@@ -60,7 +93,6 @@ final class PairRemoval {
         for (String pod : pods) {
             awaitGone(pod, removal);
         }
-        return Removed.ALL_PODS;
     }
 
     static long deadline(long now, long end) {
@@ -74,7 +106,7 @@ final class PairRemoval {
             if (pod == null) {
                 return true;
             }
-            if (FullNodeWait.unplaced(pod).isEmpty() || isItsDiskPlaced(removal)) {
+            if (FullNodeWait.unplaced(pod).isEmpty() || staysHere(removal)) {
                 return false;
             }
             if (within(removal.deadline(), "could not delete the pod " + name, () -> isDeletedAsRead(pod))) {
@@ -85,15 +117,23 @@ final class PairRemoval {
         }
     }
 
+    /** With a disk its node decides. Without one the unit may leave until its search has ended. */
+    private boolean staysHere(Removal removal) {
+        NodeSearch search = removal.request().search();
+        String diskNode = diskNode(removal);
+        return diskNode == null ? !search.mayLeaveAFullNode() : search.isAt(diskNode);
+    }
+
     /**
      * The scheduler chooses a node for the claim first and writes the pod's node only when the disk is there. A unit that
      * moved in between could start on no other node. The pod's version does not change with the claim, so this is asked
-     * before the pod is deleted and again after it. Only the unit pod mounts the claim, so no other pod waits for it.
+     * before the pod is deleted and again after it. A choice that is written still later is found when the next pair is
+     * refused.
      */
-    private boolean isItsDiskPlaced(Removal removal) {
+    private String diskNode(Removal removal) {
         String runId = removal.runId();
-        return UnitNames.unitPod(runId).equals(removal.full().pod()) && within(removal.deadline(),
-                "could not list the claim of run " + runId + " while the unit moved", () -> handoff.hasANode(runId));
+        return within(removal.deadline(), "could not list the claim of run " + runId + " while the unit moved",
+                () -> handoff.nodeOf(runId)).orElse(null);
     }
 
     /** The delete names the version that was read, so the API server refuses it when the scheduler was faster. */

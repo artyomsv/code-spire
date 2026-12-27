@@ -211,8 +211,8 @@ class MoveToAnotherNodeTest {
         MovingUnit unit = new MovingUnit(client, withWeb(runId), MovingUnit.config(30, 9));
         CompletableFuture<RunHandle> creating = unit.create();
         unit.refuse(UnitNames.webPod(runId), MovingUnit.FULL);
-        // The wait for the web pod begins when the proxies started. Its 6 s then end near second 27: after second 24, when
-        // 6 of the first 30 s are left, and before second 30. A slow machine has 2.5 s of room on both sides.
+        // The time of the web pod begins when the proxy pod has its node. Its 6 s then end near second 27: after
+        // second 24, when 6 of the first 30 s are left, and before second 30. A slow machine has 2.5 s of room on both sides.
         MovingUnit.pause(20_500);
         unit.placeProxy(NODE_A, IP_A);
 

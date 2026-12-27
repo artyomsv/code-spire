@@ -10,6 +10,7 @@ import io.fabric8.kubernetes.client.KubernetesClient;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The handoff on a disk of its own: one ReadWriteOnce claim per run. That mode is enough, because the publisher's pod is
@@ -80,9 +81,10 @@ class DiskHandoff implements HandoffStore {
      * before any pod asks for it. The mark goes away when the disk cannot be made on that node.
      */
     @Override
-    public boolean hasANode(String runId) {
+    public Optional<String> nodeOf(String runId) {
         return claimsOf(runId).stream().map(claim -> claim.getMetadata().getAnnotations())
-                .anyMatch(annotations -> annotations != null && annotations.get(SELECTED_NODE) != null);
+                .filter(annotations -> annotations != null && annotations.get(SELECTED_NODE) != null)
+                .map(annotations -> annotations.get(SELECTED_NODE)).findFirst();
     }
 
     /**

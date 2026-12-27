@@ -6,7 +6,7 @@ It ran two times on 2026-12-27 on the operator's machine. All times are UTC.
 
 - **Cluster:** kind with three nodes (a control plane with its taint and two workers), Calico, local-path disks that wait for the first pod.
 - **Set-up:** the chart with one run worker and three build slots, a stand-in agent, no model. A filler pod left 170m CPU on a node: enough for the proxy pod (100m), and not for the unit pod (300m).
-- **First run,** 00:33 to 01:11, commit `0722faaad`. **Second run,** 01:16 to 01:33, commit `09ee8b9c7`, after the repairs of the review. After that commit only tests and documents changed.
+- **First run,** 00:33 to 01:11, commit `0722faaad`. **Second run,** 01:16 to 01:33, commit `09ee8b9c7`, after the repairs of the review. After that commit the second review found four faults. Their repairs came after both live runs, and no live run has them (below).
 
 | Case | Run | Result | What was seen |
 |---|---|---|---|
@@ -28,6 +28,8 @@ It ran two times on 2026-12-27 on the operator's machine. All times are UTC.
 
 ## What the proof did not cover
 
+- The repairs of the second review: a web pod without room while the proxies still start, the time that is kept for the way back, the way to the node of the disk, and the start of the first proxies' time. A mock API server and unit tests cover them.
+- The words of the log: a move no longer has its number ("move 1 of 2") in the line.
 - The unit pod made again alone, when its disk gets a node during the removal. No run came into that path; a mock API server tests it.
 - Network storage, a cluster that adds nodes by itself, and a third worker node with room after two full ones.
 - The 11 minutes of the default limit: the case above used shorter timeouts.

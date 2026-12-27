@@ -68,6 +68,7 @@ final class UnitStart {
                 throw failure(pod, "the proxies of " + name + " did not start within " + wait.limit());
             }
             pause(name);
+            wait.betweenLooks().accept(pod);
         }
     }
 
@@ -119,7 +120,7 @@ final class UnitStart {
     }
 
     /** A read the API server refused is a runtime that is not available, never a raw client error. */
-    private Pod present(String name) {
+    Pod present(String name) {
         Pod pod;
         try {
             pod = client.pods().inNamespace(config.namespace()).withName(name).get();
@@ -180,7 +181,7 @@ final class UnitStart {
         failIfImageMissing(pod, images);
     }
 
-    private static void failIfWithoutANode(Pod pod, FullNodeWait room) {
+    static void failIfWithoutANode(Pod pod, FullNodeWait room) {
         String refusal = room.over(pod, System.nanoTime()).orElse(null);
         if (refusal != null) {
             throw new NodeFullException(pod.getMetadata().getName(), refusal);

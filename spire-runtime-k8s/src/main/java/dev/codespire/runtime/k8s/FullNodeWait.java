@@ -4,10 +4,11 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.LongSupplier;
 
 /**
  * How long one start waits for the scheduler to find a node for a pod, before the unit is moved ({@link NodeSearch}).
- * One instance for each wait, as {@link ImagePullWait}.
+ * One instance for each pod: the web pod is watched while the proxy pod starts and after it, and its time goes on.
  *
  * <p>Room can come free in a moment, so a refusal counts only once it has lasted for the whole limit. Only a pod that has
  * no node and no container status counts: one that has a node may already run something, and never starts a move. The
@@ -26,26 +27,29 @@ final class FullNodeWait {
     /** Null for a wait that never gives up. */
     private final Duration limit;
 
-    /** After this moment, in nanoseconds of the caller's clock, the pod is left where it is. */
-    private final long lastMoment;
+    /** After this moment, in nanoseconds of the caller's clock, the pod is left where it is. Asked when it matters. */
+    private final LongSupplier lastMoment;
 
     /** When the scheduler was first seen to refuse the pod, in nanoseconds of the caller's clock; null when it does not. */
     private Long since;
 
-    private FullNodeWait(Duration limit, long lastMoment) {
+    private FullNodeWait(Duration limit, LongSupplier lastMoment) {
         this.limit = limit;
         this.lastMoment = lastMoment;
     }
 
-    static FullNodeWait of(Duration limit, long lastMoment) {
+    static FullNodeWait of(Duration limit, LongSupplier lastMoment) {
         return new FullNodeWait(limit, lastMoment);
     }
 
     static FullNodeWait never() {
-        return new FullNodeWait(null, 0);
+        return new FullNodeWait(null, null);
     }
 
-    /** The scheduler's message, once it has refused {@code pod} for the whole limit and before the last moment. */
+    /**
+     * The scheduler's message, once it has refused {@code pod} for the whole limit and before the last moment. Its time then
+     * begins again, for a caller that removes nothing.
+     */
     Optional<String> over(Pod pod, long nowNanos) {
         Optional<String> refused = unplaced(pod);
         if (refused.isEmpty()) {
@@ -56,7 +60,11 @@ final class FullNodeWait {
             since = nowNanos;
         }
         boolean isRipe = limit != null && nowNanos - since >= limit.toNanos();
-        return isRipe && lastMoment - nowNanos >= 0 ? refused : Optional.empty();
+        if (!isRipe || lastMoment.getAsLong() - nowNanos < 0) {
+            return Optional.empty();
+        }
+        since = null;
+        return refused;
     }
 
     /** What the scheduler says about a pod it can place nowhere; empty for a pod with a node, or with a container. */
