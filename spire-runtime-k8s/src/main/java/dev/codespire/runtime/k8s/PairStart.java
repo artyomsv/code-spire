@@ -33,7 +33,7 @@ final class PairStart {
         this.handoff = handoff;
         this.start = new UnitStart(client, config);
         this.teardown = new UnitTeardown(client, config.namespace());
-        this.removal = new PairRemoval(client, config.namespace());
+        this.removal = new PairRemoval(client, config.namespace(), handoff);
     }
 
     /** Whatever it throws, pods may be left: its caller removes the unit. */
@@ -58,8 +58,8 @@ final class PairStart {
                     + "(move {} of {}). The scheduler says: {}", unit.runId(), search.full().getLast(), full.pod(),
                     search.full().size(), NodeSearch.MAX_MOVES, full.getMessage());
         } else {
-            LOG.info("run {}: no other node takes the pod {}, so the unit's pods go back to any node and wait there. "
-                    + "The scheduler says: {}", unit.runId(), full.pod(), full.getMessage());
+            LOG.info("run {}: no other node with room was found for the pod {}, so the unit's pods go back to any node "
+                    + "and wait there. The scheduler says: {}", unit.runId(), full.pod(), full.getMessage());
         }
         failIfCancelled(unit.runId());
         createProxySide(unit, search.full());

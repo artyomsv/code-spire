@@ -21,20 +21,22 @@ final class PairRemoval {
 
     private final KubernetesClient client;
     private final String namespace;
+    private final HandoffStore handoff;
 
-    PairRemoval(KubernetesClient client, String namespace) {
+    PairRemoval(KubernetesClient client, String namespace, HandoffStore handoff) {
         this.client = client;
         this.namespace = namespace;
+        this.handoff = handoff;
     }
 
     /**
      * @param unplaced the pod that has no node
      * @param end      when the create gives up
-     * @return false when that pod got a node in the meantime. Then nothing was removed.
+     * @return false when that pod got a node in the meantime, or is about to. Then nothing was removed.
      */
     boolean removed(String runId, String unplaced, long end) {
         long deadline = Math.min(end, System.nanoTime() + GONE_WAIT.toNanos());
-        if (!removedWithoutANode(unplaced, deadline)) {
+        if (!removedWithoutANode(runId, unplaced, deadline)) {
             return false;
         }
         List<String> pods = List.of(UnitNames.unitPod(runId), UnitNames.webPod(runId), UnitNames.proxyPod(runId));
@@ -48,13 +50,13 @@ final class PairRemoval {
         return true;
     }
 
-    private boolean removedWithoutANode(String name, long deadline) {
+    private boolean removedWithoutANode(String runId, String name, long deadline) {
         while (true) {
             Pod pod = read(name, deadline);
             if (pod == null) {
                 return true;
             }
-            if (FullNodeWait.unplaced(pod).isEmpty()) {
+            if (FullNodeWait.unplaced(pod).isEmpty() || isItsDiskPlaced(runId, name, deadline)) {
                 return false;
             }
             if (within(deadline, "could not delete the pod " + name, () -> isDeletedAsRead(pod))) {
@@ -63,6 +65,15 @@ final class PairRemoval {
             failWhenOver(name, deadline);
             UnitStart.pause(name);
         }
+    }
+
+    /**
+     * The scheduler chooses a node for the claim first and writes the pod's node only when the disk is there. A unit that
+     * moved in between could start on no other node. Only the unit pod mounts the claim, so no other pod waits for it.
+     */
+    private boolean isItsDiskPlaced(String runId, String name, long deadline) {
+        return UnitNames.unitPod(runId).equals(name) && within(deadline,
+                "could not list the claim of run " + runId + " while the unit moved", () -> handoff.hasANode(runId));
     }
 
     /** The delete names the version that was read, so the API server refuses it when the scheduler was faster. */

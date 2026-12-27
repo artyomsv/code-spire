@@ -697,13 +697,16 @@ must follow it. So P can be on a node with no room for U, while another node has
 - When U (or W) is `Unschedulable` for 60 seconds, the arm removes P, U and W and makes them again. A pod that has a
   node, or a container, is never moved: the delete names the version of the pod that was read, so the API server
   refuses it when the scheduler was faster.
+- The scheduler chooses the node of U's own claim before it writes U's node. So U is not moved while that claim has the
+  annotation `volume.kubernetes.io/selected-node`. A bound volume alone says nothing: some classes bind at once.
 - The new P has a required node affinity that leaves out the full node, by `metadata.name`. That is the value of
   `spec.nodeName`. The hostname label can be another one, and the chart's Role may not read nodes.
 - The new pods are made only when the old ones are gone, because the names are the same and U holds P's address. The
   anchor, the Secrets, the policies and the claim stay. The policies select by label, so they hold for the new pods, and
   each new pod runs its own seal. The cancel mark is read before and after the new P is made.
-- A unit moves at most two times (`NodeSearch.MAX_MOVES`). When no other node takes the new P for 20 seconds, for example
-  with one node or with storage that is tied to a node, the pods go back to any node and wait there.
+- A unit moves at most two times (`NodeSearch.MAX_MOVES`). When the last node is full too, or when no other node takes
+  the new P for 20 seconds (one node, or storage that is tied to a node), the pods are made once more with no node left
+  out, and they stay there. So a node that was full at first can still take them.
 - The whole wait does not grow. The agent's limit (start timeout + seal deadline + init timeout, 11 minutes by default)
   begins once, and the moves use a part of it. At its end the unit fails `RUNTIME_UNAVAILABLE`, and the detail starts
   with "no node with room was found" and has the scheduler's message.

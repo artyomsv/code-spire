@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 @EnableKubernetesMockClient(crud = true)
 class MoveToAnotherNodeTest {
 
+    private static final String NODE_C = "test-node-c";
     private static final String IP_A = "198.51.100.1";
     private static final String IP_B = "198.51.100.2";
     private static final String NO_OTHER_NODE = "0/3 nodes are available: 1 node(s) didn't match Pod's node "
@@ -113,29 +114,53 @@ class MoveToAnotherNodeTest {
         assertEquals(handle(runId), creating.get(30, TimeUnit.SECONDS));
     }
 
+    /** The first node was full only for a while, and the last node takes the proxy pod but never the unit pod. */
+    @Test
+    void afterTheLastMoveTheUnitCanStartOnTheFirstNode() throws Exception {
+        String runId = "TEST-run-first-again";
+        MovingUnit unit = unitOf(TestUnits.proxiedReview(runId));
+        CompletableFuture<RunHandle> creating = unit.create();
+        unit.placeProxy(NODE_A, IP_A);
+        unit.refuseUnitPod();
+        unit.placeProxy(NODE_B, IP_B);
+        unit.refuseUnitPod();
+        unit.placeProxy(NODE_C, "198.51.100.3");
+        unit.refuseUnitPod();
+        Pod back = unit.placeProxy(NODE_A, "198.51.100.4");
+        Pod last = unit.awaitNew(UnitNames.unitPod(runId));
+        unit.runAgent(NODE_A);
+
+        assertEquals(handle(runId), creating.get(30, TimeUnit.SECONDS));
+        assertEquals(List.of(), avoided(back));
+        assertEquals("198.51.100.4", last.getSpec().getHostAliases().getFirst().getIp());
+    }
+
     /** The whole time is the one of a unit that never moved: a worker's ack budget counts it once. */
     @Test
-    void afterTheLastMoveTheUnitWaitsAndThenFailsInTheTimeOfOneStart() {
+    void aUnitThatFindsNoRoomAnywhereFailsInTheTimeOfOneStart() {
         String runId = "TEST-run-nowhere";
-        MovingUnit unit = new MovingUnit(client, TestUnits.proxiedReview(runId), 1);
+        MovingUnit unit = new MovingUnit(client, TestUnits.proxiedReview(runId), 4);
         CompletableFuture<RunHandle> creating = unit.create();
         unit.placeProxy(NODE_A, IP_A);
         long began = System.nanoTime();
         unit.refuseUnitPod();
         unit.placeProxy(NODE_B, IP_B);
         unit.refuseUnitPod();
-        Pod last = unit.placeProxy("test-node-c", "198.51.100.3");
+        Pod third = unit.placeProxy(NODE_C, "198.51.100.3");
+        unit.refuseUnitPod();
+        Pod back = unit.placeProxy(NODE_A, "198.51.100.4");
         unit.refuseUnitPod();
 
         UnitNotStartedException failed = assertInstanceOf(UnitNotStartedException.class, MockUnits.failureOf(creating));
 
         Duration took = Duration.ofNanos(System.nanoTime() - began);
-        assertEquals(List.of(NODE_A, NODE_B), avoided(last));
+        assertEquals(List.of(NODE_A, NODE_B), avoided(third));
+        assertEquals(List.of(), avoided(back));
         assertTrue(failed.detail().startsWith("no node with room was found for the pod " + UnitNames.unitPod(runId)),
                 failed.detail());
         assertTrue(failed.detail().contains("not scheduled: Unschedulable " + MovingUnit.FULL), failed.detail());
         assertFalse(failed.imageProblem(), "a full node is the runtime's fault, not the image's");
-        assertTrue(took.compareTo(Duration.ofSeconds(16)) < 0, "each move started the 12 s again: " + took);
+        assertTrue(took.compareTo(Duration.ofSeconds(20)) < 0, "each move started the 15 s again: " + took);
         assertEquals(List.of(), new MockUnits(client).objectsOf(runId));
     }
 

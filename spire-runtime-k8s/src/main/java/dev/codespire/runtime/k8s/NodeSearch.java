@@ -8,11 +8,13 @@ import java.util.List;
  * The search of one create for a node that has room for the whole unit. The scheduler places the small proxy pod first
  * and does not know that a larger pod must follow it, so the first node can be too full although another is not.
  *
- * <p>Each move leaves out the nodes that were full. When no other node takes the proxy pod, the search ends: the pair goes
- * back to any node and waits there, because room can still come free when another run ends.
+ * <p>Each move leaves out the nodes that were full. The search ends when no other node takes the proxy pod, or when the
+ * last move found a full node too. The pair then goes back to any node and stays, because room can still come free when
+ * another run ends, on a node that was left as well.
  */
 final class NodeSearch {
 
+    /** The moves to another node; the way back to any node comes after them. */
     static final int MAX_MOVES = 2;
 
     /** The scheduler answers at once, so a short wait is enough to know that no other node takes the proxy pod. */
@@ -53,15 +55,16 @@ final class NodeSearch {
      */
     FullNodeWait roomBesideIt(long end) {
         Duration limit = shortened(FullNodeWait.LIMIT);
-        boolean mayMove = !ended && node != null && full.size() < MAX_MOVES;
+        boolean mayMove = !ended && node != null;
         boolean isTimeLeft = end - System.nanoTime() >= limit.multipliedBy(2).toNanos();
         return mayMove && isTimeLeft ? FullNodeWait.of(limit) : FullNodeWait.never();
     }
 
     /** @return whether the pair goes to another node; false when it goes back to any node, and stays */
     boolean leave() {
-        if (node == null) {
+        if (node == null || full.size() == MAX_MOVES) {
             full.clear();
+            node = null;
             ended = true;
             return false;
         }

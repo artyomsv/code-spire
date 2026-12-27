@@ -1,6 +1,7 @@
 package dev.codespire.runtime.k8s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fabric8.kubernetes.api.model.Pod;
@@ -44,6 +45,23 @@ class NodeSearchTest {
         search.at(MovingUnit.NODE_A);
 
         assertEquals(-1, secondsOf(search.roomBesideIt(endIn(110))));
+    }
+
+    /** Room can come free on every node, also on one that was left, so the last pair may go to all of them. */
+    @Test
+    void afterTheLastMoveThePairGoesBackToAnyNodeAndStays() {
+        for (String node : List.of(MovingUnit.NODE_A, MovingUnit.NODE_B)) {
+            search.at(node);
+            assertTrue(search.leave());
+        }
+        search.at("test-node-c");
+        assertEquals(60, secondsOf(search.roomBesideIt(endIn(600))));
+
+        assertFalse(search.leave());
+
+        assertEquals(List.of(), search.full());
+        search.at(MovingUnit.NODE_A);
+        assertEquals(-1, secondsOf(search.roomBesideIt(endIn(600))));
     }
 
     @Test

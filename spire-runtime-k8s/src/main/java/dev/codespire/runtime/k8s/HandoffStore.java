@@ -31,4 +31,7 @@ interface HandoffStore {
 
     /** Whether the run's handoff is still there to read: false once it is gone or is being removed. */
     boolean isKept(String runId);
+
+    /** Whether the scheduler has chosen a node for what {@link #writer} mounts: the agent's pod must go there. */
+    boolean hasANode(String runId);
 }

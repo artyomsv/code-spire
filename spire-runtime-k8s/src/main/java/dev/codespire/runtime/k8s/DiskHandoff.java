@@ -20,6 +20,7 @@ class DiskHandoff implements HandoffStore {
     static final String CLAIM_ROLE = "handoff";
     static final String HELD = "true";
     static final String LOST = "Lost";
+    static final String SELECTED_NODE = "volume.kubernetes.io/selected-node";
 
     private static final String ONE_NODE_AT_A_TIME = "ReadWriteOnce";
 
@@ -72,6 +73,16 @@ class DiskHandoff implements HandoffStore {
     @Override
     public boolean isKept(String runId) {
         return claimsOf(runId).stream().anyMatch(DiskHandoff::stays);
+    }
+
+    /**
+     * By the scheduler's own mark, and not by a volume that is bound: a class that binds at once gives a claim its volume
+     * before any pod asks for it. The mark goes away when the disk cannot be made on that node.
+     */
+    @Override
+    public boolean hasANode(String runId) {
+        return claimsOf(runId).stream().map(claim -> claim.getMetadata().getAnnotations())
+                .anyMatch(annotations -> annotations != null && annotations.get(SELECTED_NODE) != null);
     }
 
     /**
