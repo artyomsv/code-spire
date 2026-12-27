@@ -40,8 +40,8 @@ evidence would settle it**.
 **What tests show.** `MoveToAnotherNodeTest`, `MoveWithAClaimTest`, `MoveToTheDiskTest`, `MoveWithASlowProxyTest`, `MoveWithASlowRemovalTest`, `MoveRefusedLateTest` and `MoveStoppedTest` play the scheduler against a mock API server: the move, the way back, the last failure, a claim whose node is chosen, a cancel, a stop of the worker and a removal that is refused. `NodeRuleTest` walks through every state of the search without a server. `FullNodeIT` fills one node of a kind cluster with two nodes and looks where the unit starts. It has a CI job of its own.
 
 **What is open.**
-- **The last repairs did not run live.** They came after the third live run: the time is read again after a slow removal, and pods at the node of their disk are free again when the disk loses that node.
-- **It ran live on a local kind cluster only** (three times on 2026-12-27, three nodes, Calico, a stand-in agent): [the record](factory/M5-K8S-FULL-NODE-ACCEPTANCE.md). Not tried: the home cluster, `spired.dev` and DOKS.
+- **A removal that uses up the time** did not run live, and also not the limit of 8 new pairs. `NodeRuleTest` walks over all states, and a mock API server plays the slow removal.
+- **It ran live on a local kind cluster only** (four times on 2026-12-27, three nodes, Calico, a stand-in agent): [the record](factory/M5-K8S-FULL-NODE-ACCEPTANCE.md). Not tried: the home cluster, `spired.dev` and DOKS.
 - **These parts did not run live:** the time that a move keeps for the way back, a late way back, the time of a missing proxy image across moves, and a disk whose own node is full. Unit tests and a mock API server cover them.
 - **The unit pod made again alone,** beside the same proxies, when its disk got a node during the removal. No live run came into that path. A mock API server tests it.
 - **A build that continues from an earlier build** mounts that build's claim, so its proxy pod can go only where the claim can. With storage that is tied to one node there is no other node: the pods go back, try once more, and then wait. That a claim of network storage comes free from the first node in time for the second one was not tried.
