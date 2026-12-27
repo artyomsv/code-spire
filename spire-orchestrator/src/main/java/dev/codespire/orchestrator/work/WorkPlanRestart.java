@@ -102,7 +102,7 @@ final class WorkPlanRestart {
         for (var artifact : List.of(item.draft().specification(), item.draft().plan())) {
             var digest = transitions.storedArtifacts.read(c, item.workItemId(), artifact.storedId()).map(WorkPreparation::digest);
             if (digest.isEmpty()) return "artifacts_unavailable";
-            if (!artifact.sha256().equals(digest.get())) return "artifacts_changed";
+            if (!artifact.sha256().equals(digest.orElseThrow())) return "artifacts_changed";
         }
         return transitions.capability.available(item, "build") ? null : "build_capability_unavailable";
     }

@@ -61,7 +61,7 @@ public class WorkRunDispatcher {
         var observed = transitions.observe(read);
         ResumeTargets.Targets pull = fix ? targets.read(read, read.preparation().baseBranch(), observed.source()) : null;
         String base = resumed.isPresent() && !fix ? preparedHead(read) : null;
-        boolean available = resumed.isEmpty() || stores.checkpointAvailable(resumed.get().control().resumeCheckpointRun());
+        boolean available = resumed.map(event -> stores.checkpointAvailable(event.control().resumeCheckpointRun())).orElse(true);
         Claim claim=new Claim(itemId,turn,read,observed,turn.topic().get(),new Evidence(base, available, pull));
         Claimed claimed=QuarkusTransaction.requiringNew().call(()->claim(claim));
         if(claimed==null)return false;

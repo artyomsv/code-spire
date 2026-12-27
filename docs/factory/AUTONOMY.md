@@ -606,7 +606,8 @@ repository, item link, operator and UTC time. Keep the branch stable during the 
 2. Select **Continue**, enter a note identifying the check and choose **Resume work**.
    Answer a fresh review approval if required. Stop if a plan or build approval appears.
 3. As soon as review starts, capture the second row before any findings can trigger a fix.
-   Link the new review round or request and the item history showing the resume note.
+   Link the new review round or request and the resume event. Write down the note you entered,
+   because the item history does not show it.
 
 | Observation (UTC) | Generation | Pull request URL | Work branch and full head SHA | Reviewer request time and round or link | Completed steps | Build runs spent / limit |
 |---|---|---|---|---|---|---|
