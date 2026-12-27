@@ -146,7 +146,61 @@ public interface PullRequestLander {
 
     enum BranchDeletion { DELETED, ABSENT, STILL_PRESENT, MOVED }
 
+    /** Where a pull request is, as the forge says it. UNKNOWN is an answer nobody may act on. */
+    enum PullRequestPhase {
+        OPEN, MERGED, CLOSED, UNKNOWN;
+
+        /** From a read's own fields: only the word {@code closed} is a close, so an odd or empty answer ends nothing. */
+        public static PullRequestPhase of(String state, boolean merged) {
+            if (merged) return MERGED;
+            if ("closed".equalsIgnoreCase(state)) return CLOSED;
+            return "open".equalsIgnoreCase(state) ? OPEN : UNKNOWN;
+        }
+    }
+
+    /**
+     * The numbers of a repository's open pull requests. Only a {@code COMPLETE} list says anything about a number that
+     * is not in it, and even then only "ask for this one": a pull request can move between two pages while they are
+     * read. The other answers carry no numbers.
+     */
+    record OpenPullRequests(Answer answer, Set<Long> numbers) {
+        public enum Answer {
+            /** Every page was read. */
+            COMPLETE,
+            /** The repository has more open pull requests than one read asks for. */
+            CUT_SHORT,
+            /** This forge has no such read here. */
+            UNSUPPORTED
+        }
+
+        public OpenPullRequests {
+            numbers = Set.copyOf(numbers);
+        }
+
+        public static OpenPullRequests complete(Set<Long> numbers) {
+            return new OpenPullRequests(Answer.COMPLETE, numbers);
+        }
+
+        public static OpenPullRequests cutShort() {
+            return new OpenPullRequests(Answer.CUT_SHORT, Set.of());
+        }
+
+        public static OpenPullRequests unsupported() {
+            return new OpenPullRequests(Answer.UNSUPPORTED, Set.of());
+        }
+    }
+
     default boolean available() { return false; }
+
+    /** The repository's open pull requests; a read that fails throws, and never answers with a part of the list. */
+    default OpenPullRequests openPullRequests(RepoRef repo) {
+        return OpenPullRequests.unsupported();
+    }
+
+    /** Where one pull request is now. Asked only of a forge that answers {@link #openPullRequests}. */
+    default PullRequestPhase phaseOf(RepoRef repo, long pullRequest) {
+        throw new UnsupportedOperationException("pull request phase unavailable");
+    }
 
     default LandState read(RepoRef repo, long pullRequest) {
         throw new UnsupportedOperationException("land unavailable");

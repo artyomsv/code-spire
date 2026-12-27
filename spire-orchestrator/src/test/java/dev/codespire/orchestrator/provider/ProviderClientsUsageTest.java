@@ -97,6 +97,21 @@ class ProviderClientsUsageTest {
         assertEquals("/user", counts.getFirst().pathTemplate());
     }
 
+    /** The hourly close check reads through the read-only reader, which must pass both reads on and count them. */
+    @Test
+    void theCloseChecksReadsReachTheForgeAndAreCounted() {
+        dev.codespire.contract.port.PullRequestLander reader = clients.pullRequestReader(account("github", "TEST-900123"));
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("[]")));
+        assertEquals(dev.codespire.contract.port.PullRequestLander.OpenPullRequests.complete(java.util.Set.of()),
+                reader.openPullRequests(REPO));
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withHeader("Content-Type", "application/json")
+                .withBody("{\"number\":7,\"state\":\"closed\",\"merged\":true}")));
+        assertEquals(dev.codespire.contract.port.PullRequestLander.PullRequestPhase.MERGED, reader.phaseOf(REPO, 7));
+
+        assertEquals(java.util.Set.of("/repos/{}/{}/pulls", "/repos/{}/{}/pulls/{}"),
+                counted().stream().map(ForgeApiWindow.Count::pathTemplate).collect(java.util.stream.Collectors.toSet()));
+    }
+
     @Test
     void aFactoryBuiltByHandWithNoCountersStillReads() {
         clients.meters = ForgeApiMeters.NONE;

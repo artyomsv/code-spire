@@ -56,6 +56,21 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         return true;
     }
 
+    /** {@link GitHubOpenPullRequests}: every page of the list, or no answer. */
+    @Override
+    public OpenPullRequests openPullRequests(RepoRef repo) {
+        return new GitHubOpenPullRequests(client).read(repo);
+    }
+
+    /** One request: neither the checks nor the base branch is read. An answer that does not say "merged" is not known. */
+    @Override
+    public PullRequestPhase phaseOf(RepoRef repo, long pullRequest) {
+        JsonNode pull = pull(repo, pullRequest);
+        JsonNode merged = pull.path("merged");
+        return merged.isBoolean() ? PullRequestPhase.of(pull.path("state").asText(""), merged.asBoolean())
+                : PullRequestPhase.UNKNOWN;
+    }
+
     @Override
     public LandState read(RepoRef repo, long pullRequest) {
         JsonNode pull = pull(repo, pullRequest);
