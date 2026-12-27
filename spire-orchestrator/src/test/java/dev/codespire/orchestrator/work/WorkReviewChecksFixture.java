@@ -271,13 +271,12 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         fresh.accounts = original.accounts;
         fresh.clients = original.clients;
         fresh.requests = original.requests;
-        fresh.branches = original.branches;
+        fresh.continued = original.continued;
         fresh.reviewFixes = original.reviewFixes;
         fresh.fixFindings = original.fixFindings;
         fresh.fixRows = original.fixRows;
         fresh.rounds = original.rounds;
         fresh.lifecycle = original.lifecycle;
-        fresh.reruns = original.reruns;
         fresh.statuses = original.statuses;
         fresh.checkRepairs = original.checkRepairs;
         fresh.checkQueue = original.checkQueue;

@@ -1,11 +1,13 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.factory.MachineAccounts;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
@@ -36,25 +38,26 @@ class WorkReviewerRequests {
     /** How long a refusal stands. The receipt holds its time, so neither a restart nor a second instance asks earlier. */
     static final int REFUSAL_MINUTES = 10;
 
-    enum Kind { ORDINARY, CONTINUE }
-
     @Inject DataSource dataSource;
     @Inject WorkSourceRegistry sources;
     @Inject MachineAccounts accounts;
     @Inject RepositoryAccounts repositoryAccounts;
     @Inject ProviderClients clients;
+    @Inject ReviewLifecycleService lifecycle;
 
     /** @param settled whether nothing is to be asked now: the request was accepted, or its refusal is still recent */
     private record Receipt(String outcome, boolean settled) {}
 
     /**
-     * An ordinary request is skipped once the bot has posted for this head: it would show as "re-requested" noise.
-     * A fault of the forge is not an answer, so it leaves no receipt and the next pass asks again (M-5).
+     * Nothing is asked once the bot has posted for this head: it would show as "re-requested" noise. A fault of the forge
+     * is not an answer, so it leaves no receipt and the next pass asks again (M-5).
+     *
+     * @param minimumRound the first round whose post counts, for an attempt that needs a new review of the same head; else 0
      */
-    void ensure(WorkItemEvent item, Kind kind) {
+    void ensure(WorkItemEvent item, int minimumRound) {
         try (Connection c = dataSource.getConnection()) {
             if (read(c, item).filter(Receipt::settled).isPresent()) return;
-            if (kind == Kind.ORDINARY && reviewPostedForHead(c, item)) return;
+            if (minimumRound > 0 ? postedSince(item, minimumRound) : reviewPostedForHead(c, item)) return;
             String outcome = request(item);
             if (outcome != null) store(c, item, outcome);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
@@ -117,6 +120,18 @@ class WorkReviewerRequests {
         }
     }
 
+    /** The row cannot tell this: a late event of the round before marks it completed, and its posted commit is the same. */
+    private boolean postedSince(WorkItemEvent item, int minimumRound) {
+        ReviewState state = lifecycle.currentState(ReviewIds.reviewId(repositoryOf(item), item.progress().execution().pullRequest().number()));
+        return state.round() >= minimumRound && state.status() == ReviewState.Status.COMPLETED
+                && item.progress().execution().head().equals(state.currentCommit());
+    }
+
+    private RepoRef repositoryOf(WorkItemEvent item) {
+        return sources.get(item.sourceId())
+                .orElseThrow(() -> new IllegalStateException("Work source " + item.sourceId() + " is missing")).repository();
+    }
+
     /** @return the receipt outcome, or null on a fault */
     private String request(WorkItemEvent item) {
         WorkExecution execution = item.progress().execution();
@@ -124,8 +139,7 @@ class WorkReviewerRequests {
         if (login == null || login.isBlank()) return "reviewer_login_unknown";
         Optional<PullRequestSink> sink = accounts.resolve(item.repositoryId()).map(clients::pullRequestSink);
         if (sink.isEmpty()) return REFUSED + "factory_account_unavailable";
-        RepoRef repo = sources.get(item.sourceId())
-                .orElseThrow(() -> new IllegalStateException("Work source " + item.sourceId() + " is missing")).repository();
+        RepoRef repo = repositoryOf(item);
         String review = ReviewIds.reviewId(repo, execution.pullRequest().number());
         try {
             sink.orElseThrow().requestReviewers(repo, execution.pullRequest(), List.of(login));

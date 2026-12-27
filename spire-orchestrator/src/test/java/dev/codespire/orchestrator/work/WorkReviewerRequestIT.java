@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** A forge that refuses to ask the reviewer: the operator sees why, and the factory asks again. */
 @QuarkusTest
 @TestSecurity(user = "TEST-review-admin", roles = "spire-admin")
-class WorkReviewerRequestIT extends WorkContinuedLandFixture {
+class WorkReviewerRequestIT extends WorkReviewChecksFixture {
 
     private String requests() {
         return pulls() + "/requested_reviewers";
@@ -81,8 +81,8 @@ class WorkReviewerRequestIT extends WorkContinuedLandFixture {
         String id = delivered(61);
         control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
         tip(id, HEAD);
-        var preview = previews.preview(id);
-        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-ready");
+        WorkResumePreview.Preview preview = previews.preview(id);
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-ready");
         assertEquals(200, control.resume(id, "TEST-admin", request).status());
         refuses();
         observer.advance(id);
@@ -94,5 +94,29 @@ class WorkReviewerRequestIT extends WorkContinuedLandFixture {
         observer.advance(id);
         asked(2);
         assertEquals("review_result_pending", store.load(id).reason());
+    }
+
+    /** The new round was posted, so the request is only noise, also while its findings wait for a person. */
+    @Test
+    void nobodyIsAskedAfterTheRoundOfContinueWasPosted() throws Exception {
+        String id = delivered(61, "autonomous-land-review-approve");
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        WorkResumePreview.Preview preview = previews.preview(id);
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-ready");
+        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        approve(id);
+        refuses();
+        observer.advance(id);
+        asked(1);
+        reviewedAt(id, HEAD, blocker("TEST-blocker"));
+        observer.advance(id);
+        assertEquals("review_blockers_open", store.load(id).reason());
+
+        refusalIsOld(id);
+        observer.advance(id);
+        asked(1);
+        assertEquals("review_blockers_open", store.load(id).reason());
     }
 }
