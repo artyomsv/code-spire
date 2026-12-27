@@ -44,34 +44,6 @@ class WorkRestart {
         return phases.advance(id,expectedRevision,observe(item),readmit,null,item);
     }
 
-    Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
-        return QuarkusTransaction.requiringNew().call(()->{
-            try(Connection c=dataSource.getConnection()) {
-                if(!transitions.current(c,observed))return new Outcome(503,"authority_changed_during_read",transitions.require(id));
-                lockItem(c,id);var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
-                if(history.size()!=expected)return new Outcome(409,"work_item_changed",item);
-                if(!"suspended".equals(item.workflowStatus()))return new Outcome(409,"resume_requires_suspended_item",item);
-                Outcome refused=WorkReadmission.resumeRefusal(c,history,item);
-                if(refused!=null)return refused;
-                if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
-                var recorded=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
-                var next=item.decision(observed.policy().revision(),authority(observed.source()),transitions.select(observed,item),"intake",
-                        "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,item.progress().usageOnly()).readmit()
-                        .controlled(recorded.action(subject,note,head)).withMilestone("OPERATOR_RESUMED");
-                String expectedHead=item.progress().execution()!=null && item.progress().execution().pullRequest()!=null
-                        ?item.progress().execution().head():item.preparation()==null?null:item.preparation().baseCommit();
-                if(!Objects.equals(head,expectedHead) || observed.artifacts().failure()!=null)
-                    // A generated item writes its draft again with it: an approved draft without its preparation has no way on.
-                    next=WorkDraftLifecycle.unprepared(next).withMilestone("OPERATOR_RESUMED");
-                store.appendDecision(c,history,next,"operator-resume:"+UUID.randomUUID());history=store.history(id);
-                next=transitions.enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,observed.artifacts());history=store.history(id);
-                store.appendDecision(c,history,next,"resume-transition:"+UUID.randomUUID());
-                return new Outcome(200,next.reason(),next);
-            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot persist operator resume",failure);}
-        });
-    }
-
     /**
      * Why a recheck may not continue this item: it stopped or is running, so only readmission may; or land handed it
      * over, where only Retry land goes on, with a note and the verified head (A3). Null when it may.

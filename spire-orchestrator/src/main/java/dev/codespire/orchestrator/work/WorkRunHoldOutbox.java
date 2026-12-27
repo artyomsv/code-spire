@@ -119,8 +119,21 @@ final class WorkRunHoldOutbox {
      * ticket of a build whose hold was missed gets it sent again.
      */
     static void holdRunsAgainOf(Connection connection, String workItemId) throws SQLException {
+<<<<<<< HEAD
         withdrawOffers(connection, workItemId);
         insert(connection, HOLD_EACH_RUN + " ON CONFLICT (run_id) DO UPDATE SET created_at=now()", workItemId);
+=======
+        holdExcept(connection, workItemId, null);
+    }
+
+    static void holdExcept(Connection connection, String workItemId, String parked) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(HOLD_EACH_RUN
+                + " AND run_id IS DISTINCT FROM ? ON CONFLICT (run_id) DO UPDATE SET created_at=now()")) {
+            ps.setString(1, workItemId);
+            ps.setString(2, parked);
+            ps.executeUpdate();
+        }
+>>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
     }
 
     private static void withdrawOffers(Connection connection, String workItemId) throws SQLException {

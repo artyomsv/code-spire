@@ -174,8 +174,12 @@ export const pushAgain = (id: string, offer: PushOpportunity) =>
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(offer) });
 
 /** The item's review fix state and rounds. `stoppable`: Stop (`/stop-land`) ends the item; readmit and resume are refused meanwhile. */
+<<<<<<< HEAD
 export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
   pushAgain?: PushOpportunity | null;
+=======
+export interface ReviewFixesView { publishedReview?: boolean; inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
+>>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
   /** Set when the latest failed checks had logs longer than the CI log limit. */
   logNotice?: CheckLogNotice | null }
 /** `largestBytes` is the real size of the largest log; null when GitHub did not say it. */

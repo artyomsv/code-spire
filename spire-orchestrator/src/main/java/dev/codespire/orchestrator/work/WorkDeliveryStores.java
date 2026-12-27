@@ -67,6 +67,11 @@ public class WorkDeliveryStores {
                 isBack ? "waits" : "is not the one that it asked for, so nothing changed");
     }
 
+    /** Before taking any locks. Only the worker can probe its own disk. */
+    boolean checkpointAvailable(String runId) {
+        return runId == null || storeOf(runId).map(id -> health.hasCheckpoint(id, runId)).orElse(true);
+    }
+
     /**
      * Never the text of the message: a cause that this version does not know is no reason that a page has words for. None when
      * another host has the build: that host may be at work, and {@link WorkDeliveryHosts} looks before the next permit.

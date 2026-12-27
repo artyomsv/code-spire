@@ -49,7 +49,9 @@ class WorkLandWebhookIT extends WorkLandFixture {
         io.quarkus.test.junit.QuarkusMock.installMockForType(new WorkLandReads() {
             @Override dev.codespire.contract.port.PullRequestLander.LandState readPullRequest(WorkItemEvent item, long number) {
                 attempted.set(true);
-                assertEquals("readmission_merge_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+                // The stand-in has an empty store field of its own.
+                long revision = WorkLandWebhookIT.this.store.history(id).size();
+                assertEquals("readmission_merge_unconfirmed", transitions.resume(id, revision, true).reason());
                 return null;
             }
         }, WorkLandReads.class);

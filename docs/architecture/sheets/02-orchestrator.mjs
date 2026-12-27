@@ -51,7 +51,11 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
+<<<<<<< HEAD
     n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '185 migrations']),
+=======
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '184 migrations']),
+>>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
@@ -110,8 +114,12 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
+<<<<<<< HEAD
       'Postgres schema `orchestrator`, 185 migrations up to V193 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
       'V164 queues run and charge changes for work-item readers. V190 records the parked repair and availability on `work_delivery_effect`. V190 and V191 notify work-item readers when an offer changes. V162 keeps superseded batches in `work_review_fix` and limits uniqueness to current batches. V192 restricts supersession to handed rounds without a fixed head. V193 records the unpublished delivery attempt on `factory_run`.',
+=======
+      'Postgres schema `orchestrator`, 184 migrations up to V192 (some numbers were never used). The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs (why each failed, in parts, among them), API keys and seats, work items, and dead letters.',
+>>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

@@ -46,6 +46,8 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     @Inject WorkLandTransitions landTransitions;
     @Inject LandSettings landSettings;
     @Inject WorkItemControl control;
+    @Inject WorkResumePreview previews;
+    @Inject WorkReviewFixRows fixOwners;
     UUID reviewer;
     String review;
     /** What the posted review of the delivered head holds open; none by default. */
@@ -115,6 +117,13 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     }
     String approved() throws Exception {String id=atLandGate();approve(id);return id;}
     String approved(String profile) throws Exception {String id=atLandGate(profile);approve(id);return id;}
+
+    RunCommand.ExecuteWorkRun dispatchedFix() {
+        int before=heldCommands.size();drainFix();
+        assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
+        return heldCommands.getLast();
+    }
+    long pullRequestsOpened() {return forge.countRequestsMatching(postRequestedFor(urlPathEqualTo("/repos/"+scope+"/pulls")).build()).getCount();}
 
     // --- GitHub ---
     String pulls() {return "/repos/"+scope+"/pulls/901";}

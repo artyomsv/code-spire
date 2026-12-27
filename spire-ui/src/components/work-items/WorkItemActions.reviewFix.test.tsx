@@ -1,12 +1,17 @@
+<<<<<<< HEAD
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createQueryClient } from '../../queryClient';
 import { writeLive } from '../../liveCache';
 import { workKeys } from './workQueries';
+=======
+>>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as gateway from '../../api';
 import * as auth from '../../auth';
 import * as preparation from './workPreparationApi';
+import * as recovery from './resumeApi';
+import { reviewPreview } from '../../test/resumeTestData';
 import WorkItemActions from './WorkItemActions';
 import { item } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -60,6 +65,7 @@ it.each(['review_fix_conflict_run_failed', 'review_fix_head_moved', 'review_fix_
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
 });
 
+<<<<<<< HEAD
 it('explains a refusal without offering to retry the build or push', async () => {
   vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
   show({ ...handed, reason: 'review_fix_forge_refused' });
@@ -86,4 +92,46 @@ it('sends only the current parked opportunity and follows its withdrawal in the 
   expect(request).toHaveBeenCalledExactlyOnceWith(handed.id, offer);
   act(() => writeLive(client, workKeys.reviewFixes(handed.id), view));
   expect(screen.queryByRole('button', { name: 'Push again' })).toBeNull();
+=======
+it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head }))))(
+  'offers one $kind fix retry on the same pull request at head $head', async ({ kind, head }) => {
+    const preview = reviewPreview(item.revision);
+    preview.phase = 'build';
+    preview.runs = { spent: 2, remaining: 1, maxRunsPerItem: 3 };
+    preview.targets.workBranch.head = head.repeat(40);
+    const retry = preview.choices[0];
+    retry.startHead = preview.targets.workBranch.head;
+    retry.consequence = `Retry the ${kind} fix with its original targets from the current branch tip.`;
+    retry.builds = { immediate: 1, minimum: 1, shortfall: false };
+    vi.spyOn(recovery, 'resumePreview').mockResolvedValue(preview);
+    const post = vi.spyOn(recovery, 'resumeSuspended').mockResolvedValue({ reason: 'phase_started' });
+    vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: true, handedOver: false, stoppable: true, rounds: [] });
+    show({ ...handed, phase: 'build', workflowStatus: 'suspended', reason: 'human_takeover',
+      events: kind === 'review' ? [requested] : [{ ...requested, type: 'LAND_FIX_REQUESTED' }] });
+    if (kind === 'review') expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
+    const dialog = screen.getByRole('dialog');
+    for (const text of ['Pull request #901', 'Builds now 1', 'Minimum total 1', retry.consequence, head.repeat(40)])
+      expect(dialog).toHaveTextContent(text);
+    expect(dialog).not.toHaveTextContent('Retry step');
+    fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: 'TEST-retry' } });
+    fireEvent.click(screen.getByText('Resume work'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(item.id, { choice: 'CONTINUE', expectedRevision: item.revision,
+      binding: preview.binding, note: 'TEST-retry' }));
+  });
+
+it.each([true, false])('offers suspended fix review only with publication proof (%s)', async publishedReview => {
+  const read = vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({
+    inProgress: true, handedOver: false, stoppable: true, rounds: [], publishedReview,
+  });
+  show({ ...handed, workflowStatus: 'suspended', reason: 'human_takeover' });
+  await screen.findByRole('button', { name: 'Stop work item' });
+  // Stop does not wait for the review fix data, and the resume button depends on it.
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await act(async () => { await read.mock.results[0].value; });
+  await waitFor(() => expect(!!screen.queryByRole('button', { name: 'Recheck and resume' })).toBe(publishedReview));
+  expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+>>>>>>> spire-base-3c8db6a896f955b1f48d373c6f99fef6e5942904
 });

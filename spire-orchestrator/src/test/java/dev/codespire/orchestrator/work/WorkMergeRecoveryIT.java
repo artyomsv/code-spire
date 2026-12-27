@@ -67,7 +67,7 @@ class WorkMergeRecoveryIT extends WorkLandFixture {
         control.suspend(id,"github","TEST-land-push-3","900555",HEAD);
         assertEquals("suspended",store.load(id).workflowStatus());
         long revision=store.history(id).size();long generation=store.load(id).generation();
-        var outcome=transitions.resumeControlled(id,revision,transitions.observe(store.load(id)),"TEST-operator","TEST-note",HEAD);
+        var outcome=control.resume(id,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,revision,"TEST-binding","TEST-note"));
         assertEquals(409,outcome.status());assertEquals("readmission_merge_unconfirmed",outcome.reason());
         assertEquals(revision,store.history(id).size());assertEquals(generation,store.load(id).generation());
         mergedBy("900777");land.drain();

@@ -26,6 +26,7 @@ final class WorkReadmission {
         WorkItemLifecycle.EntryMode mode = WorkItemTransitions.entryMode(history);
         if (Set.of("active", "waiting_approval", "retired", "suspended").contains(item.workflowStatus()))
             return refused("readmission_unavailable", item);
+        if (WorkRestartClosure.pending(c, item.workItemId()) != null) return refused("restart_close_pending", item);
         if (landed(history, item)) return refused("readmission_landed", item);
         // Waiting at land for any reason, a hand-off, a land that cannot merge here or one switched off, leaves the
         // delivered pull request open: a close stops the item, so only a stopped or failed land may build again (A8).
@@ -40,14 +41,16 @@ final class WorkReadmission {
     }
 
     /**
-     * Why a suspended item may not resume; null when it may. Resume starts a new generation too, so a merged pull request
-     * refuses it as readmission does (spec §7.9), and so does a review fix a person took over: its pull request is still
-     * open, and Stop is the way out (artyomsv/code-spire#623).
+     * Why a suspended item may not resume; null when it may. A merged pull request
+     * refuses it as readmission does (spec §7.9), and a review hold permits its own build retry or published review.
      */
-    static WorkItemTransitions.Outcome resumeRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
+    static WorkItemTransitions.Outcome resumeRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item, ResumeOptions.Choice choice) throws SQLException {
         if (WorkItemStore.retired(history)) return refused("readmission_unavailable", item);
         if (landed(history, item)) return refused("readmission_landed", item);
-        if (reviewFixOpen(history, item)) return refused("readmission_review_fix_pending", item);
+        var facts = WorkItemTransitions.facts(history);
+        if (reviewFixOpen(history, item) && (choice != ResumeOptions.Choice.CONTINUE
+                || !WorkReviewFixLifecycle.interruptedBuild(facts) && !WorkReviewFixLifecycle.publishedReview(facts)))
+            return refused("readmission_review_fix_pending", item);
         if (publicationUnconfirmed(c, item)) return refused("readmission_publication_unconfirmed", item);
         if (mergeUnconfirmed(c, item)) return refused("readmission_merge_unconfirmed", item);
         return null;
@@ -62,13 +65,13 @@ final class WorkReadmission {
         return new WorkItemTransitions.Outcome(409, reason, item);
     }
 
-    private static boolean landed(List<EventEnvelope> history, WorkItemEvent item) {
+    static boolean landed(List<EventEnvelope> history, WorkItemEvent item) {
         WorkExecution execution = item.progress().execution();
         return execution != null && execution.pullRequest() != null
                 && WorkItemLifecycle.landedIn(WorkItemTransitions.facts(history), item.generation(), execution.pullRequest().number());
     }
 
-    private static boolean publicationUnconfirmed(Connection c, WorkItemEvent item) throws SQLException {
+    static boolean publicationUnconfirmed(Connection c, WorkItemEvent item) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM work_delivery_effect WHERE work_item_id=? AND generation=? AND state IN ('publishing','proposing')")) {
             ps.setString(1, item.workItemId());
@@ -83,7 +86,7 @@ final class WorkReadmission {
      * unrecorded and build the merged work again beside it (spec §7.9). It clears once the effect records the merge
      * (then readmission_landed refuses) or proves none happened.
      */
-    private static boolean mergeUnconfirmed(Connection c, WorkItemEvent item) throws SQLException {
+    static boolean mergeUnconfirmed(Connection c, WorkItemEvent item) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM work_land_effect WHERE work_item_id=? AND generation=? AND state IN ('merging','uncertain','merged','cleaning')"
                         + " UNION ALL SELECT 1 FROM work_land_observation WHERE work_item_id=? AND generation=?")) {
