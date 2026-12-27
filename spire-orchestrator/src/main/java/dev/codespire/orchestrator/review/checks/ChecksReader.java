@@ -84,6 +84,14 @@ public class ChecksReader {
         return failure.getClass().getSimpleName();
     }
 
+    /** Whether the forge refused the read because its account has made too many requests. */
+    public static boolean rateLimited(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ScmApiException api) return api.isRateLimited();
+        }
+        return false;
+    }
+
     /** Whether the forge refused the read for good ({@link ScmApiException#isLastingRefusal}), not for a moment. */
     private static boolean lasting(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {

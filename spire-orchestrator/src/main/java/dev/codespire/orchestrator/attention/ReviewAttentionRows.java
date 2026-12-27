@@ -116,12 +116,16 @@ class ReviewAttentionRows {
      * otherwise raise this row about a review happening right now, a round that later failed would
      * raise it alongside {@code REVIEW_FAILED} with stale advice, and a {@code refused} review —
      * which was never charged this round — would be told it had been.
+     *
+     * <p>The {@code pr_state} predicate is there because a re-run of a merged or closed pull request is refused. Without
+     * it, the close itself would bring a dismissed row back: it moves {@code updated_at} (artyomsv/code-spire#777).
      */
     private void degradedReviewRows(Connection c, List<AttentionView> rows) throws SQLException {
         rows.addAll(perReviewRows(c, """
                 SELECT workspace, slug, pr_id, updated_at FROM review_status
                  WHERE degraded
                    AND lower(status) = 'completed'
+                   AND pr_state = 'OPEN'
                    AND archived_at IS NULL
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
                  ORDER BY updated_at DESC, review_id

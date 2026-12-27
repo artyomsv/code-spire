@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.event.IntegrationEvent.CloseReason;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.pipeline.PullRequestCloseReads.OpenReview;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
@@ -32,6 +33,12 @@ class ClosedPullRequestCheckTest {
     private final FakeCloseReads reads = new FakeCloseReads();
     private final Map<RepoRef, UUID> ids = new HashMap<>();
     private final Set<UUID> withoutAccount = new HashSet<>();
+    /** The account of each repository; every repository has its own unless a test shares one. */
+    private final Map<UUID, UUID> accounts = new HashMap<>();
+    /** The repositories whose lists, and the pull requests whose reads, the forge refuses for too many requests. */
+    private final Set<Object> refused = new HashSet<>();
+    /** Every list that was asked for. */
+    private final List<RepoRef> listed = new ArrayList<>();
     /** Each repository's list; one with none fails its read. */
     private final Map<RepoRef, PullRequestLander.OpenPullRequests> lists = new HashMap<>();
     /** What a pull request read alone answers; one with none fails its read. */
@@ -47,7 +54,8 @@ class ClosedPullRequestCheckTest {
             @Override
             public Optional<ScmProvider> resolve(UUID repositoryId, ProviderRole role) {
                 assertEquals(ProviderRole.REVIEWER, role);
-                return withoutAccount.contains(repositoryId) ? Optional.empty() : Optional.of(account());
+                return withoutAccount.contains(repositoryId) ? Optional.empty()
+                        : Optional.of(account(accounts.getOrDefault(repositoryId, repositoryId)));
             }
         };
         check.clients = new ProviderClients() {
@@ -71,8 +79,8 @@ class ClosedPullRequestCheckTest {
         };
     }
 
-    private static ScmProvider account() {
-        return new ScmProvider(UUID.randomUUID(), "TEST-bot", "TEST-forge", "https://forge.example.test", "bearer", null,
+    private static ScmProvider account(UUID id) {
+        return new ScmProvider(id, "TEST-bot", "TEST-forge", "https://forge.example.test", "bearer", null,
                 "TEST-secret", "900123", true, List.of(), "TEST-bot", null, ProviderRole.REVIEWER);
     }
 
@@ -80,6 +88,8 @@ class ClosedPullRequestCheckTest {
         return new PullRequestLander() {
             @Override
             public OpenPullRequests openPullRequests(RepoRef repo) {
+                listed.add(repo);
+                if (refused.contains(repo)) throw new TooManyRequests();
                 if (!lists.containsKey(repo)) throw new IllegalStateException("TEST-list failed");
                 return lists.get(repo);
             }
@@ -87,10 +97,23 @@ class ClosedPullRequestCheckTest {
             @Override
             public PullRequestPhase phaseOf(RepoRef repo, long pullRequest) {
                 steps.add("read " + pullRequest);
+                if (refused.contains(pullRequest)) throw new TooManyRequests();
                 if (!phases.containsKey(pullRequest)) throw new IllegalStateException("TEST-read failed");
                 return phases.get(pullRequest);
             }
         };
+    }
+
+    private static final class TooManyRequests extends RuntimeException implements ScmApiException {
+        @Override
+        public int status() {
+            return 403;
+        }
+
+        @Override
+        public boolean isRateLimited() {
+            return true;
+        }
     }
 
     private void stored(RepoRef repo, long... numbers) {
@@ -216,5 +239,51 @@ class ClosedPullRequestCheckTest {
         check.check();
         assertEquals(List.of("read 101", "read 102", "read 1"), readAlone().subList(0, 3));
         assertEquals(ClosedPullRequestCheck.READS, readAlone().size());
+    }
+
+    /** A refused list: the account's other repository is not asked, and the other account goes on. */
+    @Test
+    void aLimitedAccountIsAskedForNoMoreLists() {
+        RepoRef third = new RepoRef("TEST-owner", "TEST-third");
+        stored(FIRST, 1);
+        stored(SECOND, 2);
+        stored(third, 3);
+        accounts.put(ids.get(SECOND), ids.get(FIRST));
+        refused.add(FIRST);
+        lists.put(SECOND, complete());
+        lists.put(third, complete());
+        phases.put(3L, PullRequestLander.PullRequestPhase.MERGED);
+        check.check();
+        assertEquals(List.of(FIRST, third), listed);
+        assertEquals(List.of("closed TEST-review-0003 MERGED found by the hourly check"), closed());
+    }
+
+    /** A refused single read: the rest of that account waits, the other account goes on, and the next check begins there. */
+    @Test
+    void theNextCheckBeginsWithTheReviewThatALimitKeptBack() {
+        stored(FIRST, 1, 2, 4);
+        stored(SECOND, 3);
+        lists.put(FIRST, complete());
+        lists.put(SECOND, complete());
+        for (long number = 1; number <= 4; number++) phases.put(number, PullRequestLander.PullRequestPhase.OPEN);
+        refused.add(2L);
+        check.check();
+        assertEquals(List.of("read 1", "read 2", "read 3"), readAlone());
+        steps.clear();
+        refused.clear();
+        check.check();
+        assertEquals(List.of("read 2", "read 3", "read 4", "read 1"), readAlone());
+    }
+
+    /** The control: any other failure is passed over, or a review that always fails would hold the others. */
+    @Test
+    void theNextCheckPassesOverAReviewThatFailed() {
+        stored(FIRST, 1, 2);
+        lists.put(FIRST, complete());
+        phases.put(1L, PullRequestLander.PullRequestPhase.OPEN);
+        check.check();
+        steps.clear();
+        check.check();
+        assertEquals(List.of("read 1", "read 2"), readAlone());
     }
 }

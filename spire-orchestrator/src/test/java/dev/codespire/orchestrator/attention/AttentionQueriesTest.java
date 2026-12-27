@@ -622,6 +622,16 @@ class AttentionQueriesTest extends AttentionQueriesFixture {
         assertFalse(codes().contains("REVIEW_DEGRADED"), codes().toString());
     }
 
+    /** The close moves updated_at, which brought a dismissed row back, and a Re-run of it is refused. */
+    @Test
+    void aDegradedReviewOnAClosedPrIsNotReported() {
+        insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
+        insertScmProvider("TEST-scm", "acct-1", "test-bot");
+        insertDegradedReview("TEST-r1");
+        sql("UPDATE review_status SET pr_state = 'MERGED', updated_at = now() WHERE review_id = 'TEST-r1'");
+        assertFalse(codes().contains("REVIEW_DEGRADED"), codes().toString());
+    }
+
     /** One row per review, not two: a later terminal failure is the fact that matters, and the
      *  degraded row's "re-run it" advice would be stale beside it. */
     @Test
