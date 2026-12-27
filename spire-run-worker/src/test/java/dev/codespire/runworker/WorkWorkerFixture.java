@@ -100,6 +100,11 @@ abstract class WorkWorkerFixture {
             if(alsoPresent!=null)units.add(new RunHandle(alsoPresent,"TEST-previous-unit"));
             return units;
         }
+        boolean takesBack;
+        boolean readable = true;
+        @Override public boolean takesBackPermits() { return takesBack; }
+        @Override public boolean checkpointReadable(RunHandle handle) { return readable; }
+        @Override public void park(RunHandle handle) { events.add("writer-retired"); }
         boolean drops=true;@Override public boolean dropKeptWork(RunHandle run,PublicationKey key){assertEquals(command.work().publicationKey(),key.value());events.add("drop");return drops;}
         @Override public boolean publicationHeld(RunHandle run){return (present || volumesSurvive) && held;}
         /** What the next verify observes; set by a verify test. */

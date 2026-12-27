@@ -192,6 +192,11 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return held.isHeld(handle.runId());
     }
 
+    @Override public void parkPublication(RunHandle handle, PublicationKey binding) {
+        held.requireHeld(handle, binding);
+        park(handle);
+    }
+
     @Override public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
         return anchors.read(handle.runId()).flatMap(UnitAnchor::holdOf).filter(binding.value()::equals).isPresent()
                 && checkpointReadable(handle);

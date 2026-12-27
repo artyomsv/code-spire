@@ -175,7 +175,11 @@ class ParkedOutboxTest extends WorkStoreFixture {
         store.acknowledged(notice);
         store.inspect(parked, row -> ParkedOutbox.Storage.RETAINED);
         assertFalse(assertInstanceOf(dev.codespire.contract.event.RunPublicationParked.class, pending(id).getFirst()).available());
+        store.update("UPDATE runworker.work_run SET published_on='TEST-other' WHERE run_id=?", id);
+        restarted.inspect(parked, row -> fail("Only the publishing host can inspect storage"));
+        assertTrue(restarted.parkedDue().stream().noneMatch(row -> id.equals(row.execution().runId())));
         store.revoke(new RunCommand.HoldWorkRun(id, command.work()));
+        assertTrue(restarted.parkedDue().stream().anyMatch(row -> id.equals(row.execution().runId())));
         restarted.dropParked(parked, cancelled);
         assertEquals(List.of(cancelled), pending(id));
         assertTrue(store.awaitingRelease().stream().anyMatch(row -> id.equals(row.execution().runId())));

@@ -27,6 +27,63 @@ class PublicationRecoveryTest extends WorkWorkerFixture {
                 {"event":"failed","cause":"PERMITTED_HEAD_UNAVAILABLE"}""");
     }
 
+    @Test void aMissingBuildLinkReturnsAnUnusedRepairPermit() throws Exception {
+        unresolvedRepair();
+        runtime.takesBack = true;
+        var successors = worker.successors;
+        worker.successors = new HeldUnitSuccessors() {
+            @Override public RunUnitSpec publication(RunUnitSpec unit, RunCommand.ExecuteWorkRun run,
+                                                      RunCommand.PublishWorkRun request) {
+                throw UnitNotStartedException.runtime("TEST no link");
+            }
+            @Override RunUnitSpec withoutItsBuild(RunUnitSpec unit, RunCommand.ExecuteWorkRun run,
+                                                   RunCommand.PublishWorkRun request) {
+                return successors.withoutItsBuild(unit, run, request);
+            }
+        };
+        state = "publishing";
+        new HeldPublication(worker, runtime).publish(store.find(command.runId()).orElseThrow(),
+                new RunHandle(command.runId(), "TEST-unit"));
+        assertEquals(1, publications);
+        assertTrue(declined.isDeclined(permit));
+        assertNull(terminal);
+    }
+
+    @Test void storeOnlyParkingRetiresTheLocalWriterBeforeReporting() throws Exception {
+        unresolvedRepair();
+        runtime.readable = false;
+        builds.answer = StoreAnswer.THERE;
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL","unchanged":true}""");
+        worker.publish(permit);
+        assertTrue(events.contains("writer-retired"));
+        assertTrue(events.indexOf("writer-retired") < events.indexOf("checked"));
+        assertTrue(assertInstanceOf(dev.codespire.contract.event.RunPublicationParked.class, reported.getFirst()).available());
+    }
+
+    @Test void transportNeedsAnExplicitUnchangedBranch() throws Exception {
+        unresolvedRepair();
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUSH_TRANSPORT_FAILED"}""");
+        worker.publish(permit);
+        assertNull(terminal);
+        observationLines = List.of("""
+                {"event":"failed","cause":"REMOTE_HEAD_UNCHANGED"}""");
+        worker.recover();
+        assertEquals(permit.permit().deliveryAttemptId(), assertInstanceOf(RunResult.RunFailed.class, terminal).unpublishedAttemptId());
+    }
+
+    @Test void confirmedTransportFailureNamesTheUnpublishedAttempt() throws Exception {
+        unresolvedRepair();
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUSH_TRANSPORT_FAILED","unchanged":true}""");
+        worker.publish(permit);
+        var failed = assertInstanceOf(RunResult.RunFailed.class, terminal);
+        assertEquals("PUSH_TRANSPORT_FAILED", failed.cause());
+        assertEquals(permit.permit().deliveryAttemptId(), failed.unpublishedAttemptId());
+        assertEquals(0, probes);
+    }
+
     @Test void redeliveryAcknowledgesTheDurableClaimWithoutStartingAnotherWriter() throws Exception {
         unresolvedRepair();
         worker.publish(permit);

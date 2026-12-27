@@ -183,6 +183,11 @@ public interface PublicationRuntime extends RunRuntime {
         return true;
     }
 
+    /** Retire a spent writer even when only the external store retains the checkpoint. */
+    default void parkPublication(RunHandle handle, PublicationKey binding) {
+        park(handle);
+    }
+
     /** A hold can survive loss of the unit. Check the retained checkpoint before reporting availability. */
     default boolean publicationRetained(RunHandle handle, PublicationKey binding) {
         return publicationHeld(handle) && checkpointReadable(handle);

@@ -11,8 +11,8 @@ final class WorkRecoveryPage {
         List<Held> held = new ArrayList<>();
         try (Connection c=store.dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
                 """
-                SELECT * FROM runworker.work_run WHERE state='parked' AND published_on=?
-                    AND ((NOT checkpoint_lost AND (parked_checked_at IS NULL OR parked_checked_at < now() - interval '1 minute'))
+                SELECT * FROM runworker.work_run WHERE state='parked'
+                    AND ((published_on=? AND NOT checkpoint_lost AND (parked_checked_at IS NULL OR parked_checked_at < now() - interval '1 minute'))
                       OR EXISTS (SELECT 1 FROM runworker.run_claim c WHERE c.run_id=work_run.run_id AND c.slot='cancel')
                       OR EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                         WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))

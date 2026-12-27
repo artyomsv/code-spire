@@ -81,7 +81,9 @@ class PublicationObservationTest {
         markEnded(1, "Error");
         assertTrue(end.get(30, TimeUnit.SECONDS).salvaged());
         var handle = MockUnits.handle(RUN);
-        units.runtime().park(handle);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                units.runtime().parkPublication(handle, new dev.codespire.runtime.PublicationKey("d".repeat(64))));
+        units.runtime().parkPublication(handle, HeldMocks.BINDING);
         assertNull(secret());
         assertNull(pod());
         assertEquals(PERMIT.toString(), permitOnTheAnchor());

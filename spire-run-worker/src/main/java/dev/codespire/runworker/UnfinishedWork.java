@@ -136,7 +136,7 @@ final class UnfinishedWork {
         try {
             if (!worker.registry.isStopping() && worker.store.claimPublicationRecovery(id, horizon)
                     && !worker.registry.isStopping()) {
-                taken.publish(worker.store.find(id).orElseThrow(), unit, true);
+                taken.recover(worker.store.find(id).orElseThrow(), unit);
             }
         } finally {
             if (!taken.isAsked()) {

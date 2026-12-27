@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.PushFailure;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import org.jboss.logging.Logger;
@@ -175,21 +174,10 @@ public final class PublisherOutcome {
     }
 
     private void failed(JsonNode node) {
-        String cause = node.path("cause").asText("");
-        failureCause = switch (cause) {
-            case "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED", "REMOTE_HEAD_UNCHANGED",
-                    "PUSH_REJECTED", "PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED",
-                    "PUBLICATION_CANCELLED", "PUBLICATION_PERMIT_EXPIRED", "PERMITTED_HEAD_UNAVAILABLE",
-                    "BASE_TIP_UNAVAILABLE", "BUNDLE_UNREADABLE", "START_NOT_DESCENDED", "PUBLISHER_MISCONFIGURED",
-                    "STORE_UNAVAILABLE", "PUBLISHER_NOT_READY", "PUBLICATION_UNKNOWN", "MERGE_UNRESOLVED",
-                    "HANDOFF_LOST", "CHECKPOINT_MISSING", "CLONE_FAILED", "VERIFY_PREPARE_FAILED" -> cause;
-            default -> "PUBLISHER_FAILED";
-        };
-        unchanged = node.path("unchanged").isBoolean() && node.path("unchanged").booleanValue();
-        failureDetail = switch (failureCause) {
-            case "REFUSAL_UNRESOLVED", "PUSH_REJECTED" -> PushFailure.category(node.path("detail").asText(""));
-            default -> PushFailure.detail(failureCause, failureCause);
-        };
+        var failure = PublisherFailureReport.parse(node);
+        failureCause = failure.cause();
+        unchanged = failure.unchanged();
+        failureDetail = failure.detail();
         failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
         failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
     }

@@ -10,16 +10,15 @@ record ParkedPublication(WorkRunWorker worker) {
     void check(WorkRunStore.Held held, PublicationRuntime publication) {
         worker.store.inspect(held, current -> {
             var binding = new PublicationKey(current.execution().work().publicationKey());
-            var retained = worker.units().local(current.execution().runId())
-                    .filter(handle -> publication.publicationRetained(handle, binding));
-            if (retained.isEmpty()) {
-                return switch (worker.stored.ask(current.execution().runId())) {
-                    case THERE -> ParkedOutbox.Storage.RETAINED;
+            var local = worker.units().local(current.execution().runId());
+            if (local.filter(handle -> publication.publicationRetained(handle, binding)).isEmpty()) {
+                switch (worker.stored.ask(current.execution().runId())) {
+                    case THERE -> { }
                     case NO_ANSWER -> throw new IllegalStateException("Storage check unavailable");
-                    default -> ParkedOutbox.Storage.LOST;
-                };
+                    default -> { return ParkedOutbox.Storage.LOST; }
+                }
             }
-            if (!current.parkedChecked()) publication.park(retained.orElseThrow());
+            if (!current.parkedChecked()) local.ifPresent(handle -> publication.parkPublication(handle, binding));
             return ParkedOutbox.Storage.RETAINED;
         });
     }
