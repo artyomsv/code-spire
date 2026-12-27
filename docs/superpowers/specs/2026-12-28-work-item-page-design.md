@@ -1,6 +1,6 @@
 # The work item page: one step at a time
 
-Status: draft, waits for the operator's approval. Nothing is built. Operator choices of 2026-12-27/28, made on mocks
+Status: approved by the operator on 2026-12-28. Built in three pull requests. Operator choices of 2026-12-27/28, made on mocks
 with the real data of the work item for artyomsv/code-spire#693.
 
 ## Why

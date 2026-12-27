@@ -33,6 +33,13 @@ evidence would settle it**.
 
 ---
 
+## The work item page, one step at a time (2026-12-28)
+
+Built, not live-proven: tests in jsdom only, which does no layout. A deployment has to show that the step row, the plan
+list and a long specification are readable in a wide and a narrow window and in both themes. No specification with an
+image or a `mermaid` block was seen: the factory writes neither today. A text whose link definitions stand in another
+section shows those links as plain text while the sections are folded; Show source has them.
+
 ## Work item filters (2026-12-21)
 
 Live verification is pending. On a deployment with mixed statuses, compare the All and Not eligible

@@ -43,3 +43,12 @@ it('a build that skipped verification names nobody and keeps no tick', () => {
   expect(step('Verify').queryByText(/Accepted unverified by/)).toBeNull();
   expect(step('Verify').queryByLabelText('Passed')).toBeNull();
 });
+
+it('says once how often the checks were skipped', () => {
+  const skipped = (sequence: number, generation: number, at: string) => ({ ...accepted(sequence, generation, ''), type: 'VERIFY_SKIPPED',
+    reason: 'verify_skipped_no_checks', resolver: null, note: null, occurredAt: at });
+  show(itemWith([skipped(3, 0, '2026-12-20T07:00:00Z'), skipped(5, 1, '2026-12-20T08:00:00Z'), skipped(9, 1, '2026-12-20T10:00:00Z')]));
+  const line = step('Verify').getByText(/^Skipped/);
+  expect(line).toHaveTextContent('Skipped 2 times: no check commands are set · last');
+  expect(line.querySelector('time')).toHaveAttribute('dateTime', '2026-12-20T10:00:00Z');
+});

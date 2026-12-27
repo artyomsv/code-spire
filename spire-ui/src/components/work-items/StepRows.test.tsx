@@ -37,6 +37,8 @@ it("shows each step's state and an expandable summary", () => {
   expect(within(steps[0]).getByText('TEST-decision')).toBeInTheDocument();
   expect(within(steps[0]).getByText('TEST-alternative')).toBeInTheDocument();
   expect(within(steps[0]).getByText('TEST-deviation')).toBeInTheDocument();
+  // What was not as planned is what a reader looks for, so it is first.
+  expect(within(steps[0]).getAllByRole('term').map(term => term.textContent)).toEqual(['Not as planned', 'Decided', 'Rejected']);
 });
 
 it('says plainly when a step recorded no decisions', () => {

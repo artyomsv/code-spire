@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
@@ -14,8 +13,8 @@ import StepRows from './StepRows';
 import ReviewFindings from './ReviewFindings';
 import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
-import { STEPS_BINDING, workSteps } from './workPreparationApi';
-import { workKeys } from './workQueries';
+import { STEPS_BINDING } from './workPreparationApi';
+import { usePlanRows } from './usePlanRows';
 
 export type StepItem = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
   | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'limitStop' | 'pushObservedAfterStop'>;
@@ -45,7 +44,7 @@ function Prepared({ item, part }: { item: StepItem; part: 'specification' | 'pla
     {artifact.origin === 'STORED'
       ? <>{name} composed from <a href={artifact.location.link} target="_blank" rel="noreferrer">#{artifact.location.issueKey}</a></>
       : <a href={artifact.location.link} target="_blank" rel="noreferrer">{name} #{artifact.location.issueKey}</a>}
-    {part === 'plan' ? ' · one step' : ''} · pinned <span className="mono">{artifact.sha256.slice(0, 12)}</span>
+    {part === 'plan' && item.preparation?.bindingVersion !== STEPS_BINDING ? ' · one step' : ''} · pinned <span className="mono">{artifact.sha256.slice(0, 12)}</span>
   </p>;
 }
 
@@ -67,14 +66,10 @@ function Decisions({ item, phase }: { item: StepItem; phase: string }) {
   </>;
 }
 
-/**
- * The plan's steps, one row each (M4 slice 3, §6.10), read only for a plan built step by step, so a one-step item asks
- * the server nothing. Read again on the item's change notice: a step's summary is written without an item event.
- */
-function PlanSteps({ item }: { item: StepItem }) {
-  const stepped = item.preparation?.bindingVersion === STEPS_BINDING;
-  const steps = useQuery({ queryKey: workKeys.steps(item.id), queryFn: () => workSteps(item.id), enabled: stepped });
-  return stepped ? <StepRows rows={steps.data?.rows ?? []} isWaiting={queuePlace(item) !== null} /> : null;
+/** The plan's steps, one row each (M4 slice 3, §6.10). */
+function BuiltSteps({ item }: { item: StepItem }) {
+  const { rows } = usePlanRows(item);
+  return <StepRows rows={rows} isWaiting={queuePlace(item) !== null} />;
 }
 
 function Build({ item }: { item: StepItem }) {
@@ -91,7 +86,7 @@ function Build({ item }: { item: StepItem }) {
       {build.reason && <> · {workReason(build.reason)}</>}
     </li>)}</ul>}
     {execution && <p className="factory-note">Built commit <code>{execution.head}</code>{execution.pullRequest ? '' : item.pushObservedAfterStop ? ' · push confirmed after Stop' : ' · held, not pushed'}</p>}
-    <PlanSteps item={item} />
+    <BuiltSteps item={item} />
   </>;
 }
 
@@ -111,13 +106,24 @@ function ReviewRecorded({ item }: { item: StepItem }) {
   return <p className="factory-note">Review recorded for this build.</p>;
 }
 
+/** Every build of a repository with no check commands skips them, so the lines would only repeat: one says how often. */
+function SkippedChecks({ events }: { events: StepItem['events'] }) {
+  const [latest] = events;
+  if (!latest) return null;
+  if (events.length > 1) return <p className="factory-note">Skipped {events.length} times: no check commands are set · last <When at={latest.occurredAt} /></p>;
+  return <p className="factory-note">Skipped: no check commands are set · <When at={latest.occurredAt} />{latest.note && <>: <q>{latest.note}</q></>}</p>;
+}
+
 /** Each build of this attempt that went on although its checks did not run, latest first: who accepted it, or that nobody was asked. */
 function AcceptedUnverified({ item }: { item: StepItem }) {
-  const accepted = item.events.filter(event => ['VERIFY_ACCEPTED', 'VERIFY_SKIPPED'].includes(event.type) && current(item, event.generation)).sort(latestFirst);
-  return <>{accepted.map(event => <p key={event.sequence} className="factory-note">
-    {event.type === 'VERIFY_SKIPPED' ? 'Skipped: no check commands are set' : <>Accepted unverified by {personName(item, event.resolver)}</>} · <When at={event.occurredAt} />
-    {event.note && <>: <q>{event.note}</q></>}
-  </p>)}</>;
+  const ofType = (type: string) => item.events.filter(event => event.type === type && current(item, event.generation)).sort(latestFirst);
+  return <>
+    {ofType('VERIFY_ACCEPTED').map(event => <p key={event.sequence} className="factory-note">
+      Accepted unverified by {personName(item, event.resolver)} · <When at={event.occurredAt} />
+      {event.note && <>: <q>{event.note}</q></>}
+    </p>)}
+    <SkippedChecks events={ofType('VERIFY_SKIPPED')} />
+  </>;
 }
 
 /** Where the merge stands (spec §7.10), and the land row's note, which may ask the operator to act after completion. */

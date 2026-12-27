@@ -1,0 +1,58 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import FactoryDocument, { SourceToggle } from './FactoryDocument';
+
+afterEach(cleanup);
+
+// The text is model output from a ticket anyone could write.
+it('raw HTML stays text', () => {
+  const { container } = render(<FactoryDocument text={'TEST <img src=x onerror=alert(1)> end\n\n<script>TEST-script</script>'} />);
+  expect(container.querySelector('img, script')).toBeNull();
+  expect(container).toHaveTextContent('<img src=x onerror=alert(1)>');
+  expect(container).toHaveTextContent('<script>TEST-script</script>');
+});
+
+it('an image is a link and is never loaded', () => {
+  const { container } = render(<FactoryDocument text="![TEST-flow](https://example.test/a.png)" />);
+  expect(container.querySelector('img')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Image: TEST-flow' })).toHaveAttribute('href', 'https://example.test/a.png');
+});
+
+it.each(['javascript:alert(1)', 'data:image/svg+xml,TEST', '/api/TEST'])('an image at %s is its name only', address => {
+  const { container } = render(<FactoryDocument text={`![TEST-flow](${address})`} />);
+  expect(container.querySelector('img, a')).toBeNull();
+  expect(container).toHaveTextContent('Image: TEST-flow');
+});
+
+it('keeps both addresses of an image inside a link', () => {
+  const { container } = render(<FactoryDocument text="[![TEST-flow](https://example.test/a.png)](https://example.test/page)" />);
+  expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['https://example.test/a.png', 'https://example.test/page']);
+  expect(container.querySelector('a a')).toBeNull();
+});
+
+it('opens only http and https', () => {
+  const { container } = render(<FactoryDocument text="[TEST-bad](javascript:alert(1)) and [TEST-good](https://example.test/)" />);
+  expect(container).toHaveTextContent('TEST-bad and TEST-good');
+  const link = screen.getByRole('link');
+  expect(link).toHaveTextContent('TEST-good');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+  expect(link).toHaveAttribute('target', '_blank');
+});
+
+it('a mermaid block gets the wide frame with its source', () => {
+  render(<FactoryDocument text={'```mermaid\ngraph TD; TEST-a-->TEST-b\n```\n\n```sh\nTEST-command\n```'} />);
+  const figures = screen.getAllByRole('figure');
+  expect(figures).toHaveLength(1);
+  expect(figures[0]).toHaveAccessibleName('Diagram source');
+  expect(figures[0]).toHaveTextContent('graph TD; TEST-a-->TEST-b');
+});
+
+it('source is the exact text', () => {
+  const text = '## TEST-title  \n\n- TEST-a   \n\ttail \n';
+  render(<SourceToggle text={text} label="TEST-label"><FactoryDocument text={text} /></SourceToggle>);
+  expect(screen.getByLabelText('TEST-label')).not.toHaveTextContent('##');
+  fireEvent.click(screen.getByRole('button', { name: 'Show source' }));
+  expect(screen.getByLabelText('TEST-label').textContent).toBe(text);
+  fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
+  expect(screen.getByRole('heading', { name: 'TEST-title' })).toBeInTheDocument();
+});

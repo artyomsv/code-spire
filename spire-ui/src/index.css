@@ -1985,8 +1985,7 @@
   .decision-sec p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text); }
   .decision-quote {
     margin: 0; padding: 8px 12px; border-left: 3px solid var(--border-strong); border-radius: 0 8px 8px 0;
-    background: var(--panel-2); font-size: 13px; line-height: 1.55; white-space: pre-wrap;
-    max-height: 180px; overflow-y: auto; color: var(--text);
+    background: var(--panel-2); font-size: 13px; line-height: 1.55; white-space: pre-wrap; color: var(--text);
   }
   .decision-facts { margin: 0; }
   .decision-quote.step { border-left-color: var(--iris); }
@@ -2036,6 +2035,51 @@
   .open-step .factory-k { margin-left: auto; }
   .work-reason { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text); font-weight: 560; }
   .work-actions { display: flex; flex-direction: column; gap: 8px; }
+  /* ---------- a text the factory wrote ----------
+     Text keeps a readable width; a diagram's source and a table may use all of it and scroll sideways on their own.
+     Never a height: a text that is approved must not hide in a box. */
+  .doc-frame { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
+  .doc-frame > button { align-self: flex-end; }
+  .doc { font-size: 14px; line-height: 1.65; color: var(--text); overflow-wrap: anywhere; }
+  .doc > :not(figure, pre, .doc-table) { max-width: 860px; }
+  .doc p, .doc ul, .doc ol { margin-bottom: 12px; }
+  .doc li { margin: 5px 0; }
+  .doc code { font-size: .88em; }
+  .doc :is(h1, h2) { font-size: 16px; margin: 20px 0 8px; }
+  .doc :is(h3, h4) { font-size: 14px; margin: 16px 0 6px; }
+  .doc figure { margin: 0 0 12px; }
+  .doc figcaption { margin-bottom: 4px; font-size: 12px; color: var(--text-3); }
+  .doc-table { overflow-x: auto; margin-bottom: 12px; }
+  .doc-table table { border-collapse: collapse; }
+  .doc-table :is(th, td) { padding: 6px 10px; border: 1px solid var(--border); text-align: left; overflow-wrap: normal; }
+  .doc-source {
+    margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2);
+    font: 12.5px/1.6 var(--font-mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .doc-sections { display: flex; flex-direction: column; gap: 10px; }
+  .doc-sections h4, .plan-detail h4 { margin: 0 0 6px; font-size: 14px; font-weight: 650; color: var(--text); }
+  .doc-more > .doc { padding: 0 2px 4px; }
+  .doc-points { margin: 0; padding-left: 20px; }
+  .doc-points li { margin: 6px 0; }
+  .plan-steps { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .plan-steps > ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .plan-pick {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 10px; cursor: pointer;
+    border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font: 13px/1.4 var(--font-sans); text-align: left;
+  }
+  .plan-pick:hover { background: var(--hover); }
+  .plan-pick[aria-current] { background: var(--iris-soft); color: var(--text); font-weight: 600; }
+  .plan-n { flex: none; width: 18px; font: 600 12px var(--font-mono); color: var(--text-3); text-align: right; }
+  .plan-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .step-state.passed { color: var(--good); }
+  .step-state:is(.failed, .refused) { color: var(--crit); }
+  .step-state:is(.building, .verifying) { color: var(--iris-ink); }
+  .plan-detail { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .plan-detail .panel-tabs { padding: 0; }
+  .plan-detail .step-summary { margin-left: 0; }
+  .must-do { margin-top: 14px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); border-radius: 9px; background: var(--warn-soft); }
+  .must-do ul { margin: 6px 0 0; padding-left: 20px; }
+  @media (max-width: 760px) { .plan-steps { grid-template-columns: minmax(0, 1fr); } }
   .work-more { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
   .work-more > summary { cursor: pointer; padding: 10px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); }
   .work-more > :not(summary) { margin-left: 12px; margin-right: 12px; }

@@ -1,14 +1,28 @@
 import { useQuery } from '@tanstack/react-query';
 import type { WorkItemDetail } from '../../api';
-import PlanView from './PlanView';
+import PlanSteps from './PlanSteps';
+import { OperatorActions, PlanWarnings } from './PlanView';
 import SpecificationView from './SpecificationView';
-import { workDraft, type WorkDraftView } from './workDraftApi';
+import { usePlanRows } from './usePlanRows';
+import { workDraft, type WorkDraftView, type WrittenPlan } from './workDraftApi';
+import { queuePlace } from './workQueue';
 import { draftVersion, workKeys } from './workQueries';
 
-interface DraftItem { id: string; generation: number; events: WorkItemDetail['events'] }
+type DraftItem = Pick<WorkItemDetail, 'id' | 'generation' | 'events' | 'preparation' | 'queue'>;
 
-function DraftView({ view, part }: { view: WorkDraftView; part: 'spec' | 'plan' }) {
-  if (part === 'plan') return view.plan ? <PlanView plan={view.plan} /> : null;
+/** The plan for a reader: one step at a time, with what was built for it. The decision panel shows it in full instead. */
+function ReadPlan({ item, plan }: { item: DraftItem; plan: WrittenPlan }) {
+  const { rows, problem } = usePlanRows(item);
+  return <div>
+    <p className="prov-sub">Plan — written by the factory · {plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'} · digest <code>{plan.sha256.slice(0, 12)}</code></p>
+    {plan.review && <PlanWarnings review={plan.review} />}
+    <PlanSteps steps={plan.steps} rows={rows} problem={problem} isWaiting={queuePlace(item) !== null} />
+    <OperatorActions actions={plan.operatorActions} />
+  </div>;
+}
+
+function DraftView({ item, view, part }: { item: DraftItem; view: WorkDraftView; part: 'spec' | 'plan' }) {
+  if (part === 'plan') return view.plan ? <ReadPlan item={item} plan={view.plan} /> : null;
   return view.specification ? <SpecificationView specification={view.specification} ticketLink={view.ticketLink} /> : null;
 }
 
@@ -25,5 +39,5 @@ export default function DraftArtifact({ item, part }: { item: DraftItem; part: '
   const version = draftVersion(item);
   const draft = useQuery({ queryKey: workKeys.draft(item.id, version ?? ''), queryFn: () => workDraft(item.id), enabled: version !== null });
   if (version === null || !draft.data) return null;
-  return <DraftView view={draft.data} part={part} />;
+  return <DraftView item={item} view={draft.data} part={part} />;
 }

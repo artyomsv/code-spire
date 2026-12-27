@@ -1,3 +1,4 @@
+import StepText from './StepText';
 import type { PlanReview, WrittenPlan } from './workDraftApi';
 
 export function PlanWarnings({ review }: { review: PlanReview }) {
@@ -16,6 +17,18 @@ export function PlanWarnings({ review }: { review: PlanReview }) {
   </>;
 }
 
+/** What the factory will not do. It is the one part of a plan that asks something of the reader. */
+export function OperatorActions({ actions }: { actions: string[] | undefined }) {
+  if (!actions?.length) return null;
+  return <section className="must-do" aria-label="You must do this">
+    <strong>You must do this</strong>
+    <p className="prov-note">These actions require a person. The factory won’t run them.</p>
+    <ul aria-label="Operator actions">
+      {actions.map((action, index) => <li key={index}>{action}</li>)}
+    </ul>
+  </section>;
+}
+
 interface Props {
   plan: Pick<WrittenPlan, 'sha256' | 'steps' | 'operatorActions' | 'review'>;
   /** What approving it lets the agent open; left out once the plan is registered, which binds its own. */
@@ -27,8 +40,9 @@ interface Props {
 }
 
 /**
- * The plan the factory wrote (M4 slice 3, §6.10): its steps in order, each with how anyone can tell it is done. A step
- * title is model output from a ticket anyone could write, so every text is shown as written, never set as HTML.
+ * The plan as a person approves it (M4 slice 3, §6.10): every step in full, one below the other, so nobody approves a text
+ * that was folded away. {@link PlanSteps} is the form for reading it later. All of it is model output from a ticket anyone
+ * could write: titles are plain text, instructions are drawn by {@link FactoryDocument}.
  */
 export default function PlanView({ plan, internet, agentImage, noChecks }: Props) {
   return <div>
@@ -41,17 +55,11 @@ export default function PlanView({ plan, internet, agentImage, noChecks }: Props
       {plan.steps.map(step => <li key={step.id}>
         <strong>{step.title}</strong>
         {/* Approving the plan approves the text each build is given, not only its title. */}
-        <blockquote className="decision-quote step" aria-label={`Step ${step.id} instruction`}>{step.instruction}</blockquote>
+        <StepText text={step.instruction} label={`Step ${step.id} instruction`} />
         <p className="prov-note">Done when: {step.doneWhen}</p>
       </li>)}
     </ol>
-    {!!plan.operatorActions?.length && <section>
-      <strong>Operator actions</strong>
-      <p className="prov-note">These actions require a person. The factory won’t run them.</p>
-      <ul aria-label="Operator actions">
-        {plan.operatorActions.map((action, index) => <li key={index}>{action}</li>)}
-      </ul>
-    </section>}
+    <OperatorActions actions={plan.operatorActions} />
     {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
     {agentImage && <p className="prov-note">Its builds and their checks run in the agent image <b>{agentImage}</b>.</p>}
     {noChecks && <p className="prov-note">No check commands are set for this repository. {noChecks}</p>}
