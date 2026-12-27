@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as gateway from '../../api';
 import * as auth from '../../auth';
@@ -71,7 +71,7 @@ it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head 
     vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: true, handedOver: false, stoppable: true, rounds: [] });
     show({ ...handed, phase: 'build', workflowStatus: 'suspended', reason: 'human_takeover',
       events: kind === 'review' ? [requested] : [{ ...requested, type: 'LAND_FIX_REQUESTED' }] });
-    if (kind === 'review') expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
+    if (kind === 'review') expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
@@ -86,11 +86,14 @@ it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head 
   });
 
 it.each([true, false])('offers suspended fix review only with publication proof (%s)', async publishedReview => {
-  vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({
+  const read = vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({
     inProgress: true, handedOver: false, stoppable: true, rounds: [], publishedReview,
   });
   show({ ...handed, workflowStatus: 'suspended', reason: 'human_takeover' });
-  await screen.findByRole('button', { name: 'Stop' });
-  expect(!!screen.queryByRole('button', { name: 'Recheck and resume' })).toBe(publishedReview);
+  await screen.findByRole('button', { name: 'Stop work item' });
+  // Stop does not wait for the review fix data, and the resume button depends on it.
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await act(async () => { await read.mock.results[0].value; });
+  await waitFor(() => expect(!!screen.queryByRole('button', { name: 'Recheck and resume' })).toBe(publishedReview));
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
 });
