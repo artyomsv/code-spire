@@ -29,7 +29,8 @@ class WorkReviewerRequestIT extends WorkReviewChecksFixture {
     }
 
     private void accepts() {
-        forge.stubFor(post(urlEqualTo(requests())).willReturn(aResponse().withStatus(201).withBody("{}")));
+        forge.stubFor(post(urlEqualTo(requests())).willReturn(aResponse()
+                .withStatus(201).withBody("{\"requested_reviewers\":[{\"login\":\"TEST-reviewer\"}]}")));
     }
 
     private void asked(int times) {
@@ -69,6 +70,24 @@ class WorkReviewerRequestIT extends WorkReviewChecksFixture {
         refusalIsOld(id);
         observer.advance(id);
         asked(3);
+    }
+
+    /** GitHub answers 201 for a login it does not know, and lists nobody. */
+    @Test
+    void aReviewerThatTheForgeDidNotAddIsShownAndAskedAgain() throws Exception {
+        forge.stubFor(post(urlEqualTo(requests())).willReturn(aResponse().withStatus(201).withBody("{\"requested_reviewers\":[]}")));
+        String id = delivered(61);
+        observer.advance(id);
+        observer.advance(id);
+        assertEquals("reviewer_not_added", store.load(id).reason());
+        assertEquals(0, receipts(id, "reviewer_requested"));
+        asked(1);
+
+        accepts();
+        refusalIsOld(id);
+        observer.advance(id);
+        asked(2);
+        assertEquals("review_result_pending", store.load(id).reason());
     }
 
     /** The webhook of the pull request can start the review without the request. */

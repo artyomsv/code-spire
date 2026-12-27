@@ -72,7 +72,9 @@ public interface PullRequestSink {
      * already requested is a no-op on every forge that supports it.
      *
      * @throws DeliveryUnavailable {@code request_reviewers_unsupported} when this adapter cannot do it;
-     *     {@code reviewer_not_collaborator} when the forge refuses the login
+     *     {@code reviewer_not_collaborator} when the forge refuses the login; {@code reviewer_not_added} when it
+     *     answers that it did and does not list the login, which is what GitHub does with a login it does not know.
+     *     An answer that does not say who is listed is a fault, thrown as any other
      */
     default void requestReviewers(RepoRef repo, PullRequestRef pullRequest, List<String> logins) {
         throw new DeliveryUnavailable("request_reviewers_unsupported");

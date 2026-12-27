@@ -55,7 +55,8 @@ class WorkResumeStepsIT extends WorkDeliveredPlanFixture {
             }
         }, WorkLandReads.class);
         String requested = "/repos/" + scope + "/pulls/901/requested_reviewers";
-        forge.stubFor(post(urlEqualTo(requested)).willReturn(aResponse().withStatus(201).withBody("{}")));
+        forge.stubFor(post(urlEqualTo(requested))
+                .willReturn(aResponse().withStatus(201).withBody("{\"requested_reviewers\":[{\"login\":\"TEST-reviewer\"}]}")));
         return requested;
     }
 

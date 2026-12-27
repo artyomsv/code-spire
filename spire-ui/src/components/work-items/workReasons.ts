@@ -102,6 +102,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   review_result_pending: 'Waiting for a completed review of this build. The webhook of the pull request starts it. ' + NO_REVIEW_STARTS,
   // The forge would not ask the reviewer for this review. The factory asks again every 10 minutes.
   reviewer_not_collaborator: 'The forge refused to request the reviewer, because its account cannot be asked on this repository. Give the reviewer account access. The factory asks again after 10 minutes. ' + REQUEST_IS_NO_START,
+  reviewer_not_added: 'The forge took the request but did not add the reviewer. The user name of the reviewer account is unknown there, or it cannot review in this repository. Check the name in Settings → Accounts and its access. After a new name on the forge, enter the token of the account again. The factory asks again after 10 minutes. ' + REQUEST_IS_NO_START,
   reviewer_request_unprocessable: 'The forge refused to request the reviewer. Check the pull request and the access of the reviewer account. The factory asks again after 10 minutes. ' + REQUEST_IS_NO_START,
   request_reviewers_unsupported: 'The factory cannot request a reviewer on this forge. The review starts from the webhook of the pull request. Check that webhook if no review starts.',
   reviewer_login_unknown: 'This repository has no reviewer account with a known login, so nobody was asked to review. Set the reviewer on the Repositories screen. The factory asks again after 10 minutes. ' + REQUEST_IS_NO_START,

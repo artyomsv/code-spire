@@ -5711,6 +5711,7 @@ repaired and tested in that pull request already. These were real, and are repai
   now decides both: the factory verified the commit, or a check of the forge succeeded on it. It is asked at the approval and again at the merge.
 - When the forge refused to request the reviewer, the item waited for a review for ever and said nothing. It now names the refusal, and the factory asks again every 10 minutes
   until the reviewer posted. The request starts no review, and the texts say so: the webhook of the pull request does.
+  GitHub also says yes (201) to a login that it does not know, and lists nobody. The live test found that, so the list in the answer is read now.
 - A review that was approved long after Continue started at the head that was saved then, also when the branch had moved. Now the branch is read again, and a moved one goes to the operator.
   The read is made before the round lock, at most once a minute while no round starts, and again before a refused request is repeated.
 - `/approve` alone on the ticket could approve a merge after a takeover, and a merge of a commit that a person pushed. Both now need the complete command.
@@ -5725,6 +5726,7 @@ factory: merge it by hand, and the factory notices it.
 Worth remembering:
 
 - **"Passed" is not "succeeded".** GitHub lets a skipped check through, and an empty list of checks has no failure. Both are fine for a commit that was verified elsewhere, and neither says anything about one that was not.
+- **A 201 is not a yes.** GitHub drops an unknown reviewer without a word. Read what the forge did, not only its status. The fakes answered `{}`, a form that GitHub never sends, so no test could see it.
 - **A refusal is an answer of today.** A person can repair its cause, so store its time with it and ask again.
 - **An item's control names the last run, not the one that is delivered.** The dispatch of a fix replaces it, and a failed fix leaves it there. A check of the ownership then refused every later merge.
 - **A value that waits for a person gets old.** Read it again when the person has answered, not only when the question was made.

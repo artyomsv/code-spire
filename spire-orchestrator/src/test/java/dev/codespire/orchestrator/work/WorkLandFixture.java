@@ -63,7 +63,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("[]")));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/git/ref/heads/main")).willReturn(okJson("{\"object\":{\"sha\":\""+BASE_NOW+"\"}}")));
         forge.stubFor(post(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":false}")));
-        forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{}")));
+        forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{\"requested_reviewers\":[{\"login\":\"TEST-reviewer\"}]}")));
     }
     /**
      * The sweep's clock, for the tests that move time. WorkClock has one method, so this fake covers every path. It tells

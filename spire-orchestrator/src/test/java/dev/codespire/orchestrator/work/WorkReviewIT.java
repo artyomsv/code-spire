@@ -239,7 +239,7 @@ class WorkReviewIT extends WorkPreparedFixture {
     }
     // --- the factory asks for the reviewer (ADR-047 D9) ---
     String requested() { return "/repos/"+scope+"/pulls/901/requested_reviewers"; }
-    void reviewerRequestAccepted() { forge.stubFor(post(urlEqualTo(requested())).willReturn(aResponse().withStatus(201).withBody("{}"))); }
+    void reviewerRequestAccepted() { forge.stubFor(post(urlEqualTo(requested())).willReturn(aResponse().withStatus(201).withBody("{\"requested_reviewers\":[{\"login\":\"TEST-reviewer\"}]}"))); }
 
     /** Once per attempt and pull request, with a durable receipt, so a restart does not ask twice. */
     @Test void aReadyPullRequestRequestsTheReviewerOnce() throws Exception {
