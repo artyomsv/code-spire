@@ -12,7 +12,7 @@ public final class ResumeOptions {
     public enum Choice { CONTINUE, BACK_TO_PLAN, START_OVER }
 
     public record Option(Choice choice, String label, long generation, String consequence, String startHead,
-                         ResumeBudget.Cost builds, List<String> refusals) {
+                         ResumeBudget.Cost builds, List<String> refusals, List<ResumeEffects.Effect> effects) {
         @com.fasterxml.jackson.annotation.JsonProperty("available")
         public boolean isAvailable() {
             return refusals.isEmpty();
@@ -80,7 +80,7 @@ public final class ResumeOptions {
         if (!repair) add(reasons, cost.refusal());
         String head = continuationHead(reasons);
         return new Option(Choice.CONTINUE, "Continue", item.generation(), description(), head, cost,
-                List.copyOf(reasons));
+                List.copyOf(reasons), continuationEffects());
     }
 
     private boolean needsReview() {
@@ -89,15 +89,29 @@ public final class ResumeOptions {
                 || !execution.head().equals(evidence.targets().workBranch().head());
     }
 
+    private List<ResumeEffects.Effect> continuationEffects() {
+        if (evidence.fix() != null) return ResumeEffects.fixed(fixKind());
+        return ResumeEffects.continued(evidence.targets().pullRequest() != null,
+                ResumeEffects.next(item.phase(), decidesReview(), "land".equals(item.phase()) && needsReview()));
+    }
+
+    private String fixKind() {
+        return mode == WorkItemLifecycle.EntryMode.REVIEW_FIX ? "review" : "land";
+    }
+
+    private boolean decidesReview() {
+        return "approve".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW));
+    }
+
     private String description() {
         if (evidence.fix() != null) {
-            String kind = mode == WorkItemLifecycle.EntryMode.REVIEW_FIX ? "review" : "land";
+            String kind = fixKind();
             return "Keep this generation, approved drafts, completed steps and the open pull request. Retry the "
                     + kind + " fix using one repair (" + item.repairsLeft() + " remaining) with its original targets from the current branch tip. Skip old checkpoints. "
                     + "Verify and push to the same branch only if its head stays unchanged, then request review.";
         }
         String action = switch (item.phase()) {
-            case "review" -> "approve".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW))
+            case "review" -> decidesReview()
                     ? "Open a new review decision before requesting fresh review." : "Request fresh review of the current head.";
             case "land" -> (needsReview() ? "Request fresh review first. " : "Keep the review of this head. ")
                     + "Open a new land decision. Continue does not merge.";
@@ -153,7 +167,7 @@ public final class ResumeOptions {
             requirePhase(reasons, "plan");
             return new Option(choice, "Start over", item.generation() + 1, consequences
                     + " Discard the old specification, plan and approvals. Draft both again from the current ticket under normal approval policy."
-                    + " Drafting uses no builds. The new plan must fit the remaining runs.", head, budget.unknown(), List.copyOf(reasons));
+                    + " Drafting uses no builds. The new plan must fit the remaining runs.", head, budget.unknown(), List.copyOf(reasons), restartEffects(choice));
         }
         requireArtifacts(reasons);
         requireMode(reasons, "plan");
@@ -163,7 +177,13 @@ public final class ResumeOptions {
         add(reasons, cost.refusal());
         return new Option(choice, "Go back to the plan decision", item.generation() + 1, consequences
                 + " Reuse the approved specification and plan without redrafting. The old approval expires. Start step one only after fresh plan approval.",
-                head, cost, List.copyOf(reasons));
+                head, cost, List.copyOf(reasons), restartEffects(choice));
+    }
+
+    private List<ResumeEffects.Effect> restartEffects(Choice choice) {
+        ResumeEffects.PullRequest state = evidence.targets().pullRequest() == null ? ResumeEffects.PullRequest.NONE
+                : evidence.closure().confirmed() ? ResumeEffects.PullRequest.CLOSED : ResumeEffects.PullRequest.OPEN;
+        return ResumeEffects.restarted(choice, state);
     }
 
     private String restartDescription() {

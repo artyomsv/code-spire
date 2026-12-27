@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithQuery } from '../../test/queryWrapper';
-import { reviewPreview } from '../../test/resumeTestData';
+import { effects, reviewPreview } from '../../test/resumeTestData';
 import * as auth from '../../auth';
 import ResumeDialog from './ResumeDialog';
 
@@ -21,25 +21,24 @@ it.each([1, 2])('shows the exact delivery at selection and confirmation for rest
   option.available = true;
   option.refusals = [];
   option.builds.shortfall = false;
-  option.consequence = 'Close the old pull request. Preserve its branch and all human commits. ' +
-    'Build on a new branch and deliver a new pull request on success.';
+  option.effects = effects('TEST-plan fact', 'TEST-steps fact', 'TEST-close fact', 'TEST-next fact');
   const { fetch, done } = open(1, preview);
   const radio = await screen.findByRole('radio', { name: option.label });
   function checkDelivery() {
-    for (const text of ['Pull request #901', 'Prepared target · main', 'TEST-work', 'a'.repeat(40),
-      'Previously delivered at ' + 'b'.repeat(40), option.consequence]) {
+    for (const text of ['Pull request #901', 'Target branchmain', 'TEST-work', 'a'.repeat(40),
+      'Delivered before at' + 'b'.repeat(40), ...option.effects!.map(e => e.text)]) {
       expect(screen.getByRole('dialog')).toHaveTextContent(text);
     }
   }
-  checkDelivery();
   fireEvent.click(radio);
-  fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: 'TEST-replace' } });
-  fireEvent.click(screen.getByText('Resume work'));
+  checkDelivery();
+  fireEvent.change(screen.getByLabelText('Why are you resuming it?'), { target: { value: 'TEST-replace' } });
+  fireEvent.click(screen.getByRole('button', { name: option.label }));
   checkDelivery();
   fireEvent.click(screen.getByText('Cancel'));
   expect(fetch).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('radio', { name: option.label }));
-  fireEvent.click(screen.getByText('Resume work'));
+  fireEvent.click(screen.getByRole('button', { name: option.label }));
   preview.targets.workBranch.head = 'f'.repeat(40);
   fetch.mockResolvedValueOnce(Response.json({ ...preview, binding: 'TEST-push' }));
   fireEvent.click(screen.getByText('Confirm restart'));
@@ -59,7 +58,7 @@ it('explains manual reconciliation and keeps all competing choices disabled', as
   open(1, preview);
   await screen.findByText(/Reserved restart/);
   const dialog = screen.getByRole('dialog');
-  expect(dialog).toHaveTextContent('Reserved restart · Start over');
+  expect(dialog).toHaveTextContent('Reserved restart: Start over');
   expect(dialog).toHaveTextContent('without deleting the branch');
   expect(dialog).toHaveTextContent('will not send another close');
   for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
@@ -70,6 +69,7 @@ it('withholds manual close instructions when the reserved target cannot be verif
   preview.reservedRestart = 'BACK_TO_PLAN';
   preview.closeState = 'unverified';
   open(1, preview);
-  expect(await screen.findByText(/Reserved restart/)).toHaveTextContent('Leave the request untouched');
+  await screen.findByText(/Reserved restart/);
+  expect(screen.getByRole('dialog')).toHaveTextContent('Leave the request untouched');
   expect(screen.getByRole('dialog')).not.toHaveTextContent('closing it manually');
 });

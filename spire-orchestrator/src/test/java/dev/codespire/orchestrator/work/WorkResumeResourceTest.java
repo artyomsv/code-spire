@@ -47,6 +47,8 @@ class WorkResumeResourceTest extends WorkStepsFixture {
         assertEquals(HEAD, result.at("/targets/configuredBase/head").asText());
         assertEquals("1".repeat(40), result.at("/choices/0/startHead").asText());
         assertChoices(result.path("choices"));
+        assertEquals(0, result.at("/repairs/spent").asInt(-1));
+        assertEquals(15, result.at("/repairs/maximum").asInt());
         assertEquals(result, readPreview(id));
         assertEquals(64, result.path("binding").asText().length());
         stubTicket("autonomous", 282, "TEST-edited ticket");
@@ -58,6 +60,11 @@ class WorkResumeResourceTest extends WorkStepsFixture {
 
     private void assertChoices(JsonNode choices) {
         assertEquals(3, choices.size());
+        for (JsonNode choice : choices) assertEquals(4, choice.path("effects").size(), choice.toString());
+        assertEquals("KEEP", choices.at("/1/effects/0/kind").asText());
+        assertEquals("PLAN", choices.at("/2/effects/0/aspect").asText());
+        assertEquals("REMOVE", choices.at("/2/effects/0/kind").asText());
+        assertEquals("None to close", choices.at("/2/effects/2/text").asText());
         assertTrue(choices.at("/0/available").asBoolean(), choices.toString());
         assertFalse(choices.at("/1/available").asBoolean(true));
         assertEquals("maxRunsPerItem", choices.at("/1/refusals/0").asText());

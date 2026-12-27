@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { open, buildPreview } from './resumeDialogFixture';
+import { effects } from '../../test/resumeTestData';
 
 afterEach(cleanup);
 
@@ -11,11 +12,11 @@ async function choosePlan() {
   plan.available = true;
   plan.refusals = [];
   plan.builds.shortfall = false;
-  plan.consequence = 'Clear execution, steps and checkpoints. No pull request to close. Reuse the approved drafts.';
+  plan.effects = effects('TEST-plan fact', 'TEST-steps fact', 'None to close', 'TEST-next fact');
   const actions = open(1, preview);
   fireEvent.click(await screen.findByRole('radio', { name: plan.label }));
-  expect(screen.getByText('Resume work')).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: '  TEST-rebuild  ' } });
+  expect(screen.getByRole('button', { name: plan.label })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Why are you resuming it?'), { target: { value: '  TEST-rebuild  ' } });
   return { ...actions, preview, plan };
 }
 
@@ -28,10 +29,10 @@ it('cancels a plan restart from the selection screen without a write', async () 
 
 it('repeats the exact plan disposition and cost and lets the operator back out', async () => {
   const { cancel, fetch, plan } = await choosePlan();
-  fireEvent.click(screen.getByText('Resume work'));
+  fireEvent.click(screen.getByRole('button', { name: plan.label }));
   const dialog = screen.getByRole('dialog');
-  for (const text of [plan.label, plan.consequence, 'Generation 2', '2 of 6', '4 remaining',
-    'Builds now 0 · Minimum total 4', 'Configured base main', 'c'.repeat(40), 'TEST-rebuild']) {
+  for (const text of [plan.label, ...plan.effects!.map(e => e.text), 'Generation 2', '2 of 6',
+    'Builds needed: At least 4', 'Configured basemain', 'c'.repeat(40), 'TEST-rebuild']) {
     expect(dialog).toHaveTextContent(text);
   }
   fireEvent.click(screen.getByText('Cancel'));
@@ -41,9 +42,9 @@ it('repeats the exact plan disposition and cost and lets the operator back out',
 });
 
 it('rechecks the confirmed plan and sends the bound restart once', async () => {
-  const { done, fetch, preview } = await choosePlan();
+  const { done, fetch, preview, plan } = await choosePlan();
   fetch.mockResolvedValueOnce(Response.json(preview)).mockResolvedValueOnce(Response.json({ reason: 'approval_required' }));
-  fireEvent.click(screen.getByText('Resume work'));
+  fireEvent.click(screen.getByRole('button', { name: plan.label }));
   expect(fetch).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText('Confirm restart'));
   await waitFor(() => expect(done).toHaveBeenCalledOnce());
@@ -58,13 +59,13 @@ it('rechecks the confirmed plan and sends the bound restart once', async () => {
 
 it('submits nothing when the base changes during confirmation at the same revision', async () => {
   const { done, fetch, preview, plan } = await choosePlan();
-  fireEvent.click(screen.getByText('Resume work'));
+  fireEvent.click(screen.getByRole('button', { name: plan.label }));
   preview.targets.configuredBase.head = plan.startHead = 'd'.repeat(40);
   fetch.mockResolvedValueOnce(Response.json({ ...preview, binding: 'TEST-changed' }));
   fireEvent.click(screen.getByText('Confirm restart'));
   expect(await screen.findByRole('alert')).toHaveTextContent('evidence changed');
   expect(screen.getByRole('radio', { name: plan.label })).not.toBeChecked();
-  expect(screen.getByText('Resume work')).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled();
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(done).not.toHaveBeenCalled();
 });
@@ -74,16 +75,15 @@ it('confirms discarding drafts with an unknown total and submits Start over only
   const option = preview.choices[2];
   option.available = true;
   option.refusals = [];
-  option.consequence = 'Discard the old specification, plan and approvals. Clear steps and checkpoints. ' +
-    'Draft again from the current ticket. Build on a new branch.';
+  option.effects = effects('TEST-discard fact', 'TEST-steps fact', 'None to close', 'TEST-redraft fact');
   const { fetch, done } = open(1, preview);
   fireEvent.click(await screen.findByRole('radio', { name: 'Start over' }));
-  expect(screen.getByText('Resume work')).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: ' TEST-new requirements ' } });
-  fireEvent.click(screen.getByText('Resume work'));
+  expect(screen.getByRole('button', { name: 'Start over' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Why are you resuming it?'), { target: { value: ' TEST-new requirements ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
   const dialog = screen.getByRole('dialog');
-  for (const text of [option.consequence, 'Generation 2', '2 of 5', '3 remaining', 'Configured base main',
-    'Builds now 0 · Total unknown until planning', 'TEST-new requirements']) {
+  for (const text of [...option.effects!.map(e => e.text), 'Generation 2', '2 of 5', 'Configured basemain',
+    'Known after planning. The plan must fit the 3 left.', 'TEST-new requirements']) {
     expect(dialog).toHaveTextContent(text);
   }
   fireEvent.click(screen.getByText('Cancel'));
@@ -91,7 +91,7 @@ it('confirms discarding drafts with an unknown total and submits Start over only
   expect(choice).not.toBeChecked();
   expect(fetch).toHaveBeenCalledOnce();
   fireEvent.click(choice);
-  fireEvent.click(screen.getByText('Resume work'));
+  fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
   fetch.mockResolvedValueOnce(Response.json(preview)).mockResolvedValueOnce(Response.json({ reason: 'specification_to_write' }));
   fireEvent.click(screen.getByText('Confirm restart'));
   await waitFor(() => expect(done).toHaveBeenCalledOnce());

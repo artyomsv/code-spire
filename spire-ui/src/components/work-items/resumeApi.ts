@@ -3,6 +3,24 @@ import { workReason } from './workReasons';
 import type { WorkItemOutcome } from '../../api';
 
 export type ResumeChoice = 'CONTINUE' | 'BACK_TO_PLAN' | 'START_OVER';
+/** One fact about a choice: what stays, what goes away, or what happens next. */
+export interface ResumeEffect {
+  aspect: 'PLAN' | 'STEPS' | 'PULL_REQUEST' | 'NEXT';
+  kind: 'KEEP' | 'REMOVE' | 'NEXT';
+  text: string;
+}
+export interface ResumeOption {
+  choice: ResumeChoice;
+  label: string;
+  generation: number;
+  consequence: string;
+  /** Absent on a server from before the short facts. */
+  effects?: ResumeEffect[];
+  startHead: string | null;
+  builds: { immediate: number; minimum: number | null; shortfall: boolean };
+  available: boolean;
+  refusals: string[];
+}
 interface Branch { name: string | null; head: string | null }
 export interface ResumePreview {
   revision: number;
@@ -28,16 +46,8 @@ export interface ResumePreview {
   } | null;
   runs: { spent: number; maxRunsPerItem: number; remaining: number };
   costNote: string;
-  choices: {
-    choice: ResumeChoice;
-    label: string;
-    generation: number;
-    consequence: string;
-    startHead: string | null;
-    builds: { immediate: number; minimum: number | null; shortfall: boolean };
-    available: boolean;
-    refusals: string[];
-  }[];
+  repairs?: { spent: number; maximum: number };
+  choices: ResumeOption[];
 }
 
 async function read<T>(response: Response): Promise<T> {

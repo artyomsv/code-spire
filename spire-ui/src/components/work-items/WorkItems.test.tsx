@@ -51,8 +51,8 @@ it('requires an operator note to resume suspended work and shows the recorded he
   expect(screen.getByText(/Operator: 900123/)).toHaveTextContent('TEST-human takeover');
   expect(screen.getByText(/Observed head:/)).toHaveTextContent('b'.repeat(40));
   fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
-  fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: ' TEST-reviewed human changes ' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Resume work' }));
+  fireEvent.change(screen.getByLabelText('Why are you resuming it?'), { target: { value: ' TEST-reviewed human changes ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   await waitFor(() => expect(recovery.resumeSuspended).toHaveBeenCalledOnce());
 });
 

@@ -64,7 +64,7 @@ it('drops the cause on live resume and retains the operator note in history', as
   FakeSocket.push({ changed: [item.id] });
   expect(await screen.findByText(/TEST-reviewed head/)).toHaveTextContent('TEST-admin');
   expect(screen.queryByText(/submitted a review/)).toBeNull();
-  expect(screen.queryByLabelText('Resume note')).toBeNull();
+  expect(screen.queryByLabelText('Why are you resuming it?')).toBeNull();
 });
 
 it.each([['active', 'human_takeover'], ['suspended', 'TEST-other']])(
