@@ -1,0 +1,101 @@
+name: ci
+on:
+  push:
+    branches: ['tmp/mutate-763-e']
+permissions:
+  contents: read
+jobs:
+  break:
+    name: break ${{ matrix.row }}
+    strategy:
+      fail-fast: false
+      matrix:
+        row: [quick, move-1, move-2, disk, slow, stop-late]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Break
+        if: ${{ !cancelled() }}
+        run: |
+          node .github/mutate/run.mjs ${{ matrix.row }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dumps-${{ matrix.row }}
+          path: dumps/
+          if-no-files-found: ignore
+  unit:
+    name: plain unit ${{ matrix.pass }}
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Compile
+        run: ./gradlew :spire-runtime-k8s:testClasses :spire-arch:testClasses --console=plain
+      - name: Unit tests of spire-runtime-k8s
+        run: ./gradlew :spire-runtime-k8s:test --rerun --tests '*Test' --console=plain
+      - name: spire-arch
+        if: ${{ !cancelled() }}
+        run: ./gradlew :spire-arch:test --rerun --console=plain
+  kubernetes-two-nodes:
+    name: kubernetes arm, two nodes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build the test images
+        run: |
+          ./gradlew :spire-publisher:installDist --no-daemon --console=plain
+          docker build -t spire-publisher:TEST spire-publisher
+          docker build -t spire-egress-proxy:TEST deploy/egress
+          docker build -t spire-test-unit:TEST spire-runtime-k8s/src/test/docker/unit
+      # wait: 0s because a cluster with no CNI has no Ready node until the CNI is applied below.
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: spire-test
+          config: .github/kind/two-nodes.yaml
+          wait: 0s
+          # Pinned so a new kind release or node image cannot change the cluster under the tests: kind v0.33.0 and
+          # its published node image for Kubernetes v1.37.0 (digest from the v0.33.0 release notes).
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      - name: Install Calico (policy-enforcing CNI)
+        # Calico v3.31.0, pinned by release tag.
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/calico.yaml
+          kubectl wait --for=condition=Ready nodes --all --timeout=300s
+          kubectl -n kube-system rollout status daemonset/calico-node --timeout=300s
+          kubectl -n kube-system rollout status deployment/coredns --timeout=300s
+      # kind takes this taint away only when the control plane is the one node. The unit must have a node to move to.
+      - name: Let the control plane take pods
+        run: kubectl taint nodes --all node-role.kubernetes.io/control-plane:NoSchedule- || true
+      - name: Load the images into the cluster
+        run: |
+          kind load docker-image --name spire-test spire-publisher:TEST spire-egress-proxy:TEST spire-test-unit:TEST
+      - run: ./gradlew :spire-runtime-k8s:twoNodeTest --no-daemon --console=plain
+      - name: Cluster diagnostics
+        if: failure()
+        run: |
+          kubectl get nodes,pods -A -o wide || true
+          kubectl describe nodes || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
