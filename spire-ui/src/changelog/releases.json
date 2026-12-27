@@ -1,6 +1,94 @@
 {
   "releases": [
     {
+      "version": "0.7.0",
+      "date": "2026-12-27",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "A stuck work item tries again by itself, once, when its cause changed",
+          "refs": [
+            "artyomsv/code-spire#754"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "Several run workers can work side by side on Kubernetes",
+          "refs": [
+            "artyomsv/code-spire#679"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "Run builds on a second Docker host",
+          "refs": [
+            "artyomsv/code-spire#680"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "Work no longer waits for ever for the host of its build",
+          "refs": [
+            "artyomsv/code-spire#680"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "A run worker removes the disk of a build only on the host that made it",
+          "refs": [
+            "artyomsv/code-spire#680"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "A check goes to a host that can read its build",
+          "refs": [
+            "artyomsv/code-spire#680"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "Each work item has 15 repairs of its own, separate from the builds of its plan",
+          "refs": [
+            "artyomsv/code-spire#767"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "A new profile version can move the repositories that use the profile in the same step",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "The dashboard container no longer reads unhealthy while it works",
+          "refs": [
+            "artyomsv/code-spire#680"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A new installation uses the ports of the guide",
+          "refs": [
+            "artyomsv/code-spire#680"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "Each run worker removes the containers that it made for a build of another host",
+          "refs": [
+            "artyomsv/code-spire#680"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A short fault of the runtime or the database no longer stops a finished build before its delivery",
+          "refs": [
+            "artyomsv/code-spire#679"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.6.1",
       "date": "2026-12-26",
       "entries": [
