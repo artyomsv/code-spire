@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { Link, MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../api';
 import { renderWithQuery } from '../test/queryWrapper';
@@ -60,6 +60,19 @@ describe('ReviewsList — merged and closed pull requests', () => {
     await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 })));
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByText(/match\.$/)).not.toBeInTheDocument();
+  });
+
+  it('moves back from a page past the end that is already cached with the same total', async () => {
+    const read = vi.spyOn(api, 'fetchReviewPage').mockImplementation((params) =>
+      Promise.resolve(reviewPage(params.offset === 100 ? [] : [summary()], { total: 60, offset: params.offset })));
+    renderWithQuery(<MemoryRouter initialEntries={['/?page=3']}><ReviewsList /><Link to="/?page=3">TEST page 3</Link></MemoryRouter>);
+    expect(await screen.findByText('#1')).toBeInTheDocument();
+    read.mockClear();
+
+    fireEvent.click(screen.getByRole('link', { name: 'TEST page 3' }));
+
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 })));
+    expect(await screen.findByText('#1')).toBeInTheDocument();
   });
 
   it('names the closed filter Stopped, and a saved link still selects it', async () => {

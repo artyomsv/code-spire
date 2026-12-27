@@ -67,9 +67,10 @@ export default function ReviewsList() {
   const read = useQuery({ queryKey: reviewKeys.list(params), queryFn: () => fetchReviewPage(params), placeholderData: keepPreviousData });
   const page = read.data;
   const settledTotal = page && !read.isPlaceholderData ? page.total : undefined;
-  // A page left past the end (its last rows closed or were filtered away) moves back onto the list.
+  // A page left past the end (its last rows closed or were filtered away) moves back onto the list. Two cached pages can
+  // have one total, so the page asked for counts too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (settledTotal !== undefined) list.clampTo(settledTotal); }, [settledTotal]);
+  useEffect(() => { if (settledTotal !== undefined) list.clampTo(settledTotal); }, [settledTotal, list.offset]);
 
   const rows = page?.items ?? NO_ROWS;
   // A failure while the window leaves for a login or a logout is that departure, not something to report.
