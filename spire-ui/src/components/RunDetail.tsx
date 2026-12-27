@@ -8,7 +8,8 @@ import RunDefinitionCard from './RunDefinitionCard';
 import RunTaskCard from './RunTaskCard';
 import RunEventStream from './RunEventStream';
 import RunSitesCard from './RunSitesCard';
-import { runRefusal } from './runRefusals';
+import { keptIn } from './runKeptIn';
+import RunFailureBody from './RunFailureBody';
 import { ProposalCell, isRunUnfinished, runStatusLabel, runStatusPill, shortRunId } from './Runs';
 
 export default function RunDetail() {
@@ -44,6 +45,7 @@ function RunDetailPage({ runId }: { runId: string }) {
             {run.status === 'awaiting_delivery' && <p>Build complete. Compute has stopped; the workspace is retained while the work item waits for delivery permission.</p>}
             <RunFields rows={[
               ['Checkpoint', run.publication.checkpointHead],
+              ['Kept in when finished', keptIn(run.publication)],
               ['Active compute', run.publication.activeWallSeconds == null ? null : `${run.publication.activeWallSeconds} seconds`],
             ]} />
           </RunCard>}
@@ -54,9 +56,7 @@ function RunDetailPage({ runId }: { runId: string }) {
               <code>{change.path}</code> <span className="prov-sub">{change.kind}</span>
             </li>)}</ul>
           </RunCard>}
-          {run.status === 'failed' && <RunCard title="Failure">
-            <p>{run.failureCause ?? 'Unknown cause'}</p>{runRefusal(run.failureDetail) && <p>{runRefusal(run.failureDetail)}</p>}<p className="run-task">{run.failureDetail ?? 'not recorded'}</p>
-          </RunCard>}
+          {run.status === 'failed' && <RunCard title="Failure"><RunFailureBody run={run} /></RunCard>}
         </div>
         <aside className="run-sidebar">
           <RunRuntimeCard run={run} /><RunSpendCard run={run} /><RunDefinitionCard run={run} />

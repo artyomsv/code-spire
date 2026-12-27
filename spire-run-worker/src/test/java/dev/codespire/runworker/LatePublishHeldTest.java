@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -30,6 +31,8 @@ class LatePublishHeldTest {
     /** Prints the gate's lines when asked to publish, and records the gate and the park in {@code lifecycle}. */
     private static final class GateArm extends HeldRunLauncherTest.HeldRuntime {
         List<String> gate = List.of(HeldRunLauncherTest.CHECKPOINT);
+        Map<String, String> given;
+        Runnable duringTheGate = () -> { };
         PublishEnd end = PublishEnd.ended();
         RuntimeException gateFails;
         RuntimeException parkFails;
@@ -40,9 +43,11 @@ class LatePublishHeldTest {
         }
 
         @Override
-        public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        public PublishEnd publish(RunHandle handle, Map<String, String> store, Consumer<String> lines) {
             lifecycle.add("gate");
+            given = store;
             gate.forEach(lines);
+            duringTheGate.run();
             if (gateFails != null) {
                 throw gateFails;
             }
@@ -67,9 +72,22 @@ class LatePublishHeldTest {
 
     private static final class Observer extends NoOpRunObserver {
         boolean stopped;
+        volatile boolean abandoned;
+        Runnable whenAsked = () -> { };
+
+        @Override
+        public boolean isAbandoned() {
+            return abandoned;
+        }
+
+        @Override
+        public Map<String, String> storeEnvironment(StoreReport seen) {
+            return Map.of("TEST_STORE", "TEST-link");
+        }
 
         @Override
         public boolean mayPublish() {
+            whenAsked.run();
             return !stopped;
         }
     }
@@ -100,6 +118,27 @@ class LatePublishHeldTest {
     }
 
     @Test
+    void aGateThatAStopInterruptedIsNeitherParkedNorCalledAFailure() {
+        arm.duringTheGate = () -> observer.abandoned = true;
+        arm.gateFails = new IllegalStateException("TEST interrupted");
+
+        assertThrows(WorkerStopped.class, this::launch);
+
+        assertEquals(List.of("create-held", "salvage", "gate"), arm.lifecycle);
+        assertTrue(arm.destroyed.isEmpty());
+    }
+
+    /** The records are read, a report is sent and the database is asked, all before the gate starts. */
+    @Test
+    void noGateStartsOnceTheWorkerStops() {
+        observer.whenAsked = () -> observer.abandoned = true;
+
+        assertThrows(WorkerStopped.class, this::launch);
+
+        assertEquals(List.of("create-held", "salvage"), arm.lifecycle);
+    }
+
+    @Test
     void theGateRunsAfterTheRecordsAreReadAndTheUnitIsParkedLast() {
         RunResult.RunWorkReady ready = assertInstanceOf(RunResult.RunWorkReady.class, launch());
 
@@ -108,6 +147,13 @@ class LatePublishHeldTest {
         assertEquals(List.of("create-held", "salvage"), arm.egressReadAfter,
                 "park deletes the proxy pod, and its records with it");
         assertTrue(arm.destroyed.isEmpty());
+    }
+
+    @Test
+    void onlyTheGateIsToldHowToSendTheBuild() {
+        launch();
+
+        assertEquals(Map.of("TEST_STORE", "TEST-link"), arm.given);
     }
 
     @Test
@@ -122,7 +168,9 @@ class LatePublishHeldTest {
         arm.gate = List.of();
         arm.end = PublishEnd.notStarted("TEST-quota");
 
-        assertPublisherFailed(launch());
+        RunResult.RunFailed failed = assertPublisherFailed(launch());
+
+        assertEquals(LatePublish.GATE_NOT_CLEAN + "TEST-quota", failed.detail(), "the run page needs the gate's reason");
     }
 
     /** A gate that was killed may not have reached the last bundle, so the checkpoint it printed is not the build's. */
@@ -162,10 +210,12 @@ class LatePublishHeldTest {
     @Test
     void aBuildThatCannotBeParkedIsNotReadyAndKeepsItsUsage() {
         arm.parkFails = new IllegalStateException("TEST-secret stays");
+        arm.gate = List.of(HeldRunLauncherTest.SUMMARY, HeldRunLauncherTest.CHECKPOINT);
 
         RunResult.RunFailed failed = assertPublisherFailed(launch());
 
         assertTrue(failed.detail().startsWith(UnitRelease.NOT_PARKED), failed.detail());
+        assertEquals(List.of("LEFT T1: TEST-reason"), failed.stepSummary().deviations(), "the new failure keeps the summary");
     }
 
     @Test

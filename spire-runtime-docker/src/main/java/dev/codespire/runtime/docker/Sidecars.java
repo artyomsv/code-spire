@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * What a unit's two sidecars, the egress proxy and the model proxy, share: clearing a stale container of the same
- * name, starting one and waiting until it listens, and reading its log, bounded.
+ * What a unit's sidecars, the egress proxy, the model proxy and the web proxy, share: clearing a stale container of
+ * the same name, starting one and waiting until it listens, and reading its log, bounded.
  */
 final class Sidecars {
 

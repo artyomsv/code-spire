@@ -4,6 +4,172 @@ Architecture decision records for Code Spire. Newest first.
 
 ---
 
+## ADR-053 — A store for finished builds is set in the app, and disk stays the default
+
+**Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
+and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is put in
+the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683).
+Docker does the same since artyomsv/code-spire#675. Both live-proven 2026-12-24 with a local MinIO (docs/factory/S3-STORAGE-ACCEPTANCE.md).
+
+**Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
+time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
+neither limit. Many installations have no such store, so it cannot be required.
+
+**Decision.**
+- **Disk is the default, and the store is a choice.** An admin chooses it in Settings → General, "Build storage".
+- **The keys come from the form only,** and are stored encrypted. There is no environment variable, ConfigMap or Secret for
+  them and no fallback, so there is one place to look and one place to change them.
+- **A place is an address, a bucket and a path.** Each has a row in `build_store`. Choosing another place retires the row before
+  and keeps its keys, because builds may still be there. Choosing the first place again uses its first row.
+- **A saved key stays with its address, bucket and path style.** These decide the host that is called: with the path style off
+  that is `<bucket>.<address>`. For another one both keys must be typed. A place that was saved before uses its own keys, and
+  a new path in the selected bucket takes the keys of the selected place. An admin who cannot read a key
+  must not be able to send it to a server of their own.
+- **The address is checked at the connect, in the client's name lookup,** not only when it is typed. Both look at the host
+  that is really called. Loopback, link-local and
+  unspecified addresses are refused there. Private ones are allowed: that is where a store of your own is.
+- **Each key is encrypted for its own column and its own place:** address, bucket, path and path style. A person who can write
+  to the table but has no keyset can neither read a key nor change where it is used. The region is left out, because it does
+  not change where a request goes. Only `BuildStoreCipher` opens the keys, also for artyomsv/code-spire#674 and later tasks.
+- **Failures have names.** The client gives one cause of a fixed list and never the text or the address of a call.
+- **Test asks for an object that does not exist.** A key that may not list the bucket gets "access denied" for it, and then a
+  lost build and a refused key look the same. So such a key does not pass.
+- **A module of its own, `spire-object-store`,** on the AWS SDK for Java 2 with its Apache client. No type of the SDK is in its
+  public surface. It is not the `BlobStore` port, which holds review context in Postgres.
+
+**Amended 2026-12-23 (artyomsv/code-spire#674, step 1: messages, tables, the object and the commands; built, tested in CI, no build
+is moved yet).**
+- **One object for each build: one bundle, encrypted.** A test proves that one bundle is enough for a check, for the
+  next step after several steps, and for a publication. So nothing else of the disk has to be kept. The gate, which has a clone
+  from the forge, proves for each build which bundle that is; without a proof the build stays on its disk.
+- **The object is named in the row before it can exist.** The claim of a build writes the store, the name and the data key. A
+  crash after the upload therefore leaves a debt that a sweep pays, and never an object that nobody knows.
+- **The disk is the copy until the store confirmed the object.** A failed upload keeps the disk and the build goes on.
+- **Only "404" means that a build is lost.** Every other answer, and none, releases nothing. Three names say where it was
+  noticed. `RUNTIME_UNAVAILABLE`: the run worker asked before a step or a retried build and started no container. `STORE_UNAVAILABLE`: a
+  container of the publisher could not read the object. `RunWorkStoreUnavailable`: the run worker did not take a publication
+  permit, and the delivery waits.
+- **A delivery waits for a silent store when only the store has the build.** The run worker knows where the build is. On an arm
+  that frees disks, and when the disk does not have the build, it asks the store before it claims a permit. Without an answer it claims
+  nothing and gives the permit back. After that the
+  orchestrator asks the store before it sends another permit, at most once a minute for each store. Neither cancels the run. The bell names
+  the store.
+- **The keys travel two ways.** Each command brings the stores it needs. `cs.build-stores` brings all of them after a change and
+  every ten minutes, because the sweep needs the keys of a store for which no command comes any more.
+- **Only an admin deletes a store,** and not while an open work item needs it. A list that does not name a store removes
+  nothing: only its id among the deleted ones does. The keys are in the setting and in the run worker's copy, and in no other row, so a delete removes them. Time alone deletes nothing, because a ready build waits with no limit.
+
+**Amended 2026-12-23 (artyomsv/code-spire#682, step 2: the write side on Kubernetes; live-proven 2026-12-24).**
+- **The gate of a held build sends it.** It has the clone that proves the bundle, it runs after the agent has ended, and it is the
+  last pod of the build. It prints its checkpoint first, then uploads, and ends with the exit code that the check gave. So an
+  upload that fails, hangs or runs out of time changes nothing about the build: it is ready on its disk, and says why.
+- **A gate whose answer is lost is run once more.** Its pod can be evicted, its log cut or begun anew, or its time over during the
+  upload, while the build is whole on its disk. A gate changes nothing: it reads the disk, clones from the forge and pushes nothing. So the arm removes the first
+  gate, waits until it is gone and makes a second one without a link and without a key. That one decides. The copy counts as not
+  confirmed, and nobody asks the store about it. There is no third gate, and none for a build that was stopped meanwhile. When the first pod cannot be removed, for
+  example on a lost node, the build fails as before. **Never a second publisher that pushes:** the first may have pushed.
+  Rejected: a copy of the log while the gate still works, and lines that are repeated after the upload. Both only make the time shorter in
+  which an answer can be lost. The price is time: the record of a build may wait for two gates, so its limit is 105 minutes and not 90.
+- **The time of the upload is not the build's.** The active time of a build ends before its gate starts, so a slow store takes nothing
+  from the time limit of the ticket.
+- **The link and the data key exist only in the Secret of that one pod,** which is made with the pod and deleted after it. They are
+  not in the stored unit, and the arm refuses them for a publisher that pushes. The link lives as long as the pod may.
+- **The gate gets what is left of its time, less one minute.** It gets it as a number of seconds and as a moment, and the earlier one
+  counts, so a pod that starts late does not work past the end. With nothing left it uploads nothing and says `no_time`.
+- **The word of the gate is not enough.** The run worker asks the store for the size of the object. The same size writes `stored_at`,
+  and only then the build is ready in the store. Another size, no object or no answer leaves it on the disk.
+- **The disk stays, and everything reads it.** Nothing frees it in this step (`PublicationRuntime.dropsKeptWork`).
+  - A check, a later step and a retry use the disk only. Whether one can start from a build is decided by the disk alone: nothing can read
+    the object yet, so an object without its disk helps nobody. A plan step then fails `CHECKPOINT_MISSING`, and a retry starts from the base.
+  - No delivery waits for a store in this step. The orchestrator sends the permit without a question, and the run worker publishes from the
+    disk without one. A build whose disk is lost is lost, whatever the store says, until something reads the object.
+
+**Amended 2026-12-24 (artyomsv/code-spire#683, step 3: the read side on Kubernetes; live-proven the same day).** This replaces "The disk stays, and
+everything reads it" above.
+- **The store first, then the disk, then the store again.** Each reader asks in this order: the store when it says that it has the
+  build; else the disk when it can be read; else the store, whose container then says whether the build is gone (404) or the store is
+  only silent. A build that no store confirmed is read from the disk only. The disk is not first, because a claim that is bound to a
+  dead node looks whole and its pod would never be placed. "Has the build" means the size that was confirmed: a cut object is never taken before a
+  good disk. With an `http` store the disk is first, because until the disk goes somebody may have replaced the object.
+- **The disk goes when the ready is stored.** The run worker sends the ready first, because a removal may take minutes. Then it asks the store for the size once more. Only the same size
+  as before frees the disk. No answer, another size or a refused delete keeps it, and a sweep tries again. By then the gate has ended for
+  good, a second one included, so no gate can need the claim. The drop takes the lock of the build and is refused while anything uses it.
+- **With an `http` store the size is not enough.** Somebody on the network path can read the PUT link and replace the object with one of the same size. So
+  the disk goes only when both hold: the link has ended, with 15 minutes for clocks that differ, and after that the worker has read the whole object
+  and opened it with the key of the build. The cipher authenticates, so what opens is what was sent. The price is a disk that stays 45 minutes
+  or more. The disk also stays when the store has no address that a clone could use: over `http` that is an IPv4 address, and the other readers need none. What is left: a store checks the link when an upload starts, so an upload that began in time and is still being sent after the 15 minutes can replace the only copy.
+  Only `https` closes that. Rejected: a digest beside the size (while the link lives, somebody can replace the object after it was checked), `If-None-Match` (not every store obeys it) and the ETag (it is not the same thing at every store).
+- **A link is made for one container, just before it starts.** The saved unit has none. It is not in a command, in a row or in a log.
+- **A clone reads through its fetch proxy.** Pod U can open nothing else and can look up no name. So for an `http` link the run worker looks the store up,
+  checks the address and gives it to the clone. That link goes through the proxy as a tunnel (`CONNECT`) to this address only: a plain request would
+  write the signed link to the log of the proxy. The tunnel hides nothing from the proxy itself or from the network. An `https` link is asked for by its host
+  name: the proxy looks the name up, and the certificate proves the store.
+- **A publisher that could not read the store gives its permit back.** It says `STORE_UNAVAILABLE` before any push
+  and exits with 1. (Exit code 3 with `CHECKPOINT_MISSING` is a 404: the build is lost.) The worker decides by the cause. The order is:
+  first the row goes from `publishing` to `ready` and the report is owed, in one transaction; then the worker lets go of the build and sends the report; then the
+  arm forgets the permit and removes its pod, under the lock of the build. The report does not wait for the removal: the orchestrator takes it only while the
+  permit lives. A next permit that comes during the removal waits up to 30 s for the lock, and is then not taken and asked for again. When the arm could not
+  forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it, and the row forgets that permit when the arm has cleared it. A publisher
+  whose end nobody could read may have pushed. Its permit is never given back, and it is never made twice.
+- **A corrected store rule replaces the policy of the publisher** (added with artyomsv/code-spire#676). On a next try, a publisher that reads the store compares the network policy that is
+  there with the rule of its run worker. An equal one stays. A different one is deleted and made again, before the permit is marked. When the old one does not go within
+  20 seconds, or the API server did not make the policy in time, no publisher is started and the permit is given back with the cause `publisher_not_ready`: the store does not count as silent for other items, and the item and the bell do not blame it.
+  A publisher that reads the disk keeps a policy that is there, and its whole step ends after 5 seconds, because its permit may live for 30. The delete names the version that was compared, so a repeated one cannot remove a policy that was corrected meanwhile. Rejected: to go on with the old policy (it can go during the push, and then the end is not known),
+  a patch (the Role of the chart gets no new right), and to let the permit end (the item would stop). Live-proven 2026-12-25 on kind for a publisher that reads the store; the 5 seconds for the disk and an API server that fails were not run live.
+- **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
+  leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
+  the disk. Rejected: to open the gate again when the run has failed, which needs more state.
+- **A link that cannot be signed ends nothing.** An earlier call may have started a publisher that pushed. So the worker looks for that
+  one without permission to start another.
+- Rejected: a claim that is filled from the store before each reader. It needs the disk space that this change frees, and one more pod.
+
+**Amended 2026-12-24 (artyomsv/code-spire#675, step 4: Docker; live-proven the same day).** The rules above hold for Docker too. These points are different:
+- **The upload has a container of its own.** On Docker the gate runs beside the agent, so it may not get a link. After the agent and the gate have ended,
+  a container with `spire-handoff-store` mounts the handoff read-only and sends the one file that the gate proved. It gets the link and the data key, and
+  nothing of the first publisher's environment, which holds the forge credential. The worker removes it when it has ended, also after a failure. A daemon can refuse that: then the worker logs it, and
+  the container stays with its link and its data key until the next removal of the build. It carries the label of the hold, because one
+  object of a run without it would block each later publication and removal.
+- **Nothing of the build stays.** The drop removes the containers, the volumes and the networks. Kubernetes keeps an anchor with the permit on it; Docker has
+  nothing like it. So a build that a store has needs no unit here: a check, a later step and a permit start without one.
+- **"Is the disk there" is two questions.** A build can start from this one when the handoff volume is there. A check and a publisher also need the ended agent
+  and the first publisher. The drop removes containers first, so a build that is half removed goes to the store. A daemon that gives no answer never means "gone".
+- **The place of a publication is written down and never chosen again.** The run worker writes `publish_from` before it makes the publisher. Without it a
+  worker that starts again could take the other place, and the publisher of the first one may have pushed.
+- **The start of each publisher on Docker is written down too,** also of one that reads the disk, with S3 or Disk selected: an ended container can be pruned while the volume stays.
+  The mark (`publisher_started_at`) is written after the container was made and just before
+  it is started. A container that was only made has done nothing, so a failed create costs nothing. From the mark on the publisher may have pushed, and is only read. When it
+  is gone, for example after `docker container prune`, the delivery ends as `PUBLICATION_UNKNOWN`. Nothing is published a second time.
+  A publication that a worker without these columns had claimed counts as marked, because nobody knows. No mark means that nothing was started: when the disk and the publisher
+  are gone then, the permit goes back. The give-back asks for the missing mark in the same statement, because a start may come meanwhile.
+- **Only the arm that holds a build reads it, a clone too.** The store would give the build to every worker, but the arm that holds it also ends it. On another arm
+  its checkpoint cannot be read, as with Disk: a step fails `CHECKPOINT_MISSING` and a retry starts from the base. No link is signed there. Rejected: `RUNTIME_UNAVAILABLE`. It
+  fails the whole item for the retry of a first build, and a later step would ask for the same start for ever.
+- **A disk goes only after the orchestrator has the ready of the build.** The row says so (`ready_sent_at`), and each removal asks it, on both arms. A ready that was not sent is sent again by each pass.
+- **A permit that is given back:** the row first, then the container. The other order could leave a mark without a container, and that reads as "may have pushed".
+  The ended container holds the forge credential, and no other permit may come. So each pass of the run worker also removes the ones that a dead worker or a refusal left.
+- **An `http` store with IPv6 only keeps every disk here too.** A clone on Docker could look the name up itself, but it uses the address that the run worker gives it, as on
+  Kubernetes. One rule for both arms can only keep a disk too long.
+- **The permit of a stored build lives 300 seconds or more,** on both arms. The default of 30 is enough to push from a disk, not to download first. The orchestrator
+  raises it for a build that it knows to be in a store. Rejected: a higher default for all, because the permit is also how long a push may still land after a stop.
+- **The publisher on Docker reads for longer than on Kubernetes:** until 60 seconds before its permit ends, and 480 seconds at most. An upload may take 600 seconds, and two minutes
+  for the download would leave some builds in the store for ever. The worker waits up to 600 seconds for a publisher that has started. The pull of its image
+  comes before that and may take 600 seconds more, so the record of a permit may stay open for 28 minutes (`RunAckBudget`).
+
+**Amended 2026-12-25 (artyomsv/code-spire#680, step 5: several Docker hosts; live-proven 2026-12-26 with two Docker hosts on one PC, docs/factory/SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).** "Only the arm that holds a build reads it" stays. Inside one arm the host counts now.
+- **The row names the host that made the build** (`work_run.held_on`), and only a run worker of that host removes its disk. With the arm alone, a worker on another host found nothing and recorded the build as removed.
+- **A build without a host is nobody's.** An older run worker wrote no host. A worker names the builds that its runtime lists, and all others only while no other host of its arm has ever started (`runworker.run_host`). So one host needs no step, and with more a build can wait for a person. Rejected: the arm as proof. A host whose list failed would lose its builds to another one.
+- **A Docker host reads a build of another one from the store only.** Disks are never copied between hosts. While the first host still has the disk, the store must say that it has the whole object. After the disk was dropped, any host may record the build as removed.
+- **A command on a wrong host goes back** before the worker starts anything (`RunWorkHeldElsewhere`), and the orchestrator corrects the place and sends it again. Rejected: a topic for each host. A host that is gone would leave commands in it that nobody reads.
+- **A host that is away: a wait with an end, and then a retry from the base.** The code of the base is in the forge, so any host can build again. Rejected: to wait for ever, and to call the build lost at once, because a restart takes minutes. A delivery waits without a limit: the build is paid for and approved.
+- **A host that is gone for ever is for a person to say.** No code can tell it from one that is only off. The guide has the statements.
+- **The second host is a run worker and no more.** It reaches the broker and the database of the first one over a private network. Rejected: ports with TLS and logins made by Code Spire. It ends no TLS anywhere (docs/TLS.md), and a VPN does it for both ports.
+
+**Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
+proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
+saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.
+
+---
+
 ## ADR-052 — The Kubernetes run unit is two pods
 
 **Status:** slice 2 (hardening) is built on PR #462 and proven in CI only (see the 2026-11-30 amendment). Slice 1:
@@ -90,7 +256,8 @@ slice's live proof (a scratch install on the homelab, then `spired.dev`) is not 
   harness's paths. A third-party route must declare them.
 - **A quota.** The chart bounds the run namespace with a `ResourceQuota` (`pods` 10, `requests.cpu` 2,
   `requests.memory` 4Gi, `limits.cpu` 12, `limits.memory` 12Gi, sized for two review units and the self-check). It
-  must grow with `reviewConcurrency`.
+  must grow with `reviewConcurrency`. *Since 2026-12-22 (artyomsv/code-spire#669)* the render compares the keys it can read (whole numbers, deploy/README.md) with the
+  review slots, the build slots and one sign-in, and refuses a quota that is too small.
 - **The worker's start takes longer,** so the chart's startup probe is `runWorker.startupSeconds` (480): a JVM start
   of 120 s, the unit start timeout (300 s) and the seal deadline (60 s). The HTTP port opens only after the
   self-check returns.
@@ -111,7 +278,7 @@ the list above, so a Codex seat can pay for a review on Kubernetes.
   publisher image gains `spire-courier`; it has no Tink and gets none.
 - **The key lives in the run worker's memory.** One key pair per sign-in, in a map by unit id, never written anywhere.
   A worker restart loses it: the sign-in fails and the sweep says "start it again"; the credential is not exposed. A
-  second run-worker replica could not read a result; the chart runs one.
+  second run-worker replica could not read a result; the worker that started a sign-in must finish it.
 - **The arm makes the policy.** The design's chart-wide `sign-in` policy is not built. The arm creates
   `signin-<digest>` after the pod, owned by the pod (its uid from the created pod), so the pod is the election and the
   policy goes with it. It allows DNS and TCP 443 to public addresses only (the private ranges and the configured denied
@@ -158,7 +325,7 @@ cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
   command, `spire-publish-none`; a unit with inputs and a publisher that can push is refused.
 - **The refusal is per kind of work** (`RunRuntime.refusalOf(LaneWork)`), `kubernetes_cannot_build` for a pushing run and a
   held build. It replaces `kubernetes_reviews_only`.
-- **The chart proxies every unit** (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`). The application default stays `REVIEWS`.
+- **The chart proxies every unit** (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`). The application default stayed `REVIEWS` until 2026-12-22 (ADR-050).
 - **`SPIRE_RUN_BUILD_LANE=off`** is for a Kubernetes worker beside a Docker one. All run workers share one consumer group on
   `cs.run-commands`, so the Kubernetes worker took some builds and refused them, and its recovery sweep ended the Docker
   worker's running verifies. Rejected: a topic of its own for drafts (a wire change that a later step makes useless) and a
@@ -204,7 +371,7 @@ this arm.
   abandoned held unit at each sweep; whether a build may publish is the database's answer.
 - **Work that can no longer be published is released after a set time, on both arms** (`spire.run.held-retention`, 7 days;
   operator decision 2026-12-18). A row says which arm holds its unit, so a worker of another arm leaves it alone.
-- **A build that continues another run** (a later plan step, a retried build, a land fix) is its own kind of lane work,
+- **A build that continues earlier work** (a later plan step, a retried build, or a land fix on the delivered branch) is its own kind of lane work,
   `CONTINUED_BUILD`, refused here as `kubernetes_cannot_continue_a_build` until step 6.
 - **A build that continues** (amended 2026-12-19, step 6). A later plan step and a retried build read the previous
   run's handoff, which is a parked unit's claim that no pod holds. The new unit's `fetch` init container mounts it
@@ -228,6 +395,11 @@ this arm.
   its checkpoint is sent for one hour (`spire.work-hold-resend-seconds`), at least once, and again for an hour after a
   takeover or a closed ticket: a run that the worker retired by itself
   answers nothing, and its hold was sent every 5 seconds for ever after every merge of an item with a retry or a step.
+  *Amended 2026-12-25 (artyomsv/code-spire#755; live-tried in part):* an item that stopped at a limit can go on now (ADR-045), so
+  `stopped / policy_cap_reached` keeps its builds for the item's own approval lifetime, counted from the stop. Then
+  `WorkLimitStopExpiry` writes the hold. From then on the build store may be deleted, because the run worker does not report
+  when it removes a held build; a raise that needs a checkpoint in a deleted store is refused (`limit_build_ended`). A readmit writes it at once for the builds of the older generation. All other
+  stops hold as before.
 - **A permit's lifetime is a setting** (2026-12-18, `spire.work-publication-permit-seconds`, 30 to 3600). It was 30
   seconds in code, enough for a publisher container that already runs and too short for a pod that must start, mount a
   disk and clone. The default stays 30; the chart sets 300 with its run worker. Rejected: a lifetime sent by the run
@@ -260,9 +432,92 @@ this arm.
 - **Rejected:** one pod with a fetch proxy that closes (it needs a proxy pod, and an `emptyDir` over its limit evicts
   the pod); a mirror of the base on the handoff claim (every held build pays for a whole history, and the gate stops
   being a pod that only reads).
-- **Not supported:** two build-lane workers on one run namespace. A sibling's watchdog can cancel a live verify, which
-  deletes its Secret.
+- **Not supported then:** two build-lane workers on one run namespace. Changed on 2026-12-24, below.
 - Design: [the step 5 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md).
+
+**Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** One run worker may have several held
+builds, checks and pushing runs in the run namespace at once (ADR-050, amended the same day). The arm needed no change:
+every object is named for its run, and one build has one user at a time (artyomsv/code-spire#667). The run namespace's
+quota does not grow by itself: raise it before the number of slots, or a run fails `quota_exceeded`.
+
+**Amended 2026-12-23 (artyomsv/code-spire#682, a way to the build store).** The gate pod sends a finished build to the build store of
+ADR-053. A store on a public address and port 443 or 80 needs no rule. For another one the chart has
+`runWorker.runs.egress.store`: a block and a port, or a namespace, pod labels and a port, because some network plugins never match a
+pod of the same cluster by an address. The rule is on the pods that run trusted code only: the proxy pod, the gate, the publisher and
+the pod that prepares a check. It is never on the unit pod, a web proxy or the checks. The chart and the run worker refuse a block that holds a whole
+private range, or that is loopback or link-local. The gate's `/tmp` limit grew by the size of four of the largest bundles, because a pod over its limit
+is evicted: two for each of its two phases (the proof, whose files go first, and the upload), and two more because a proof can need more.
+
+**Amended 2026-12-24 (artyomsv/code-spire#678, a worker that drains; live-proven 2026-12-25, docs/factory/DRAIN-ACCEPTANCE.md).** A run worker can be asked to finish before it is stopped, on both arms;
+the chart asks since the next amendment. The question and the answer are files in `/tmp/spire-drain` of its container, a directory
+that only the worker's own user can enter, and each call has one of its own in there. So there is no port and no credential for it. A drain is not a stop: runs end
+in their own time, and only new work is refused, before its claim and without an ack. The worker leaves its consumer groups, because a paused channel keeps its partition
+and a record that waits there fails it. A permit is still used, because it ends in minutes and there may be no other worker. What is in hand is counted in memory, and so is a run or a check that
+this worker finished and whose result the broker has not taken, and a publication whose end this worker has not settled. The other rows of the outbox tables are not asked: they belong to every
+worker. When the broker stays away, the time of the caller ends the drain. The next worker sends a stored result; the result of a `/fix`, a manual run, a draft or a review is not stored, and is lost. The cancel
+of a run on the build lane is stored at the orchestrator and sent until that run ends, for one day at most, because no worker may be up to read it. A review run's cancel is sent once. The other way, a
+control topic that a new worker reads from its start, would give it every old permit and hold too.
+
+**Amended 2026-12-24 (artyomsv/code-spire#678, a deploy on Kubernetes drains; live-proven 2026-12-25 on local kind, docs/factory/DRAIN-ACCEPTANCE.md).** The chart's `preStop` hook asks for the drain, and the new pod is
+ready before the old one gets its stop. The time covers the longest run by its time limits (5973 s at the defaults, and the chart gives 6000), so a deploy does not cut a run that stays inside them, and the worker
+refuses to start with less, because a drain that is too short looks as if it worked. The price is the quota: two workers are at work together, so the chart counts every slot
+twice, and the pods of the new worker's self-check. A missing value is no drain, because `helm upgrade --reuse-values` brings a quota that has no room for two.
+The kubelet renews no token in a pod that is ending, so the pod has a projected token that lives six times as long as its whole ending.
+A restart by a probe has 90 seconds of its own: it must not wait as long as a deploy. The hook runs there too, and Kubernetes does not tell it why. A worker whose own liveness is down does not drain.
+One that is live again by then does, and can use the whole time, so its runs are cut. The cost: those runs are reported about 10 minutes later, and each result that only the worker's memory holds (a `/fix`, a manual
+run, a draft or a review) is lost. Rejected: a right to read its own pod (a new Role in the release namespace, for a rare case); to guess from the times of the last probes (a wrong guess would cut every
+build of a real deploy); and an `exec` probe that counts its own failures in a file which the hook reads. That one can tell the two apart, but it replaces the probe that decides whether running builds die, for a rare case.
+A stop has 90 seconds everywhere: after a drain, at a restart by a probe, and on Docker. It had 60. Measured on 2026-12-25 with the broker away: 36 seconds, and 75 with a read-only run at work. A Kafka producer
+has 2 seconds for its close (twice that at most), and only the one for the results of runs has 10. Sign-ins and reviews share one deadline. The builds are interrupted after 52.5 seconds at the latest (55.5
+when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can
+still come there. It can lose a result that was being sent again, the result of a refused run and the end of a transcript. More time was not chosen for that, because a dead worker would hold its leases longer.
+
+**Amended 2026-12-24 (artyomsv/code-spire#679, work goes to a worker with a free slot; live-proven 2026-12-25 with two workers on local kind, docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md).** One total for all workers sent work behind a full worker, and the
+runs of a draining worker blocked the new one. Now each worker lists the runs that hold its slots, and a listed run counts against that worker only.
+- **The list is a table (`run_worker_hold`), not a mark on each effect.** When an id leaves the list, something must still say that a worker had it, or the command counts again
+  as one that nobody took.
+- **A run of a dead or stopped worker counts against the total until its row closes.** Its pods stay for about ten minutes and fill the quota, and a new build beside
+  them would fail. `stopped` is in the status for this: a draining worker says 0 slots too, and its runs do not block the new one.
+- **A finished build counts against the total, also while a worker still lists it.** Its thread is about to end, and its check may go to any worker. Counted on its own worker it reserved
+  nothing when that one was full or drained, and two slots when two workers listed it. `SlotCountStatesTest` goes through every small state.
+- **The worker is chosen inside the claim, under its lock, and written in the same transaction.** Chosen after the commit, two orchestrators could fill one worker.
+- **The broker is asked how many partitions the topic has, before each claim** (`WorkTopic`, amended 2026-12-25). A worker's list can be older than a topic that was made again with fewer
+  partitions, and a send to a partition that is gone blocks for a minute and ends as uncertain. The producer is not asked: its answer is up to five minutes old. The question has 2 seconds and is outside the
+  claim's transaction and the queue's lock. No answer costs only the choice: the command goes by its key, with no worker stored, and it is still sent once.
+- **The partition is stored, and the slots count for its present owner.** The name of the chosen worker is wrong after a rebalance: the command goes to the worker that reads the partition then.
+- **The run worker raises the partitions, and only when it is told to.** The first client may have made the topic with one. An existing Docker setup needs no new right at its broker.
+
+**Amended 2026-12-25 (artyomsv/code-spire#679, several run workers at work; live-proven the same day with two of them on local kind, before the last repairs of the review, docs/factory/SEVERAL-WORKERS-ACCEPTANCE.md).** What a worker does for a dead one must not harm a living one.
+- **The chart has `runWorker.replicas`, from 1 to 12, and 1 by default.** 12 is the number of partitions, written in one place. One more worker would read nothing, without a word, so the render refuses it. The quota check counts every
+  worker twice: after a whole deploy all the old ones may still drain, and without a drain each one that stopped leaves its pods for about ten minutes, which no deploy waits for. It counts one self-check: a deploy starts one new worker at a time.
+  One worker without a drain is counted once, and its self-check is not. Such a quota was always accepted, and an update that keeps its values must go on with it. *Rejected: `maxSurge: 0`.* A new worker that refuses to start would then cost an old one.
+- **The workers are spread with `topologySpreadConstraints`, as a wish.** A node that is full or cordoned still counts in the spread, so a rule could leave a worker waiting although another node has room. *Rejected: the preferred anti-affinity that the units use.* It counts the old pods too, which can drain for
+  100 minutes. With `matchLabelKeys: [pod-template-hash]` only the pods of the same version count.
+- **A `PodDisruptionBudget` with `maxUnavailable: 1`.** Two workers can be on one node, and one node drain would take both at once. The budget counts ready workers and not finished ones: the second may go when the replacement of the first is ready, while the first still finishes its work. When no other node has room for the replacement, the drain waits. *Rejected: `minAvailable: 1`.* With one worker it would block every node drain. `AlwaysAllow` for a
+  worker that is not ready, or a worker that never starts would do the same.
+- **A seat sign-in stays with the worker that started it,** because the key is in its memory.
+- **A recovery settles builds first, sends their results, and ends publications last.** A publication can take many minutes, and nothing else may wait for it. The two are read with a limit each, so that neither
+  hides the other, and work of living workers is not in the list. *Rejected: publications first.* The report of a dead build would then wait for them.
+- **The watchdog lists the units again when it finds no lease.** Its first list can be older than the end of a run in another worker. *Rejected: the leases read first.* That needs a second rule for what a lease that went away
+  means, and the list of the units already says it.
+- **A worker that has said "drained" takes no permit and takes over no publication, and neither does one that stops.** The stop would cut it. It waits four seconds, so that a living worker can claim the permit first, because a declined permit is refused to every worker. The wait is there in a stop
+  too: on Kubernetes the stop follows "drained" at once. A drained worker that has no stop yet waits twice as long after each permit of the delivery that came back as `publisher_not_ready`, so that a slow living worker gets its turn. Only such a return makes the wait longer. Then it declines the permit through the table that a silent build store uses, so the orchestrator sends another.
+  *Rejected: to leave the permit alone.* Each worker reads `cs.run-control` from its own start on and a permit is sent once, so the next worker would never see it.
+- **A permit is tried again when the runtime or the database gives no answer,** by a living, a drained and a stopping worker, until the permit ends, for 5 minutes at most, and never once a publisher may push. After a fault, or a wait for the permits before it, that took half of the permit's life, a living worker gives it back too instead of claiming it, because a publisher needs time to start. That has a cause of its own (`fault_before_the_claim`), so it does not make a later wait for a living worker longer. Nobody else knows of a permit that was
+  not claimed: no row names it, so no recovery goes on with it. *Rejected: a row for each permit that arrives.* The database is one of the two that may be away.
+- **Open: the late answer.** The orchestrator stops an item at the end of its permit, and a takeover comes later than that. Waiting longer would open the pull request of a push that landed, and would hold every failed
+  delivery for that time. It was not decided (docs/UNVERIFIED.md, "Several run workers on Kubernetes").
+
+**Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
+do not harm each other's checks and publications. A second one gets work of its own when the topic has a partition for it (artyomsv/code-spire#679, above). Two of them ran live on Kubernetes on 2026-12-25, and on one Docker daemon on 2026-12-26 (SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).
+- **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
+  renews it. A worker ends its own checks, and those of its arm's builds whose owner was silent for `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, after one
+  conditional update that makes it the owner. A worker that stops gives its checks up, so the next one ends them at once.
+- **The watchdog asks the database and not its own memory.** It takes the lock of the held build, looks for a user in any worker, and stops the
+  build while it has the lock. A check or a publication that is claimed meanwhile waits for the end of that stop. A silent check counts as used until
+  a worker took it over, or for 12 stale times when no worker does. After that time a worker with the build lane off ends it too, when its arm holds the build.
+- **Rejected: a table of workers.** A second row about the same process can disagree with the first, and a missing row could mean a dead worker
+  or one that did not write it yet.
 
 ---
 
@@ -328,6 +583,42 @@ Claude Code reviews on an API key (the "Step 3b" part below), is on PR #404; its
 (docs/factory/HARNESS-REVIEWS-3B-ACCEPTANCE.md). Supersedes ADR-018's rule for a review that runs on a harness: such a review's call is not
 brokered to the review worker as an `LlmCredential`; it runs as a factory run.
 
+**Amended 2026-12-23 (artyomsv/code-spire#671, work waits for a free slot).** The orchestrator sends a draft, a build of a
+work item or a check only while the run workers have a free build slot, so the queue is the database and not Kafka.
+Each run worker reports its slots every 30 s; a worker that is silent for 90 s has none. In use are the runs with no end
+yet, the finished builds whose result is not applied yet (their check is about to wait) and the checks with no answer yet, each for a limited time, because a slot that never comes back is worse than one run
+too many. The order is: a check, a build that continues an item, a first build, a draft; the repository with the fewest in
+use; the oldest. A row moves up one rank every 30 minutes with no upper end, so nothing waits for ever. The claim tries
+an advisory lock and never waits for it: the next pass comes in seconds, and a wait inside a claim could deadlock with
+the row locks it holds. A `/fix` and a manual run are sent at once, because a person waits for them, and they count.
+A pass ends at the first claim that finds no slot, because a slot that becomes free a moment later belongs to the row that
+missed it. While no worker has ever reported there is no limit, which is what an install with an older worker needs. Rejected: a number of
+slots in the orchestrator's own settings, because it would drift from the workers'; and priorities in Kafka, which has none.
+
+**Amended 2026-12-25 (artyomsv/code-spire#680, a place in the line; live-proven 2026-12-26 with two Docker hosts on one PC, not for a later step).** A check, a later step or a retry goes only to a host that can read the build before it. When that host has no free slot, this row waits and the rows behind it go on: the
+one exception to the order of the line. The wait for a free slot there has no end. Only the wait for a host that takes no builds has one, `SPIRE_FACTORY_HOST_WAIT` (60 minutes), counted while another host does take them. Reviews have no place: any worker can do each of them.
+
+**Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,
+`build-runs`, with `SPIRE_RUN_BUILD_CONCURRENCY` slots for each run worker (default 1). A specification, a plan, a build,
+a `/fix` and a check each take one slot, whatever their kind. The lane is unordered: each run has one execute command, and
+a check is sent after the result of its build, so no two commands need an order. The two lanes never share a slot, and
+control stays on the default executor, so it waits for neither. **A stop.** The library interrupts the threads of a named pool after `shutdown-timeout`
+(5000 ms here; its default of 60 s was the whole stop grace then). An interrupted wait looks like a run that failed, so a build,
+a `/fix` or a check that a stop interrupts is left as a killed process would leave it (`WorkerStopped`): no result, no
+removal, no change of a row or a lease. The next worker reports it, as before. A `/fix` whose result is decided is not
+left: its unit is removed next and nothing else names the run, so the stop waits for its report, as for a review's. Rejected: a stop that lets running builds
+finish, because it needs a longer grace and a second worker (a later part of artyomsv/code-spire#666); and a number
+of slots for each kind of run, because the limit is the machine's and each kind takes the same room.
+
+**Amended 2026-12-22 (artyomsv/code-spire#662, no API key in an agent).** Replaces "Which units" of the "Step 3" part
+below where they differ. `spire.run.credential-proxy.mode` defaults to `ALL` on every arm. A run on an API key whose unit
+would have no model proxy (the mode, egress `off`, or a harness with no route) no longer runs with the key in its agent: the
+run worker refuses it, `credential_proxy_required`, before a container or a secret exists. An API key is shared by every run
+it pays for, and the agent runs code that could send it anywhere. A subscription seat is not refused: its file holds no
+refresh token. Rejected: a warning in place of the refusal, because nobody reads it before the key is gone, and a setting
+that allows the old behaviour, because it would be set once and forgotten. A Docker build keeps its package downloads
+through a web proxy of its own (docs/factory/RUN-TOPOLOGY.md §6B.3).
+
 **Amended 2026-12-02 (PR #485, seat limits).** A seat that reaches its vendor limit rests until the vendor's reset; an API key that answers 429 is not rested (operator decision B). When every seat rests, a harness review is refused with the reset time and never falls back to a key. See docs/CONTRACT.md and docs/superpowers/specs/2026-12-02-seat-limits-and-usage-view-design.md.
 
 **Context.** The operator wants a repository to be able to review with an agent harness (Codex on an API key or a
@@ -387,7 +678,8 @@ review behind an hour-long build would wait an hour.
 
 **Rejected.**
 - **Running the harness in the review worker.** ADR-029: the review worker holds forge clients and no sandbox.
-- **Review runs on the build lane.** One execute slot, ordered: a review would wait behind a build.
+- **Review runs on the build lane.** Few slots, and a build holds one for up to an hour: a review would wait behind
+  a build.
 - **Charging the run plane and the review both.** One call would count twice against the cap.
 
 **Step 5: first reviews on a harness** ([step 5 plan](superpowers/plans/2026-11-01-harness-reviews-5-first-reviews.md),
@@ -821,7 +1113,7 @@ operator's decisions and section 10 the review amendments.
   (`WorkPublicationPermit.expectedRemoteHead`). Verify runs; the build and deliver gates are skipped (the
   operator's decision: the next land approval is the human check); the reviewer reviews the push; a new land
   gate opens on the new head. A failed check or a conflict spends one of the repository's fix attempts
-  (default 3); a branch behind does not. Spent attempts, the item's run limits, a review with open blockers,
+  (default 3); a branch behind does not. Spent attempts, a limit of the item (its repairs, time, cost or calls), a review with open blockers,
   and a failed or stopped fix run hand the item over.
 - **Handed over means the operator.** `LAND_HANDED` leaves the item at `land / awaiting_input / <reason>` with
   no gate. The operator retries land, which opens a fresh gate on the verified and reviewed head and is
@@ -857,7 +1149,8 @@ operator's decisions and section 10 the review amendments.
   reaches land waits there, and Stop land is its only way on. A readmit after that Stop builds the work
   again beside the delivered pull request, which is still open (`docs/UNVERIFIED.md`, M4 land).
 - The recorded method is an observation only for the factory's own merge; a person's merge records `unknown`.
-- Each fix is a build run: the seat or key pricing, the spend checks and `maxRunsPerItem` apply to it.
+- Each fix is a build run: the seat or key pricing and the spend checks apply to it. Since 2026-12-26 it counts as a repair of the item
+  and not on `maxRunsPerItem`, but a maximum of 0 still stops it (ADR-045).
 
 **Rejected.**
 - **GitHub's update-branch API for a branch behind its base.** Its merge commit would reach a land gate
@@ -866,6 +1159,46 @@ operator's decisions and section 10 the review amendments.
   still open at the approved head.
 - **Closing the ticket by default.** A merged pull request is not finished work; testing follows it.
 - **Merge queues.** A repository that requires one is handed over (`land_blocked`), not driven.
+
+**Amended 2026-12-24 (artyomsv/code-spire#655): the approval covers the open threads it lists.** A finding that does not block left its thread
+open, and a branch that requires every thread resolved then held an approved land without a named cause.
+
+- When a land gate opens, the reviewer's own open threads whose findings `BlockingRule` does not count are written on the gate and shown in the
+  decision. The approval copies the list, so a later review can never add a thread to it. A review that cannot be read as a whole, or a
+  rule that cannot be determined, gives no list, and nothing is resolved. The list is encrypted, because it names open findings.
+- **Only an approval in the dashboard covers the threads,** because only the dashboard shows them. One from the ticket or from a pull request
+  review lands the pull request and resolves none.
+- After the approval, while it still stands, the REVIEWER account replies on each thread with the reason and resolves it. Then the merge goes
+  on. A thread stays open when a person opened it, when a person spoke after the bot, when its finding blocks by now, or when any of this cannot
+  be read.
+- **It must be the REVIEWER account.** The next review reads a thread that somebody else with push access resolved as a decline of the finding, and the
+  factory account has that access. The bot's own resolve never is a decline. No review row changes, so the finding stays open or deferred.
+- One pass at a time writes on the threads, under a claim that ends after two minutes, and it asks for that claim again before each write.
+  Stop land takes it away, and so does a change of the source or the policy. The ticket's labels are read once for each pass.
+  A write that is already on its way is not recalled.
+- A land's own reply never counts as the bot's last word, whichever attempt wrote it, so it hides no person who spoke before it. The bot
+  resolves a thread only after it saw its reply there.
+- Each thread stands alone: one that GitHub refuses to resolve stays open, and the others and the merge go on. A thread that a land resolved is
+  not listed again by the item's next land gate.
+- A fault while answering holds the merge back for 10 minutes at most, counted from the first such fault. GitHub's own rule decides after that.
+- A blocked merge, one whose checks took too long included, is handed over with each rule found (threads with links, requested changes, a missing approval, a code owner, a required
+  check) and each rule that could not be read. `required` is false when GitHub did not say that the branch demands it. An unread rule is
+  never taken for a met one, and with no known cause the screen says so. A code owner is always a possible cause only: another owner of the
+  same files can have approved, and GitHub's list of requests does not show it.
+
+**Rejected.** Resolving the threads when the review is posted, because nobody has agreed to it then. Resolving every open thread, because a person's
+question would disappear.
+
+**Amended 2026-12-26 (artyomsv/code-spire#754; live-tried in part;
+[design](superpowers/specs/2026-12-26-retry-stuck-items-design.md)): an automatic try after a land fix always ends at a new gate.**
+A land fix whose run failed, or whose push did not succeed, no longer waits for Retry land alone.
+- When the pull request conflicts with a base commit that nobody merged into this head, one repair starts by itself. It is a review fix, so its push is reviewed
+  and then a new land gate opens. It needs a fix attempt that is left. When it fails, the item waits at review, not at land.
+- When nothing blocks the merge any more, a new land gate opens by itself, as Retry land opens it.
+- **Nothing is merged without a new approval,** and no earlier approval is used again.
+- A land that was handed over without a fix (`land_blocked` and the others) still waits for Retry land. So does a fix that a person stopped.
+- **A gate that opened by itself can expire,** and the item then stops, as at every gate. An item that is handed over does not expire. This price was accepted, because it saves the person a step.
+- Retry land is refused for a pull request that is closed or merged. Before, it opened an approval that could lead to nothing.
 
 ---
 
@@ -894,6 +1227,19 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   rejects a review for one bad anchor: post the body, then the findings one by one, then update the body.
 - **Idempotency.** The worker claims `REVIEW` and every anchor before any call, looks for a review an
   earlier attempt left on the forge, and marks the claim the moment the post returns.
+  *Amended 2026-12-24 (artyomsv/code-spire#727):* when the post is not confirmed (no answer, a server error, or an
+  accepted post whose answer could not be used), the worker looks for the review by its run marker in the same
+  command, up to 3 times, before it reports a failure. No look starts later than 60 seconds after the failure; the
+  last one may end later. So a review saved on the last try can complete its round, if a look finds it. A look that
+  fails is not "no review": the failure then says that the review may be on the pull request, and the next try looks
+  before it posts. A review that the forge confirmed, but whose comments cannot be read, is kept
+  (`CommentSink.ReviewThreadsUnread`); one whose comments are not all listed yet is looked at again in the same way. A
+  review that the mark names is kept when the forge cannot be read or does not list it. A failed update of the body fails
+  the try only when a finding has no known thread and the worker does not know that the review was sent with its comments. The worker keeps in the slot `REVIEW_FORM` whether the review was sent with its
+  comments or as a body only, so comments that the forge shows late are not posted a second time. The post of a review
+  may take 60 seconds (`CommentSink.REVIEW_POST_TIMEOUT`), and all pages of one look together 60
+  (`REVIEW_READ_TIMEOUT`), redirects and bodies included; every single GitHub request keeps its limit of 10. `LlmTimeoutBudget` counts the posts, the
+  paged reads and the looks.
 - **The factory asks.** After a delivered PR is ready, the factory requests the reviewer bot once per
   attempt and PR, with a receipt; a refusal is a receipt, never a wait.
 
@@ -1066,6 +1412,24 @@ Major that a late round finds is not posted.
 (24 hours) are now settings, with a switch (Settings → General, "Automatic restart"), shared with the restart of failed
 reviews (ADR-016). Off, or unreadable, neither the sweep nor a check webhook revives a skipped head; a revival already
 claimed is still finished.
+
+**Amended 2026-12-26 (artyomsv/code-spire#754; live-tried in part;
+[design](superpowers/specs/2026-12-26-retry-stuck-items-design.md)): one automatic try, and one round for each base commit.**
+A review fix that failed handed its item to a person, and nothing looked at it again, also when the cause was gone. And Recheck refused a
+conflict that appeared after a repair of checks, with the false reason that it was already tried.
+- **One round for each base commit.** A round answers a conflict only when it merged this base commit. Without a conflict one round for each head stays the rule,
+  and a round that a conflict replaced still counts, so a conflict that goes away buys no second repair of the same checks.
+- **One automatic try.** The pull request watch continues a handed-over item when its pull request has a new conflict that matters, or when the review of its head
+  passed. At most one repair starts by itself for each generation and head, whatever changes later. The mark `AUTOMATIC_RETRY` and what it starts are one
+  transaction, so a restart or a second orchestrator starts nothing twice.
+- **A change is a fact, not a time.** A base that moved without touching a file of the pull request is no change after a merge that failed. Without that test a busy
+  repository would pay for each failed merge twice.
+- **A person's decision stays.** A cancel, a Stop, a gate that was rejected or expired, a takeover, a draft and a push by a person are never undone. The item's limits stay too.
+- **A finding that the fixer left stays with a person,** also with a new conflict: the merge would be a paid build that does not answer it.
+
+**Rejected.** Putting the item back in review and letting the review sweep decide: a conflict beside a posted review could never start, and the item could wait there with no
+button. A table with a due time, as for failed reviews: time changes nothing here, and it would be a second source beside the item's history (ADR-010). Pressing Recheck
+by timer: it repeats the same failure until a limit stops it. The `push` webhook of the base branch: it needs one more event in the webhook, and the pull request must be read anyway.
 ---
 
 ## ADR-046 — Verify runs the operator's checks on a clean copy of the checkpoint
@@ -1112,7 +1476,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
   command, not a pull request review, not a profile: `autonomous` never accepts by itself. No profile or repository
   setting switches it off; the administrator role is the control.
 - **What may be accepted.** `WorkVerification.ACCEPTABLE_REASONS`: `no_checks_declared`, `tool_missing`,
-  `timed_out`, `verify_could_not_run`. Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
+  `timed_out`, `verify_could_not_run`, `runtime_quota_full` (since 2026-12-23). Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
   to deliver), not `step_run_failed` (the result names the step before it).
 - **What it records.** The result stays `UNVERIFIED`. `WorkExecution.acceptance` (`WorkAcceptance`: gate, operator,
   note, time) rides beside it. `WorkExecution.deliverable()`, a pass or an accepted unverified result, replaces "passed"
@@ -1141,9 +1505,9 @@ accepts a result that is not passed" was written, and no answer accepted one.
   accept; before the expiry, Retry build gives a new gate at the price of one run.
 
 **Consequences.**
-- A verify holds the run worker's one execution slot. Its time limit (prepare and checks together)
+- A verify holds one of the run worker's build slots. Its time limit (prepare and checks together)
   is bounded by the run worker's maximum wall clock, which sizes the Kafka ack window.
-- `maxRunsPerItem` ends a retry loop. Automatic retries belong to the plan coordinator (a later M4
+- `maxRunsPerItem` ends a retry loop of the plan, and the repair limit of the item ends one inside a repair (ADR-045). Automatic retries belong to the plan coordinator (a later M4
   slice).
 - The Docker arm enforces no egress for checks, as for builds (UNVERIFIED).
 
@@ -1192,6 +1556,33 @@ registry locks, and the commit compares source/account/repository and policy rev
 edit or unavailable observation cannot grant permission. This is a fresh check at a phase boundary,
 not instantaneous cancellation of an effect already accepted by a remote service.
 
+**Amended 2026-12-25 (artyomsv/code-spire#755; live-tried in part).** An admin may raise the numeric limits of an item
+that stopped at one, without a readmission. The act adopts the current numbers of the profiles and the ceiling, or grants
+builds to this item only, or both. A grant is added after the meet, so it may exceed every label and the ceiling for
+`maxRunsPerItem`; a ceiling lowered later still lowers the sum, and 0 still stops. The pin never falls. Modes, gates and
+pinned protected paths stay as admitted. The act is a durable event with the operator, the note and both sets of numbers.
+Raising a profile alone still widens nothing.
+
+- **Rejected:** writing the higher numbers into the pinned limits only (the meet still takes the lower profile or ceiling);
+  leaving the profile and the ceiling out for such an item (a ceiling lowered later would not stop it); a readmission (it
+  replaces the modes, starts the plan at step 1, and is refused while the pull request is open); a table of grants (a
+  second source beside the event history).
+- Design: [the raise-limits design](superpowers/specs/2026-12-25-raise-item-limits-design.md).
+
+**Amended 2026-12-26 (artyomsv/code-spire#767; built, not live-proven).** Repairs have a count of their own. A repair is a build that keeps
+the pull request it changes: a review fix, a land fix, and each Retry build inside one. Each item may have 15, and
+`maxRunsPerItem` counts the builds of the plan only. The number is fixed: no profile and no ceiling has it, and only a raise by an admin
+gives one item more. `maxRunsPerItem` 0 still stops every build. Time, cost and calls stay one limit for both. The count
+survives a readmission, so the total for an item is bounded.
+
+- **Why:** 9 steps and 6 repairs used 15 of 15 builds, and the next repair could not start. A long plan left less room for
+  repairs, although it needs more of them.
+- **Rejected:** a seventh number in the profile (each stored profile, ceiling and admission lacks it, and an absent number reads as 0,
+  which stops all repairs); a count from the history (three readers have only the item); no number (a bad loop can use
+  much of a subscription).
+- **The price:** an item can start more builds than its ceiling's `maxRunsPerItem` says.
+- Design: [the own-repairs design](superpowers/specs/2026-12-26-own-repairs-design.md).
+
 The phase order is `intake → spec → plan → build → verify → deliver → review → land`. Delivery must
 precede the existing PR reviewer because that reviewer needs a pushed PR. Slice 8a corrects the
 published diagrams and binds fetched tracker artifact digests and build coordinates. A policy permitting a phase does not supply
@@ -1214,6 +1605,26 @@ ordinary comment takeover. An ordinary comment is neither an approval nor a resu
 A command that fails its authorization checks cannot borrow the gate-answer exception. The tracker
 and PR-review channels must prove their own stable actor and current artifact/head before entering
 the same decision boundary; the dashboard permission does not grant them authority.
+
+*Amended 2026-12-24 (artyomsv/code-spire#621, artyomsv/code-spire#614).* Takeover is a push to the branch or an activity on the
+pull request. A comment on the ticket never suspends an item: the first people who used the channel typed `/approve`, and the
+factory stopped the work they wanted to continue. A command never suspends either, on the ticket or, from a person with push access,
+on the pull request; a refused one gets a reply on the ticket with the reason, when the ticket's readers can read the command. A ticket command may also be the word alone. It then
+binds the one open gate as the factory reads the comment, and only when the comment is more than 30 seconds newer than that gate.
+The tracker stamps the comment and the factory stamps the gate, so this is an assumption about two clocks and not a proof: a comment
+written before the gate can still pass when the tracker's clock is more than 30 seconds ahead and the delivery is late too. Only the
+long form names what its writer read, and it keeps its exact check. The factory does not order the comment against its own comment
+on the ticket, because most decisions post none. Every offered command is bound to one gate, and a comment that waited until that
+gate ended is sent without it. An unreadable permission gives
+no authority and does not suspend. Only a measured refusal leaves a pull request comment to the takeover rule.
+A comment that only some people can read, or whose readers are not known, gets no reply: the reply names the command and everyone who reads
+the ticket reads it. The same rule holds for a command on a pull request. The ticket answers it only when both are in one repository of one
+forge, by the stored kind, host and repository, and when that kind of forge gives issues and pull requests the same readers: GitHub does,
+GitLab does not, and a Jira project can have other readers. A reply on the pull request itself was not built: the command keeps its receipt, and the
+dashboard shows the decision. A reply with the same restriction was rejected. Each tracker states the restriction in its own way, the
+factory's account may not be allowed to set it, and a reply that loses it on the way discloses the command.
+The readers of a comment can change while its reply waits, so the answer from the time of the command is not enough: `WorkSource.reply` names the
+comment, and its adapter asks the tracker last, just before the write. Only a clear yes posts. A tracker that cannot restrict one comment (GitHub) is not asked, which costs it no request.
 
 All three channels enter `ResolveGate` and persist `GATE_RESOLVED`. Tracker answers require an exact
 `/approve <gate-id> <generation> <artifact>` or `/reject` command (`-` explicitly binds an absent
@@ -1311,6 +1722,7 @@ Profiles have immutable numbered versions and operator-owned unique precedence. 
 behavior. Missing phases are off; the effective vector meets every eligible label, the combined
 mode vector at admission and the current ceiling. Admission retains the selected version and
 every effective mode, so removing another restrictive label cannot widen the original grant.
+An admin may raise the numeric limits of a stopped item, never its modes (ADR-045, amended 2026-12-25).
 Events retain applied-label provenance and all local authority revisions. The detail screen
 shows these restrictions separately from the display profile. Automatic specification waits
 for real input; disabled and approval modes remain stopped or explicitly unavailable.
@@ -1325,10 +1737,82 @@ The injected projection-failure test proves rollback after append, and its separ
 mutant proves that a surfaced exception alone is insufficient.
 
 `work_item` retains coordinates, profile/version, phase, workflow status, reason and revisions.
-It has no title, body or tracker-status mirror. Detail retrieves tracker content separately, so
+It has no body or tracker-status mirror; its title is the one exception, amended below. Detail retrieves tracker content separately, so
 an inaccessible tracker cannot hide durable workflow history or masquerade as deletion. Gates
 and later effects retain item/generation references; ticket-derived sensitive payloads stay under
 the existing Tink encryption boundary with stream/effect associated data.
+
+**Amended 2026-12-24, for titles only (artyomsv/code-spire#643, operator decision 2026-12-21).** The list asked the
+forge for the title of every row on every visit, and a read that was slow or failed left a bare number. So
+`work_item.title` (V172) now keeps the title, encrypted with Tink under `work-item:<id>:title`.
+
+- **It is a copy for the screens and no evidence.** No decision, identity, digest or prompt reads it. It is in no event, outbox row,
+  Kafka message or log line. A specification is still composed from the ticket as it is read at that moment.
+- **An observation writes it, never a screen.** The scan takes it from the list page, so a ticket that needs no read of its own is
+  covered, and each full read of a ticket (scan or label delivery) keeps the title it saw. The same title
+  encrypts to other bytes each time, so an unchanged title keeps its stored bytes: a blind write would send a change notice on every scan.
+- **The tracker's time decides which read is newer, not the order in which reads finish.** A list page can be read before a rename and stored
+  after the delivery that saw it. So the ticket's own time of its last change (`updated_at`, in Jira `updated`) is stored with the title, and an
+  older read is dropped. GitHub gives whole seconds: of two reads with the same time, the one that finishes last wins.
+- **It is shown only while the account that saw it still reads the tracker.** A new account may not be allowed to read a confidential ticket,
+  and neither may a new token of the same bot. So `title_account` names the account, its bot and its token (a digest of the stored ciphertext, which is
+  new at each save of a token). When one of them changes, the title counts as none, also in the comparison of times, until the ticket is observed
+  again. The check is made at each read, so changing an account locks no item. An edit that keeps the token keeps the titles, and a source that
+  returns to an account whose token did not change shows what that same token saw.
+- **It is not shown where the live read would be refused.** While the source, its repository or its account is switched off, the title counts as
+  none. When the tracker itself answers 401, 404, or a 403 that is no rate limit, or 410 for a ticket or the ticket list (GitHub, when Issues are switched off), the titles that this read covers are hidden: all of the source for
+  its repository, project or ticket list, one for a ticket. `WorkTitleAccess` sees this around the one client that every tracker read uses, and each comes back when the
+  account has seen that ticket again (the amendment for artyomsv/code-spire#644 below). A rate limit, a timeout and a server fault hide nothing, because they say nothing about access. The
+  label audit alone hides nothing: the ticket is always read again right after it, and that answer decides.
+- **A refused ticket makes the same client ask the list, once.** A scan with a pending batch reads the next ticket and not the list. With GitHub Issues
+  switched off that ticket answers 410 at each scan, while the repository still answers, so nothing would tell that all tickets are refused. The list decides:
+  when it is refused too, all titles of the source are hidden; when it answers, for example because only that ticket was deleted, only that one is.
+- **A ticket that the list leaves out is read again in its turn.** A list says nothing about a ticket that it omits, for example a GitLab issue made
+  confidential, and a list of changes omits every unchanged one. So after each scan pass that ended normally `WorkTitleRecheck` reads 3 tickets that the pass did not return, the one checked longest ago
+  first, with the source's own client. A refusal hides the title and a good answer stores the present one; nothing else changes. The number is
+  fixed, so the cost does not grow with the items (about 48 requests an hour for one source, part of the scan's request budget) and the delay does (`docs/UNVERIFIED.md`). To read every
+  stored ticket in each pass was refused: artyomsv/code-spire#638 removes such reads, because they used up the bot's request limit.
+- **It has no lifetime.** Checking a finished GitHub ticket again can take hours, so titles that expire would leave exactly the items that
+  this change is about with a bare number. An enabled source is read about every five minutes, and that read finds a lost repository. The dashboard already
+  shows the stored findings of a review to every viewer without a new permission check at the forge (`GET /api/reviews/{workspace}/{slug}/{pr}`).
+- **It never stops anything.** Titles are written under a savepoint, so a title that cannot be encrypted or stored undoes the titles alone
+  (SQL `SAVEPOINT` statements, because the pool refuses `Connection.rollback(Savepoint)` inside a JTA transaction); the decision or the scan page beside it commits, and the next observation tries again. A title that cannot be decrypted counts as none: the
+  row shows the ticket's number, and the next observation writes it again. A row that another transaction holds is left for the next observation, because the scan holds
+  the source's lock and that transaction may wait for it.
+- **The item's page shows both titles when they differ.** Its heading is the stored title, and its Ticket section names the title that the
+  tracker has now, so a rename that no scan has seen yet explains why the specification counts as changed.
+- **The body and the comments of a ticket stay unstored,** and so does its status.
+
+**Amended 2026-12-24, for label names and the search of the list (artyomsv/code-spire#644).** A person searches by ticket number, title and label name. So
+`work_item.labels` (V180) keeps the names of all labels of the ticket, encrypted under `work-item:<id>:labels`, and the orchestrator decrypts the titles and the labels
+of the items that the filters select, in memory and in the snapshot of the list.
+
+- **All labels are kept, not only the ones a policy maps.** An item's event has the labels that its policy saw, and leaves the others out. To read the labels from the
+  events would miss `customer-reported` on a ticket that `automation` admitted, and would let one damaged event stop a search.
+- **They follow every rule of the title above.** The same read of the tracker gives both, with no request of its own, so they share the account, the times that show or hide them and
+  the savepoint. A list that does not give all labels replaces none, so each value has its own time of the read it is from. They are a copy for the search and no evidence: the policy still reads the labels and their history from the tracker.
+- **A search key in the database was refused.** Keyed hashes of the words find whole words only, not a part of one. They also show in the clear which
+  tickets share a word and how often each word occurs, and they would need a backfill and a new hash of everything with a new key.
+- **The search uses the same reader as the screens,** so it finds a title exactly when the list shows it, and a label under the same conditions. Otherwise a person could guess the
+  title of a ticket that the tracker refuses, word by word.
+- **The words are ticket text, so they travel in the body of a POST that changes nothing.** Web servers and proxies log the address of a request, and the format of nginx's error log is
+  fixed. To cut the query out of each log was tried first and refused: it needs a rule in every log on the way, and one of them cannot have it. The words
+  stay in the dashboard's own address, after the `#`, which a browser does not send. They go into no exception, log line or SQL statement of the orchestrator.
+- **Four searches run at a time, and a waiting one holds no connection.** One change notice repeats the search of every open screen. Without a limit they could take all
+  connections from the factory and the other screens. A 503 that a person can try again is the smaller harm.
+- **One rule says when a title and its labels are shown: the account has seen the ticket after the newest refusal of the ticket and of its source.** It replaces the two flags of artyomsv/code-spire#643. A good list of the source
+  is not enough to show its tickets again, because it can leave out one that the account may no longer read. Only a read of the ticket, or a list that names it, counts.
+  - The rule needs three times, the good and the refused one of the ticket and the refused one of the source. The source has no time of a good list: when the ticket was seen after the
+    source's refusal, the source is readable.
+  - Each time is when the read began and not when it ended, because a slow answer can be an old one. It is the database's clock, because several orchestrators can read. The tracker's own time of the change cannot
+    do it: a refusal has none. Each only moves forward, in one statement, so it does not matter which of two reads is noted first.
+  - What is stored has times of its own. A read that carries no labels says that the account may see them, and not what they are.
+  - A list that is asked only because a ticket was refused shows nothing, also when it names that ticket: the refusal of the ticket is the more direct answer. The next scan decides.
+  - A hidden ticket has its turn in `WorkTitleRecheck`, or a closed one would never come back. So a deleted ticket takes a turn again and again; the 3 reads for each pass stay the bound.
+- **A found item whose history cannot be read is shown by its row.** That includes an event that can be read and lacks a field which the view needs. The words can bring it onto a page that the plain list would show without it. To leave it out would make the total and
+  the pages untrue, and to count it out would mean reading every history of every match.
+- **The cost grows with the list,** see docs/DATA-MODEL.md. When it becomes too much, keep the decrypted titles in the orchestrator's memory before adding
+  anything to the database.
 
 ---
 
@@ -1538,6 +2022,23 @@ to tell which is true — worse than not shipping the feature.
 - The negative half needs tests: `main` and the destination branch must still be refused **in**
   **`existing` mode**. That half passes trivially if a variable is renamed, which is the failure
   shape this repository has paid for repeatedly.
+
+**Amended 2026-12-24: `/fix` is a setting of the repository (artyomsv/code-spire#625, decided by the operator on 2026-12-20).** Two
+variables of the deployment named the harness and the model of every fix, and only an API key could pay.
+- **One switch for each repository, and nothing else to choose.** A fix changes the code that a build would change, so it runs on the
+  repository's build setup, whole: harness, model, thinking level, agent image and payment. A second model setting for fixes would be a
+  second place to forget.
+- **On with no build setup is allowed to be saved and refused to run.** The Factory tab says so when the switch is turned on, and the
+  bell has a row while it lasts. The variables are no fallback: a fix on another model than the screen shows is worse than a refusal.
+- **A seat pays by the rules of a build**, because both ask `RunFunding`: no cap, a resting seat refuses with its time, and never an API key
+  in its place (ADR-031).
+- **The upgrade keeps `/fix` on where it was on.** With both variables set, the first start switches on every repository that exists, once.
+  After that they only cause a warning at each start while one is set, and they are removed in the next release.
+- **What a fix runs with is read in one statement** (`FixSetups`): the switch, the build setup, the internet setting and the accounts. A switch
+  read before the setup could join an old "on" with a payment that was saved after it was turned off.
+- **The usual lasting causes are said before anybody types `/fix`**: the repository or the switch, the build setup, both accounts, the model
+  and its payment, and Observe mode. What ends by itself is left to the refusal of the command.
+- Who may type `/fix`, the caps for each finding and review, and where a fix may push do not change.
 
 ---
 
@@ -1923,7 +2424,8 @@ ADR-024 had to enforce retirement at **six** paths precisely because no single c
 all; the same is true here, and a registry read per phase is cheap. Where two profile labels are
 present, the **lowest wins**, consistent with "a label may only lower". Editing a profile definition
 does not retroactively change an in-flight item: the item carries the version it was admitted under,
-and moving it is an explicit re-admission.
+and moving it is an explicit re-admission. (Amended 2026-12-25: an admin may raise the numeric limits of an item that
+stopped at one without a re-admission; its modes stay. See ADR-045.)
 
 **Gates are durable state, not blocking calls.** An `approve` phase persists a row that appears in the
 existing attention panel and is answerable from the dashboard, a tracker comment, or a pull-request
@@ -2023,6 +2525,25 @@ pointed out by the operator on 2026-11-15). Anthropic has not given permission. 
 removal, the package is deleted and dropped from the `agents` matrix, and the recipe (`deploy/agent/build-claude-code.sh`)
 remains. The 2026-11-14 paragraph's private-package reasoning is superseded; the rest of it stands.
 
+**Amended 2026-12-24 (artyomsv/code-spire#634, agent images with a toolchain; built, no image built and no live build yet).** The Codex image
+has no JDK, so on a Java repository a step could not compile what it wrote and no check command could run.
+
+- **One published image for each toolchain, not one image with all of them.** The first is `spire-agent-codex-java25`: a stage of the Codex
+  Dockerfile, not a second Dockerfile `FROM` the published image, because release.yml builds each image on its own runner, where the
+  other one of that version does not exist yet. Gradle and Maven stay out: the repository's wrapper names the version.
+- **The operator lists the images, a repository picks a name.** `SPIRE_FACTORY_TOOLCHAIN_IMAGES` is one string, `harness/name=image` entries. A free
+  image reference in the dashboard was rejected: whoever could type it would run any image beside the factory's credentials, the reason
+  this ADR gives for refusing one from the repository.
+- **The name is bound into the preparation**, like the model, so an approval covers it, and each step, retry, fix and check of the
+  item uses it. A preparation without one hashes as before, so no open gate changed. A name that is no longer listed refuses the build
+  (`toolchain_unconfigured`); the build never falls back to another image. The model list and the exact image are kept for each listed image.
+- **Specifications, plans, reviews, replies and manual runs keep the harness's own image.** They are not built from a preparation.
+- **A `/fix` runs in the image that the build setup names when it is typed,** because it runs on that setup whole (ADR-040, amended 2026-12-24). A name
+  that is no longer listed refuses the fix, in words.
+- **One pair of limits for all runs of a worker** (`SPIRE_RUN_AGENT_MEMORY_MIB`, `SPIRE_RUN_AGENT_CPU_MILLIS`; chart `runWorker.runs.limits`). A limit for
+  each repository was rejected: the chart must check the quota before any repository is known.
+- **No shared package cache.** One would let the output of one repository's build reach another's. Every step and check downloads again.
+
 ---
 
 ## ADR-031 — Model credentials belong to the operator; API key is the default and only sanctioned mode, subscription auth is operator-owned
@@ -2116,6 +2637,22 @@ axis of the window (`SpendWindow`). An `UNMETERED` API provider still counts on 
 day: a seat's zero-cost calls helped fill a 40-call cap and every seat review was refused. A seat's own vendor
 limits (quota headroom) are the separate control. A refusal now names its axis: `deployment_call_cap_reached`
 or `deployment_spend_cap_reached`.
+
+*Amended 2026-12-22 (operator decision): one API key may pay for reviews and for runs.* Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). V52 kept the two apart, because a harness key was given to an
+agent with full shell access that works on an untrusted ticket. That reason is gone: since the same day no API key is in
+an agent. `SPIRE_RUN_CREDENTIAL_PROXY_MODE` is `ALL` by default, the run's model proxy holds the key, and a run on an API
+key without a model proxy is refused, `credential_proxy_required` (ADR-050, amended 2026-12-22). So one pool holds every
+API key and the operator enters a key once.
+- A key belongs to one provider. A harness run takes a key of its harness's vendor from any switched-on provider of that
+  vendor. The order is still least recently exhausted, then least recently used.
+- **A harness takes keys only from a provider at the vendor's own address.** A harness always calls the vendor's host. The
+  key of a compatible gateway must not be sent to the vendor, nor marked rejected because the vendor does not know it.
+- An API key's 429 still rests nothing. A key can have a budget (ADR-023, amended 2026-12-22), and a run that finds
+  only keys over budget is refused `key_budget_reached` with the reset date.
+- Seats do not change: they have no provider and no budget, and they never pay for the API path.
+- What sharing costs: a key that the vendor refuses or limits now affects reviews and runs together. Two keys on one
+  provider lessen that.
 
 **Consequence, unforeseen.** OpenAI states in its own terms that generated code may carry third-party
 licences. A factory merges such code at volume, so licence provenance is a real pipeline concern
@@ -3112,6 +3649,21 @@ budgets and every real total keep reading `cost_millicents`. Null means no rate 
 that start's rate, not the rate of the day the call ran. `paid_by` is its own column because an unmetered self-hosted
 model charges zero too and is not a seat.
 
+**Amended 2026-12-22: a budget for each API key, read from this ledger.** Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A key may have a monthly budget and a reset day (V159). What
+it spent is the sum of `cost_millicents` over the lines whose `credential_ref` is the key, since the last reset: midnight
+UTC on the reset day, or on the month's last day when the month is shorter. When that sum reaches the budget, the pool
+skips the key.
+- Nothing is stored about "budget reached": it is read each time. A raised budget or a new period returns the key with no
+  other step.
+- Archived charges count, as they do for the deployment caps. A line with no known price adds nothing, and the page
+  shows how many such calls there are. The deployment call cap still bounds them.
+- A key can go over its budget. A charge is written after its call, a run is never cut in the middle, and two calls can
+  choose the same key at once. The page shows the real sum.
+- A refusal for a budget is not restarted automatically (ADR-016). The reset can be weeks away.
+- The budget knows only what this app spent. It does not read the vendor's account, and it does not stop the key there.
+- A seat has no budget: its charge is an asserted zero.
+
 ---
 
 ## ADR-022 — Operator auth is a cookie session per service, not a bearer token
@@ -3494,6 +4046,40 @@ switched-off model still runs, with an attention warning. A default provider wit
 reviews `NO_DEFAULT_MODEL`. A provider's type is fixed after create. The wire record `LlmCredential` is
 unchanged: the orchestrator fills its `model` from the choice.
 
+**Amended (2026-12-22): a provider's keys are in the shared pool.** Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A provider is now a name, a type and a base URL. Its keys are
+rows of `harness_credential` with a `provider_id` (V159), the same rows that pay for runs (ADR-031, amended the same
+day). `llm_provider.api_key` is emptied at the first start and a later release drops it.
+- A review on the API path takes a key of **its** provider, in rotation. The key is chosen once for each review round or
+  reply (`review_key_use`), so a round's calls share one key. If the key stops being usable, the next call takes another.
+  Each command carries the key's id, and each answer names it (`ModelUsage.paidBy`), so a charge names the key that paid
+  and not the key the round uses by then.
+- A provider with no usable key ends the review `refused` (`NO_USABLE_KEY`, `KEY_BUDGET_REACHED` or
+  `KEY_ADDRESS_CHANGED`). It never falls back
+  to another provider: the operator chose who reads the code. If the refusal comes at the verify step, the review is
+  already paid for, so it is posted unverified with the reason.
+- The review worker does not say that a vendor refused a key. When a review or a separate agent fails, the
+  orchestrator checks the key it used, in the background, and marks it rejected only on a 401, the rule of a run. A 403 is
+  logged: it can be about the server's address, and the pool is shared. The Check an operator presses marks on both.
+- A reply refused for want of a key writes `FollowUpRefused` in its thread and leaves the review's note alone.
+- One refused key is one bell row. When no key of its provider can pay, that provider's row is the one; when no key of
+  its vendor can pay for a run, the vendor's.
+- A key is changed in place, `PUT /api/llm-providers/{providerId}/keys/{keyId}`. A new or added secret comes with `baseUrl`,
+  the provider's address as the operator saw it (400 without it). When the provider has another one by now the answer is
+  409 and the secret is sent nowhere: another session can move a provider while the form is open. The secret is then
+  tested, and is stored only while the provider still has that address (409 otherwise). A secret and its address are
+  always read together, for a call and for a check. The id stays, so older runs and charges keep their link. `PUT /api/llm-providers/{id}` refuses an `apiKey`.
+- **A stored key belongs to the address it was accepted at, and does not follow its provider to a new one.** The rule is one
+  predicate, `UsableKeys`, in every statement that picks or counts a key, so it holds for reviews, a round's own key,
+  harness runs and builds. After an address change the keys wait. Setting the address back frees them. A passing Check at
+  the address on the operator's card, or a new secret, accepts the new address; a label or a budget does not. The Check
+  is refused with 409 when the card is out of date: the provider has another address, or the key was replaced and has
+  another `secret_version`. A replaced key keeps its id, so the id does not say which secret the operator meant. A refused Check at a new address does not mark the key rejected: the
+  key may still be good at the old one. The background check of a failed review asks nobody about a key that is
+  switched off, erased or waiting. Rejected: a hint on the card that asks for a Check. The next review could still send
+  the vendor's key to a gateway before anybody read it.
+- A provider with a switched-on key cannot be deleted (409, `provider_has_active_keys`).
+
 ---
 
 ## ADR-017 — Self-loop guard in the orchestrator; bot account id lives only in the registry
@@ -3584,6 +4170,12 @@ that ran and failed, out of memory, a blocked egress and a harness run that time
 with no answer before their deadline are restarted. A wrong guess costs one paid run and the maximum bounds it. A claimed
 restart whose round the aggregate never accepted obeys the switch and the settings as they are now; only an accepted
 round is finished whatever they say.
+
+**Amended 2026-12-24 — a person's Re-run starts with every try (artyomsv/code-spire#727).** A Re-run on the same commit kept
+the counter of the round before it, so after a review that had used every try, the first temporary fault ended the
+Re-run. `markRerunStarted` now sets `attempt` to 1, as a new commit, a revived skip and an automatic restart already
+did. The charges do not depend on it: a charge is keyed by the commit and the run number (`CallRefs.reviewSlot`), and an
+automatic retry of one run keeps the worker's claims, so it still adds no charge.
 
 ---
 

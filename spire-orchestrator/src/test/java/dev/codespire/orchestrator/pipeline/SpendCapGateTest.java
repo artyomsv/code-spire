@@ -255,7 +255,7 @@ class SpendCapGateTest {
         saga.projection = projection;
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("packed-llm-cred", "TEST-MODEL");
             }
         };

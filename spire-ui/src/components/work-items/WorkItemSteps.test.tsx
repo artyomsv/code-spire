@@ -77,14 +77,12 @@ it('shows build evidence and the observed delivery state', () => {
   const delivered = { ...base, phase: 'land', workflowStatus: 'waiting_approval', progress: { execution: { ...execution, verificationAttempt: 'TEST-verification', pullRequest, reviewId: 'TEST-review' } } };
   rerender(<MemoryRouter><WorkItemSteps item={delivered} current={null} /></MemoryRouter>);
   expect(step('Verify').getByText('Verification recorded without a result')).toBeInTheDocument();
-  expect(step('Deliver').getByRole('link', { name: 'Draft pull request #901' })).toHaveAttribute('href', pullRequest.url);
+  expect(step('Deliver').getByText(/Draft pull request #901/)).toBeInTheDocument();
+  expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   expect(step('Review').getByText(/Review recorded for this build/)).toBeInTheDocument();
-  expect(step('Review').queryByRole('link', { name: 'Open the review' })).toBeNull();
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, reviewId: 'review::TEST-owner/TEST-repo#901' } } }} current={null} /></MemoryRouter>);
-  expect(step('Review').getByRole('link', { name: 'Open the review' })).toHaveAttribute('href', '#/r/TEST-owner/TEST-repo/901');
   expect(step('Build').getByText(/Built commit/)).not.toHaveTextContent('held, not pushed');
   rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, pullRequest: { ...pullRequest, draft: null } } } }} current={null} /></MemoryRouter>);
-  expect(step('Deliver').getByRole('link', { name: 'Pull request · draft state unknown #901' })).toBeInTheDocument();
+  expect(step('Deliver').getByText(/Pull request · draft state unknown #901/)).toBeInTheDocument();
 });
 it('links the pinned specification and plan', () => {
   const artifact = (key: string) => ({ sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });
@@ -226,6 +224,13 @@ it('the build step lists plan steps', async () => {
   expect(await step('Build').findByText(/TEST-step-1/)).toBeInTheDocument();
   expect(step('Build').getByText(/TEST-step-2/)).toBeInTheDocument();
   expect(read).toHaveBeenCalledWith('TEST-item');
+});
+it.each(['building', 'verifying'] as const)('does not say that a plan step is %s while it waits for a slot', async state => {
+  const row = (index: number, value: StepRow['state']): StepRow => ({ index, title: `TEST-step-${index + 1}`, state: value, head: null, summaryState: null, summary: null });
+  vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [row(0, 'passed'), row(1, state), row(2, 'waiting')] });
+  show(stepped({ queue: { position: 2, waiting: 3, reason: 'waiting_for_slot' } }));
+  const rows = within(await screen.findByRole('list', { name: 'Plan steps' })).getAllByRole('listitem');
+  expect(rows.map(item => item.querySelector('.step-state')?.textContent)).toEqual(['passed', 'queued', 'waiting']);
 });
 // The steps are re-read on the item's notice (work_step_summary has an item trigger), no longer whenever it moves.
 it('reads the plan steps once per item', async () => {

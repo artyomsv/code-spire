@@ -22,8 +22,8 @@ class HeldRunUnitBuilderTest {
     HeldRunUnitBuilderTest(){
         builder.credentials=new Credentials();builder.credentials.encryption=encryption;builder.credentials.mapper=mapper;
         builder.enterprise=RunLauncherTest.noCorporateEnvironment();builder.publisherImage="TEST-original-publisher";builder.maxWallClockSeconds=3600;
-        builder.egressMode=EgressPolicy.Mode.OFF;
-        successors.credentials=builder.credentials;successors.enterprise=builder.enterprise;successors.publisherImage=builder.publisherImage;successors.maxWallClockSeconds=builder.maxWallClockSeconds;
+        builder.egressMode=EgressPolicy.Mode.OFF;builder.runtime=new RunLauncherTest.FakeRuntime();
+        successors.credentials=builder.credentials;successors.enterprise=builder.enterprise;successors.publisherImage=builder.publisherImage;successors.maxWallClockSeconds=builder.maxWallClockSeconds;successors.reads=new FakeStoredReads();
     }
     String scm(String id,String secret) throws Exception {return encryption.encryptString(mapper.writeValueAsString(new MachineAccountCredential("TEST-bot",secret)),RunCommand.scmCredentialAad(id));}
     RunCommand.ExecuteWorkRun command(String id,String harness) throws Exception {
@@ -115,6 +115,43 @@ class HeldRunUnitBuilderTest {
         RunUnitSpec fix=builder.builtHeld(new RunCommand.ExecuteWorkRun(landFix("TEST-run").execution().fromCheckpoint("TEST-previous","c".repeat(40)),binding),new CodexAdapter()).unit();
         assertEquals("c".repeat(40),fix.publisher().environment().get("SPIRE_START_HEAD"),"on an existing branch too");
     }
+    /** The gate learns that a store is wanted, and nothing about the store: it holds the keys of neither. */
+    @Test void aBuildForAStoreTellsItsGateToProveABundle() throws Exception {
+        RunCommand.ExecuteWorkRun disk=command("TEST-run",null);
+        RunUnitSpec unit=builder.builtHeld(disk.withStore(new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,1,"TEST-ciphertext")),new CodexAdapter()).unit();
+        assertEquals("1",unit.publisher().environment().get("SPIRE_STORE_WANTED"));
+        assertFalse(unit.publisher().environment().containsValue("TEST-ciphertext"));
+        assertFalse(unit.agent().environment().containsKey("SPIRE_STORE_WANTED"),"the agent is not told");
+        assertFalse(builder.builtHeld(disk,new CodexAdapter()).unit().publisher().environment().containsKey("SPIRE_STORE_WANTED"));
+    }
+    /** The unit is stored for days and the permitted publisher starts days later: a link that writes the object is in neither. */
+    @Test void noStoredUnitAndNoPermittedPublisherHoldsTheLinkOrTheKey() throws Exception {
+        RunCommand.ExecuteWorkRun original=command("TEST-run",null).withStore(new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,1,"TEST-ciphertext"));
+        RunUnitSpec held=builder.builtHeld(original,new CodexAdapter()).unit();
+        RunUnitSpec permitted=successors.publication(held,original,permit(original.runId(),binding));
+        for (RunUnitSpec unit:List.of(held,permitted)) {
+            for (dev.codespire.runtime.ContainerSpec container:List.of(unit.init(),unit.agent(),unit.publisher())) {
+                assertFalse(container.environment().containsKey("SPIRE_STORE_PUT_URL"));
+                assertFalse(container.environment().containsKey("SPIRE_STORE_KEY"));
+            }
+        }
+    }
+    /** The permitted publisher gets an environment made for it. Nothing that a gate was given is passed on. */
+    @Test void thePermittedPublisherGetsNothingThatTheGateWasGiven() throws Exception {
+        RunCommand.ExecuteWorkRun original=command("TEST-run",null).withStore(new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,1,"TEST-ciphertext"));
+        RunUnitSpec held=builder.builtHeld(original,new CodexAdapter()).unit();
+        Map<String,String> given=new HashMap<>(held.publisher().environment());
+        given.put("SPIRE_STORE_PUT_URL","https://store.example.test/TEST-object?TEST-signature");
+        given.put("SPIRE_STORE_KEY","TEST-data-key");
+        dev.codespire.runtime.ContainerSpec gate=new dev.codespire.runtime.ContainerSpec(held.publisher().image(),held.publisher().argv(),given,held.publisher().mounts());
+        Map<String,String> permitted=successors.publication(held.withPublisher(gate),original,permit(original.runId(),binding)).publisher().environment();
+        for (String name:List.of("SPIRE_STORE_PUT_URL","SPIRE_STORE_KEY","SPIRE_STORE_WANTED")) {
+            assertTrue(given.containsKey(name),name);
+            assertFalse(permitted.containsKey(name),name);
+        }
+        assertFalse(permitted.containsValue(given.get("SPIRE_STORE_PUT_URL")));
+        assertFalse(permitted.containsValue("TEST-data-key"));
+    }
     /** Only a plan step may finish empty (M4 slice 3, decision 14): its held publisher alone is told so. */
     @Test void onlyAnEmptyAllowedRunTellsThePublisher() throws Exception {
         RunUnitSpec step=builder.builtHeld(command("TEST-run",null).allowingEmpty(),new CodexAdapter()).unit();
@@ -149,9 +186,11 @@ class HeldRunUnitBuilderTest {
         RunUnitSpec merging=builder.builtHeld(landFix("TEST-run").withMergedBaseTip("e".repeat(40)),new CodexAdapter()).unit();
         assertEquals("e".repeat(40),merging.publisher().environment().get("SPIRE_MERGED_BASE_TIP"));
         assertEquals(List.of("spire-publish-held"),merging.publisher().argv());
+        assertEquals("e".repeat(40),merging.init().environment().get("SPIRE_MERGED_BASE_TIP"),"init merges the commit the gate excuses");
         assertFalse(merging.agent().environment().containsKey("SPIRE_MERGED_BASE_TIP"));
         RunUnitSpec failedChecks=builder.builtHeld(landFix("TEST-run"),new CodexAdapter()).unit();
         assertFalse(failedChecks.publisher().environment().containsKey("SPIRE_MERGED_BASE_TIP"));
+        assertFalse(failedChecks.init().environment().containsKey("SPIRE_MERGED_BASE_TIP"));
     }
     @Test void aPermitMustExcuseTheSameBaseTipAsTheHeldBuild() throws Exception {
         RunCommand.ExecuteWorkRun merging=landFix("TEST-run").withMergedBaseTip("e".repeat(40));RunUnitSpec held=builder.builtHeld(merging,new CodexAdapter()).unit();

@@ -19,6 +19,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.sql.*;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -33,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 abstract class WorkLandFixture extends WorkPreparedFixture {
     static final String HEAD="b".repeat(40),MOVED="d".repeat(40),MERGED="e".repeat(40),FACTORY_ID="900321";
+    /** The base branch's commit of now; the pull request's own base.sha is the older BASE. */
+    static final String BASE_NOW="7".repeat(40);
     @Inject WorkDelivery delivery;
     @Inject WorkReview observer;
     @Inject RunResultSaga saga;
@@ -45,6 +48,8 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     @Inject WorkItemControl control;
     UUID reviewer;
     String review;
+    /** What the posted review of the delivered head holds open; none by default. */
+    List<Finding> reviewFindings=List.of();
     final AtomicReference<Instant> now=new AtomicReference<>();
 
     @BeforeEach void reviewerAndPullRequest() {
@@ -54,13 +59,18 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         var repositoryRow=repositories.get(repository).orElseThrow();var repo=sources.get(source).orElseThrow().repository();
         repositories.update(repository,repositoryRow.revision(),new RepositoryInput("github",forge.baseUrl(),repo.workspace(),repo.slug(),true,reviewer,account));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("[]")));
+        forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/git/ref/heads/main")).willReturn(okJson("{\"object\":{\"sha\":\""+BASE_NOW+"\"}}")));
         forge.stubFor(post(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":false}")));
         forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{}")));
     }
-    /** The sweep's clock, for the tests that move time. WorkClock has one method, so this fake covers every path. */
+    /**
+     * The sweep's clock, for the tests that move time. WorkClock has one method, so this fake covers every path. It tells
+     * whole microseconds, as the database keeps them: the PostgreSQL driver rounds the rest up or down, and a stored time
+     * that was rounded up is later than the time it came from, so a bound that is reached exactly reads as not reached.
+     */
     void clockAt(Instant instant) {
         now.set(instant);
-        QuarkusMock.installMockForType(new WorkClock(){@Override public Instant now(){return now.get();}},WorkClock.class);
+        QuarkusMock.installMockForType(new WorkClock(){@Override public Instant now(){return now.get().truncatedTo(ChronoUnit.MICROS);}},WorkClock.class);
     }
 
     // --- an item at an approved land gate, the way the review step reaches land ---
@@ -85,7 +95,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         reviews.registerHeader(review,repo,901,"TEST proposed work","TEST author","900123",run.branch(),run.baseBranch(),HEAD,
                 execution.pullRequest().url(),"github","reviewing",1);
         reviews.setPrState(review,"OPEN");
-        var result=new ReviewResult(List.<Finding>of(),"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
+        var result=new ReviewResult(reviewFindings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
         reviews.recordPosted(review,HEAD,"TEST-summary", null);
         domain.on(EventEnvelope.domain(review,0,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(HEAD,"TEST-summary")));
@@ -147,6 +157,24 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
             catch(Exception failure){throw new IllegalStateException(failure);}
         });
     }
+    /** The item has used this many repairs (artyomsv/code-spire#767). Their maximum is a fixed number, so no profile can lower it. */
+    void repairsUsed(String id,long repairs) {
+        WorkProgress p=store.load(id).progress();used(id,new Usage(p.runs(),repairs,p.wallSeconds()));
+    }
+    /** The plan has used every build that the item's policy allows. */
+    void buildsUsed(String id) {
+        WorkItemEvent item=store.load(id);WorkProgress p=item.progress();used(id,new Usage(item.policy().limits().maxRunsPerItem(),p.repairs(),p.wallSeconds()));
+    }
+    void wallUsed(String id,long seconds) {
+        WorkProgress p=store.load(id).progress();used(id,new Usage(p.runs(),p.repairs(),seconds));
+    }
+    private record Usage(long runs,long repairs,long wallSeconds) {}
+    /** A fact of its own, so do not write it on an item that was handed over: only the hand-off says that the item waits in it. */
+    private void used(String id,Usage usage) {
+        WorkItemEvent item=store.load(id);WorkProgress p=item.progress();
+        append(id,WorkItemLifecycle.state(item,item.workflowStatus(),item.reason(),"TEST_USED",item.gate(),new WorkProgress(p.attemptId(),p.attemptPhase(),
+                p.attemptState(),p.reserved(),p.startedAt(),usage.runs(),p.steps(),usage.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),p.execution(),usage.repairs())));
+    }
 
     // --- the effect row ---
     String effect(String id,String column) throws SQLException {
@@ -198,7 +226,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     }
 
     @Override @AfterEach void cleanWork() throws Exception {
-        if(review!=null){execute("DELETE FROM review_event WHERE review_id=?",review);execute("DELETE FROM review_status WHERE review_id=?",review);}
+        if(review!=null){execute("DELETE FROM review_thread WHERE review_id=?",review);execute("DELETE FROM review_event WHERE review_id=?",review);execute("DELETE FROM review_status WHERE review_id=?",review);}
         try{super.cleanWork();}finally{if(reviewer!=null)execute("DELETE FROM scm_provider WHERE id=?",reviewer);}
     }
 }

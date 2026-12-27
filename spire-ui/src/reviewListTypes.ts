@@ -7,10 +7,20 @@ export interface CheckCounts {
   scope?: 'REQUIRED' | 'ALL' | null;
 }
 
-/** A repository the reviews list can be narrowed to. `key` is opaque: the server made it and reads it back. */
+/** What a review's list row and detail say of its wait for checks. Both are absent from an older server. */
+export interface ReviewChecksState {
+  /** Only while the review waits for its checks or was skipped on them; null when unknown. */
+  checks?: CheckCounts | null;
+  /** The review waits for checks that cannot start: the pull request conflicts with its base. */
+  waitsOnConflict?: boolean;
+}
+
+/** A repository a list can be narrowed to. `key` is opaque: the server made it and reads it back. */
 export interface ReviewRepository {
   key: string;
   providerType: string;
   workspace: string;
   slug: string;
+  /** The forge's host, which tells two instances of one forge type apart. The reviews list does not send it. */
+  forgeHost?: string;
 }

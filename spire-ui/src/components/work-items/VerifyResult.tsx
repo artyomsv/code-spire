@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronRight, CircleHelp, X } from 'lucide-react';
+import type { WorkItemDetail } from '../../api';
 import type { WorkVerification } from './workPreparationApi';
 import { workReason } from './workReasons';
 
@@ -18,7 +19,7 @@ export function isVerifyResultGate(item: { reason: string; gate?: { phase: strin
 }
 
 /** The unverified results a person may accept: the build is there and its checks did not run on it. The server decides; this only hides a button it would refuse. */
-const ACCEPTABLE_REASONS = ['no_checks_declared', 'tool_missing', 'timed_out', 'verify_could_not_run'];
+const ACCEPTABLE_REASONS = ['no_checks_declared', 'tool_missing', 'timed_out', 'verify_could_not_run', 'runtime_quota_full'];
 
 /** Whether Accept unverified is offered: an open verify result gate about checks that did not run, never a failed check. */
 export function isAcceptableUnverified(item: { reason: string; gate?: { phase: string; state: string } | null;
@@ -31,6 +32,17 @@ export function isAcceptableUnverified(item: { reason: string; gate?: { phase: s
 /** A new build cannot change a result that comes from the item's own setup: with no check commands every build is unverified. */
 export function retryCannotChangeResult(verification: WorkVerification | null | undefined) {
   return verification?.reason === 'no_checks_declared';
+}
+
+/**
+ * Why the result is what it is. A step that waited too long for its host had no run, so its own reason says more than
+ * `step_run_failed`. The builds come in the order in which they were made.
+ */
+export function resultReason(item: Pick<WorkItemDetail, 'generation'> & Partial<Pick<WorkItemDetail, 'builds' | 'progress'>>) {
+  const reason = item.progress?.execution?.verification?.reason ?? null;
+  if (reason !== 'step_run_failed') return reason;
+  const newest = item.builds?.filter(build => build.generation === item.generation).slice(-1)[0];
+  return newest?.reason === 'host_away' ? newest.reason : reason;
 }
 
 /**
@@ -54,13 +66,13 @@ export function AcceptUnverifiedNote() {
   </section>;
 }
 
-/** What a verify found: the outcome, why, and each check with its output on demand. */
-export default function VerifyResult({ verification }: { verification: WorkVerification }) {
+/** What a verify found: the outcome, why ({@link resultReason}), and each check with its output on demand. */
+export default function VerifyResult({ verification, reason }: { verification: WorkVerification; reason: string | null }) {
   const look = LOOK[verification.outcome];
   const [open, setOpen] = useState<number | null>(null);
   return <div>
     <p className="factory-note"><span className={`pill ${look.tone}`} aria-label={look.label}>{look.icon} {look.label}</span>
-      {verification.reason && <> {workReason(verification.reason)}</>}</p>
+      {reason && <> {workReason(reason)}</>}</p>
     {verification.checks.length > 0 && <table className="prov-table" aria-label="Checks">
       <thead><tr><th>Command</th><th>Exit</th><th>Time</th></tr></thead>
       <tbody>{verification.checks.map((check, index) => <tr key={index}>

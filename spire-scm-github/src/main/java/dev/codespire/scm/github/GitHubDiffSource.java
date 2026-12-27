@@ -3,8 +3,10 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.IdentitySource;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.Author;
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.FilePatch;
@@ -19,7 +21,9 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -30,6 +34,9 @@ import java.util.Optional;
  * the worker's stale-run pre-check (ADR-013) guarantees current == expected.
  */
 public class GitHubDiffSource implements DiffSource, IdentitySource {
+
+    /** GitHub's own cap on the files of one compare. */
+    private static final int MAX_COMPARED_FILES = 300;
 
     private final GitHubClient client;
 
@@ -121,6 +128,29 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
         return client.getDiff("/repos/" + repo.full() + "/compare/" + base + "..." + head);
     }
 
+    /** The compare answer names at most {@link #MAX_COMPARED_FILES} files and does not say that it left some out. */
+    @Override
+    public Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
+        JsonNode files = client.getJson("/repos/" + repo.full() + "/compare/" + base + "..." + head).path("files");
+        if (!files.isArray() || files.size() >= MAX_COMPARED_FILES) {
+            return Optional.empty();
+        }
+        Map<String, String> contents = new HashMap<>();
+        for (JsonNode file : files) {
+            String path = file.path("filename").asText("");
+            String blob = "removed".equals(file.path("status").asText("")) ? "" : file.path("sha").asText(null);
+            if (path.isBlank() || blob == null) {
+                return Optional.empty();
+            }
+            contents.put(path, blob);
+            // A copy keeps its source, and a rename leaves nothing at the old path unless another entry names it.
+            if ("renamed".equals(file.path("status").asText("")) && file.path("previous_filename").isTextual()) {
+                contents.putIfAbsent(file.path("previous_filename").asText(), "");
+            }
+        }
+        return Optional.of(contents);
+    }
+
     /**
      * {@code GET /repos/{owner}/{repo}/compare/{ancestor}...{head}} as JSON: {@code ancestor} is an ancestor when it is
      * the merge base. A 404 (a commit the forge no longer has) is not an ancestor.
@@ -199,8 +229,36 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     }
 
     @Override
+    public List<String> fetchCiDefinitions(RepoRef repo, String commit) {
+        return GitHubWorkflowFiles.read(client, repo, commit);
+    }
+
+    @Override
     public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return new GitHubCiReads(client).logTail(repo, check, maxBytes);
+    }
+
+    @Override
+    public List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+        if (commit == null || !commit.matches("[a-fA-F0-9]{40}")) return null;
+        JsonNode response = client.getIdentityJson("/repos/" + repo.full() + "/git/trees/" + commit + "?recursive=1");
+        if (!response.path("tree").isArray() || response.path("truncated").asBoolean(true)) return null;
+        List<String> paths = new ArrayList<>();
+        for (JsonNode entry : response.path("tree")) {
+            if ("blob".equals(entry.path("type").textValue()) && entry.path("path").isTextual())
+                paths.add(entry.path("path").textValue());
+        }
+        return List.copyOf(paths);
+    }
+
+    @Override
+    public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
+        return new GitHubRelatedFailures(client).read(repo, head, check);
+    }
+
+    @Override
+    public List<CheckAnnotation> fetchCheckAnnotations(RepoRef repo, String runRef) {
+        return new GitHubCiReads(client).annotations(repo, runRef);
     }
 
     @Override

@@ -16,9 +16,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * A seat's rest on its vendor's limit: written by a run's 429 without ever shortening a longer rest, and read back as
- * the seat's return time and as the health of one harness's seats. The pool's own rest is
- * {@link HarnessCredentialPool#markRateLimited}; this class adds the seat-limit writes and reads beside it.
+ * A seat's rest on its vendor's limit: written by a run's 429 and by an operator without ever shortening a longer rest,
+ * and read back as the seat's return time and as the health of one harness's seats. Every
+ * rest is written here; {@link HarnessCredentialPool} only passes over a member that rests.
  */
 @ApplicationScoped
 public class SeatRestStore {
@@ -33,12 +33,16 @@ public class SeatRestStore {
                        COALESCE(?, now() + make_interval(secs => ?))),
                    exhausted_at = now(), updated_at = now()
              WHERE id = ? AND rejected_at IS NULL
+            RETURNING rate_limited_until
             """;
 
     @Inject
     DataSource dataSource;
 
-    /** The pool's own default rest ({@link HarnessCredentialPool}), read from the same setting. */
+    /**
+     * How long a member rests when nobody said for how long. Bounded, because an unstated limit is still a promise that
+     * capacity returns. Added to the DATABASE's clock, like every other time on the row.
+     */
     @ConfigProperty(name = "spire.run.credential-rate-limit-default-seconds", defaultValue = "900")
     long defaultRateLimitSeconds;
 
@@ -47,12 +51,12 @@ public class SeatRestStore {
     }
 
     /**
-     * The provider's own 429 rested this member: the same write as {@link HarnessCredentialPool#markRateLimited},
-     * except that a rest still running is never shortened. Seats are shared by concurrent runs, and a later run's
+     * The provider's own 429 rests this member until {@code until}, or for the default time when that is null. A rest
+     * still running is never shortened. Seats are shared by concurrent runs, and a later run's
      * limit whose newest numbers name no believable reset must not cut a three-day rest to the default, nor an
      * operator's longer rest.
      *
-     * @return whether a member was marked, as {@link HarnessCredentialPool#markRateLimited}
+     * @return whether a member was marked: false for an unknown id, and for a refused member, which cannot also rest
      */
     public boolean markRateLimitedKeepingLonger(UUID id, Instant until) {
         try (Connection c = dataSource.getConnection()) {
@@ -67,15 +71,34 @@ public class SeatRestStore {
      * back with the caller's own write ({@link SeatRestClaims}: a run's claim on its rest).
      */
     public boolean markRateLimitedKeepingLonger(Connection c, UUID id, Instant until) throws SQLException {
+        return rest(c, id, until).isPresent();
+    }
+
+    /**
+     * An operator rests a member for the default time, or longer when it already rests longer.
+     *
+     * @return when it comes back; empty for an unknown id and for a refused member, which cannot also rest
+     */
+    public Optional<Instant> restKeepingLonger(UUID id) {
+        try (Connection c = dataSource.getConnection()) {
+            return rest(c, id, null);
+        } catch (SQLException e) {
+            throw new IllegalStateException("The harness credential " + id + " could not be updated", e);
+        }
+    }
+
+    private Optional<Instant> rest(Connection c, UUID id, Instant until) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(REST_KEEPING_LONGER)) {
             ps.setObject(1, until == null ? null : Timestamp.from(until));
             ps.setObject(2, (double) defaultRateLimitSeconds);
             ps.setObject(3, id);
-            boolean marked = ps.executeUpdate() == 1;
-            if (marked) {
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
                 LOG.warnf("harness credential %s is rate limited; the pool will rotate past it", id);
+                return Optional.of(rs.getTimestamp("rate_limited_until").toInstant());
             }
-            return marked;
         }
     }
 

@@ -50,8 +50,8 @@ final class VerifyReport {
 
     /**
      * A check that exited 0 passed, and the next one is read. Any other check ends the walk. It keeps its own exit code
-     * unless the pod's deadline or the cluster killed it ({@link #wasKilled}): the code of a kill says nothing of the
-     * check. A check with no exit of its own is reported with none, except after a stop, which returns only what had
+     * unless the pod's deadline, the cluster ({@link #wasKilled}) or a delete of the pod ({@link #endedByADelete})
+     * killed it: the code of a kill says nothing of the check. A check with no exit of its own is reported with none, except after a stop, which returns only what had
      * ended.
      *
      * @param awaited the checks pod as its wait left it; a pod that is gone ran nothing that can be read
@@ -68,7 +68,7 @@ final class VerifyReport {
                 checks.add(checkOf(pod, status.orElseThrow(), 0));
                 continue;
             }
-            if (exit != null && !wasKilled(pod, exit)) {
+            if (exit != null && !wasKilled(pod, exit) && !endedByADelete(pod, ended)) {
                 checks.add(checkOf(pod, status.orElseThrow(), exit));
                 return new Checks(checks, false);
             }
@@ -93,6 +93,23 @@ final class VerifyReport {
         }
         boolean bySignal = exit == UnitOutcome.KILLED_BY_SIGKILL || exit == UnitOutcome.KILLED_BY_SIGTERM;
         return bySignal && PodDisruption.reasonOf(pod).isPresent();
+    }
+
+    /**
+     * Whether a container ended after somebody asked for the pod's delete. The kubelet sends TERM first, and a tool that
+     * handles it may exit with any code, so the time decides and not the code. The kubelet's times are whole seconds: an
+     * end in the second of the request counts as the delete's.
+     */
+    static boolean endedByADelete(Pod pod, ContainerStateTerminated ended) {
+        Optional<Instant> deadline = timeOf(pod.getMetadata().getDeletionTimestamp());
+        Optional<Instant> finished = timeOf(ended.getFinishedAt());
+        if (deadline.isEmpty() || finished.isEmpty()) {
+            return false;
+        }
+        // The timestamp of a delete is its request plus the grace period.
+        Long grace = pod.getMetadata().getDeletionGracePeriodSeconds();
+        Instant requested = deadline.orElseThrow().minusSeconds(grace == null ? 0 : grace);
+        return !finished.orElseThrow().isBefore(requested);
     }
 
     private VerifyRun.Check checkOf(Pod pod, ContainerStatus status, Integer exit) {

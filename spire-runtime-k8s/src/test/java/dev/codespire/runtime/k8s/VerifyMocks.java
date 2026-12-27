@@ -132,7 +132,7 @@ final class VerifyMocks {
     }
 
     Secret webSecret() {
-        return client.secrets().inNamespace(NAMESPACE).withName(VerifyNames.webSecret(RUN)).get();
+        return client.secrets().inNamespace(NAMESPACE).withName(VerifyNames.webSecret(RUN, ATTEMPT)).get();
     }
 
     // ---- a stand-in kubelet ----
@@ -199,20 +199,25 @@ final class VerifyMocks {
     }
 
     Secret secret() {
-        return client.secrets().inNamespace(NAMESPACE).withName(VerifyNames.secret(RUN)).get();
+        return secret(ATTEMPT);
     }
 
-    /** Every object the verify attempts of the run left, by kind and name; the Secret is looked up by name. */
+    Secret secret(UUID attempt) {
+        return client.secrets().inNamespace(NAMESPACE).withName(VerifyNames.secret(RUN, attempt)).get();
+    }
+
+    /** Every object the verify attempts of the run left, by kind and name; the Secrets are looked up by name. */
     List<String> left() {
         List<String> names = new ArrayList<>();
         for (HasMetadata object : new VerifyObjects(client, NAMESPACE).listed(RUN, null)) {
             names.add(object.getKind() + "/" + object.getMetadata().getName());
         }
-        if (secret() != null) {
-            names.add("Secret/" + VerifyNames.secret(RUN));
-        }
-        if (webSecret() != null) {
-            names.add("Secret/" + VerifyNames.webSecret(RUN));
+        for (UUID attempt : List.of(ATTEMPT, OTHER_ATTEMPT)) {
+            for (String secret : VerifySecrets.of(RUN, VerifyNames.attempt(attempt))) {
+                if (client.secrets().inNamespace(NAMESPACE).withName(secret).get() != null) {
+                    names.add("Secret/" + secret);
+                }
+            }
         }
         Collections.sort(names);
         return names;
@@ -220,7 +225,7 @@ final class VerifyMocks {
 
     /**
      * The claim, both pods and both policies of one attempt, made with the arm's own builders: what a worker that died
-     * mid-verify leaves. Not the Secret, whose one name every attempt of the run shares ({@link #seedSecret}).
+     * mid-verify leaves. Not the Secret, which the arm deletes before the checks run ({@link #seedSecret}).
      */
     void seedAttempt(VerifyUnitSpec spec) {
         VerifyUnit unit = unit(spec);

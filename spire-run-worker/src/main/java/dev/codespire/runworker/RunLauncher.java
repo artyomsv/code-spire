@@ -132,9 +132,7 @@ public class RunLauncher {
             // Persist the exact topology before any resource exists; a resumed publisher must
             // neither rebuild an agent invocation nor depend on today's deployment image settings.
             prepared.accept(unit);
-            handle = launch.work() == null ? runtime.create(unit)
-                    : ((dev.codespire.runtime.PublicationRuntime) runtime).createHeld(unit,
-                            new dev.codespire.runtime.PublicationKey(launch.work().work().publicationKey()));
+            handle = new UnitWaits(runtime, launch).created(launch.observer().startUnit(unit));
         } catch (RuntimeException e) {
             // RUNTIME_UNAVAILABLE or the arm's own named cause (RunFailures), not SANDBOX_LOST: nothing has started,
             // so nothing was lost. The daemon is down or refusing, which is a different person looking in a different
@@ -189,6 +187,7 @@ public class RunLauncher {
             LOG.warnf("run %s: its unit could not be announced (%s); the sandbox is labelled either way",
                     command.runId(), e.getClass().getSimpleName());
         }
+        WorkerStopped.check(watchers.observer()::isAbandoned); // It asked the database, and a stop may have come.
     }
 
     /**
@@ -222,25 +221,28 @@ public class RunLauncher {
         LogReaders readers = read(live);
         Finalization finalization;
         try {
-            finalization = runtime.salvage(live.handle());
+            finalization = new UnitWaits(runtime, live.launch()).salvaged(live.handle());
         } catch (RuntimeException e) {
             return salvageFailed(live, readers, e);
         }
         live.watchers().observer().agentEnded();
         readers.await(live.command().runId());
+        WorkerStopped.check(live.launch().observer()::isAbandoned);
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = live.launch().built().sourced(SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command())));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
+        long activeSeconds = wallSecondsSince(live.activeStarted()); // Without the late publisher: an upload can take minutes.
         readers.late().publish(live.watchers().observer());
         PublisherOutcome outcome = new PublisherReread(runtime, live.handle())
                 .of(readers.outcome(), live.launch().wrapper());
         finalization = ReadOnlyShaping.keptAnswer(live.launch(), outcome, finalization);
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), outcome, finalization,
                 sidecars.egress(), sidecars.modelProxy());
-        RunResult decided = readers.late().shaped(decide(live, observed), failures, live.launch());
+        RunResult decided = readers.late().shaped(decide(live, observed, activeSeconds), failures, live.launch());
         RunResult result = EgressResults.attach(decided, sidecars.egress());
-        return new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
-                live.watchers().observer(), finalization, live.launch()), result, failures);
+        RunResult settled = new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
+                live.watchers().observer(), finalization, live.launch(), outcome.stored()), result, failures);
+        return new EndedRun(live.launch(), readers.late(), outcome).explained(settled, failures);
     }
 
     /**
@@ -252,7 +254,7 @@ public class RunLauncher {
     private LogReaders read(Live live) {
         RunEventFold seen = new RunEventFold();
         LatePublish late = new LatePublish(runtime, live.handle(), live.launch().wrapper());
-        return new LogReaders(readAgent(live, seen), late.followBeside(streams), seen, late.outcome(), late);
+        return new LogReaders(readAgent(live, seen), late.followBeside(streams), seen, late);
     }
 
     private Future<?> readAgent(Live live, RunEventFold seen) {
@@ -276,19 +278,18 @@ public class RunLauncher {
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), readers.outcome(),
                 Finalization.faulted(e.getClass().getSimpleName() + ": " + e.getMessage()),
                 sidecars.egress(), sidecars.modelProxy());
-        return EgressResults.attach(new RunOutcomes(failures).unobserved(live.launch(), observed), sidecars.egress());
+        RunResult result = EgressResults.attach(new RunOutcomes(failures).unobserved(live.launch(), observed), sidecars.egress());
+        return new EndedRun(live.launch(), readers.late(), observed.outcome()).explained(result, failures);
     }
 
     /** The result of a salvaged or unobserved unit: interpreted, then shaped for a held build or a read-only unit. */
-    private RunResult decide(Live live, RunOutcomes.Observed observed) {
+    private RunResult decide(Live live, RunOutcomes.Observed observed, long activeSeconds) {
         RunResult result = new RunOutcomes(failures).interpret(live.launch(), observed);
         if (live.launch().work() != null && result instanceof RunResult.RunFinished finished && !finished.refused()
                 && !finished.agentUnobserved()) {
-            result = new HeldResults(failures, live.launch().work())
-                    .of(finished, observed.outcome(), live.activeStarted());
+            result = new HeldResults(failures, live.launch().work()).of(finished, observed.outcome(), activeSeconds);
         }
-        return ReadOnlyShaping.of(failures, live.launch(), new ReadOnlyShaping.Interpreted(result, observed,
-                live.activeStarted()));
+        return ReadOnlyShaping.of(failures, live.launch(), new ReadOnlyShaping.Interpreted(result, observed, activeSeconds));
     }
 
     /** Delegated so the dispatcher's failures get the same scrub and the same retry answer. */

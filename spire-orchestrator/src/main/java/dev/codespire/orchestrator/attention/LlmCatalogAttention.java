@@ -82,7 +82,7 @@ public class LlmCatalogAttention {
         rows.add(new AttentionView(STALE, Severity.WARNING, catalog.url(),
                 "The model catalog at " + catalog.url() + " has not been read successfully for a while (last error: "
                         + error + "). The last good catalog stays in use; check the URL, or set it to none to use"
-                        + " the copy built into the image.", "/settings/llm"));
+                        + " the copy built into the image.", "/settings/ai-providers?tab=models"));
     }
 
     /**

@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.ImageDescription;
+import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
 
@@ -32,8 +33,9 @@ final class KindLaunchFixture {
 
     /** The test images are loaded into the node and are in no registry, so the launcher's image question is answered here. */
     static RunRuntime holdingItsImages(RunRuntime arm) {
+        Class<?> asked = arm instanceof PublicationRuntime ? PublicationRuntime.class : RunRuntime.class;
         return (RunRuntime) Proxy.newProxyInstance(KindLaunchFixture.class.getClassLoader(),
-                new Class<?>[] {RunRuntime.class}, (proxy, method, arguments) -> answer(arm, method, arguments));
+                new Class<?>[] {asked}, (proxy, method, arguments) -> answer(arm, method, arguments));
     }
 
     /** Answers the image question itself and passes every other call to the arm, with the arm's own exception. */

@@ -57,8 +57,8 @@ final class ModelProxyResults {
         } catch (RuntimeException e) {
             // The exception's class, never its message: a pull's message can quote a registry reply.
             return Optional.of("the model proxy image " + image + " (" + ModelProxyImageCheck.VARIABLE
-                    + ") cannot be found or pulled (" + e.getClass().getSimpleName() + "); build it, or set"
-                    + " SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF");
+                    + ") cannot be found or pulled (" + e.getClass().getSimpleName() + "); build it, or name one"
+                    + " that can be pulled");
         }
     }
 

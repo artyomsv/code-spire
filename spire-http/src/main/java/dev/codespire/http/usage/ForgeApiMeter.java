@@ -46,7 +46,7 @@ public final class ForgeApiMeter {
         HttpResponse<T> response;
         try {
             response = exchange.send();
-        } catch (IOException noResponse) {
+        } catch (IOException | InterruptedException noResponse) {
             recordNoResponse(request);
             throw noResponse;
         }

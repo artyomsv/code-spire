@@ -22,15 +22,19 @@ import java.util.List;
 public class WorkReviewFixResource {
     @Inject WorkItemStore store;
     @Inject WorkReviewFixRows rows;
+    @Inject CheckLogNotices logNotices;
 
     /**
      * One batch: the round, the head the review held, what the batch was asked to fix, the last run that fixed it and the
      * last verify outcome inside the batch, the head the next review saw and how many targets it still holds, what the
      * fixer left, and why the item was handed over.
+     *
+     * @param superseded it no longer keeps its head from another round; a Recheck can set it and then start none
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt, String runId, String verification) {}
+                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind,
+                        boolean superseded) {}
 
     /**
      * The item's review fix state and its rounds.
@@ -38,8 +42,10 @@ public class WorkReviewFixResource {
      * @param inProgress a review fix runs or waits for its review; readmit and resume are refused
      * @param handedOver a review fix handed the item to the operator: Recheck observes the review again
      * @param stoppable Stop may end the item now, through {@code POST /api/work-items/{id}/stop-land}
+     * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted
      */
-    public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds) {}
+    public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds,
+                       CheckLogNotice logNotice) {}
 
     /** What a batch's span holds: its last run and its last verify outcome. */
     private record Span(String runId, String verification) {}
@@ -55,12 +61,27 @@ public class WorkReviewFixResource {
         for (WorkReviewFixRows.Batch batch : rows.list(id, item.generation())) {
             Span span = spanOf(facts, item.generation(), batch);
             rounds.add(new Round(batch.id().toString(), batch.round(), batch.pullRequest(), batch.reviewedHead(), batch.fixedHead(),
-                    batch.state(), batch.reason(), batch.note(), batch.targets(), batch.left(), batch.stillOpen(), batch.sameModel(),
-                    batch.createdAt(), span.runId(), span.verification()));
+                    batch.state(), batch.reason(), batch.note(), targets(batch), left(batch), batch.stillOpen(), batch.sameModel(),
+                    batch.createdAt(), span.runId(), span.verification(), batch.targetKind(), batch.superseded()));
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
-                WorkReviewFixLifecycle.stoppable(item, facts), rounds);
+                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()));
+    }
+
+    /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */
+    private static List<WorkReviewFixPrompt.Target> targets(WorkReviewFixRows.Batch batch) {
+        if ("findings".equals(batch.targetKind())) return batch.targets();
+        return batch.targets().stream().map(target -> WorkReviewFixPrompt.isConflict(target) ? target
+                : new WorkReviewFixPrompt.Target(target.number(),
+                "check:" + target.number(), "BLOCKER", "Check " + target.number(), "Check failed", null, true)).toList();
+    }
+
+    private static List<WorkReviewFixPrompt.Left> left(WorkReviewFixRows.Batch batch) {
+        if ("findings".equals(batch.targetKind())) return batch.left();
+        return batch.left().stream().map(left -> new WorkReviewFixPrompt.Left(left.number(), batch.targets().stream()
+                .anyMatch(target -> target.number() == left.number() && WorkReviewFixPrompt.isConflict(target))
+                ? "Conflict unresolved" : "Check unresolved")).toList();
     }
 
     /** From the batch's request to the event that ends it: a later batch's run or verify never shows on this one. */

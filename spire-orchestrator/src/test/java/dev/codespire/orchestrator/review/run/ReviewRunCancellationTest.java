@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.review.run;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.orchestrator.factory.RunCommandEmitter;
+import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -46,7 +47,7 @@ class ReviewRunCancellationTest {
         reviewId = "review::TEST-V107C/TEST-REPO#" + Math.abs(UUID.randomUUID().getMostSignificantBits() % 1_000_000);
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override public void control(RunCommand command) { cancelled.add((RunCommand.CancelRun) command); }
-            @Override public void dispatch(RunCommand command) { throw new AssertionError("a cancel is control"); }
+            @Override public void dispatch(RunCommand command, RunTarget target) { throw new AssertionError("a cancel is control"); }
             @Override public void dispatchReview(RunCommand command) { throw new AssertionError("a cancel is control"); }
         }, RunCommandEmitter.class);
     }

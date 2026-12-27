@@ -2,6 +2,10 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunEventRecord;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunUnitSpec;
+import java.util.Map;
 
 /**
  * What the launcher tells its caller while a run happens.
@@ -45,10 +49,26 @@ public interface RunObserver {
     }
 
     /**
+     * The unit to create, asked after {@link RunLauncher} saved the one it was given. What is only here is in no saved unit:
+     * a link to the build store. An implementation throws when the unit cannot start.
+     */
+    default RunUnitSpec startUnit(RunUnitSpec saved) {
+        return saved;
+    }
+
+    /**
      * The agent has ended: from here the run has its own result, and nobody else's. Told right after the salvage, before
      * the log readers and the proxies' records are read.
      */
     default void agentEnded() {
+        // nothing
+    }
+
+    /**
+     * The run's result is decided, and the unit is stopped or removed next. A removed unit names no run any more, so a
+     * worker that stops from here on waits for the result.
+     */
+    default void resultDecided() {
         // nothing
     }
 
@@ -61,11 +81,42 @@ public interface RunObserver {
     }
 
     /**
+     * What a held build's gate gets beside its own environment, so that it can send the build to a build store. Asked right
+     * before the gate starts, on an arm that gates after the agent. An implementation does not throw: a build that cannot be
+     * sent is still a good build.
+     *
+     * @param seen is told why, when nothing can be sent
+     * @return secrets, for that one container; empty when nothing is sent
+     */
+    default Map<String, String> storeEnvironment(StoreReport seen) {
+        return Map.of();
+    }
+
+    /**
      * Whether somebody else has ended this run and keeps its sandbox as the evidence of it, or the worker stops
      * and the run's result is not out yet. The launcher then destroys nothing: see {@link ReadOnlyRunShutdown}.
      */
     default boolean unitIsKept() {
         return false;
+    }
+
+    /**
+     * Whether the worker stops and leaves this run as a killed process would ({@link RunRegistry#isAbandoned}). The
+     * launcher asks after each of its waits, and then decides nothing and touches nothing ({@link WorkerStopped}).
+     */
+    default boolean isAbandoned() {
+        return false;
+    }
+
+    /**
+     * The last step before a decided unit is parked or removed. A held build may send its work to a build store here, so
+     * this can take minutes.
+     *
+     * @param seen what the unit's containers said about an upload
+     * @return the result, with the place of the work in it
+     */
+    default RunResult workKept(RunHandle handle, RunResult decided, StoreReport seen) {
+        return decided;
     }
 
     /** The sandbox is gone: a teardown ran and returned. Never called when one was skipped or threw. */

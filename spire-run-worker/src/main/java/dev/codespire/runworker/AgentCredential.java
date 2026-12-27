@@ -24,8 +24,15 @@ record AgentCredential(HarnessInvocation invocation, CredentialRoute route, Map<
         realCredential = Map.copyOf(realCredential);
     }
 
-    /** The agent holds the credential and talks to the vendor itself. */
+    /**
+     * The agent holds the credential and talks to the vendor itself. Only a subscription seat may: an API key is shared
+     * by every run it pays for, and code the agent runs could send it anywhere, so it is refused here, where every
+     * unproxied unit passes.
+     */
     static AgentCredential direct(HarnessInvocation invocation) {
+        if (invocation.credentials().containsKey(HarnessInvocation.CREDENTIAL)) {
+            throw new IllegalStateException(RunUnitBuilder.PROXY_REQUIRED);
+        }
         return new AgentCredential(invocation, null, Map.of());
     }
 

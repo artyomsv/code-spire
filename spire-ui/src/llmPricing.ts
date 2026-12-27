@@ -46,12 +46,6 @@ export function unpricedTypesFor(
     && model.rates[type] == null && !(model.notBilled ?? []).includes(type));
 }
 
-/** Sum of a model's per-type rates — used to sort the catalog most-expensive-first. An UNMETERED
- *  model's empty `rates` sums to 0, correctly sorting it last: it is the cheapest thing in the list. */
-export function sumRates(rates: Partial<Record<RateType, number>>): number {
-  return Object.values(rates).reduce((sum: number, v) => sum + (v ?? 0), 0);
-}
-
 /**
  * A per-1M-tokens rate (millicents) as a display string. Numerically identical to {@link formatCost}
  * — both are a millicents amount — but named for what it is: a rate is a price per million tokens,

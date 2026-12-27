@@ -1,5 +1,6 @@
 package dev.codespire.contract.port;
 
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.LogTail;
@@ -9,6 +10,7 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** SCM read adapter. Diffs are fetched on demand and never persisted (ADR-011). */
@@ -52,6 +54,15 @@ public interface DiffSource {
      */
     default String fetchCompareDiff(RepoRef repo, String base, String head) {
         return null;
+    }
+
+    /**
+     * The files changed from the merge base of {@code base} and {@code head} up to {@code head}: each path with the forge's
+     * id of its content at {@code head}, or an empty string when it is gone there. A renamed file is under both names. Empty
+     * when the forge cannot give the whole list, so a caller never takes a part of it for all of it; a read that failed throws.
+     */
+    default Optional<Map<String, String>> fetchChangedFiles(RepoRef repo, String base, String head) {
+        return Optional.empty();
     }
 
     /**
@@ -123,11 +134,54 @@ public interface DiffSource {
     }
 
     /**
+     * The text of the files that define the repository's CI jobs at {@code commit}. A check's name is rendered text and
+     * can hold a computed value; a name that also stands in one of these files says nothing the repository does not.
+     * Empty by default, which verifies no name.
+     */
+    default List<String> fetchCiDefinitions(RepoRef repo, String commit) {
+        return List.of();
+    }
+
+    /** Paths of tracked files at the exact commit for verifying related diagnostics. Null when unavailable or incomplete. */
+    default List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+        return null;
+    }
+
+    /**
+     * Discover current failed jobs in the exact check's execution without reading diagnostics or changing the gate.
+     * Unsupported sources have no expansion. An attempted lookup that cannot establish membership or finish
+     * returns incomplete evidence.
+     */
+    default RelatedFailures fetchRelatedFailures(RepoRef repo, String head, PullRequestLander.FailedCheck check) {
+        return RelatedFailures.NONE;
+    }
+
+    /** Name is untrusted. aggregated means the provider proves the original check aggregates this job. */
+    record RelatedJob(String name, String logRef, String runRef, boolean aggregated) {}
+
+    record RelatedFailures(List<RelatedJob> jobs, boolean complete) {
+        public static final RelatedFailures NONE = new RelatedFailures(List.of(), true);
+        public static final RelatedFailures INCOMPLETE = new RelatedFailures(List.of(), false);
+
+        public RelatedFailures {
+            jobs = List.copyOf(jobs);
+        }
+    }
+
+    /**
      * The last {@code maxBytes} of a check's log, or null when it has none. Implementations bound what they read, in
      * bytes and in time: a log can be many megabytes, and its host can stall after the headers.
      */
     default LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return null;
+    }
+
+    /**
+     * The places a check run reports as failures, by {@code PullRequestLander.FailedCheck.runRef}. Warnings and notices
+     * are left out. Empty by default, and empty when the forge has none.
+     */
+    default List<CheckAnnotation> fetchCheckAnnotations(RepoRef repo, String runRef) {
+        return List.of();
     }
 
     /**

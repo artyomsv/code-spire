@@ -58,8 +58,7 @@ class HarnessCredentialPoolKindTest {
     }
 
     private UUID member(String kind) {
-        UUID id = pool.add("TEST-kind-" + kind + "-" + UUID.randomUUID(), kind,
-                "https://TEST-" + kind + ".invalid", "TEST-agent-key-" + kind).id();
+        UUID id = TestPoolKeys.add("TEST-kind-" + kind + "-" + UUID.randomUUID(), kind, "TEST-agent-key-" + kind);
         added.add(id);
         return id;
     }
@@ -95,7 +94,7 @@ class HarnessCredentialPoolKindTest {
     void noKeyOfTheKindIsAnEmptyPool() {
         UUID resting = member("openai");
         member("openai");
-        pool.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
+        TestPoolKeys.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
 
         assertInstanceOf(HarnessCredentialPool.Selection.Empty.class, pool.select(Optional.of("anthropic")));
     }

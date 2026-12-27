@@ -59,7 +59,7 @@ test suite**, in a way that passes locally and fails intermittently in CI.
 `LlmModelRegistry.delete(...)` refuses to remove an `llm_model` row that any `llm_provider` row names
 (ADR-023's catalog guard). Several `@QuarkusTest` classes create providers and catalogued models in
 `@BeforeEach` with no `@AfterEach`, and they share one Quarkus application and one Dev Services Postgres.
-`LlmModelResourceTest.clean()` is the only caller of `delete`, and it is safe **only** because it deletes
+`LlmModelResourceFixture.clean()` is the only caller of `delete`, and it is safe **only** because it deletes
 every provider before any model, and because the module currently runs strictly sequentially — no
 `maxParallelForks` is set and no `junit-platform.properties` exists.
 

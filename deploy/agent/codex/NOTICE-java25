@@ -1,0 +1,16 @@
+spire-agent-codex-java25 — third-party software notice
+
+This image is spire-agent-codex (see NOTICE beside this file) with a JDK added,
+copied unmodified from the eclipse-temurin:25-jdk image:
+
+    software:  Eclipse Temurin, a build of OpenJDK 25
+    vendor:    Eclipse Adoptium
+    licence:   GNU General Public License, version 2, with the Classpath Exception
+    source:    https://github.com/adoptium/temurin-build and
+               https://github.com/adoptium/jdk25u
+
+The JDK's own licence and third-party notices are in /opt/java/openjdk/legal and
+/opt/java/openjdk/NOTICE in this image. The exact build is in
+/opt/java/openjdk/release.
+
+curl and unzip are Debian packages; their licences are in /usr/share/doc.

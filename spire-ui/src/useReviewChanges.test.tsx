@@ -8,6 +8,7 @@ import { forgeApiUsageKeys } from './forgeApiUsageApi';
 import { usageKey } from './usageApi';
 import { FakeSocket } from './test/fakeSocket';
 import { useReviewChanges } from './useReviewChanges';
+import { workKeys } from './components/work-items/workQueries';
 
 beforeEach(() => {
   FakeSocket.sockets = [];
@@ -25,14 +26,25 @@ const KEYS = {
   review8: reviewDetailKey('TEST-WS', 'app', '8'),
   runs7: runsForReviewKey('review::TEST-WS/app#7'),
   runs8: runsForReviewKey('review::TEST-WS/app#8'),
+  itemReview7: workKeys.review('TEST-item-7'),
+  itemReview8: workKeys.review('TEST-item-8'),
+  itemUnreviewed: workKeys.review('TEST-item-new'),
+  item7: workKeys.item('TEST-item-7'),
   dashboard: dashboardKeys.read('7d', null),
   usage: usageKey,
   forgeRequests: forgeApiUsageKeys.read('7d'),
 } satisfies Record<string, QueryKey>;
 type Name = keyof typeof KEYS;
 
+/** What a work item's review read answers: the feed finds the reads to repeat by the review they show. */
+const ANSWERS: Partial<Record<Name, unknown>> = {
+  itemReview7: { review: { id: 'review::TEST-WS/app#7' } },
+  itemReview8: { review: { id: 'review::TEST-WS/app#8' } },
+  itemUnreviewed: { review: null },
+};
+
 function Read({ name, reads }: { name: Name; reads: Record<string, number> }) {
-  useQuery({ queryKey: KEYS[name], queryFn: async () => { reads[name] = (reads[name] ?? 0) + 1; return name; } });
+  useQuery({ queryKey: KEYS[name], queryFn: async () => { reads[name] = (reads[name] ?? 0) + 1; return ANSWERS[name] ?? name; } });
   return null;
 }
 
@@ -67,7 +79,7 @@ it('re-reads every list page and the named review page and run link, not the sam
   FakeSocket.push({ changed: ['review::TEST-WS/app#7'] });
   await waitFor(() => expect(since(before, reads).runs7).toBe(1));
   await act(async () => {});
-  expect(since(before, reads)).toEqual({ listFirst: 1, listSecond: 1, sample: 0, review7: 1, review8: 0, runs7: 1, runs8: 0, dashboard: 1, usage: 1, forgeRequests: 1 });
+  expect(since(before, reads)).toEqual({ listFirst: 1, listSecond: 1, sample: 0, review7: 1, review8: 0, runs7: 1, runs8: 0, itemReview7: 1, itemReview8: 0, itemUnreviewed: 1, item7: 0, dashboard: 1, usage: 1, forgeRequests: 1 });
 });
 
 // The server sends nothing on open, and a socket that was down missed its notices.
@@ -77,7 +89,7 @@ it('re-reads every list, review page and run link on every open, not the sample'
   FakeSocket.open();
   await waitFor(() => expect(since(before, reads).runs8).toBe(1));
   await act(async () => {});
-  expect(since(before, reads)).toEqual({ listFirst: 1, listSecond: 1, sample: 0, review7: 1, review8: 1, runs7: 1, runs8: 1, dashboard: 1, usage: 1, forgeRequests: 1 });
+  expect(since(before, reads)).toEqual({ listFirst: 1, listSecond: 1, sample: 0, review7: 1, review8: 1, runs7: 1, runs8: 1, itemReview7: 1, itemReview8: 1, itemUnreviewed: 1, item7: 0, dashboard: 1, usage: 1, forgeRequests: 1 });
 });
 
 it('ignores a frame that is not a change notice', async () => {

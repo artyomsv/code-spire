@@ -115,4 +115,35 @@ class WorkReviewFixPromptTest {
         assertEquals(List.of(), WorkReviewFixPrompt.leftOf(null, 2));
         assertEquals(List.of(), WorkReviewFixPrompt.leftOf(new StepSummary(List.of("LEFT T1: a decision, not a deviation"), List.of(), List.of()), 2));
     }
+
+    @Test void aLeftThatNamesNoCheckOfTheBatchIsUnclear() {
+        for (String unclear : List.of("LEFT T1, T2: TEST", "LEFT T3: TEST", "LEFT: T1", "- LEFT the first check", "left t1: TEST"))
+            assertTrue(WorkReviewFixPrompt.leftUnclear(new StepSummary(List.of(), List.of(), List.of(unclear)), 2), unclear);
+        for (String clear : List.of("LEFT T1", "LEFT T2: TEST", "Left over code was removed", "renamed a helper"))
+            assertFalse(WorkReviewFixPrompt.leftUnclear(new StepSummary(List.of(), List.of(), List.of(clear)), 2), clear);
+    }
+
+    @Test void checksAcceptBareTargetNumbersButFindingsStillRequireReasons() {
+        StepSummary summary = new StepSummary(List.of(), List.of(), List.of(
+                "LEFT T0", "LEFT T3", "LEFT T2x", "LEFT T9999999999999", "LEFT T1", "LEFT T1: duplicate", "LEFT T2:"));
+        assertEquals(List.of(new WorkReviewFixPrompt.Left(1, ""), new WorkReviewFixPrompt.Left(2, "")),
+                WorkReviewFixPrompt.checksLeft(summary, 2));
+        assertEquals(List.of(new WorkReviewFixPrompt.Left(1, "duplicate")), WorkReviewFixPrompt.leftOf(summary, 2));
+    }
+
+    @Test void checkSectionBudgetIncludesInstructionsAndTheFenceAroundRelatedEvidence() {
+        String facts = "Failed job in the same run: test ```\nWorkGateChannelsIT FAILED\n";
+        int remaining = 18_000 - WorkReviewFixPrompt.checks(checkWith(facts)).length();
+        var exact = checkWith(facts + "x".repeat(remaining));
+        String rendered = WorkReviewFixPrompt.checks(exact);
+        assertEquals(18_000, rendered.length());
+        assertTrue(rendered.contains("\n````\nsummary\n" + facts));
+        assertTrue(rendered.endsWith("\n````\n"));
+        assertTrue(WorkReviewCheckRead.fits(exact));
+        assertFalse(WorkReviewCheckRead.fits(checkWith(facts + "x".repeat(remaining + 1))));
+    }
+
+    private static List<WorkReviewFixPrompt.Target> checkWith(String facts) {
+        return List.of(new WorkReviewFixPrompt.Target(1, "check:1", "BLOCKER", "summary", facts, null, true));
+    }
 }

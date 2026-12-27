@@ -1,30 +1,21 @@
-import type { CheckCounts, ReviewRepository } from './reviewListTypes';
+import type { WorkItemSummary } from './components/work-items/workItemTypes';
+import type { ReviewChecksState, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
-import type { Preparation, WorkBuild, WorkExecution } from './components/work-items/workPreparationApi';
+import type { WorkItemDetail } from './components/work-items/workItemDetailTypes';
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
+import type { RunPublication } from './runPublication';
+import type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
+export type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
-export interface WorkItemSummary {
-  id: string;
-  sourceId: string;
-  repositoryId: string;
-  repository: string;
-  issueKey: string;
-  trackerUrl: string;
-  generation: number;
-  phase: string;
-  workflowStatus: string;
-  reason: string;
-  profile: { id: string; name: string; version: number } | null;
-  revision: number;
-  updatedAt: string;
-}
+export type { WorkItemSummary } from './components/work-items/workItemTypes';
 
+<<<<<<< HEAD
 export interface WorkItemPage {
   /** The list endpoint returns each row's detail view, so a row can draw its journey and next action. */
   items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth'>>)[];
@@ -110,6 +101,9 @@ export interface LandView {
   /** Legacy land-specific flag. Work-item Stop depends on workflow status. */
   stoppable: boolean;
 }
+=======
+export type { LandBlock, LandBlockRule, LandBlocks, LandChecks, LandFailedCheck, LandThread, LandView, WorkItemDetail, WorkItemMilestone, WorkOperator } from './components/work-items/workItemDetailTypes';
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
 /** What a recheck reached. `detail` names the rule when a moved or invalid ticket stopped it. */
 export interface WorkItemOutcome { reason: string; detail?: string }
@@ -148,7 +142,7 @@ export async function stopLand(item: WorkItemSummary, note: string): Promise<Wor
   return landCommand(item, 'stop-land', note);
 }
 
-/** Fetched for the current detail request; these fields are never workflow projection columns. */
+/** Fetched from the forge for the current detail request. Of these the server keeps only the title (ADR-043). */
 export interface WorkItemTracker {
   /**
    * The digest a specification composed from THIS ticket text would carry, so a screen can say the
@@ -165,13 +159,7 @@ export interface WorkItemTracker {
   trackerStatus: string;
 }
 
-/** `statuses` narrows the page to any of those workflow statuses; empty means every status. */
-export async function getWorkItems(offset = 0, limit = 50, statuses: readonly string[] = []): Promise<WorkItemPage> {
-  const filter = statuses.length ? `&status=${encodeURIComponent(statuses.join(','))}` : '';
-  const response = await apiFetch(`/api/work-items?offset=${offset}&limit=${limit}${filter}`);
-  if (!response.ok) return throwResponse(response, 'Failed to load work items');
-  return response.json();
-}
+export { getWorkItemRepositories, getWorkItems, type WorkItemListOptions, type WorkItemPage } from './components/work-items/workItemListApi';
 
 export async function getWorkItem(id: string): Promise<WorkItemDetail> {
   const response = await apiFetch(`/api/work-items/${encodeURIComponent(id)}`);
@@ -220,7 +208,7 @@ export const BLOCK_APPROVAL_AT_LABEL: Record<BlockApprovalAt, string> = {
   MINOR: 'Minor and above',
 };
 
-export interface ReviewSummary {
+export interface ReviewSummary extends ReviewChecksState {
   id: string; // full reviewId, e.g. "review::acme/web#412" (display/metadata only)
   workspace: string; // e.g. "acme"
   slug: string; // repo slug, e.g. "web"
@@ -257,8 +245,7 @@ export interface ReviewSummary {
   seatCost?: SeatCost | null;
   // The newest model each payer paid for; `model` is the newest of all. Absent from an older server.
   payerModels?: PayerModels | null;
-  // Only while the review waits for its checks or was skipped on them; null when unknown. Absent from an older server.
-  checks?: CheckCounts | null;
+
   // ISO-8601 when this review was archived, null while it is live. A third dimension beside `status`
   // and `prState`, not a value of either: an archived review still reports that it completed or
   // failed, which is the statistic the row is retained for.
@@ -407,6 +394,7 @@ export interface ReviewDetail
   errorDetail: string | null; // technical error behind a terminal failure (e.g. the LLM provider's message)
   events: ReviewEvent[];
   restart?: ReviewRestart | null; // only for a failed review; absent from an orchestrator before V139
+  runRound?: number | null; // the round this review is on (V121); null on an older row, absent from an older server
   deferred?: DeferredFinding[]; // new findings the rounds did not post (V147); absent from an older orchestrator
 }
 
@@ -983,20 +971,18 @@ export interface LlmProviderView {
   baseUrl: string;
   temperature: number;
   maxTokens: number | null;
-  hasApiKey: boolean; // the key is never returned
+  /** How many of its keys can pay for a call now; 0 while the provider is switched off. */
+  usableKeys: number;
   enabled: boolean;
   isDefault: boolean;
   createdAt: string;
-  lastCheckAt: string | null;
-  lastCheckOk: boolean | null;
-  lastCheckError: string | null;
 }
 
 export interface LlmProviderInput {
   name: string;
   type: LlmType;
   baseUrl: string;
-  apiKey?: string; // omit/empty on edit = keep the stored key
+  apiKey?: string; // create only, as the first key; an update that sends one is refused
   temperature?: number;
   maxTokens?: number | null;
   enabled?: boolean;
@@ -1072,14 +1058,7 @@ export async function deleteLlmProvider(id: string): Promise<void> {
   if (!res.ok) await throwResponse(res, 'Failed to delete LLM provider');
 }
 
-// Live connectivity check: probes the stored API key against the provider.
 export const llmProvidersKey = ['llm-providers'] as const;
-
-export async function checkLlmProvider(id: string): Promise<{ ok: boolean; detail: string | null }> {
-  const res = await apiFetch(`/api/llm-providers/${encodeURIComponent(id)}/check`, { method: 'POST' });
-  if (!res.ok) throw new Error(`LLM provider check failed: ${res.status}`);
-  return res.json();
-}
 
 // --- context providers (Jira, Confluence, GitHub Issues, GitLab Issues, repository code) --------
 
@@ -1368,17 +1347,6 @@ export type RunStatus =
 export type RunKind = 'BUILD' | 'FIX' | 'SPEC' | 'PLAN' | 'REVIEW' | 'RECONCILE' | 'FOLLOWUP';
 
 /**
- * What a run cost, or the honest statement that nobody knows.
- *
- * `millicents` is null when unknown — not charged yet, not priceable, or no usage reported. The
- * server refuses to collapse that into zero (ADR-023) and `formatCost` renders it as an em dash,
- * so the distinction survives all the way to the screen.
- */
-export interface RunCost {
-  millicents: number | null;
-}
-
-/**
  * One row of the runs list. `reviewId` is set for a fix and for a review run (`REVIEW`, `RECONCILE`, `FOLLOWUP`);
  * `findingRef` only for a fix. Both are null for anything else.
  *
@@ -1404,10 +1372,7 @@ export interface RunListEntry {
   cost: RunCost;
   prUrl: string | null;
   prError: string | null;
-  /** Absent on standalone runs and older servers; these are observed held-build facts. */
-  /** stepIndex (0-based) and stepTotal name the plan step a run built (M4 slice 3); null or absent for any other build. */
-  publication?: { workItemId: string; checkpointHead: string | null; readyAt: string | null; activeWallSeconds: number | null;
-    stepIndex?: number | null; stepTotal?: number | null } | null;
+  publication?: RunPublication | null;
   /** Present exactly when a seat paid: the API price of its tokens, or a null figure when none is known. */
   listCost?: RunCost | null;
 }
@@ -1444,13 +1409,6 @@ export const runKeys = {
   list: (params: RunPageParams) => ['runs', 'list', params] as const,
 };
 
-export interface RunSpend {
-  priced: number;
-  unpricedLines: number;
-  tokensByType: Record<string, number>;
-  listCost?: RunCost | null;
-}
-
 /** Rich detail read model; the list's common fields retain the same names and meaning. */
 export interface RunView extends RunListEntry {
   // Which pool member paid for this run. Null on a run dispatched before a credential was recorded.
@@ -1470,6 +1428,10 @@ export interface RunView extends RunListEntry {
   taskSummary: string | null;
   blocked: { path: string; kind: string }[];
   failureDetail: string | null;
+  /** Absent from an older server, null for a run with no failure cause. */
+  failure?: RunFailure | null;
+  /** The round of the review a review run answers; null for any other run, absent from an older server. */
+  reviewRound?: number | null;
   spend: RunSpend;
 }
 
@@ -1478,15 +1440,6 @@ export async function getRun(runId: string): Promise<RunView | null> {
   if (res.status === 404) return null;
   if (!res.ok) return throwResponse(res, 'Failed to load run');
   return res.json();
-}
-
-export interface RunEvent {
-  runId: string;
-  sequence: number;
-  at: string;
-  kind: string;
-  text: string;
-  error: boolean;
 }
 
 export async function getRunTranscript(runId: string): Promise<RunEvent[]> {
@@ -1854,23 +1807,11 @@ export interface HarnessCredentialView {
   identified?: boolean;
 }
 
-export interface NewHarnessCredential { label: string; type: string; baseUrl: string; apiKey: string }
-
 export const harnessCredentialsKey = ['harness-credentials'] as const;
 
 export async function fetchHarnessCredentials(): Promise<HarnessCredentialView[]> {
   const res = await apiFetch('/api/harness-credentials');
   if (!res.ok) return throwResponse(res, 'Failed to load the harness credential pool');
-  return res.json();
-}
-
-export async function addHarnessCredential(input: NewHarnessCredential): Promise<HarnessCredentialView> {
-  const res = await apiFetch('/api/harness-credentials', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) return throwResponse(res, 'Failed to add the harness credential');
   return res.json();
 }
 

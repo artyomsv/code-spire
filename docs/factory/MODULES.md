@@ -309,6 +309,59 @@ effects claim `uncertain` before HTTP and re-read current policy before a pendin
 can confirm an outcome or retain uncertainty; absent evidence never authorizes another send.
 Work-source settings select accounts, repositories and confirmed people and report capabilities.
 
+**Candidate scans.** The list decides what is read (artyomsv/code-spire#638). GitHub, GitLab and Jira
+state the label names of each listed ticket. The scanner reads a ticket itself only when a listed
+label maps to a profile, when the list does not state its labels, or when the ticket has an item, so a
+removed factory label is still seen. A ticket that no factory label ever reached gets no item. A
+label that is refused, for its person or its missing applier, does: the item is where the operator
+reads why. The scanner and signed deliveries still use two matching issue reads around the
+paginated label audit for admission. List data alone cannot authorize work.
+
+**A pass asks for changes** (`WorkScanPass`). `WorkSource.listedIssues(cursor, since)` lists the tickets that
+changed since the last complete pass began, less ten minutes. The time moves only at the end of a pass
+that read everything it had to: a crash, a failed read, a label audit that did not answer or a
+ticket set aside after three failures leaves it where it was. Another policy, account or allowlist, a
+person's "scan now" and six hours are each followed by a full pass. A "scan now" during a pass gets its own full pass
+after it. An item that a failed tracker read stopped is read again on each pass until a read answers, because its ticket did
+not change and no list names it, a full list included when the ticket is closed (`WorkScanBatch.addStopped`). The good read then
+moves the item on through the same transition as a recheck (`WorkScanRecovery`). Such a ticket gets one try per pass and holds
+neither the time nor the health: it may be gone for good. A pass that ended normally then checks the titles of 3 tickets that it did not
+return (`WorkTitleRecheck`), inside the same request budget. A round
+that had no room, or whose pass is still open or failed, goes before a scan when a new window begins or the last round is five minutes ago. Outside the scan, a label audit that did not answer is a tracker that did
+not answer: nothing is decided from it. An audit longer than one read takes is `label_audit_too_long` and is not read again.
+
+**A scan waits** (`WorkScanWaits`) when its source has sent 95 requests in five minutes (94 for Jira; the budget is 100, and the rest is for the title checks), when the account's
+REST count is under the low mark of the bell, and when a read is refused for a rate limit, a read of a stopped item's specification or plan included. The wait is
+in the source's row, with the forge account it was measured for, and the scan goes on at the same page and ticket. Only the
+scan waits; the work of the items does not. At most ten tickets are read per sweep (`WorkScanBatch`). One client serves one
+listed page and its tickets: a new page builds a new one, which checks that the scope still names the same project.
+
+**Items without a label** (`WorkIdleItems`). A full pass first leaves out (`work_item.left_out`) the items that an
+older version made for unlabelled tickets: generation 1, only observations in the history, and no
+gate, attempt, run, artifact, tracker write, person or refused label. They leave the lists and counts, keep their
+history and page, and come back with the next decision about their ticket.
+
+**Tracker activity.** `WorkActivityPoller` skips retired and completed items and removes idle
+`not_eligible` items before selecting the 20 least recently polled items (never polled first,
+then by ID for ties). A refused item stays in rotation if it holds a slot or its current
+generation has an open gate, a started attempt, a live run, or a pending or successful
+delivery. Review and land also stay in rotation because the delivered pull request can
+still be open even when policy disables the next phase. The poller checks again before
+building a client and when recording the poll time. Idle items keep their timestamps.
+The database records the start of each continuous polling interval when the transaction commits.
+Delivery claims and outcome updates lock the item row before the delivery row so a
+human takeover can acquire both locks in the same order.
+Policy observations preserve that start while a run or delivery remains outstanding.
+Under the item lock, a response from an earlier interval cannot affect a new gate.
+For intervals open during upgrade, the cutoff uses the pre-upgrade history and any
+earlier start of a still-live run or delivery.
+The upgrade briefly blocks writes to items, gates, attempts, deliveries and runs
+while it backfills intervals and installs the change triggers.
+Source and client support still determine whether comments are read. Label delivery
+and candidate scans run independently of this batch.
+See the [factory request comparison](REQUEST-BASELINE.md) for the caller trace,
+regression checks and live account measurement procedure.
+
 **Relationship to `spire-context-*`.** The context modules already hold credentials for Jira,
 Confluence, GitHub Issues and GitLab Issues and already speak those APIs through the SSRF-guarded
 `spire-http` client. The work-source arms reuse those clients. The difference is **rights, not
@@ -351,8 +404,8 @@ grants policy.
 **Consumes** `cs.run-commands` and `cs.run-control`; **produces** `cs.run-results` and
 `cs.run-events`; dead-letters to `cs.dlq`. Its own topics, never the reviewer's — `ActionCommand`
 declares `reviewId()` as mandatory and a run has a `runId`. Control rides a SEPARATE topic from
-commands because the command channel is ordered and blocking for a run's whole duration, so a cancel
-delivered there would be read only after the run it cancels had finished.
+commands because a run holds one of the command channel's few slots for its whole duration, so a cancel
+delivered there could be read only after the run it cancels had finished.
 
 **FSL-licensed**, like the other three deployables.
 

@@ -1,6 +1,7 @@
 # The publisher image: one JRE, the publisher distribution, and the two entrypoints a run unit
 # names (RunUnitBuilder): `spire-clone` for the init container, `spire-publish` for the sidecar, and the
-# sidecar variants for held, permitted and read-only (`spire-publish-none`) publication; and the Kubernetes
+# sidecar variants for held, permitted and read-only (`spire-publish-none`) publication; `spire-handoff-store`,
+# which puts a finished build in the build store; and the Kubernetes
 # arm's own commands: `spire-seal`, `spire-fetch-closed`, the cluster self-check's `spire-listen` and the
 # sign-in pod's `spire-courier`.
 #
@@ -42,6 +43,7 @@ COPY --chmod=755 docker/spire-publish-held.sh /usr/local/bin/spire-publish-held
 COPY --chmod=755 docker/spire-publish-permitted.sh /usr/local/bin/spire-publish-permitted
 COPY --chmod=755 docker/spire-publish-none.sh /usr/local/bin/spire-publish-none
 COPY --chmod=755 docker/spire-verify-prepare.sh /usr/local/bin/spire-verify-prepare
+COPY --chmod=755 docker/spire-handoff-store.sh /usr/local/bin/spire-handoff-store
 COPY --chmod=755 docker/spire-seal.sh /usr/local/bin/spire-seal
 COPY --chmod=755 docker/spire-fetch-closed.sh /usr/local/bin/spire-fetch-closed
 COPY --chmod=755 docker/spire-listen.sh /usr/local/bin/spire-listen

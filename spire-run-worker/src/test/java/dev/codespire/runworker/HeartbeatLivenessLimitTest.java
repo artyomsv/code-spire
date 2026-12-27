@@ -18,8 +18,8 @@ class HeartbeatLivenessLimitTest {
 
     private static final Duration STALE_AFTER = Duration.ofSeconds(HeartbeatLivenessTest.STALE_AFTER_SECONDS);
 
-    /** 600 - 60 probes - 45 budget - 60 grace: the first limit that no longer ends before the stale horizon. */
-    private static final Duration FIRST_TOO_LONG = Duration.ofSeconds(435);
+    /** 600 - 60 probes - 45 budget - 90 grace: the first limit that no longer ends before the stale horizon. */
+    private static final Duration FIRST_TOO_LONG = Duration.ofSeconds(405);
 
     /** The longest limit that starts with the default 30 s heartbeat. */
     private static final Duration LONGEST = FIRST_TOO_LONG.minusSeconds(1);
@@ -76,7 +76,7 @@ class HeartbeatLivenessLimitTest {
     @Test
     void aHeartbeatSlowerThanTheProbesCountsInstead() {
         // Under Compose the self-exit looks once per heartbeat, so it may notice the limit one whole interval late:
-        // 434 + 150 + 45 + 60 = 689 s, past the 600 s horizon, where a fixed 60 s gave 599 s.
+        // 404 + 150 + 45 + 90 = 689 s, past the 600 s horizon, where a fixed 60 s gave 599 s.
         HeartbeatLiveness.Timings timings = new HeartbeatLiveness.Timings(LONGEST, SLOW_HEARTBEAT, SHUTDOWN_BUDGET);
 
         IllegalStateException refused = assertThrows(IllegalStateException.class,

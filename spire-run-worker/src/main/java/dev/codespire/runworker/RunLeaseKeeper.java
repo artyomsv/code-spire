@@ -34,6 +34,9 @@ final class RunLeaseKeeper implements RunObserver {
     /** Recorded with the run, because a steer arrives carrying only a run id. */
     private final String harness;
 
+    /** Returned with the start, so the run's row names the member of the command that really ran. */
+    private final dev.codespire.contract.work.HarnessPayer payer;
+
     private boolean unitExists;
 
     private boolean unitGone;
@@ -43,6 +46,7 @@ final class RunLeaseKeeper implements RunObserver {
         this.results = results;
         this.runId = execute.runId();
         this.harness = execute.harness();
+        this.payer = execute.payer();
     }
 
     @Override
@@ -72,15 +76,18 @@ final class RunLeaseKeeper implements RunObserver {
         // the unit an operator would then be looking for.
         lane.leases().recordUnit(runId, unitId);
         // RunStarted is emitted HERE rather than before the launch, because only here does a
-        // unit id exist.
-        results.emit(new RunResult.RunStarted(runId, unitId));
+        // unit id exist. No wait for the broker: a drain would have to count it (LongestWork).
+        results.post(new RunResult.RunStarted(runId, unitId, payer));
         stopIfCancelledWhileCreating(unitId, notes);
     }
 
     @Override
     public void credentialObserved(RunCredentialObserved observed) {
         try {
-            results.emit(observed);
+            // It waits: the failure that needs these numbers must not come before them.
+            if (!results.emit(observed)) {
+                LOG.warnf("run %s: the broker did not confirm the limit numbers of its credential; they may be lost", runId);
+            }
         } catch (RuntimeException e) {
             LOG.warnf("run %s: its credential observation could not be published (%s)", runId,
                     e.getClass().getSimpleName());
@@ -110,9 +117,11 @@ final class RunLeaseKeeper implements RunObserver {
             LOG.warnf("run %s: cancelled while its unit was being created; stopping it now", runId);
             // Through the registry, so the terminal result is relabelled CANCELLED instead of
             // reporting the agent failure a killed process produces.
-            lane.registry().cancel(runId);
-            notes.note(RunDispatcher.CANCELLED_NOTE,
-                    "stopped by an operator: cancelled while the sandbox was being created", false);
+            boolean isNoted = lane.registry().cancel(runId).filter(RunRegistry.LiveRun::cancelled).isPresent();
+            if (!isNoted) {
+                notes.note(RunDispatcher.CANCELLED_NOTE,
+                        "stopped by an operator: cancelled while the sandbox was being created", false);
+            }
             lane.runtime().cancel(new RunHandle(runId, unitId));
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: it could not be stopped after a cancel arrived during its"
@@ -136,6 +145,11 @@ final class RunLeaseKeeper implements RunObserver {
     }
 
     @Override
+    public void resultDecided() {
+        lane.registry().decided(runId);
+    }
+
+    @Override
     public boolean mayPublish() {
         return lane.registry().answer(runId) && !lane.registry().wasCancelled(runId);
     }
@@ -144,6 +158,11 @@ final class RunLeaseKeeper implements RunObserver {
     @Override
     public boolean unitIsKept() {
         return lane.registry().keepsUnit(runId);
+    }
+
+    @Override
+    public boolean isAbandoned() {
+        return lane.registry().isAbandoned(runId);
     }
 
     /**
@@ -175,6 +194,11 @@ final class RunLeaseKeeper implements RunObserver {
     /** Whether {@code create} returned a unit: false for a run that failed before its sandbox existed. */
     boolean unitExisted() {
         return unitExists;
+    }
+
+    /** Whether a unit is there that names the run to the next worker's watchdog. */
+    boolean unitRemains() {
+        return unitExists && !unitGone;
     }
 
     /**

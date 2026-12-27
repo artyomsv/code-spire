@@ -1,6 +1,8 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunCredentialObserved;
+import dev.codespire.contract.event.RunWorkHeldElsewhere;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.RunHandle;
@@ -83,6 +85,8 @@ final class EgressResults {
             case dev.codespire.contract.event.RunReviewArtifact review -> review.withEgress(egress);
             case RunResult.RunStarted started -> started;
             case RunCredentialObserved observed -> observed;
+            case RunWorkStoreUnavailable delayed -> delayed;
+            case RunWorkHeldElsewhere givenBack -> givenBack;
         };
     }
 }

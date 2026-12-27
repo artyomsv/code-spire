@@ -205,7 +205,7 @@ has been adding entries to that list for a decade.
 Two files travel beside the bundles. The harness writes `$SPIRE_ARTIFACT` (a specification or plan) and
 `$SPIRE_STEP_SUMMARY` (a plan step's decisions, JSON) in its scratch directory; after the final
 checkpoint and before `DONE` the entrypoint copies each to `/handoff/artifact.md` and
-`/handoff/step-summary.json`, as content and never as a link ([AGENT-IMAGE-CONTRACT.md](./AGENT-IMAGE-CONTRACT.md),
+`/handoff/step-summary.json` (the summary also before each bundle, for a publisher that refuses one), as content and never as a link ([AGENT-IMAGE-CONTRACT.md](./AGENT-IMAGE-CONTRACT.md),
 clause `handoff-files`). The publisher reads them as regular files only, without following a link, capped at
 32 KiB and 8 KiB, and as UTF-8 only, and reports them as outcome lines (`artifact`, `step_summary`, or
 `handoff_file_refused` naming why). It never fails a run over them; the run worker decides.
@@ -387,17 +387,96 @@ waits behind a build. The run worker reads two command topics:
 
 | Lane | Topic | Group | Concurrency |
 |---|---|---|---|
-| build | `cs.run-commands` | `spire-run-worker` | one run at a time, ordered |
+| build | `cs.run-commands` | `spire-run-worker` | `SPIRE_RUN_BUILD_CONCURRENCY` (default 1), its own pool |
 | review | `cs.review-runs` | `spire-run-worker-reviews` | `SPIRE_RUN_REVIEW_CONCURRENCY` (default 2), its own pool |
+
+On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
+hold and a publish permit ride `cs.run-control` and never wait for a slot. A permit runs on a thread of its own, so permits that wait leave the channel's threads to the cancels; its record is acked at its end. At most 20 permits ask the runtime and the database at once (`PermitTurns`); none of them counts while it waits or while its publisher works. The worker's start logs both numbers.
+
+**Before the worker stops,** it can drain (artyomsv/code-spire#678): `spire-drain <seconds>` in its container. The worker then
+refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker
+gives those commands to the next worker. Runs, checks and sign-ins end in their own time. `cs.run-control` stays open: a cancel, a hold and a permit work as before.
+Only the cancel of a sign-in waits for the next worker, because it comes on the topic that starts one.
+After the worker has said that it is drained, it takes no permit and takes over no publication. The same holds in a stop. It gives a living worker four seconds to claim the permit (longer in a drain after an earlier permit of the delivery came back as `publisher_not_ready`; only such a return makes the wait longer), then it declines it, and the orchestrator sends another (`PermitHandBack`).
+The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. The worker makes `/tmp/spire-drain` at its start for its own user alone, and uses no link and no directory of
+another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again. A channel that the worker left does not count in its
+liveness. The operator runs the drain on Docker. On
+Kubernetes the pod's `preStop` hook runs it, so a deploy waits for the old worker's runs while the new worker takes new work. The chart gives it
+`runWorker.drainSeconds` (6000), the worker refuses to start when that is shorter than its longest run (`DrainTime`), and 0 switches it off.
+
+What a worker can still owe when a run is over, and whether the drain waits for it:
+
+| Owed | The drain | When the stop comes first |
+|---|---|---|
+| the result of a build, a plan step, a land fix or a review fix | waits (`UnsentAnswers`) | stored: the next worker sends it |
+| the result of a `/fix`, a manual run, a draft, a review or a reply | waits (`OwedResults`) | in memory only: lost, and the log names the run |
+| the result of a check, or a check of this worker that has no result yet | waits (`UnsentChecks`) | stored: the next worker sends it, or ends the check |
+| a publication whose end is not known, or not sent | waits (`UnsentAnswers`) | stored: the next worker settles it |
+| a permit that goes back | waits until that is reported (`DeclinedPermits`) | the permit ends by its time |
+| the upload of a build to the store | waits, it is part of the build | the build is ended as any cut build |
+| the result of a seat sign-in | waits for the sign-in and one more try to send | the orchestrator ends a silent sign-in; sign in again |
+| the answer of a cancel or a hold | waits for the run it stops | stored in the claim or the row |
+| the release of kept work, its disk, its object in the store, and what a dead worker left | does not wait | rows: any worker does it later |
+
+When the broker does not take an answer, that pass ends. In `OwedResults` this answer then goes to the end of the line, and stored answers come in a random order in each pass. So one that is always refused, too large for example, holds no other back. It keeps the drain open
+until the time given to `spire-drain` is over. The script then ends with 1. On Docker the operator decides what comes next. On Kubernetes the stop follows at once. A stop names what is left in the log.
+Only a result that can never be sent as it is, too large for example, is replaced by the short `RESULT_UNPUBLISHABLE`. After any other failure the full result is kept.
+
+**A command that waited while no worker took it** is read by the next one, also when the group never saved a place. The worker does not begin a check past its end,
+its own limit plus 15 minutes after the claim, because the orchestrator has reported it by then (`VerifyWork.expiresAt`, one moment for both). The cancel of a run on this lane is stored in `run_cancel` and sent again
+until the run ends, for one day at most, because a worker reads `cs.run-control` only from its own start on (`RunCancels`).
+
+**When the worker stops,** it first claims nothing more, then ends and reports the sign-ins and the read-only runs (both within
+one `SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
+`/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,
+and it reports nothing. The next worker reports a check on its first recovery sweep, and a build or a `/fix` when its
+lease is old. One case is different: a `/fix` whose result is decided is waited for like a finished review, because its
+unit is removed next and nothing else names the run. The worker refuses to start when the budget and that wait do not
+fit in the 90 s before the kill, with 30 s kept for the close of the Kafka clients: with the shipped pool settings the budget must be below 52.5 seconds, and below 49.5 with a drain.
 
 The review lane takes the same `execute` and `cancel` claims as the build lane, so a redelivered command
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,
 so a command sent before the group's first assignment, or onto a new partition, is still run; the claims make that
 replay safe. Its ack budget follows
-the build lane's rule (wall clock + drain + 300 s, one record per poll). The concurrency is **per instance**: with
+the build lane's rule (wall clock + drain + 300 s, or the longest run of the lane when that is more; one record per poll). The concurrency is **per instance**: with
 replicas the total multiplies, and `cs.review-runs` needs at least as many partitions as replicas for the extra
-instances to receive any. Nothing creates the topic with a partition count today; Kafka auto-creates it with the
-broker default.
+instances to receive any. The run worker raises `cs.run-commands` and `cs.review-runs` to `SPIRE_RUN_TOPIC_PARTITIONS` before its
+channels start (`RunTopics`; 1 by default, which asks the broker nothing; 12 from the chart). It never lowers a number. A broker
+that refuses gets one warning in the log with the commands for a person, and the worker starts. After a cause that can pass, a broker that is away for example, it
+tries again each minute, but not in a drain.
+
+**Which worker gets a build** (artyomsv/code-spire#679). A worker says which partitions of `cs.run-commands` it reads and which runs hold its build slots
+(`RunWorkerStatus`). `SlotCount` has the rule for whose slot a command takes:
+
+| A command that is open in the database | Counts against |
+|---|---|
+| listed by a worker at work (seen in the last 90 s, not stopped), and not a finished build | that worker only, with no limit of time |
+| still in the last list of a worker that stopped or went silent, or whose partitions all went to workers seen later (it was killed), also when it left the list of another worker later | the total, until its row closes or the hold limit passes. When another host takes builds and that worker's host is known: a worker that gives slots on its host, else nobody |
+| a finished build whose item did not go on yet, also when a worker still lists it | the total, for at most 2 minutes from the moment its result was stored. When only some hosts can read the build: the worker there with the most free slots, for the same time |
+| never listed, and a worker at work reads the partition it was sent to | that worker, also when another one was chosen: a run until the hold limit passes, a check until its deadline ends it |
+| never listed, and sent by key or to a partition that no worker at work reads | the total, with the same two ends |
+| gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
+| gone from the list for longer | nothing |
+
+**Several run workers** (artyomsv/code-spire#679; two of them live-proven 2026-12-25 on local kind, SEVERAL-WORKERS-ACCEPTANCE.md). The chart runs `runWorker.replicas` of them, at most one for each of the 12 partitions. Each has all the slots, and the quota must hold them twice for every one
+(once for a single worker without a drain). What a dead one leaves is ended by any other of its arm in `WorkRunWorker.recover` (`UnfinishedWork`): first its builds, whose results are sent at once, then its publications. A publisher that may have
+pushed is only read, never made a second time.
+
+**On which host a build can be read** (artyomsv/code-spire#680; live-proven with two Docker hosts on one PC, SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md; the set-up is deploy/README.md, "A second Docker host"). The result of a build names the place (`HeldIn.host`, `HostPlace`): one host, or each host of an arm when a build store has it. A check goes to a worker
+that can read its build. So does a next step or a retry (`WorkStarts` finds the build that it starts from; the claim asks again). A land fix, a review fix, a first build and a draft go to any host. A row with no free slot on its hosts
+waits, and the rows behind it go on (`NoRoomOnItsHost`). `WorkHostWait` ends the wait for a host that takes no work for `SPIRE_FACTORY_HOST_WAIT` (60 minutes) while another one does. A permit goes out only while a worker that can read the build is at work
+(`WorkDeliveryHosts`). `HeldPlaces` corrects what the orchestrator knows: the host of the disk names itself, or the whole arm when a store has the build too and no other host gave a permit back for want of it, and after the disk was dropped each worker of the arm names the arm. While another host takes builds too, such a command never goes by its key.
+
+A command can still reach a wrong host, after a rebalance for example. `HeldElsewhere` then answers `RunWorkHeldElsewhere` before the worker lists, claims or starts anything, and `WorkMisplaced` corrects the
+place of the build and puts the work back in the line. It does so only for the send that the answer names (`dispatchedAt` of a build, `expiresAt` of a check), and it keeps a place only when no later look is known (`placeOrder`). A Docker host takes the work of another one when the build store has the whole build, or when the disk was dropped and the store is all that is left.
+
+A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
+stronger.
+
+The claim chooses the worker with the most room, writes the partition and the worker (`dispatched_partition`, `dispatched_to`) in its own transaction, and the record goes to that partition. Before
+the claim the orchestrator asks the broker, for 2 seconds at most, how many partitions the topic has (`WorkTopic`); one that is gone is never chosen. A partition belongs to the worker that was seen last of those that name it, because the broker gives the partitions of a dead worker
+away after about 45 s and its last status counts for 90 s. When no worker names a partition that is there, the record goes to one of the topic's partitions by its id and no worker is stored. When the broker gave no answer, it goes by its key. A `/fix` and a manual run never wait: they
+take the free worker, or the least loaded one (`RunPlacement`). It tries the claims' lock five times in 200 ms, so it sees where the last one went, and then chooses without it. A review still goes by its key.
 
 The unit is the read-only topology of §4.4: init clones the pull request with the REVIEWER account's token, the
 agent never holds it, and the publisher runs `spire-publish-none` with no write credential. Init clones shallow
@@ -448,9 +527,17 @@ the admission refuses the run when the pull request is no longer `OPEN` or its r
 
 ### 6B.1 The model proxy (harness reviews step 3)
 
-Since step 3 a review unit's agent holds no model credential. `spire.run.credential-proxy.mode`
-(`SPIRE_RUN_CREDENTIAL_PROXY_MODE`) is `OFF`, `REVIEWS` (the default: review-lane units only) or `ALL` (factory builds
-too); with the egress mode `off` no unit is proxied. A proxied unit gets one more container, the model proxy
+`spire.run.credential-proxy.mode` (`SPIRE_RUN_CREDENTIAL_PROXY_MODE`) is `OFF`, `REVIEWS` (review-lane units only) or
+`ALL` (the default since 2026-12-22: factory builds too); with the egress mode `off` no unit is proxied.
+
+**An API key is never in an agent.** A run on an API key whose unit would have no model proxy is refused: the mode does not
+proxy its kind, the egress mode is `off`, or the harness declares no route. The run fails `BAD_COMMAND` with the detail
+`credential_proxy_required` before a container or a secret exists (`AgentCredential.direct`, where every unproxied unit
+passes). A review is then `refused` with an attention row, a reply is `FollowUpRefused`, and the run page says what to
+change. A run on a subscription seat is not refused: without a model proxy its agent holds the sign-in file, which has no
+refresh token. A fork keeps its own refusal (§6B.2).
+
+A proxied unit without web access gets one more container, the model proxy
 (`spire-model-proxy`, image `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, default `spire-model-proxy:latest`), and a second
 internal network:
 
@@ -459,9 +546,12 @@ agent network (internal):   agent ── model proxy ("spire-model:8080")
 model network (internal):            model proxy ── egress proxy ("spire-egress") ── vendor
 ```
 
-- The **agent** is on the agent network only. It is handed placeholder credential values and no proxy variables, only
-  the deployment's trust; its harness calls `http://spire-model:8080` in plain HTTP. It cannot reach the egress proxy:
-  the egress proxy is not on its network.
+A unit with web access gets a web proxy too, `spire-web:8891` on the agent network (below, "On Docker the web proxy").
+
+- The **agent** is on the agent network only. It is handed placeholder credential values and the deployment's trust. It
+  gets no proxy variables, unless the unit has a web proxy: then `HTTPS_PROXY=http://spire-web:8891` and
+  `NO_PROXY=spire-model,localhost,127.0.0.1,::1`; its harness calls `http://spire-model:8080` in plain HTTP. It
+  cannot reach the egress proxy: the egress proxy is not on its network.
 - The **model proxy** is on both. It drops every credential header the agent sends (`Authorization`, `x-api-key`,
   `chatgpt-account-id`, `Cookie`, `Proxy-Authorization`), injects the real one (a bearer API key, an `x-api-key`, or a
   seat's access token with its account id), and forwards only the route's paths: exact paths for an API key
@@ -489,7 +579,7 @@ model network (internal):            model proxy ── egress proxy ("spire-egr
   60 minutes for one response (a stalled or endless body breaks the agent's response). The run's wall clock, which
   kills the whole unit, stays the outer bound.
 - The **egress proxy** is on the model network only, and for a proxied unit it **enforces** the harness's declared
-  hosts whatever the global egress mode, so `report` does not open a proxied unit.
+  hosts whatever the global egress mode, so `report` does not open the way to the model.
 
 Since PR #485 (2026-12-02) it also writes `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]` for every 429 and for a changed set of `x-codex-*` numbers: plain numbers only, at most 16 pairs, never a token, an account id or a body (docs/CONTRACT.md). An old run worker ignores the line.
 
@@ -507,7 +597,7 @@ failed anyway: a 401 on a model call path (`/v1/responses`, `/backend-api/codex/
 `CREDENTIAL_REJECTED`, which marks the pool member; a refused request fails it as `BLOCKED_EGRESS`, the detail
 saying the model proxy refused a request the harness does not declare (`<refused>`, never the path); a 403 keeps the adapter's own cause (and names no path). Before the unit is created the
 worker looks the image up; a missing one fails a proxied run as `IMAGE_UNAVAILABLE`, naming
-`SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, and leaves unproxied runs alone. The worker also logs a missing image at startup.
+`SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`. Under `ALL` that is every run, builds included. The worker also logs a missing image at startup.
 
 The runtime starts the model proxy and waits up to 120 s for it to listen before the agent starts (the egress proxy
 waits 20 s). It listened in about 2 s in the live acceptance; once it was running and not seen listening within the
@@ -515,8 +605,8 @@ earlier 30 s, cause unknown, and the run failed `RUNTIME_UNAVAILABLE` with nothi
 first or never listens now fails the run with its state, exit code and OOMKilled flag, and the last 20 lines (at most
 2 KiB) of its own log: for the model proxy, request lines and start-up refusals that name a variable, never a value.
 
-The adapter declares the route (`HarnessAdapter.credentialRoute`); a harness that declares none runs unproxied with
-the real credential, as before. Two declare one:
+The adapter declares the route (`HarnessAdapter.credentialRoute`); a harness that declares none cannot
+run on an API key. Two declare one:
 
 - **Codex:** a custom model provider at `http://spire-model:8080` and, on a seat, a generated placeholder
   `auth.json`.
@@ -552,8 +642,8 @@ before step 8 drops it), carrying the forge's own ref for the head: `refs/pull/<
   `spire/review-<prId>`. The fork's own branch name never reaches the unit. Absent after the third try, init fails
   `CLONE_FAILED` naming the commit and the ref. The target branch is still kept as `refs/spire-base/<target>`, so the
   rules still come from it.
-- The unit must have a model proxy (§6B.1). The run worker refuses an untrusted unit before asking the harness when
-  the mode does not proxy reviews or egress is off, and after the build when the arm has no route, with
+- The unit must have a model proxy (§6B.1). The run worker refuses an untrusted unit before it builds one, when
+  the mode does not proxy reviews, egress is off or the arm has no route, however the run is paid, with
   `BAD_COMMAND` and the detail `fork_requires_credential_proxy`, before a container exists. That holds for Codex and
   Claude Code. The review is `refused` with an attention row; a reply is `FollowUpRefused`. With
   `SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF` every fork review is refused this way.
@@ -724,8 +814,24 @@ to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to t
 `unit-<d>-to-web-policy` lets U reach W, and `unit-<d>-web-policy` lets W reach DNS and 443 and 80 on public addresses, plus
 `runWorker.runs.egress.agentCidrs` for a list. It is a pod of its own so that traffic the agent chooses never meets the
 pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
-failure cause. Off adds no pod. On Docker the setting replaces the mode and the hosts of the unit's one egress proxy; a Docker unit
-behind a model proxy (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`) refuses List and Open, `agent_internet_needs_unproxied_docker`.
+failure cause. Off adds no pod. An agent that has a proxy, W or on an unproxied unit
+the egress proxy, also gets it as `JAVA_TOOL_OPTIONS` (since 2026-12-24), because a JVM reads no proxy variable; `spire-model` is in
+its `http.nonProxyHosts`. The model proxy never gets that variable.
+
+**On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same
+address `http://spire-web:8891`. It is on the default bridge and the agent's network, never on the model proxy's second network,
+and holds no model or forge credential. Its configuration can hold the corporate proxy's authentication.
+It stops with the run. What it lets through, for a run that writes code:
+
+| Repository setting | Egress mode `report` | Egress mode `enforce` |
+|---|---|---|
+| none | every host: a Docker build had that before its credential left the agent | no web proxy |
+| Off | no web proxy | no web proxy |
+| List | the listed hosts | the listed hosts |
+| Open | every host | every host |
+
+A unit with no model proxy (a seat's, when the mode does not proxy it) has one egress proxy, and there the setting replaces that
+proxy's mode and hosts. Without an egress proxy (`off`) any setting is refused, `agent_internet_needs_egress_proxy`.
 
 **A held build (step 4 of the factory on Kubernetes).** A work item's first build is a unit that writes to the claim, as a
 run that pushes does, and its late pod is a gate:
@@ -734,8 +840,12 @@ run that pushes does, and its late pod is a gate:
 createHeld   the anchor carries dev.codespire/publication-hold: <binding>; the claim carries the label
 agent        pod U ends; its work is on the claim
 Pod G  "gate"    unit-<d>-gate          role=gate; seal, then spire-publish-held --agent-ended
-                                        reads /handoff read-only, clones, gates each bundle, prints the checkpoint
+                                        reads /handoff read-only, clones, gates each bundle, prints the checkpoint,
+                                        then sends one bundle to the build store, when one is selected
+         once more                      when its answer was lost: the first pod is removed, and the second gets no link
+confirm      the run worker asks the store for the object's size, and writes stored_at
 park         every pod, Secret and policy of the unit is deleted; the anchor and the claim stay
+drop         with stored_at written, and after the ready was sent, the claim is deleted too; the anchor stays
    ... a decision, hours or days later; the worker may have restarted ...
 publishHeld  dev.codespire/publication-permit: <permit id> is written on the anchor, then
 Pod B  "publish" unit-<d>-publish       spire-publish-permitted: checks the head against the permit, pushes
@@ -744,7 +854,7 @@ destroyHeld  the anchor is deleted, and the claim with it
 
 The gate holds the write credential, as the Docker arm's held publisher does; its Secret is made after pod U has ended and
 deleted when the gate ends. A gate that did not end cleanly is no ready build, whatever checkpoint line was read
-(`PUBLISHER_FAILED`, never `SALVAGE_FAILED`: a gate cannot have pushed). A build that keeps a pod or a Secret is not parked
+(`PUBLISHER_FAILED`, never `SALVAGE_FAILED`: a gate cannot have pushed), unless a second gate answers (below). A build that keeps a pod or a Secret is not parked
 and is not ready either. While parked the unit is the anchor and the claim, so a permit needs nothing from a worker's memory:
 `publishHeld` rebuilds the unit from the spec the worker stored and the anchor it reads. A repeated permit observes the pod
 that exists. A pod that is gone with the permit on the anchor, or whose end cannot be read, ends the publication as
@@ -753,13 +863,88 @@ again; a claim that is gone, lost, or whose pod no node can mount ends it as `HA
 cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
 held unit at each sweep. `destroy` refuses a held unit.
 
+**The copy in the build store** (artyomsv/code-spire#682, ADR-053). The gate's Secret then also has a signed link that writes one object, the
+build's data key, and `SPIRE_STORE_BUDGET_SECONDS`: the publish timeout, less one minute and less what was used before the pod was
+made. `SPIRE_STORE_UNTIL_EPOCH_SECONDS` gives the same end as a moment, for a pod that starts late; the earlier one counts. The upload runs in a
+thread of its own after the last checkpoint line, and the gate ends with the exit code that it had before.
+**A second gate.** When the gate's pod is gone, was killed, was over its time, or left a log without its answer, the worker asks whether the build may
+still be published and then calls `gateAgain`. The arm deletes the first pod and its Secret and waits up to 60 s until the pod is gone, because a pod that is
+still there may hold the claim. Then it makes the same gate again, without a link and without a key, and its answer is the build's. The policy of the
+two is the same one, so it stays. There is no second gate when the first never started, when the first cannot be removed, after a cancel, or when the worker stops. A
+worker that dies between the two leaves the unit to recovery, as it does during the first. The second gate has a time of its own of the same length, and
+`RunAckBudget` counts both. The active time of a ready build ends before the first gate pod is made, so none of this counts against the time limit of the ticket.
+The ready says `heldIn` = the store only after the run worker has seen the object with the size that the gate gave. Else it says the
+disk and why, and the claim stays.
+
+**A build without a claim** (artyomsv/code-spire#683). When the store has the build, the worker saves the ready, sends it, then deletes the claim, and writes
+`handoff_dropped_at`. With an `http` store it waits until the link of the upload has ended, 45 minutes or more, looks up an IPv4 address of the store for a clone, and opens the whole object; until then the readers use the disk. The unit is then its anchor alone, which carries the hold and the permit. Its readers mount no claim of it:
+
+| Reader | How it reaches the store | When the store is silent |
+|---|---|---|
+| the clone of a build that starts from it | through the fetch proxy of its pod P, which gets the store as a second host and port | the build is not sent (below). When the store goes silent later, the run fails with `RUNTIME_UNAVAILABLE` before its clone or in it, and never starts from the base |
+| the prepare pod of a check | directly, by the rule for a store | the check could not run |
+| pod B of a permit | directly, by the same rule | the permit is given back and the build waits |
+
+**The orchestrator asks first.** Before it takes Retry build, and before it sends a build that starts from a stored one, it asks the store of that build
+(`WorkRetryStores`). No answer refuses the retry with `build_store_silent` and leaves its gate open, or leaves the waiting build `pending`; the rows behind it are
+sent. Nothing asks for a land fix or a review fix, which clone the branch. `RUNTIME_UNAVAILABLE` is the cause of a run that could not start.
+`STORE_UNAVAILABLE` is what a container writes when it could not read the store, so it can be in the detail of the run only when the clone ran.
+
+A stored build that starts from another stored one mounts nothing in the seal of pod P either, so the scheduler is free. To give a permit back the
+arm clears it on the anchor and then removes pod B, for up to 60 s. It refuses while pod B still runs. The report goes to the orchestrator before that, because the permit goes on to end. When it could not be
+done, the next permit does it before it is claimed, and is not taken when it fails again. The next permit also removes an ended pod B
+that has no permit on the anchor, and stops when that one still runs. The four pods with trusted code
+(proxy, gate, publisher, prepare) get one more egress rule when the chart names `runWorker.runs.egress.store`.
+
+**The build store on Docker** (artyomsv/code-spire#675). The unit of a held build stays on the daemon while the build waits. With a store selected this is added:
+
+```
+gate         spire-publish-held names the one bundle (store_bundle); it gets no link
+upload       spire-<d>-store, role store-upload: spire-handoff-store, /handoff read-only; at most 11 minutes; then removed. A refused removal is logged, and the
+             container stays with its link and data key until the next removal of the build
+confirm      the run worker asks the store for the object's size, and writes stored_at
+drop         after the ready is saved and sent: every container, volume and network of the run is removed; handoff_dropped_at
+   ... a decision, hours or days later ...
+publishHeld  spire-<d>-publish-<attempt>  mounts nothing of the build; it gets a link for reading and the data key
+```
+
+The place is chosen by the same rule as on Kubernetes (`StoredReads`). A clone needs the handoff volume; a check and a publisher need the ended agent and the first publisher too.
+An unmounted reader reaches the store from Docker's default bridge. Docker has no anchor to keep a permit on, so the row of the build
+remembers what its publisher did. A worker that finds a publication that has not ended does this:
+
+| `publish_from` | `publisher_started_at` | What is on the daemon | What happens |
+|---|---|---|---|
+| null | null | anything | the place is chosen, and written when a store has the build, then as below |
+| `STORE` | null | no publisher, or one that was only made | it is made if needed, the mark is written, and it starts |
+| `STORE` | set | its publisher | it is read to its end; no other one is made. When it never started, the permit is given back |
+| `STORE` | set | no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`: it may have pushed |
+| `DISK` | null | the whole unit | it is made if needed, the mark is written, and it starts |
+| `DISK` | set | the whole unit and its publisher | it is read to its end. When it was only made, it starts now |
+| `DISK` | set | no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`: it may have pushed |
+| `DISK` | set or null | not the whole unit, but its publisher | it is read to its end |
+| `DISK` | null | not the whole unit, and no publisher | nothing was started: the permit is given back, and the next one chooses again. When the mark comes meanwhile, the claim stays |
+
+A row that an older run worker claimed has no `permit_issued_at`. It counts as `DISK` with the mark set, because nobody knows whether its publisher started.
+With Disk selected the table is the same: the mark writes `DISK` into the row.
+When a build has neither a container nor a network left and no store has it, no list of the daemon names it. A row with the mark is then looked at by its
+run id, so its end is still reported (`HeldUnits.recoverable`). In a row without the mark nothing was started, and the orchestrator ends the delivery
+when the permit ends. When the permit ended longer ago than the stale time and no living worker has the lease, the run worker ends the row as
+`PUBLISHER_FAILED` (`UnstartedPublication`), and the retention can release what is left. A mark that comes at the same moment wins or finds the row ended.
+
+All this is for the host that claimed the permit (`published_on`): another one cannot see the publisher. On Kubernetes it leaves the row alone. On Docker it only ends the row, after 12 stale times without a sign of life of the row and when no run worker of that host is alive (`LostPublication`): `PUBLICATION_UNKNOWN` with the mark set, "nothing was pushed"
+without it. It never looks for a publisher and never makes one. A worker does this only after it wrote its own heartbeat for one stale time: after an outage of the database every other host looks silent. What a check or a publisher left on a host is removed by a worker of that host (`GuestUnits`, table `work_guest`).
+
+A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The Kubernetes arm says `PUBLISHER_NOT_READY` for a publisher that it did not start, when the policy was not in place in 20 seconds, or in 5 for one that reads the disk (`LatePolicy`). Both give the permit back, and only the first blames the store. The row goes back to `ready` and the report is owed, in one transaction; then
+the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
+permit does it, the next permit before it is claimed.
+
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's
 label, the label `dev.codespire/verify-attempt` and the anchor as its owner.
 
 | Pod | Role label | What it runs | What it holds | Its policy |
 |---|---|---|---|---|
-| `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
+| `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify-<a>` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
 | `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no Secret, no token, no handoff | DNS only; no ingress |
 
 The order is the guard: the prepare pod ends, its exit code and its `prepared` line are read, the Secret is deleted by
@@ -773,16 +958,63 @@ One time limit, from the call's start, covers both pods; each pod's own deadline
 cannot start (no node, no image, a configuration error) is named after the start timeout and the seal deadline, not at the
 time limit. On a timeout or a stop the statuses and the last lines are read first and the pod is deleted after: a deleted
 pod has no log. The check that ran at the limit gets no exit code. Tails are the last 200 lines, bounded as on Docker
-(`CheckTail`). `removeVerify` deletes the pods first, then the policies, the Secret and the claim, until none is
-listed. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
-hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods; the worker that verifies has the run
-registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
-supported.
+(`CheckTail`). `removeVerify` deletes the pods first, then the Secrets, the policies and the claim, until none is
+listed. Each attempt has its own Secrets, so a late removal of one attempt cannot take the credential of the next. The
+Role may not list Secrets, so a cancel, a park and a release find the attempts by their claims (`VerifySecrets`): an
+attempt's claim is made before its Secrets and deleted after them. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
+hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods. A watchdog
+does not cancel a build that somebody checks.
+
+**Who owns a check** (artyomsv/code-spire#677). The row of a running check names its worker (`owner_id`) and the worker's last sign of life
+(`owner_seen_at`, renewed with the lease heartbeat, every 30 s). Every 5 s each worker ends the checks that it owns and does not run any more,
+and those whose owner was silent for longer than `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` (600), but not a silent check of a build that the other arm holds: it
+could not remove its containers. It first makes itself the owner with one
+conditional update, so of two workers one ends the check. An owner that lost its row makes nothing more and drops its result. A worker that
+stops gives its checks up, and the next pass of a worker of the build's arm ends them. The watchdog takes the lock of the held build, and stops the build only when no worker
+checks or publishes it (`HeldStops`). A claim that comes meanwhile waits. A silent check counts as in use until a worker took it over and answered for it. A
+worker with the build lane off waits longer: it ends a check only after 12 times the stale time (2 hours) of silence, and only when its own arm holds the
+build. After the same time the watchdog does not keep the build for the check any more. A build that was never finished follows the same thought: a worker of
+its arm stops it and calls it abandoned after one stale time, one of the other arm, which can stop nothing there, only after 12.
+
+An attempt removes only its own objects before it starts. It asks for its row before it makes anything, and again when its claim (Kubernetes) or its container
+(Docker) exists and nothing with a credential has started. On Docker it also asks before the
+start of the checks' egress proxy and of each check. Whoever takes the check over removes that claim or container, and without it no container with a credential
+starts.
+
+Two run workers of one version on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one gets work of its own when
+the topic has a partition for it (§6B). Two of them ran live on Kubernetes (SEVERAL-WORKERS-ACCEPTANCE.md), and on one Docker daemon on 2026-12-26 (SEVERAL-DOCKER-HOSTS-ACCEPTANCE.md).
+
+**One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
+starts from the held build and a publication each take one database lock per held build at their claim
+(`HeldBuildRows`), and the claim says who is let in. On Docker they also share a second lock, of the build on their own host. It is taken by the name of the host and by the id of its daemon, because two names can be on one daemon.
+A removal or a stop there has that one for itself while the daemon works, so no other host waits for the daemon (`lockForRemoval`). The claim says:
+
+- A check is refused when the build is published or retired, or when another build starts from it. Its row is stored
+  finished with "could not run" in the claim, and it made nothing.
+- A build that starts from the held build is refused when that one is being published or waits for its removal, or when
+  another build already starts from it. It is stored finished with `RUNTIME_UNAVAILABLE`, detail `held_build_in_use`, and nothing is created.
+- A permit is judged as a whole first: its binding, head and time, a cancel, a revocation, and a build that starts from
+  the same work. One that is not good publishes nothing and ends no check. Its time is read after the lock, and it waits
+  for the lock no longer than it is valid.
+
+Whoever is let in then ends the checks in its way: those that run, and those that ended and whose removal failed
+(`runworker.work_verify.cleaned_at` is null). It removes each check until a removal succeeds that began after the row
+said that the check is over: the row is written before the check's first object, so objects alone prove nothing. A
+permit claims again after that. A build that waited asks again whether it was cancelled or revoked, and a check asks
+again the same of the build it checks. A build that could
+not end the check creates nothing and fails with `held_build_in_use`.
+
+A check that is ended this way, or by a stop of its build, is reported as "could not run" and never as a failed check:
+its exit code can be the kill's. A worker of another runtime arm cannot see the build's objects, so it leaves the
+removal owed.
+
+The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal
+that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.
 
 **What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
 build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open
 the attempt has a third pod, `unit-<d>-verify-<a>-web` (role `verify-web`): the egress image as a web proxy with the
-Secret `unit-<d>-env-verify-web`, which is its configuration and no credential. It is made after the prepare Secret,
+Secret `unit-<d>-env-verify-web-<a>`, which is its configuration and no credential. It is made after the prepare Secret,
 pod and policy are gone, and the checks pod is made only once it listens. Its policy takes the checks pod of the same
 attempt on port 8891 and reaches DNS and public addresses, and for a list the blocks opened for agents. The checks
 policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS` and a host alias `spire-web`. The two
@@ -799,7 +1031,7 @@ refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publ
 `spire-publish` and `spire-publish-held`, or a mount of another run's volume that is not the one checkpoint of a held build's clone), `kubernetes_held_unit_needs_a_hold`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB), `environment_too_large_for_kubernetes` and `image_not_pinned` (no tag,
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
-the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
+the worker's own. There is no per-unit pid limit; the Docker arm's (`SPIRE_RUN_AGENT_MAX_TASKS` for an agent and a check, 512 for its helpers) has no equal here.
 
 **How a unit ends when something breaks (slice 3).** An image problem fails the start after 120 s, or after the start
 timeout when that is shorter, as `IMAGE_UNAVAILABLE`; an invalid image name fails it at once. A failed start deletes the whole unit; the anchor stays only when a
@@ -813,7 +1045,7 @@ reports nothing. A review or draft unit that is lost after its answer reached th
 the publisher's log) delivers that answer, as a run whose agent exited 0, unless the agent ended with its own non-zero
 exit (not a kill by signal, 137 or 143): that exit decides, disrupted pod or not. A review whose agent has already
 ended keeps its own result: the stop waits for that report with the time left of its budget (`SPIRE_RUN_SHUTDOWN_BUDGET`,
-default 45 s, below the 60 s stop grace), and its unit is stopped and left for the next worker.
+default 45 s, below the 90 s stop grace), and its unit is stopped and left for the next worker.
 
 The unit was first live-proven on a local kind cluster with the run worker on the host (2026-11-29,
 docs/factory/M5-SLICE1-ACCEPTANCE.md). Slice 2's node canary was measured by a probe pod on the homelab and on DOKS
@@ -939,7 +1171,7 @@ Two tokens, different scopes, different containers — **the design. Not what sh
 | Credential | Container | Scope | Notes |
 |---|---|---|---|
 | clone token | `fetch` init | read-only **by design; today the write token** | the AGENT never holds anything that can write; the init container currently does |
-| model credential | `agent`, or the model proxy in a proxied unit | model API only | subscription `auth.json` or API key (ADR-031); in a proxied unit (§6B.1, review units by default) the agent holds a placeholder and the model proxy holds the key, or only a seat's access token and account id |
+| model credential | `agent`, or the model proxy in a proxied unit | model API only | subscription `auth.json` or API key (ADR-031); in a proxied unit (§6B.1, every unit by default) the agent holds a placeholder and the model proxy holds the key, or only a seat's access token and account id |
 | push token | `publish` | write, **machine account** (ADR-038) | never the review bot's |
 
 The residual risk, stated rather than hidden: **a write credential lives in the run pod.** For a
@@ -973,7 +1205,9 @@ directories.
    memory limit, and a large clone could OOM the publisher before it filled the mount. Only the agent's
    `/tmp` is a memory-backed `emptyDir` (`medium: Memory`, `sizeLimit`), as on Docker. A volume past its
    `sizeLimit` does not give `ENOSPC`: the kubelet evicts the pod, and the run ends `SANDBOX_LOST` with its
-   logs gone. The agent's real memory headroom is between 2 GiB (a full `/tmp`) and its 4 GiB limit.
+   logs gone. What `/tmp` holds, up to 2 GiB, is taken from the agent's memory limit (`SPIRE_RUN_AGENT_MEMORY_MIB`, chart
+   `runWorker.runs.limits.memory`). At the default of 4 GiB a full `/tmp` leaves about 2 GiB; a lower limit can be used up
+   before `/tmp` reaches its own size.
 
    On **Docker** it covers `/tmp` only. Two things were measured rather than assumed:
    `--storage-opt size=` needs xfs with `pquota` and so fails at container creation on Docker

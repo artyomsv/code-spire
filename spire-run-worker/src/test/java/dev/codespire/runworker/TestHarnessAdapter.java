@@ -32,6 +32,11 @@ final class TestHarnessAdapter extends RunLauncherTest.FakeAdapter {
         return new TestHarnessAdapter("printf '%s' '" + text + "' > /handoff/artifact.md; : > /handoff/DONE", MODEL_CALL);
     }
 
+    /** A harness that runs this shell script in the workspace's image and hands over what it wrote. */
+    static TestHarnessAdapter running(String script) {
+        return new TestHarnessAdapter(script, MODEL_CALL);
+    }
+
     static TestHarnessAdapter failing() {
         return new TestHarnessAdapter(": > /handoff/DONE; exit 1", MODEL_CALL);
     }

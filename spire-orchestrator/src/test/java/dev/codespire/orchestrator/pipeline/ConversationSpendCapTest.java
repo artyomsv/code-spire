@@ -261,7 +261,7 @@ class ConversationSpendCapTest {
         };
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("TEST-LLM-CREDENTIAL", "TEST-MODEL");
             }
         };

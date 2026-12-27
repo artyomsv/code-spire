@@ -169,7 +169,7 @@ gh workflow run review-eval-api.yml --ref <branch> -f tag=api-thorough -f depth=
   effort differs from a file already in `runs/<tag>/` is refused before any call, so use a new tag. A file whose
   effort cannot be established refuses the run too: a harness answer (no `replay`), a file of unknown origin, or an
   API replay written before `reasoningEffort` was recorded (score.mjs would refuse it beside a recorded effort).
-- `provider-type` and `base-url` are a provider's type and base URL as Settings -> LLM takes them (`openai` for
+- `provider-type` and `base-url` are a provider's type and base URL as Settings -> AI providers takes them (`openai` for
   OpenAI or any OpenAI-compatible endpoint, `anthropic`, `gemini`).
 - `prs` limits the run to some pull requests; empty replays the whole set. A head whose file is already in
   `runs/<tag>/` of the checked-out branch is skipped, so a stopped run resumes when its files are committed.

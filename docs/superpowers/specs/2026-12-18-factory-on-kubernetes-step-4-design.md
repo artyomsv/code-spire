@@ -22,7 +22,7 @@ permit, which may be days later and after a worker restart.
 - **Verify** (step 5). `verifyHeld` answers that it could not run, as an arm with no checkpoint does today, so a build on
   Kubernetes stops at the verify gate `verify_could_not_run`. The orchestrator verifies every build and offers no "deliver
   unverified", so **no item reaches a pull request on Kubernetes until step 5** (operator decision: the full proof comes then).
-- A build that starts from another run's checkpoint: plan steps after the first, Retry build, land fixes (step 6). They are
+- A build that starts from another run's checkpoint (plan steps after the first, Retry build) or from a delivered branch (land fixes): step 6. They are
   refused by name before a lease is taken.
 - S3 (step 8). Production (step 7).
 

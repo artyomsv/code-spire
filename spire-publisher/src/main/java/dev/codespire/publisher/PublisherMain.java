@@ -1,12 +1,14 @@
 package dev.codespire.publisher;
 
 import dev.codespire.workspace.PublishRepo;
+import java.util.HashMap;
 import org.eclipse.jgit.api.errors.GitAPIException;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The publisher sidecar.
@@ -64,7 +66,12 @@ public final class PublisherMain {
 
     /** A held build whose agent has ended: the gate alone, in one pass ({@link EndedGate}). The policy stays held. */
     static void runHeldAfterTheAgent() throws Exception {
-        run(PublicationPolicy.Mode.HELD, PublisherMain::gateEnded);
+        GateUpload upload = GateUpload.startedNow(System.getenv());
+        run(PublicationPolicy.Mode.HELD, (config, held, outcome) -> gateEnded(new Gated(config, held, upload), outcome));
+    }
+
+    /** A held build whose agent has ended, and what its gate does for the build store. */
+    record Gated(PublisherConfig config, PublicationPolicy policy, GateUpload upload) {
     }
 
     /** One way to publish, as an exit code. */
@@ -90,11 +97,32 @@ public final class PublisherMain {
             return;
         }
         OutcomeWriter outcome =
-                new OutcomeWriter(System.out, config.credential().username(), config.credential().secret());
-        int exitCode = how.publish(config, publication, outcome);
+                new OutcomeWriter(System.out, config.credential().username(), config.credential().secret())
+                        .hiding(StoreSettings.secretsIn(System.getenv()));
+        int exitCode = mode == PublicationPolicy.Mode.PERMITTED
+                ? publishPermitted(System.getenv(), new Permitted(config, publication), outcome)
+                : how.publish(config, publication, outcome);
         if (exitCode != 0) {
             System.exit(exitCode);
         }
+    }
+
+    /**
+     * A permitted publication may read its build from the build store; nothing is pushed when it cannot be read. The
+     * download ends before the permit does, whenever this container started. Else a store that hangs would look like a
+     * permit that ran out, and that ends the delivery for good.
+     */
+    static int publishPermitted(Map<String, String> env, Permitted publication, OutcomeWriter outcome) {
+        PublisherConfig config = publication.config();
+        Map<String, String> limited = new HashMap<>(env);
+        limited.put(StoreBudget.UNTIL, String.valueOf(publication.permit().endOfReading().getEpochSecond()));
+        int fetched = StoredHandoff.fetchOrReport(limited,
+                new StoredHandoff.Wanted(publication.permit().head(), config.handoffDir()), outcome);
+        return fetched != 0 ? fetched : publish(config, publication.permit(), outcome);
+    }
+
+    /** What is published, and the permit for it. */
+    record Permitted(PublisherConfig config, PublicationPolicy permit) {
     }
 
     /** One publication from start to finish, as an exit code; separated from {@link #run} so a test can drive it. */
@@ -102,7 +130,8 @@ public final class PublisherMain {
         PublicationPolicy.Mode mode = publication.mode();
         int exitCode = 0;
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
-                Files.createTempDirectory("spire-publish-clone-"), config.credential())) {
+                Files.createTempDirectory("spire-publish-clone-"), config.credential());
+             StoreBundle bundle = StoreBundle.of(config, publication, repo)) {
 
             PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, publication,
@@ -122,12 +151,21 @@ public final class PublisherMain {
             }
             if (carryOn && mode == PublicationPolicy.Mode.HELD) {
                 cycle.reportEmpty();
-                // A plan step's decisions travel beside its checkpoint (M4 slice 3); a missing or refused summary
-                // is reported, never a failure.
+            }
+            if (mode == PublicationPolicy.Mode.HELD) {
+                // A plan step's decisions travel beside its checkpoint (M4 slice 3), and a refused build's summary says
+                // what the agent left (artyomsv/code-spire#694); the entrypoint hands it over before each bundle, so it is
+                // there when a refusal ends this loop before DONE. A missing or refused summary is never a failure.
                 HandoffReport.stepSummary(config.handoffDir(), outcome);
             }
             if (!carryOn || !cycle.finish()) {
                 exitCode = 1;
+            } else {
+                bundle.report(cycle.checkpoint(), outcome);
+                if (mode == PublicationPolicy.Mode.AUTOMATIC && watcher.sawNone()) {
+                    // Said, so a failed run can say that nothing was pushed. Silence can also be a lost log.
+                    outcome.nothingToPublish();
+                }
             }
         } catch (IOException | GitAPIException | InterruptedException | RuntimeException e) {
             // The process boundary: every failure that reaches here is reported on stdout as the
@@ -162,16 +200,23 @@ public final class PublisherMain {
     }
 
     /** {@link #publish} for a held build whose agent has ended: its checkpoint, and never a push. */
-    static int gateEnded(PublisherConfig config, PublicationPolicy held, OutcomeWriter outcome) {
+    static int gateEnded(Gated build, OutcomeWriter outcome) {
+        PublisherConfig config = build.config();
+        PublicationPolicy held = build.policy();
         if (held.mode() != PublicationPolicy.Mode.HELD) {
             throw new IllegalArgumentException("only a held publication is gated after its agent");
         }
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
-                Files.createTempDirectory("spire-publish-clone-"), config.credential())) {
+                Files.createTempDirectory("spire-publish-clone-"), config.credential());
+             StoreBundle bundle = build.upload().bundleOf(config, held, repo)) {
             PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, held,
                     config.landingBranch());
-            return EndedGate.gate(config.handoffDir(), cycle, outcome) ? 0 : 1;
+            if (!EndedGate.gate(config.handoffDir(), cycle, outcome)) {
+                return 1;
+            }
+            build.upload().run(bundle, cycle.checkpoint(), outcome);
+            return 0;
         } catch (IOException | GitAPIException | RuntimeException e) {
             // The same process boundary as publish above.
             outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());

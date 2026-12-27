@@ -80,12 +80,12 @@ class VerifyWebShapeTest {
         Container proxy = PodFixtures.container(VerifyPods.web(unit(LISTED), 100), WebPod.WEB_PROXY);
         Secret secret = VerifyPods.webSecret(unit(LISTED));
 
-        assertEquals(VerifyNames.webSecret(RUN), proxy.getEnvFrom().getFirst().getSecretRef().getName());
+        assertEquals(VerifyNames.webSecret(RUN, VerifyMocks.ATTEMPT), proxy.getEnvFrom().getFirst().getSecretRef().getName());
         assertEquals(1, proxy.getEnvFrom().size());
-        assertEquals(VerifyNames.webSecret(RUN), secret.getMetadata().getName());
+        assertEquals(VerifyNames.webSecret(RUN, VerifyMocks.ATTEMPT), secret.getMetadata().getName());
         assertFalse(secret.getData().containsKey("SPIRE_CLONE_SECRET"), "the forge credential is in the web proxy's Secret");
         assertEquals(2, secret.getData().size());
-        assertTrue(UnitNames.everySecretName(RUN).contains(secret.getMetadata().getName()),
+        assertTrue(VerifySecrets.of(RUN, VerifyNames.attempt(VerifyMocks.ATTEMPT)).contains(secret.getMetadata().getName()),
                 "a cancel, a park and a release must know this Secret's name: the arm may not list one");
     }
 

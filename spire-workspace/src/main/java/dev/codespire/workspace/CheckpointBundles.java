@@ -10,6 +10,7 @@ import org.eclipse.jgit.transport.RefSpec;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
@@ -51,11 +52,52 @@ public final class CheckpointBundles {
         }
     }
 
+    /**
+     * One bundle of a finished build.
+     *
+     * @param handoff  the directory the agent wrote its bundles to
+     * @param sha256   the digest of the bundle that rebuilds the build alone, as {@link BundleProof} found it
+     * @param maxBytes a longer bundle is refused while it is read
+     * @param time     asked while the bundles are read
+     */
+    public record Wanted(Path handoff, String sha256, long maxBytes, TimeLimit time) {
+    }
+
+    /**
+     * Copies the wanted bundle into {@code store}. The copy is compared, not the agent's file, so what is returned is what
+     * was proved. No link is followed.
+     *
+     * @return the copy
+     * @throws BundleTooLargeException when no bundle has the digest and one was over the cap
+     * @throws NoSuchFileException     when no bundle has the digest
+     */
+    public static Path copyOf(Wanted wanted, Path store) throws IOException {
+        BundleTooLargeException tooLarge = null;
+        for (Path bundle : newestFirst(wanted.handoff())) {
+            wanted.time().check();
+            try {
+                Path copy = BundleCopy.into(store, bundle, new BundleCopy.Limits(wanted.maxBytes(), wanted.time()));
+                if (wanted.sha256().equals(BundleCopy.digestOf(copy, wanted.time()))) {
+                    return copy;
+                }
+            } catch (BundleTooLargeException over) {
+                tooLarge = over;
+            } catch (IOException unreadable) {
+                // Another one may still be it. The time is asked again, because its end arrives here too.
+                wanted.time().check();
+            }
+        }
+        if (tooLarge != null) {
+            throw tooLarge;
+        }
+        throw new NoSuchFileException("the bundle of the finished build");
+    }
+
     /** One unreadable bundle is not the end: an older one may still hold the head. */
     private static void fetchQuietly(Git git, Path bundle, Path store, long maxBytes) {
         try {
-            Path copy = PublishRepo.copyOutOfReach(bundle, store, maxBytes);
-            String ref = PublishRepo.soleRefOf(copy);
+            Path copy = BundleCopy.into(store, bundle, BundleCopy.Limits.of(maxBytes));
+            String ref = BundleCopy.soleRef(copy).getName();
             git.fetch().setRemote(copy.toAbsolutePath().toString()).setRefSpecs(new RefSpec("+" + ref + ":" + IMPORT_REF)).call();
         } catch (IOException | GitAPIException | RuntimeException unreadable) {
             // Skipped deliberately; the head check after the loop names the failure if nothing held it.

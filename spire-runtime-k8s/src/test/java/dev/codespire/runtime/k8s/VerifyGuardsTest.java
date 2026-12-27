@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.runtime.CheckInternet;
 import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.HostMount;
 import dev.codespire.runtime.PublicationKey;
@@ -21,10 +23,12 @@ import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
+import java.net.HttpURLConnection;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +41,8 @@ import org.junit.jupiter.api.Test;
 class VerifyGuardsTest {
     private static final String RUN = VerifyMocks.RUN;
     private static final String NAMESPACE = VerifyMocks.NAMESPACE;
+    private static final CheckInternet LISTED = CheckInternet.through(
+            new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("registry.example.test")));
     private static final RunHandle HANDLE = MockUnits.handle(RUN);
     private static final String VOLUME = VerifyUnitSpec.VOLUME_PREFIX + VerifyMocks.ATTEMPT;
 
@@ -67,12 +73,22 @@ class VerifyGuardsTest {
                 .withMessage("TEST exceeded quota: TEST-quota").build();
     }
 
+    /** Any other Forbidden: a right the arm has not. */
+    private static Status notAllowed() {
+        return new StatusBuilder().withCode(HttpURLConnection.HTTP_FORBIDDEN).withReason("Forbidden")
+                .withMessage("TEST not allowed").build();
+    }
+
     private void refuseTheDeleteOf(String path) {
         server.expect().delete().withPath(path).andReturn(403, forbidden()).always();
     }
 
     private void refuseEveryNew(String path) {
-        server.expect().post().withPath(path).andReturn(403, forbidden()).always();
+        refuseEveryNew(path, forbidden());
+    }
+
+    private void refuseEveryNew(String path, Status refusal) {
+        server.expect().post().withPath(path).andReturn(HttpURLConnection.HTTP_FORBIDDEN, refusal).always();
     }
 
     /** The flow itself, to ask it for the step after a prepare that took until the build was revoked or the time was up. */
@@ -181,7 +197,7 @@ class VerifyGuardsTest {
         held.seedParked(RUN);
         CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), () -> true);
         verify.units.awaitPod(VerifyMocks.preparePod());
-        refuseTheDeleteOf("/api/v1/namespaces/" + NAMESPACE + "/secrets/" + VerifyNames.secret(RUN));
+        refuseTheDeleteOf("/api/v1/namespaces/" + NAMESPACE + "/secrets/" + VerifyNames.secret(RUN, VerifyMocks.ATTEMPT));
         verify.prepares(VerifyMocks.HEAD);
 
         RuntimeException failed = VerifyMocks.failureOf(verifying);
@@ -201,8 +217,36 @@ class VerifyGuardsTest {
                 () -> verifyNow(HANDLE, HeldMocks.BINDING, VerifyMocks.spec("TEST-one")));
 
         assertTrue(failed.getMessage().contains("quota_exceeded"), failed.getMessage());
+        assertTrue(failed.isQuotaFull(), "the gate must be able to tell the operator what to do");
         assertFalse(failed.getMessage().contains("TEST-quota"), "the raw status message reached the failure");
         assertEquals(List.of(), verify.left());
+    }
+
+    /** The checks pod asks for more than the prepare pod gave back: the quota can be full only now. */
+    @Test
+    void aCheckPodTheQuotaRefusesKeepsThePreparedHead() {
+        held.seedParked(RUN);
+        CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), () -> true);
+        verify.units.awaitPod(VerifyMocks.preparePod());
+        refuseEveryNew("/api/v1/namespaces/" + NAMESPACE + "/pods");
+        verify.prepares(VerifyMocks.HEAD);
+
+        assertEquals(new VerifyRun(VerifyMocks.HEAD, VerifyRun.Prepare.NO_ROOM, List.of(), false),
+                VerifyMocks.resultOf(verifying));
+    }
+
+    /** A web proxy the API server refuses for another reason: no check ran, and the head is still told. */
+    @Test
+    void aWebProxyThatCannotBeCreatedKeepsThePreparedHead() {
+        held.seedParked(RUN);
+        VerifyUnitSpec opensAHost = VerifyMocks.spec("TEST-one").withInternet(LISTED);
+        CompletableFuture<VerifyRun> verifying = verify.verifying(opensAHost, () -> true);
+        verify.units.awaitPod(VerifyMocks.preparePod());
+        refuseEveryNew("/api/v1/namespaces/" + NAMESPACE + "/pods", notAllowed());
+        verify.prepares(VerifyMocks.HEAD);
+
+        assertEquals(new VerifyRun(VerifyMocks.HEAD, VerifyRun.Prepare.PREPARED, List.of(), false),
+                VerifyMocks.resultOf(verifying));
     }
 
     /** As on the Docker arm: a check that could not be created ran nothing, and that is never a pass. */
@@ -211,7 +255,7 @@ class VerifyGuardsTest {
         held.seedParked(RUN);
         CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), () -> true);
         verify.units.awaitPod(VerifyMocks.preparePod());
-        refuseEveryNew("/api/v1/namespaces/" + NAMESPACE + "/pods");
+        refuseEveryNew("/api/v1/namespaces/" + NAMESPACE + "/pods", notAllowed());
         verify.prepares(VerifyMocks.HEAD);
 
         VerifyRun run = VerifyMocks.resultOf(verifying);

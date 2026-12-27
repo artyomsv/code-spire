@@ -56,6 +56,11 @@ tasks.test {
     useJUnitPlatform {
         excludeTags("open-cluster")
     }
+    // The chart counts its quota with this file, and a test compares it with the code. Undeclared, an edit to it would
+    // report a cached PASS.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/files/unit-sizes.yaml"))
+        .withPropertyName("chartUnitSizes")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // CI keeps no test report, so a failure's message must reach the job log.
     // A tag filter that matches nothing must fail the job, not pass it with zero tests.
     failOnNoDiscoveredTests = true

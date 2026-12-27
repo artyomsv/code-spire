@@ -54,6 +54,14 @@ it('Accept unverified needs a note and sends it to its own endpoint', async () =
   expect(accept).toHaveBeenCalledWith(gate, expect.any(String), 'TEST-why');
   expect(api.answer).not.toHaveBeenCalled();
 });
+it('offers both answers for a full quota, and says to make room before a new build', async () => {
+  show(unverified('runtime_quota_full'));
+  expect(await screen.findByRole('button', { name: 'Accept unverified' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry build' })).toBeInTheDocument();
+  const found = screen.getByRole('region', { name: 'What the checks found' });
+  expect(found).toHaveTextContent('quota of the run namespace was full');
+  expect(found).toHaveTextContent('then press Retry build');
+});
 it('offers no Retry build when the item has no check commands, and says why', async () => {
   show(unverified('no_checks_declared'));
   expect(await screen.findByRole('button', { name: 'Accept unverified' })).toBeInTheDocument();

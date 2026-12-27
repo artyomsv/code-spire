@@ -191,7 +191,7 @@ public class LlmDefaultModel {
             super(reason + ": model '" + pairing.model() + "' is "
                     + (pairing.modelType() == null ? "not in the catalog" : "a " + pairing.modelType() + " model")
                     + "; the provider is " + pairing.providerType() + ". Choose a priced " + pairing.providerType()
-                    + " model listed in Settings → LLM → Models.");
+                    + " model listed in Settings → AI providers → Models.");
             this.reason = reason;
         }
 

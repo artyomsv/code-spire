@@ -48,7 +48,7 @@ export default {
     { h: 'What an agent image is responsible for', items: [
       'It runs the harness CLI over `/workspace` with the prompt from `SPIRE_PROMPT`.',
       'It writes each commit as a git bundle to `/handoff`, every 300 seconds and once at exit.',
-      'It copies the answer of a review or a draft (`artifact.md`) and the step summary to `/handoff`.',
+      'It copies the answer of a review or a draft (`artifact.md`) and the step summary to `/handoff`. The summary goes before each bundle, so a refused build still has it.',
       'It writes `DONE` last, and exits with the exit code of the harness.',
     ] },
     { h: 'What it never has', items: [
@@ -60,7 +60,7 @@ export default {
       ['CLI', '`@openai/codex` 0.177.4', '`@anthropic-ai/claude-code` 2.1.345'],
       ['Used for', 'Reviews, builds, fixes, drafts', 'Reviews only (`harness_reviews_only`)'],
       ['Paid with', 'An OpenAI API key, or a Codex subscription seat', 'An Anthropic API key only. A subscription is refused.'],
-      ['Without the model proxy', 'Allowed. The agent then holds the key.', 'Refused (`credential_proxy_required`).'],
+      ['Without the model proxy', 'A seat runs, and the agent then holds it. An API key is refused (`credential_proxy_required`).', 'Refused (`credential_proxy_required`).'],
       ['Hosts', '`api.openai.com` or `chatgpt.com`', '`api.anthropic.com`'],
       ['Main flags', '`codex exec --json --sandbox danger-full-access --skip-git-repo-check`', '`claude -p --output-format stream-json --bare --safe-mode --strict-mcp-config --disable-slash-commands --setting-sources user`'],
       ['Model list', 'Baked into a label at build time by `build-codex.sh`', 'From `models.json`'],
@@ -78,6 +78,11 @@ export default {
       'The transcript format on stdout is a contract with the harness adapter in the run worker.',
       'The Claude Code flags were measured on CLI 2.1.319 and again on 2.1.345. A CLI upgrade must run the canary tests again.',
       'Both images are built from `deploy/agent`, on `node:22-trixie-slim`.',
+    ] },
+    { h: 'An image with a toolchain', items: [
+      '`spire-agent-codex-java25` is the Codex image with JDK 25, for a repository that builds Java. The repository\'s wrapper brings Gradle or Maven.',
+      'The operator lists such images by name in `SPIRE_FACTORY_TOOLCHAIN_IMAGES`. A repository\'s build setup picks a name, never an image reference.',
+      'The name is part of the approved preparation. Each build of the item and its check commands run in that image; reviews and drafts do not. A `/fix` runs in the image that the build setup names at that moment.',
     ] },
   ],
 };

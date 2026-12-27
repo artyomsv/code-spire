@@ -16,7 +16,7 @@ import java.util.stream.Stream;
 import static dev.codespire.arch.CoreIsProviderNeutralTest.HARNESS_NAME;
 import static dev.codespire.arch.CoreIsProviderNeutralTest.read;
 import static dev.codespire.arch.CoreIsProviderNeutralTest.relative;
-import static dev.codespire.arch.CoreIsProviderNeutralTest.repoRoot;
+import static dev.codespire.arch.RootBuild.repoRoot;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -48,6 +48,9 @@ class KubernetesArmNeutralityTest {
         roots.put("spire-run-worker/src/main/java/dev/codespire/runworker/SealCanaryListener.java",
                 "The Kubernetes arm's seal canary (M5): a listener only that arm's unit pods probe, so it opens "
                         + "only when that arm is selected. It names the arm to decide whether to listen, nothing else.");
+        roots.put("spire-run-worker/src/main/java/dev/codespire/runworker/KubernetesStoreSettings.java",
+                "The Kubernetes arm's way to a build store, split out of KubernetesRuntimeSettings and read only "
+                        + "when the kubernetes runtime is selected. It chooses no arm.");
         roots.put("spire-run-worker/src/main/java/dev/codespire/runworker/KubernetesSelfCheckSettings.java",
                 "The Kubernetes arm's cluster self-check settings (M5-FR-38): its mode and the worker's pod labels. "
                         + "Read only when that arm is selected; it names the arm and its keys, nothing else.");

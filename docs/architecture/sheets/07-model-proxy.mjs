@@ -70,7 +70,7 @@ export default {
       'On Kubernetes it is a container of pod P, with its environment in its own Secret. It reaches the egress proxy in the same pod over loopback (sheet 16).',
     ] },
     { h: 'Coupling to watch', items: [
-      'Each harness adapter owns its route (`CodexModelProxy`, `ClaudeCodeModelProxy`). A new harness with no route runs without this proxy.',
+      'Each harness adapter owns its route (`CodexModelProxy`, `ClaudeCodeModelProxy`). A new harness with no route runs without this proxy, and only on a seat: a run on an API key is refused.',
       'The log line format is a contract with `ModelProxyReport` in the run worker.',
     ] },
   ],

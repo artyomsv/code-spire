@@ -31,6 +31,8 @@ import java.util.concurrent.CompletionStage;
 @ApplicationScoped
 public class WorkVerifyResults {
     private static final Logger LOG = Logger.getLogger(WorkVerifyResults.class);
+    private static final String REPORTED = "reported";
+    private static final String APPLIED = "applied";
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
@@ -58,7 +60,13 @@ public class WorkVerifyResults {
             item = reportedItem(verification.attemptId());
             // The result stored first decides: a late delivery of another outcome must not override it (review of
             // PR #184, M-1). Re-applying the stored one is what the recovery sweep does too.
-            if (item != null) decided = stored(verification.attemptId()).orElse(verified);
+            if (item != null) decided = stored(verification.attemptId(), REPORTED).orElse(verified);
+        }
+        if (item == null && stored(verification.attemptId(), APPLIED).filter(verified::equals).isPresent()) {
+            // Delivered again, or the sweep and the message handler had the same result at the same time. Another result
+            // for the same check is still named below: that one is lost.
+            LOG.debugf("verification %s for %s was applied already", verification.attemptId(), verified.runId());
+            return;
         }
         if (item == null) {
             LOG.warnf("verification %s for %s matches no open verify attempt; ignored", verification.attemptId(), verified.runId());
@@ -83,7 +91,7 @@ public class WorkVerifyResults {
         // One row at a time: a row that cannot be applied must not starve every newer result behind it.
         for (UUID attempt : reported) {
             try {
-                stored(attempt).ifPresent(this::apply);
+                stored(attempt, REPORTED).ifPresent(this::apply);
             } catch (RuntimeException failure) {
                 LOG.errorf(failure, "verification %s could not be re-applied; the next sweep tries again", attempt);
             }
@@ -117,10 +125,12 @@ public class WorkVerifyResults {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    private java.util.Optional<RunVerification.RunWorkVerified> stored(UUID attempt) {
+    /** The result that was stored first, when the check is in {@code state}. */
+    private java.util.Optional<RunVerification.RunWorkVerified> stored(UUID attempt, String state) {
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT result FROM work_verify_effect WHERE attempt_id=? AND state='reported'")) {
+             PreparedStatement ps = c.prepareStatement("SELECT result FROM work_verify_effect WHERE attempt_id=? AND state=?")) {
             ps.setObject(1, attempt);
+            ps.setString(2, state);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) return java.util.Optional.empty();
                 return java.util.Optional.of(mapper.readValue(encryption.decrypt(rs.getBytes(1), aad(attempt)), RunVerification.RunWorkVerified.class));

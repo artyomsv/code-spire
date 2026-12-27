@@ -62,6 +62,6 @@ public class LlmChoiceAttentionRows {
     }
 
     private static String link(Choice choice) {
-        return choice.subject() == null ? "/settings/llm" : "/settings/repositories";
+        return choice.subject() == null ? "/settings/ai-providers?tab=models" : "/settings/repositories";
     }
 }

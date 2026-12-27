@@ -8,12 +8,14 @@ import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkLanding;
+<<<<<<< HEAD
 import dev.codespire.contract.work.WorkPolicy;
+=======
+import dev.codespire.contract.work.WorkReviewFixLifecycle;
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 import dev.codespire.orchestrator.factory.LandSettings;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -86,6 +88,7 @@ public class WorkLandTransitions {
         });
     }
     /**
+<<<<<<< HEAD
      * Retry land (spec §7.6, A3) under the lock: only an item land handed over, only at the revision the operator saw,
      * and only while the pull request still holds the head that was verified and reviewed, so no gate opens on a head
      * nobody reviewed. The policy and authority are the ones observed now, so the gate binds the current policy
@@ -115,6 +118,29 @@ public class WorkLandTransitions {
         });
     }
     private static WorkControl recorded(WorkItemEvent item) {
+=======
+     * Stop land (spec §7.6): on an item land handed over, on one waiting at land where land cannot merge or is off,
+     * which nothing else moves on (review of slice 9), or on a land that has sent no merge yet, which may wait hours
+     * for its checks (review of the branch). That last row is refused in this transaction, before its merge call can
+     * be claimed. The item ends and the pull request is left as it is.
+     */
+    WorkItemTransitions.Outcome stopLandControlled(WorkItemControl.LandRequest request) {
+        return transitions.underLock(request.id(),(c,history,item)->{
+            if(history.size()!=request.expected())return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
+            WorkItemEvent stopped;
+            if(WorkItemLifecycle.landStoppable(item))stopped=WorkItemLifecycle.landStopped(item);
+            else if(WorkReviewFixLifecycle.stoppable(item,WorkItemTransitions.facts(history)))stopped=WorkReviewFixLifecycle.stoppedByOperator(item,WorkItemTransitions.facts(history));
+            else if("land".equals(item.phase()) && "active".equals(item.workflowStatus()) && item.progress().attemptId()!=null
+                    && WorkLandEffects.refuseBeforeMerge(c,item.progress().attemptId(),"land_stopped_by_operator"))
+                stopped=WorkItemLifecycle.landStoppedBeforeMerge(item);
+            else return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
+            WorkItemEvent next=stopped.controlled(recorded(item).action(request.subject(),request.note(),null));
+            store.appendDecision(c,history,next,"stop-land:"+UUID.randomUUID());
+            return new WorkItemTransitions.Outcome(200,next.reason(),next);
+        });
+    }
+    static WorkControl recorded(WorkItemEvent item) {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         return item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
     }
     /**
@@ -153,8 +179,8 @@ public class WorkLandTransitions {
                 && WorkItemLifecycle.LAND_FIX_COUNTED.contains(event.reason())).count();
         long counted=WorkItemLifecycle.LAND_FIX_COUNTED.contains(reason)?1:0;
         if(used+counted>landSettings.get(c,item.repositoryId()).fixAttempts())return new HandOff("land_fix_attempts_exhausted",reason);
-        // A land fix is no plan step, so the step limit does not hand it over (M4 slice 3, A11).
-        String limit=item.progress().limitReachedKeepingExecution(item.policy().limits());
+        // A repair has a count of its own, so the builds and the steps of the plan do not hand it over.
+        String limit=item.repairLimitReached();
         return limit==null?null:new HandOff("land_item_limit_reached",limit);
     }
     /** Where a land row goes when the decider hands its item over or starts a fix; null fields keep what the row holds. */

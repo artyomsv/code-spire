@@ -4,10 +4,8 @@ import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -33,42 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @QuarkusTest
 @TestSecurity(user = "op", roles = {"spire-viewer", "spire-admin"})
-class RunCredentialFeedbackTest {
-
-    @Inject
-    HarnessCredentialPool pool;
-
-    @Inject
-    FactoryRunProjection projection;
-
-    @Inject
-    RunCredentialFeedback feedback;
+class RunCredentialFeedbackTest extends RunKeyFixture {
 
     @Inject
     RunCharges charges;
 
     @Inject
     RunResultSaga saga;
-
-    @Inject
-    DataSource dataSource;
-
-    @BeforeEach
-    void onlyOurMembers() {
-        sql("UPDATE harness_credential SET enabled = FALSE");
-    }
-
-    private UUID member(String suffix) {
-        return pool.add("TEST-pool-" + suffix + "-" + UUID.randomUUID(), "openai",
-                "https://api.openai.com", "TEST-agent-key").id();
-    }
-
-    private String runOn(UUID credential) {
-        String runId = "run::github:TEST-acme/app:cred-" + UUID.randomUUID() + ":1";
-        projection.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-RUN-MODEL", "main",
-                "abc1234", "spire/x", "spire-bot", credential), null, null);
-        return runId;
-    }
 
     /**
      * A refusal takes the key that was refused out of rotation — and only that one.
@@ -86,7 +55,7 @@ class RunCredentialFeedbackTest {
         feedback.reactTo(new RunResult.RunFailed(runId, "CREDENTIAL_REJECTED",
                 "the provider refused the key", false, null, java.util.List.of()));
 
-        assertEquals(healthy, assertChosen(), "the refused member is out; its neighbour still serves");
+        assertEquals(healthy, chosen(), "the refused member is out; its neighbour still serves");
         assertTrue(view(refused).rejectedAt() != null);
         assertNull(view(healthy).rejectedAt());
     }
@@ -109,7 +78,7 @@ class RunCredentialFeedbackTest {
 
         assertNull(view(only).rejectedAt());
         assertNull(view(only).rateLimitedUntil());
-        assertEquals(only, assertChosen(), "the key is still handed out, because nothing proved it bad");
+        assertEquals(only, chosen(), "the key is still handed out, because nothing proved it bad");
     }
 
     /**
@@ -137,7 +106,7 @@ class RunCredentialFeedbackTest {
         // A run dispatched before the pool existed. Marking an arbitrary member on its behalf would
         // take a working key out of rotation on no evidence at all.
         UUID healthy = member("healthy");
-        String runId = runOn(null);
+        String runId = runOn((UUID) null);
 
         feedback.reactTo(new RunResult.RunFailed(runId, "CREDENTIAL_REJECTED", "refused", false, null, java.util.List.of()));
 
@@ -180,7 +149,7 @@ class RunCredentialFeedbackTest {
         // Renamed: this drives the RUN path with a null member, not ChargeCall.forReview. The old
         // name asserted coverage of a path this test never touches -- and a review charge genuinely
         // has no pool member, which is the reviewer/factory separation working.
-        String runId = runOn(null);
+        String runId = runOn((UUID) null);
 
         charges.record(new RunResult.RunFinished(runId, null, java.util.List.of(), java.util.List.of(),
                 Map.of("INPUT", 10L), false, java.util.List.of()));
@@ -204,7 +173,7 @@ class RunCredentialFeedbackTest {
                 Map.of("INPUT", 100L), false, java.util.List.of()));
         int firstRows = chargeRowsFor(firstRun);
 
-        pool.markRejected(first);
+        TestPoolKeys.markRejected(first);
         UUID second = member("second");
         String secondRun = runOn(second);
         charges.record(new RunResult.RunFinished(secondRun, null, java.util.List.of(), java.util.List.of(),
@@ -225,7 +194,7 @@ class RunCredentialFeedbackTest {
     @Test
     void anExhaustedPoolRaisesABlockingRowNamingWhyAndClearsOnRecovery() {
         UUID dead = member("dead");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
 
         given().when().get("/api/attention")
                 .then().statusCode(200)
@@ -248,7 +217,7 @@ class RunCredentialFeedbackTest {
         // wallpaper this panel excludes.
         UUID dead = member("dead");
         member("alive");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
 
         given().when().get("/api/attention")
                 .then().statusCode(200)
@@ -262,14 +231,6 @@ class RunCredentialFeedbackTest {
         given().when().get("/api/attention")
                 .then().statusCode(200)
                 .body("code", not(hasItem("HARNESS_POOL_EXHAUSTED")));
-    }
-
-    private UUID assertChosen() {
-        return ((HarnessCredentialPool.Selection.Chosen) AnyKeyKind.select(pool)).member().id();
-    }
-
-    private HarnessCredentialPool.MemberView view(UUID id) {
-        return pool.list().stream().filter(m -> m.id().equals(id)).findFirst().orElseThrow();
     }
 
     private String credentialRefOf(String runId) {
@@ -286,14 +247,6 @@ class RunCredentialFeedbackTest {
             return rs.next() ? rs.getString(1) : null;
         } catch (SQLException e) {
             throw new IllegalStateException("read failed: " + query, e);
-        }
-    }
-
-    private void sql(String statement) {
-        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-            s.executeUpdate(statement);
-        } catch (SQLException e) {
-            throw new IllegalStateException("setup failed: " + statement, e);
         }
     }
 }

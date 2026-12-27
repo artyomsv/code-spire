@@ -133,7 +133,7 @@ class VerifyPodsTest {
         Container prepare = PodFixtures.container(PREPARE, VerifyNames.PREPARE);
 
         assertEquals(List.of(PodSupport.SEAL), names(PREPARE.getSpec().getInitContainers()));
-        assertEquals(VerifyNames.secret(RUN), prepare.getEnvFrom().getFirst().getSecretRef().getName());
+        assertEquals(VerifyNames.secret(RUN, VerifyMocks.ATTEMPT), prepare.getEnvFrom().getFirst().getSecretRef().getName());
         assertTrue(prepare.getEnv() == null || prepare.getEnv().isEmpty(), "a value in the pod spec");
         VolumeMount handoff = prepare.getVolumeMounts().getFirst();
         assertEquals(VerifyUnitSpec.HANDOFF, handoff.getName());
@@ -189,9 +189,9 @@ class VerifyPodsTest {
         Secret secret = VerifyPods.secret(new VerifyUnit(corporate, PodFixtures.CONFIG, PodFixtures.ANCHOR));
 
         assertEquals(Set.of("SPIRE_CLONE_SECRET", "TEST_CA_VARIABLE"), secret.getData().keySet());
-        assertEquals(VerifyNames.secret(RUN), secret.getMetadata().getName());
+        assertEquals(VerifyNames.secret(RUN, VerifyMocks.ATTEMPT), secret.getMetadata().getName());
         assertTrue(secret.getImmutable());
-        assertTrue(UnitNames.everySecretName(RUN).contains(secret.getMetadata().getName()),
+        assertTrue(VerifySecrets.of(RUN, VerifyNames.attempt(VerifyMocks.ATTEMPT)).contains(secret.getMetadata().getName()),
                 "a cancel, a park and a release must know this Secret's name: the arm may not list one");
     }
 

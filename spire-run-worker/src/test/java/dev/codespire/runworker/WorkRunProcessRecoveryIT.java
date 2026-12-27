@@ -27,7 +27,7 @@ class WorkRunProcessRecoveryIT extends WorkItemRunFixture {
             assertFalse(revoked.path("cancelClaim").asBoolean(),"An M1 cancel must not mask loss of the takeover hold");
             assertEquals("ready",store.find(command.runId()).orElseThrow().state());
             second.destroyForcibly();assertTrue(second.waitFor(10,TimeUnit.SECONDS));
-            assertFalse(store.claimPublication(verifiedTestPermit(command,ready)),"A fresh valid permit cannot undo takeover after process death");
+            assertFalse(publications.claim(verifiedTestPermit(command,ready)),"A fresh valid permit cannot undo takeover after process death");
             Process third=start("finish",command);var finished=await(third,"published.json");
             assertTrue(third.waitFor(20,TimeUnit.SECONDS));assertEquals(0,third.exitValue());
             assertEquals("CANCELLED",finished.path("terminal").path("cause").asText());

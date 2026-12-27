@@ -1,6 +1,13 @@
 import { apiFetch } from '../../auth';
 import { workRefusal } from './workReasons';
 
+export interface WorkControl {
+  operator: string | null;
+  note: string | null;
+  observedHead: string | null;
+  takeover?: { login: string | null; action: string } | null;
+}
+
 export interface Artifact {
   /** Where the text came from. A composed artifact keeps the ticket it was composed from. */
   location: { ref: { type: string; origin: string; projectId: string; issueId: string }; issueKey: string; link: string };
@@ -18,13 +25,19 @@ export interface Preparation {
   verifyTimeoutSeconds?: number;
   /** What the build's agent may open on the internet; bound when it is set. */
   agentInternet?: import('./agentInternet').AgentInternet | null;
+  /** The agent image the build and its checks run in, by its listed name; bound when it is set. */
+  toolchain?: string | null;
   /** 6 for a plan the factory wrote and builds step by step (M4 slice 3); absent on an older server. */
   bindingVersion?: number;
 }
 /** The preparation binding of a plan the factory wrote and builds step by step (M4 slice 3, WorkPreparation.STEPS_BINDING). */
 export const STEPS_BINDING = 6;
 export interface ArtifactReference { artifact: Artifact; title: string }
-export interface WorkBuild { attemptId: string; state: string; runId: string | null; reason: string | null; generation: number }
+export interface WorkBuild {
+  attemptId: string; state: string; runId: string | null; reason: string | null; generation: number;
+  /** Why the delivery of this build waits, or null; absent from an older server. */
+  deliveryReason?: string | null;
+}
 /** One verify attempt's result (M4). Only PASSED ever renders as a pass. */
 export interface WorkVerification {
   attemptId: string;
@@ -140,7 +153,9 @@ export interface ReviewFixView {
   pullRequest: number;
   reviewedHead: string;
   fixedHead: string | null;
-  state: 'fixing' | 'done' | 'handed' | 'ended';
+  state: 'fixing' | 'done' | 'handed' | 'ended' | 'ci_failed' | 'conflicted';
+  /** `checks` may hold a merge conflict too: the target whose key is `conflict`. */
+  targetKind: 'findings' | 'checks' | 'conflict';
   reason: string | null;
   note: string | null;
   targets: ReviewFixTarget[];
@@ -150,7 +165,13 @@ export interface ReviewFixView {
   createdAt: string;
   runId: string | null;
   verification: string | null;
+  /** Set aside, so another round may take its commit; absent from an older server. */
+  superseded?: boolean;
 }
 /** The item's review fix state and rounds. `stoppable`: Stop (`/stop-land`) ends the item; readmit and resume are refused meanwhile. */
-export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[] }
+export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
+  /** Set when the latest failed checks had logs longer than the CI log limit. */
+  logNotice?: CheckLogNotice | null }
+/** `largestBytes` is the real size of the largest log; null when GitHub did not say it. */
+export interface CheckLogNotice { head: string; limitKib: number; logs: number; oversized: number; largestBytes: number | null }
 export const workReviewFixes = (id: string) => read<ReviewFixesView>(`/api/work-items/${encodeURIComponent(id)}/review-fixes`);

@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
@@ -25,6 +26,8 @@ final class RunExecution {
     private static final Logger LOG = Logger.getLogger(RunExecution.class);
 
     static final CompletionStage<Void> DONE = CompletableFuture.completedFuture(null);
+
+    private static final Runnable NOTHING_MORE = () -> { };
 
     private final RunLane lane;
 
@@ -67,7 +70,7 @@ final class RunExecution {
         boolean claimed = lane.claims().claim(execute.runId(), RunDispatcher.EXECUTE_SLOT);
         ack(message);
         if (claimed) {
-            results.emit(lane.failures().of(execute, RunFailureCause.BAD_COMMAND.name(), refusal));
+            say(lane.failures().of(execute, RunFailureCause.BAD_COMMAND.name(), refusal), NOTHING_MORE);
         }
         return DONE;
     }
@@ -101,16 +104,53 @@ final class RunExecution {
         return false;
     }
 
+    /** Nothing was made for the run, and only the result can say so: its start is a message that can be lost. */
     private boolean refuse(RunCommand.ExecuteRun execute, RunFailureCause cause, String detail) {
-        results.emit(lane.failures().of(execute, cause.name(), detail));
+        say(lane.failures().of(execute, cause.name(), detail).withFacts(RunFailureFacts.BEFORE_START), NOTHING_MORE);
         return true;
+    }
+
+    /**
+     * Says a run's last result. One that the broker does not take is sent again ({@link OwedResults}), but not when the
+     * worker stops: then its unit and its lease tell the next worker of the run.
+     *
+     * @param whenTaken runs once the result is out, now or later
+     * @return whether it is out
+     */
+    private boolean say(RunResult result, Runnable whenTaken) {
+        if (results.emit(result)) {
+            whenTaken.run();
+            return true;
+        }
+        if (!lane.registry().isStopping()) {
+            lane.owed().keep(result, whenTaken);
+        }
+        return false;
     }
 
     private void run(RunCommand.ExecuteRun execute, Function<RunObserver, RunResult> launch) {
         // From here the run's credentials are in a container that may log them back; see LiveSecrets.
         LiveSecrets.register(execute.runId(), () -> lane.failures().scrubFor(execute));
         RunLeaseKeeper keeper = new RunLeaseKeeper(lane, results, execute);
-        RunResult result = launched(execute, launch, keeper);
+        try {
+            RunResult result = launched(execute, launch, keeper);
+            if (keeper.isAbandoned() && keeper.unitRemains()) {
+                left();
+                return;
+            }
+            // Without a unit nothing names the run to the next worker, so a result that exists is said, stop or not.
+            finish(execute, result, keeper);
+        } catch (WorkerStopped stopped) {
+            left();
+        }
+    }
+
+    /** A run that a stop leaves keeps its unit, its lease and its place in the registry: nothing here may touch it now. */
+    private static void left() {
+        LOG.info("the worker stops; this run is left to the next worker's watchdog");
+    }
+
+    private void finish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
         // Read BEFORE the registry forgets the run, and applied before the result is published: a cancellation not
         // reflected here is a run an operator stopped being reported as one that broke.
         boolean answeredHere = lane.registry().answer(execute.runId());
@@ -122,7 +162,9 @@ final class RunExecution {
                 LOG.info("the stopping worker answered for this run already; its own result is dropped");
             }
         } finally {
-            if (answeredHere ? published || !keeper.unitIsKept() : !keeper.unitExisted()) {
+            if (!published && keeper.isAbandoned()) {
+                left();
+            } else if (answeredHere ? published || !keeper.unitIsKept() : !keeper.unitExisted()) {
                 closeSettled(keeper);
             } else {
                 closeUnsettled(keeper);
@@ -157,13 +199,15 @@ final class RunExecution {
         }
     }
 
-    /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. @return whether it is out */
+    /**
+     * Says the run's result, and who paid for it: the start that says so too may not have arrived. Only for the run's
+     * one answer: see {@link RunRegistry#answer}.
+     *
+     * @return whether it is out
+     */
     private boolean publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
-        boolean published = results.emit(asCancellationIfCancelled(execute, result));
-        if (published && !keeper.unitExisted()) {
-            closeReport(execute.runId());
-        }
-        return published;
+        Runnable whenTaken = keeper.unitExisted() ? NOTHING_MORE : () -> closeReport(execute.runId());
+        return say(asCancellationIfCancelled(execute, result).withPayer(execute.payer()), whenTaken);
     }
 
     /**
@@ -213,7 +257,7 @@ final class RunExecution {
         String unknown = RunFailureCause.SALVAGE_FAILED.name().equals(failed.cause()) ? ": " + failed.detail() : "";
         return lane.failures().of(execute, RunFailureCause.CANCELLED.name(),
                 "cancelled while running; the agent reported " + failed.cause() + unknown)
-                .withUsage(failed.tokenUsage()).withEgress(failed.egress());
+                .withUsage(failed.tokenUsage()).withEgress(failed.egress()).withFacts(failed.facts());
     }
 
     /**

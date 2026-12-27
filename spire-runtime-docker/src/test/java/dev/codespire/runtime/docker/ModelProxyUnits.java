@@ -95,6 +95,12 @@ final class ModelProxyUnits {
                 + "then echo " + label + "-REACHED; else echo " + label + "-FAILED; fi; ";
     }
 
+    /** One fetch through the proxy the agent was handed: busybox wget reads the lower-case variable. */
+    static String webCall(String label, String host) {
+        return "if wget -Y on -T 10 -q -O - http://" + host + "/ 2>/dev/null | grep -q TEST-UPSTREAM-ANSWER; "
+                + "then echo " + label + "-REACHED; else echo " + label + "-FAILED; fi; ";
+    }
+
     Container modelProxyOf(String runId) {
         return units.containerOf(runId, ModelProxyContainer.ROLE);
     }

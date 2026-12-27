@@ -106,16 +106,16 @@ class VerifyIT {
         return run.checks().stream().map(VerifyRun.Check::exitCode).toList();
     }
 
-    /** Every object of the run's verify attempts, and the verify Secret, read as the cluster's administrator. */
+    /** Every object of the run's verify attempts, their Secrets too, read as the cluster's administrator. */
     private List<String> whatAVerifyLeft(String runId) {
         List<String> left = new ArrayList<>();
         for (HasMetadata object : new VerifyObjects(KindCluster.client(), namespace).listed(runId, null)) {
             left.add(object.getKind() + "/" + object.getMetadata().getName());
         }
-        for (String secret : List.of(VerifyNames.secret(runId), VerifyNames.webSecret(runId))) {
-            if (KindCluster.client().secrets().inNamespace(namespace).withName(secret).get() != null) {
-                left.add("Secret/" + secret);
-            }
+        for (HasMetadata secret : KindCluster.client().secrets().inNamespace(namespace)
+                .withLabel(UnitNames.UNIT_LABEL, UnitNames.digest(runId)).withLabel(VerifyNames.ATTEMPT_LABEL).list()
+                .getItems()) {
+            left.add("Secret/" + secret.getMetadata().getName());
         }
         return left;
     }

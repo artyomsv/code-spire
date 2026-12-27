@@ -18,7 +18,6 @@ it('caps a tall dialog at the window and keeps its buttons in view', () => {
   expect(css).toMatch(/\.modal\.tall > \.modal-body \{[^}]*overflow-y: auto/);
   expect(css).toMatch(/\.modal\.tall \.modal-actions \{[^}]*position: sticky/);
   expect(read('components/SettingsLlmModelForm.tsx')).toContain('className="modal tall model-dialog"');
-  expect(read('components/SettingsLlmProviders.tsx')).toContain('className="modal tall"');
 });
 
 it('puts the model and its prices side by side, with narrow price inputs', () => {

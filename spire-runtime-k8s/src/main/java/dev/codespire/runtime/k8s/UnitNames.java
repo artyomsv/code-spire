@@ -123,13 +123,16 @@ final class UnitNames {
         return List.copyOf(names);
     }
 
-    /** Every Secret a unit may have, the web proxy's and a verify's included: what a teardown deletes by name. */
+    /** Every Secret of a unit's own pods, the web proxy's included. {@link VerifySecrets} adds those of its verifies. */
     static List<String> everySecretName(String runId) {
         List<String> names = new ArrayList<>(secretNames(runId));
-        for (String role : LATER_ROLES) {
-            names.add(environmentSecret(runId, role));
-        }
+        names.add(environmentSecret(runId, WEB_SECRET));
         return List.copyOf(names);
+    }
+
+    /** What every verify of a run used up to 0.3.6: a worker that was replaced during a verify may have left them. */
+    static List<String> sharedVerifySecrets(String runId) {
+        return List.of(environmentSecret(runId, VERIFY_SECRET), environmentSecret(runId, VERIFY_WEB_SECRET));
     }
 
     static Map<String, String> labels(String runId, String role) {

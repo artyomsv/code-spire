@@ -20,15 +20,24 @@ package dev.codespire.contract.llm;
  * @param maxInputTokens the model's context window minus the output cap the call sends, or {@code null} when the
  *                       catalog has no window for the model (a manual model, an unknown one)
  * @param diffTokenCap   the operator's Review diff limit in tokens, or {@code null} when it is not set
+ * @param keyId          the pool id of {@code apiKey}, not a secret: the worker names it in the call's usage, so the
+ *                       charge names the key that paid. {@code null} on a credential packed before it existed
  */
 public record LlmCredential(String type, String baseUrl, String apiKey, String model,
                             double temperature, Integer maxTokens, ModelParamProfile profile,
-                            Integer maxInputTokens, Integer diffTokenCap) {
+                            Integer maxInputTokens, Integer diffTokenCap, String keyId) {
 
     public LlmCredential {
         if (profile == null) {
             profile = ModelParamProfile.legacyDefault();
         }
+    }
+
+    /** Convenience: a credential that is no pool key, so its calls name no payer. */
+    public LlmCredential(String type, String baseUrl, String apiKey, String model,
+                         double temperature, Integer maxTokens, ModelParamProfile profile,
+                         Integer maxInputTokens, Integer diffTokenCap) {
+        this(type, baseUrl, apiKey, model, temperature, maxTokens, profile, maxInputTokens, diffTokenCap, null);
     }
 
     /** Convenience: no input limits, so the worker keeps the fixed prompt budgets. */
@@ -41,6 +50,11 @@ public record LlmCredential(String type, String baseUrl, String apiKey, String m
     public LlmCredential(String type, String baseUrl, String apiKey, String model,
                          double temperature, Integer maxTokens) {
         this(type, baseUrl, apiKey, model, temperature, maxTokens, ModelParamProfile.legacyDefault());
+    }
+
+    public LlmCredential withKeyId(String id) {
+        return new LlmCredential(type, baseUrl, apiKey, model, temperature, maxTokens, profile, maxInputTokens,
+                diffTokenCap, id);
     }
 
     /** Binds the ciphertext to the PR workspace — distinct prefix from the SCM cred AAD. */

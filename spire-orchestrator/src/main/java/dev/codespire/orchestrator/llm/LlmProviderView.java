@@ -3,8 +3,9 @@ package dev.codespire.orchestrator.llm;
 import java.time.Instant;
 
 /**
- * A registered LLM provider as the API returns it — the stored api key is NEVER
- * included; {@code hasApiKey} only reports whether one is set.
+ * A registered LLM provider as the API returns it.
+ *
+ * @param usableKeys how many of its keys can pay for a call now; 0 while the provider is switched off
  */
 public record LlmProviderView(
         String id,
@@ -13,11 +14,8 @@ public record LlmProviderView(
         String baseUrl,
         double temperature,
         Integer maxTokens,
-        boolean hasApiKey,
+        int usableKeys,
         boolean enabled,
         boolean isDefault,
-        Instant createdAt,
-        Instant lastCheckAt,
-        Boolean lastCheckOk,
-        String lastCheckError) {
+        Instant createdAt) {
 }

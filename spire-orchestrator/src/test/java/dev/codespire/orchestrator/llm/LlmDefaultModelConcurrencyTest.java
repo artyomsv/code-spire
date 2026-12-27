@@ -129,7 +129,7 @@ class LlmDefaultModelConcurrencyTest {
 
     private UUID provider(String name, String type) {
         return UUID.fromString(providers.create(new LlmProviderInput(name, type,
-                "https://llm.example.invalid", "TEST-key", null, null, true, false, null)).id());
+                "https://llm.example.invalid", null, null, null, true, false, null)).id());
     }
 
     private static void run(Connection c, String sql) throws SQLException {

@@ -33,14 +33,14 @@ public class WorkDelivery {
     @Inject MachineAccounts accounts;
     @Inject RepositoryAccounts repositoryAccounts;
     @Inject ProviderClients clients;
-    @Inject RunCredentials credentials;
     @Inject FactoryRunProjection runs;
     @Inject WorkPublicationTransport transport;
     @Inject ObjectMapper mapper;
     @Inject EncryptionService encryption;
     @Inject WorkLandFixes landFixes;
     @Inject WorkStepSummaries summaries;
-    @Inject PublicationPermitLifetime permitLifetime;
+    @Inject WorkDeliveryReadiness readiness;
+    @Inject WorkDeliveryPermits permits;
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
     record Effect(UUID attempt,String item,long generation,String run,String state,Instant expires,byte[] request) {}
     /** @param kept a land fix's pull request, which the push updated: delivery completes on it and opens none (M4 land) */
@@ -60,6 +60,7 @@ public class WorkDelivery {
     public void drain() {
         sends.recoverDelivery();
         List<UUID> ids=new ArrayList<>();
+<<<<<<< HEAD
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("""
                 WITH active AS (
                     SELECT e.attempt_id FROM work_delivery_effect e JOIN work_item i ON i.id=e.work_item_id
@@ -74,6 +75,9 @@ public class WorkDelivery {
                 )
                 SELECT attempt_id FROM active UNION ALL SELECT attempt_id FROM observations
                 """);ResultSet rs=ps.executeQuery()) {
+=======
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_delivery_effect WHERE state NOT IN ('delivered','refused') AND (not_before IS NULL OR not_before<=now()) ORDER BY created_at LIMIT 20");ResultSet rs=ps.executeQuery()) {
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             while(rs.next())ids.add(rs.getObject(1,UUID.class));
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         for(UUID id:ids)advance(id);
@@ -95,8 +99,12 @@ public class WorkDelivery {
                 if(!"succeeded".equals(run.status()) || !Objects.equals("refs/heads/"+run.branch(),run.pushedRef())) {stop(effect,"publication_failed");return;}
                 if(!state(effect,"pushed",null))return;effect=read(id);
             } else if(!clock.now().isBefore(effect.expires())) {
+<<<<<<< HEAD
                 stop(effect,"publication_permit_expired");
                 if ("refused".equals(read(id).state())) transport.cancel(effect.run());
+=======
+                if(stopExpired(effect))transport.cancel(effect.run());
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
                 return;
             } else {
                 // A permit is a short lease, not permanent authority. Cancel when a later
@@ -109,9 +117,18 @@ public class WorkDelivery {
             }
         }
         WorkItemEvent item=store.load(effect.item());
+<<<<<<< HEAD
         if ("stopped".equals(item.workflowStatus()) && "pushed".equals(effect.state())) {
             state(effect, "refused", "push_observed_after_stop");
             return;
+=======
+        // Before the evidence is read from the forge: a host or a store may be away for hours, and each pass would read it again.
+        // Only while the item waits for this delivery: one that ended is refused below, whatever they say.
+        if("pending".equals(effect.state()) && "active".equals(item.workflowStatus()) && id.equals(item.progress().attemptId())
+                && readiness.mustWait(id,effect.run()))return;
+        if("proposing".equals(effect.state()) && Set.of("suspended","retired").contains(item.workflowStatus())) {
+            observeHeldProposal(effect,item);return;
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         }
         if("proposing".equals(effect.state()) && HELD.contains(item.workflowStatus())) {
             held.observe(effect,item,runs);return;
@@ -166,11 +183,49 @@ public class WorkDelivery {
             state(before,"proposing","proposal_outcome_unknown");
         }
     }
+<<<<<<< HEAD
+=======
+
+    private void observeHeldProposal(Effect effect,WorkItemEvent item) {
+        try {
+            byte[] stored=encryption.decrypt(effect.request(),"work-delivery-request:"+effect.attempt());
+            PullRequestRef pr;
+            // A land fix's row holds the pull request its push updated; a row is proposing only after that push, so there
+            // is nothing left to find. A proposal's row holds the request it sent.
+            if(!mapper.readTree(stored).has("headBranch"))pr=mapper.readValue(stored,PullRequestRef.class);
+            else {
+                var account=accounts.resolve(item.repositoryId()).orElseThrow();
+                var source=sources.get(item.sourceId()).orElseThrow();
+                var request=mapper.readValue(stored,PullRequestSink.NewPullRequest.class);
+                // The write was already claimed before takeover. Recovery may only read its outcome.
+                var found=clients.pullRequestSink(account).findByHead(source.repository(),request.headBranch(),request.baseBranch());
+                if(found.isEmpty())return;
+                pr=found.orElseThrow();runs.pullRequestOpened(effect.run(),pr.number(),pr.url());
+            }
+            QuarkusTransaction.requiringNew().run(()->{
+                try(var c=dataSource.getConnection()) {
+                    sources.get(c,item.sourceId(),true);policies.get(c,item.repositoryId(),true);WorkItemTransitions.lockItem(c,item.workItemId());
+                    var claimed=lockDelivery(c,effect);
+                    if(claimed==null || !"proposing".equals(claimed.state()))return;
+                    var history=store.history(item.workItemId());var current=(WorkItemEvent)history.getLast().payload();
+                    if(!Set.of("suspended","retired").contains(current.workflowStatus()))return;
+                    var execution=current.progress().execution();
+                    if(execution!=null && effect.run().equals(execution.runId()))
+                        store.appendDecision(c,history,WorkItemLifecycle.state(current,current.workflowStatus(),current.reason(),"PUBLICATION_OBSERVED",
+                                current.gate(),current.progress().withExecution(execution.delivered(pr))),"held-proposal:"+effect.attempt());
+                    state(effect,"delivered","publication_observed_after_takeover");
+                }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+                catch(java.io.IOException failure){throw new IllegalStateException("Cannot record publication outcome",failure);}
+            });
+        }catch(RuntimeException | java.io.IOException unavailable) { /* Preserve the proposing row; the next sweep only re-reads. */ }
+    }
+
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     private Claim claim(Effect expected,WorkItemTransitions.Observation observed) {
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
             WorkItemTransitions.lockItem(c,expected.item());
-            Effect effect=read(c,expected.attempt(),true);if(effect==null || !effect.state().equals(expected.state()))return null;
+            Effect effect=lockDelivery(c,expected);if(effect==null || !effect.state().equals(expected.state()))return null;
             var history=store.history(effect.item());var item=(WorkItemEvent)history.getLast().payload();
             if (HELD.contains(item.workflowStatus()) && Set.of("publishing", "proposing").contains(effect.state())) return null;
             String refusal=refusal(c,item,effect,history,observed);
@@ -196,6 +251,7 @@ public class WorkDelivery {
                     "draft_pr".equals(item.policy().effective().get(WorkPolicy.Phase.DELIVER)));
             if(request!=null && request.draft() && !sink.supportsDrafts()){stopLocked(c,history,item,effect,"draft_pr_unsupported");return null;}
             if("pending".equals(effect.state())) {
+<<<<<<< HEAD
                 // PostgreSQL stores microseconds. Use the same exact boundary in storage and on the wire.
                 var execution=item.progress().execution();Instant issued=clock.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS),expires=permitLifetime.expiryOf(issued);
                 var command=new RunCommand.PublishWorkRun(effect.run(),new WorkPublicationPermit(execution.build(),effect.attempt(),execution.head(),
@@ -206,6 +262,9 @@ public class WorkDelivery {
                     ps.setBytes(1,encode(command,"work-delivery-permit:"+effect.attempt()));ps.setTimestamp(2,Timestamp.from(expires));ps.setObject(3,effect.attempt());ps.executeUpdate();
                 }
                 return new Claim(command,null,null);
+=======
+                return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix)),null,null);
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
             }
             if("proposing".equals(effect.state())) {
                 // A land fix's row holds the pull request its push updated: completing delivery on it is all that is left.
@@ -253,6 +312,20 @@ public class WorkDelivery {
             try(ResultSet rs=ps.executeQuery()){return rs.next();}
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
+    // Takeover writes the item before the delivery. The aggregate advisory lock alone
+    // does not serialize the row lock taken by the deferred activity trigger.
+    private void lockItemRow(Connection c,String item) throws SQLException {
+        try(var ps=c.prepareStatement("SELECT id FROM work_item WHERE id=? FOR NO KEY UPDATE")) {
+            ps.setString(1,item);
+            try(var rows=ps.executeQuery()) {
+                if(!rows.next())throw new SQLException("Delivery work item missing");
+            }
+        }
+    }
+    private Effect lockDelivery(Connection c,Effect effect) throws SQLException {
+        lockItemRow(c,effect.item());
+        return read(c,effect.attempt(),true);
+    }
     private Effect read(UUID id) {try(Connection c=dataSource.getConnection()){return read(c,id,false);}catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
     static Effect read(Connection c,UUID id,boolean lock) throws SQLException {
         String sql=lock?"SELECT * FROM work_delivery_effect WHERE attempt_id=? FOR UPDATE":"SELECT * FROM work_delivery_effect WHERE attempt_id=?";
@@ -268,17 +341,37 @@ public class WorkDelivery {
             default -> effect.state();
         };
         // A stale observation must not rewind another caller's durable proposal claim.
+<<<<<<< HEAD
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state=?,reason=? WHERE attempt_id=? AND state=?")) {
             ps.setString(1,state);ps.setString(2,reason);ps.setObject(3,effect.attempt());ps.setString(4,expected);return ps.executeUpdate()==1;
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+=======
+        return QuarkusTransaction.joiningExisting().call(()->{
+            try(Connection c=dataSource.getConnection()) {
+                lockItemRow(c,effect.item());
+                try(var ps=c.prepareStatement("""
+                        UPDATE work_delivery_effect SET state=?,reason=? WHERE attempt_id=?
+                        AND (state=? OR (?='refused' AND state NOT IN ('delivered','refused')))
+                        """)) {
+                    ps.setString(1,state);ps.setString(2,reason);ps.setObject(3,effect.attempt());
+                    ps.setString(4,expected);ps.setString(5,state);
+                    return ps.executeUpdate()==1;
+                }
+            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        });
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     }
-    private void stop(Effect effect,String reason) {
-        QuarkusTransaction.requiringNew().run(()-> {
+    private void stop(Effect effect,String reason) {stopWhile(effect,reason,held->true);}
+    /** Only while the row waits for this permit: a run worker without an answer from its store may have given it back. */
+    private boolean stopExpired(Effect effect) {return stopWhile(effect,"publication_permit_expired",held->"publishing".equals(held.state()) && effect.expires().equals(held.expires()));}
+    private boolean stopWhile(Effect effect,String reason,java.util.function.Predicate<Effect> isStill) {
+        return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 var reference=store.load(effect.item());
                 var source=sources.get(c,reference.sourceId(),true).orElseThrow();policies.get(c,source.repositoryId(),true);
                 WorkItemTransitions.lockItem(c,effect.item());var history=store.history(effect.item());var item=(WorkItemEvent)history.getLast().payload();
-                stopLocked(c,history,item,effect,reason);
+                if(!isStill.test(lockDelivery(c,effect)))return false;
+                stopLocked(c,history,item,effect,reason);return true;
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot record delivery refusal",failure);}
         });

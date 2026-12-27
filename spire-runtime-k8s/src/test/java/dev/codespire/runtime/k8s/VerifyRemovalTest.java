@@ -11,6 +11,7 @@ import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
+import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
@@ -20,6 +21,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -82,16 +85,65 @@ class VerifyRemovalTest {
         assertEquals(5, verify.left().size(), "the other attempt lost an object: " + verify.left());
     }
 
-    /** An attempt never runs twice, so what a new attempt finds is another attempt's leftover. */
+    /** A removal that comes late, for an attempt that is over, while the next attempt prepares. */
     @Test
-    void aNewAttemptStartsByRemovingWhatAnotherAttemptLeft() {
+    void aLateRemovalOfOneAttemptLeavesTheCredentialOfAnother() {
+        verify.seedAttempt(THIS);
+        verify.seedSecret(THIS);
         verify.seedAttempt(OTHER);
         verify.seedSecret(OTHER);
+
+        verify.units.runtime().removeVerify(HANDLE, VerifyMocks.ATTEMPT);
+
+        assertNull(verify.secret(VerifyMocks.ATTEMPT));
+        assertNotNull(verify.secret(VerifyMocks.OTHER_ATTEMPT), "the other attempt lost its credential");
+    }
+
+    /** Up to 0.3.6 every attempt of a run used one Secret; a worker replaced during a verify may have left it. */
+    @Test
+    void aNewAttemptRemovesTheSecretThatAnOlderVersionLeft() {
+        String name = seedSharedSecret();
         CompletableFuture<VerifyRun> verifying = verify.verifying(THIS, () -> true);
 
         verify.units.awaitPod(VerifyMocks.preparePod());
 
-        assertFalse(anyOf(VerifyMocks.OTHER_ATTEMPT), verify.left().toString());
+        assertNull(client.secrets().inNamespace(NAMESPACE).withName(name).get());
+        verify.prepareEnds(VerifyUnits.CHECKPOINT_MISSING);
+        VerifyMocks.resultOf(verifying);
+    }
+
+    /** Recovery removes one attempt by its id, and then records that nothing of it is left. */
+    @Test
+    void removingAnAttemptOfAnOlderVersionTakesItsSharedSecret() {
+        verify.seedAttempt(THIS);
+        String name = seedSharedSecret();
+
+        verify.units.runtime().removeVerify(HANDLE, VerifyMocks.ATTEMPT);
+
+        assertNull(client.secrets().inNamespace(NAMESPACE).withName(name).get());
+    }
+
+    private String seedSharedSecret() {
+        Secret shared = VerifyPods.secret(VerifyMocks.unit(THIS));
+        String name = UnitNames.sharedVerifySecrets(RUN).getFirst();
+        shared.getMetadata().setName(name);
+        client.secrets().inNamespace(NAMESPACE).resource(shared).create();
+        return name;
+    }
+
+    /** The other one may be newer, and at work: a worker that was slow must not take its credential and its pods. */
+    @Test
+    void anAttemptThatStartsLeavesAnotherOneAlone() {
+        verify.seedAttempt(OTHER);
+        verify.seedSecret(OTHER);
+        List<String> ofTheOther = verify.left();
+        assertFalse(ofTheOther.isEmpty(), "the case this test is for");
+        CompletableFuture<VerifyRun> verifying = verify.verifying(THIS, () -> true);
+
+        verify.units.awaitPod(VerifyMocks.preparePod());
+
+        assertTrue(verify.left().containsAll(ofTheOther), verify.left().toString());
+        assertNotNull(verify.secret(VerifyMocks.OTHER_ATTEMPT), "the other attempt lost its credential");
         verify.prepareEnds(VerifyUnits.CHECKPOINT_MISSING);
         assertEquals(VerifyRun.Prepare.CHECKPOINT_MISSING, VerifyMocks.resultOf(verifying).prepare());
     }
@@ -127,7 +179,46 @@ class VerifyRemovalTest {
         assertNull(verify.pod(UnitNames.publisherPod(RUN)));
     }
 
-    /** The worker that verifies has the run registered, so only a sibling's watchdog could cancel a live verify. */
+    /** Another worker took the attempt over, and may check the build again: what is there is not this attempt's to remove. */
+    @Test
+    void aCheckThatMayNotGoOnRemovesAndMakesNothing() {
+        verify.seedAttempt(OTHER);
+        List<String> before = verify.left();
+        assertFalse(before.isEmpty(), "the case this test is for");
+
+        VerifyRun run = VerifyMocks.resultOf(verify.verifying(THIS, () -> false));
+
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertFalse(run.timedOut());
+        assertEquals(before, verify.left());
+    }
+
+    /** The one that took it over deletes the claim, so a pod that is made now would never start. */
+    @Test
+    void aCheckThatLostItsRowAfterItsClaimMakesNoCredentialAndNoPod() {
+        AtomicInteger questions = new AtomicInteger();
+
+        VerifyRun run = VerifyMocks.resultOf(verify.verifying(THIS, () -> questions.incrementAndGet() <= 2));
+
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertEquals(1, verify.left().size(), verify.left().toString());
+        assertTrue(verify.left().getFirst().startsWith("PersistentVolumeClaim/"), verify.left().toString());
+        assertNull(verify.secret());
+    }
+
+    /** It was taken over while it removed what was left, which can take a minute. */
+    @Test
+    void aCheckThatLostItsRowDuringTheRemovalMakesNothing() {
+        AtomicBoolean asked = new AtomicBoolean();
+
+        VerifyRun run = VerifyMocks.resultOf(
+                verify.verifying(THIS, () -> !asked.getAndSet(true)));
+
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertEquals(List.of(), verify.left());
+    }
+
+    /** A hold or a cancel of the build can reach a verify that is running. */
     @Test
     void aCancelTakesTheVerifyCredentialAndLeavesTheVerifyPods() {
         verify.seedAttempt(THIS);
@@ -138,6 +229,20 @@ class VerifyRemovalTest {
         assertNull(verify.secret(), "a cancel left a credential that can push");
         assertNotNull(verify.pod(VerifyMocks.preparePod()));
         assertNotNull(verify.pod(VerifyMocks.checksPod()));
+    }
+
+    /** The arm may not list Secrets, so the attempts are read from their claims, and a park finds each one's Secret. */
+    @Test
+    void aParkTakesTheCredentialOfEveryAttempt() {
+        verify.seedAttempt(THIS);
+        verify.seedSecret(THIS);
+        verify.seedAttempt(OTHER);
+        verify.seedSecret(OTHER);
+
+        verify.units.runtime().park(HANDLE);
+
+        assertNull(verify.secret(VerifyMocks.ATTEMPT));
+        assertNull(verify.secret(VerifyMocks.OTHER_ATTEMPT));
     }
 
     @Test

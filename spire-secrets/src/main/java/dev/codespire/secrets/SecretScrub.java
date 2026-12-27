@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Removes a run's credentials from text that is about to be stored or logged.
@@ -156,6 +157,24 @@ public final class SecretScrub {
         }
         forms.sort((left, right) -> Integer.compare(right.length(), left.length()));
         return new SecretScrub(List.copyOf(forms));
+    }
+
+    // CI output may contain other credentials, personal paths and arbitrary environment dumps.
+    // Drop the remainder of a sensitive assignment, including quoted values containing spaces.
+    private static final Pattern SENSITIVE = Pattern.compile(
+            "(?i)(?:\\b[\\w.-]*(?:password|passwd|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|credential|"
+            + "authorization|cookie|session|user(?:name)?|email|phone|address|user[_-]?id|signature|full[_-]?name)[\\w-]*[\"']?\\s*[:=]|"
+            + "\\b(?:bearer|basic|password|passwd|token|api[_-]?key|secret)\\s+|--[\\w-]*(?:password|token|secret|key)\\s+|"
+            + "-----BEGIN |(?-i:\\b[A-Z][A-Z0-9_]{2,}=)).*$");
+    private static final Pattern PERSONAL = Pattern.compile(
+            "(?i)\\b[a-z][a-z0-9+.-]*://\\S+|(?:/home/|[/\\\\]users[/\\\\])[^/\\\\\\s]+|"
+            + "[\\w.+%-]*@[\\w.-]+|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|"
+            + "\\b(?:gh[pousr]_|glpat-|sk-|AKIA|eyJ)[\\w.+/-]+|(?=[\\w+=-]*\\d)[\\w+=-]{32,}|\\+?\\d[\\d ()-]{8,}\\d");
+
+    /** Best-effort cleanup for a single bounded diagnostic line, after terminal controls are removed. */
+    public String cleanDiagnosticLine(String line) {
+        String safe = SENSITIVE.matcher(clean(line)).replaceAll(REDACTED);
+        return PERSONAL.matcher(safe).replaceAll(REDACTED);
     }
 
     /** The text with every known form of every known secret replaced. */

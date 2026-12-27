@@ -4,7 +4,7 @@
 accepts, and what it costs. Every install reads it from a URL (below) and keeps the last good copy,
 so a model or a price change is a merged pull request: no migration, no release, no operator typing.
 
-Operators can still add manual models in Settings → LLM → Models. A manual model with the same name
+Operators can still add manual models in Settings → AI providers → Models. A manual model with the same name
 as a catalog model, or as one of its aliases, wins on that install.
 
 ## The format

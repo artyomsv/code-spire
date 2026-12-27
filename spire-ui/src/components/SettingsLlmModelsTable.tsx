@@ -54,7 +54,7 @@ export function modelRows(models: LlmModelView[], catalogRows: CatalogRowView[])
   return [...manual, ...catalog].sort((a, b) => a.name.localeCompare(b.name) || (a.manual ? -1 : 1));
 }
 
-/** Settings → LLM → Models: manual rows keep Edit and Delete; catalog rows open a read-only detail. */
+/** Settings → AI providers → Models: manual rows keep Edit and Delete; catalog rows open a read-only detail. */
 export default function SettingsLlmModelsTable({ models, catalogRows, actions, type }: SettingsLlmModelsTableProps) {
   const rows = rowsOfTab(modelRows(models, catalogRows), type);
   if (rows.length === 0) {

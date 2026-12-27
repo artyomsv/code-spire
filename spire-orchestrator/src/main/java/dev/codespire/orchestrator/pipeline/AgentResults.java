@@ -5,20 +5,18 @@ import dev.codespire.contract.command.ActionCommand.MergeFindings;
 import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
 import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
-import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.review.FailedAgent;
-import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.llm.AgentCallSlots;
 import dev.codespire.orchestrator.llm.CallRefs;
-import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeKind;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
+import dev.codespire.orchestrator.llm.ReviewKeyUse;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Answer;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Entry;
@@ -70,6 +68,8 @@ public class AgentResults {
     @Inject LlmModelRegistry llmModels;
     @Inject ReviewAgentSettings agentSettings;
     @Inject WorkerLlmCredentials workerLlmCredentials;
+    @Inject ReviewKeyUse keyUse;
+    @Inject ReviewKeyFeedback keyFeedback;
     @Inject WorkerCredentials workerCredentials;
     @Inject SpendGate spendGate;
     @Inject WorkerPromptTemplates promptTemplates;
@@ -86,20 +86,16 @@ public class AgentResults {
 
     Clock clock = Clock.systemUTC();
 
-    /** Which paid call a charge is for. */
-    private record Charge(String reviewId, String slot, ChargeKind kind) {
-    }
-
     /** The credentials one dispatch carries, or why it may not be paid for. */
-    private record Dispatch(String scmCredential, String llmCredential, String refusal) {
+    private record Dispatch(String scmCredential, DefaultLlm llm, String refusal) {
     }
 
     /** The lead planned separate agents: charge its reconcile, then open the fan-out and send its entries. */
     public void planned(AgentsPlanned e) {
         if (e.reconcileUsage() != null) {
             // Outside the guard, as ReviewGenerated's charge is: the call was paid whatever happened since.
-            charge(new Charge(e.reviewId(), CallRefs.reviewSlot(e.commit(), e.run()), ChargeKind.RECONCILE),
-                    e.reconcileUsage());
+            String slot = CallRefs.reviewSlot(e.commit(), ReviewCharges.runOf(e.reconcileUsage(), e::run));
+            charges().charge(new ReviewCharges.Call(e.reviewId(), slot, ChargeKind.RECONCILE), e.reconcileUsage());
         }
         rounds.holding(e.reviewId(), () -> {
             if (current(new FanOutKey(e.reviewId(), e.commit(), e.run()), "AgentsPlanned")) {
@@ -127,11 +123,12 @@ public class AgentResults {
 
     /** One agent answered or failed: charge its call, then mark its entry and merge when it was the last. */
     public void answered(AgentReviewGenerated e) {
-        if (e.usage() != null) {
-            charge(new Charge(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW),
-                    e.usage());
-        }
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
+        if (e.usage() != null) {
+            String slot = AgentCallSlots.of(e.commit(), ReviewCharges.runOf(e.usage(), e::run), e.agent());
+            charges().charge(new ReviewCharges.Call(e.reviewId(), slot, ChargeKind.REVIEW), e.usage(),
+                    () -> AgentCallKeys.of(keyUse, key, e.agent()));
+        }
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {
                 calls.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(),
@@ -158,8 +155,7 @@ public class AgentResults {
             }
             List<FailedAgent> failed = e.result().failedAgents();
             if (e.answered().isEmpty() || (!failed.isEmpty() && held.get().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
-                saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents",
-                        AgentFailureReasons.text(failed), false, 1), AgentFailureReasons.outlook(failed));
+                endings().end(key, failed);
             } else if (!saga.verifyThenPost(e.asGenerated())) {
                 // Nothing was sent (no account): the row keeps the review, and the sweep sends the merge again later.
                 timeline.record("result", "kept:FindingsMerged", e.reviewId(), "the post was not sent");
@@ -196,10 +192,11 @@ public class AgentResults {
         if (held.isEmpty()) {
             return;
         }
+        Held open = held.orElseThrow(() -> notOpen(key));
         for (Entry entry : calls.silent(key, silence)) {
-            Dispatch dispatch = dispatchable(key.reviewId());
+            Dispatch dispatch = dispatchable(key);
             if (dispatch.refusal() == null) {
-                agentCommands.emit(command(held.get(), entry, dispatch));
+                send(open, entry, dispatch);
                 calls.markResent(key, entry.agent(), silence.now());
             }
         }
@@ -211,29 +208,45 @@ public class AgentResults {
         if (held.isEmpty()) {
             return;
         }
+        Held open = held.orElseThrow(() -> notOpen(key));
         for (Entry entry : calls.undispatched(key, now)) {
-            Dispatch dispatch = dispatchable(key.reviewId());
+            Dispatch dispatch = dispatchable(key);
             if (dispatch.refusal() != null) {
                 calls.fail(key, entry.agent(), dispatch.refusal());
                 continue;
             }
-            agentCommands.emit(command(held.get(), entry, dispatch));
+            send(open, entry, dispatch);
             // Only after the send: a redelivered plan or the sweep never sends this entry again.
             calls.markDispatched(key, entry.agent(), now);
         }
     }
 
+    private static IllegalStateException notOpen(FanOutKey key) {
+        return new IllegalStateException("The fan-out " + key + " is not open");
+    }
+
+    /** The key is recorded before the send, for the check after a failed call: a failure has no usage to name it. */
+    private void send(Held held, Entry entry, Dispatch dispatch) {
+        FanOutKey key = held.key();
+        keyUse.recordSent(key.reviewId(), AgentCallSlots.sentWith(key.commit(), key.run(), entry.agent()),
+                dispatch.llm().keyId());
+        agentCommands.emit(command(held, entry, dispatch));
+    }
+
     /** The pre-spend checks every paid call passes, run before each dispatch (first and retry). */
-    private Dispatch dispatchable(String reviewId) {
-        DefaultLlm llm = workerLlmCredentials.resolveForReview(reviewId);
+    private Dispatch dispatchable(FanOutKey key) {
+        // The round's slot, never the agent's: every agent of a round is paid with one key.
+        DefaultLlm llm = workerLlmCredentials.resolveForReview(key.reviewId(),
+                CallRefs.reviewSlot(key.commit(), key.run()));
         // Fixed reasons: the figures behind a refusal are on the dashboard's own notes, never on an agent's line.
         if (!llm.isSpendable()) {
-            return new Dispatch(null, null, AgentFailureReasons.REFUSED_MODEL);
+            return new Dispatch(null, null, llm.isKeyRefusal() ? AgentFailureReasons.REFUSED_KEY
+                    : AgentFailureReasons.REFUSED_MODEL);
         }
         if (spendGate.decide().refused()) {
             return new Dispatch(null, null, AgentFailureReasons.REFUSED_CAP);
         }
-        return workerCredentials.packForReview(reviewId).map(scm -> new Dispatch(scm, llm.packed(), null))
+        return workerCredentials.packForReview(key.reviewId()).map(scm -> new Dispatch(scm, llm, null))
                 .orElse(new Dispatch(null, null, AgentFailureReasons.REFUSED_ACCOUNT));
     }
 
@@ -244,7 +257,7 @@ public class AgentResults {
         return new GenerateAgentReview(key.reviewId(), repo, held.prId(), key.commit(), key.run(),
                 AgentFanOut.wire(entry.agent()), entry.attempt(), held.contextRef(), held.agents(),
                 projection.priorRunFor(key.reviewId()).orElse(null), held.verdicts(), prompts.review(),
-                prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llmCredential(), false)
+                prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llm().packed(), false)
                 .withReviewRound(saga.reviewRoundOf(key.reviewId()));
     }
 
@@ -260,9 +273,10 @@ public class AgentResults {
         MergeReady merge = ready.get();
         List<FailedAgent> failed = merge.failed().stream()
                 .map(f -> new FailedAgent(f.agent().isEmpty() ? FailedAgent.COMBINED : f.agent(), f.reason())).toList();
+        // Also when others answered: a dead key fails every review it is picked for until it leaves the pool.
+        keyFeedback.agentsFailed(key, failed);
         if (merge.answered().isEmpty() || (!failed.isEmpty() && merge.held().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
-            saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", AgentFailureReasons.text(failed),
-                    false, 1), AgentFailureReasons.outlook(failed));
+            endings().end(key, failed);
             fanOut.close(key);
             return;
         }
@@ -292,9 +306,11 @@ public class AgentResults {
         return false;
     }
 
-    private void charge(Charge request, ModelUsage usage) {
-        projection.recordCharges(ChargeCall.forReview(request.reviewId(),
-                CallRefs.of(request.reviewId(), request.slot(), request.kind()), request.kind(), usage.model(),
-                llmModels.priceCall(usage.model(), usage)));
+    private AgentEndings endings() {
+        return new AgentEndings(new AgentEndings.Sinks(saga, workerLlmCredentials));
+    }
+
+    private ReviewCharges charges() {
+        return new ReviewCharges(new ReviewCharges.Sources(projection, llmModels, keyUse));
     }
 }

@@ -17,9 +17,13 @@ set -euo pipefail
 TAG="${1:-spire-agent-codex:latest}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DOCKERFILE="$HERE/codex/Dockerfile"
+# A stage of the Dockerfile with a toolchain added (build-codex-java25.sh), or the agent itself. Both passes must send
+# the same package-refresh value, or the second one would rebuild everything.
+BUILD=(docker build -f "$DOCKERFILE" --build-arg "APK_UPGRADE_BUST=${APK_UPGRADE_BUST:-local}")
+if [ -n "${AGENT_TARGET:-}" ]; then BUILD+=(--target "$AGENT_TARGET"); fi
 
 echo "==> pass 1: building $TAG without a model catalogue"
-docker build -f "$DOCKERFILE" -t "$TAG" "$HERE"
+"${BUILD[@]}" -t "$TAG" "$HERE"
 
 # `codex debug models` renders the raw catalogue as JSON and needs no sign-in (measured 2026-09-18 on
 # @openai/codex@0.146.0). The raw document is ~314 KB and almost all of it describes things a screen has
@@ -73,6 +77,6 @@ fi
 echo "==> $(printf '%s' "$MODELS" | base64 -d | node -e 'let r="";process.stdin.on("data",c=>r+=c);process.stdin.on("end",()=>console.log(JSON.parse(r).map(m=>m.s).join(", ")))')"
 
 echo "==> pass 2: baking the catalogue into $TAG"
-docker build -f "$DOCKERFILE" --build-arg AGENT_MODELS="$MODELS" -t "$TAG" "$HERE"
+"${BUILD[@]}" --build-arg AGENT_MODELS="$MODELS" -t "$TAG" "$HERE"
 
 echo "==> done. $TAG carries dev.codespire.agent.models ($(printf '%s' "$MODELS" | wc -c) bytes)"

@@ -14,3 +14,6 @@ export const item = { id: 'TEST-item', sourceId: 'TEST-source', repositoryId: 'T
   preparation: { specification: artifact('71'), plan: artifact('72'), baseBranch: 'main', baseCommit: 'a0f8a41'.padEnd(40, '0'), harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'TEST-operator' },
 } satisfies gateway.WorkItemDetail;
 export const evidence: preparation.PreparationEvidence = { reason: null, detail: null, specification: 'TEST-specification text', instruction: 'TEST-the one step', binding: row.gate.artifact! };
+/** The same item at the gate of a failed check, where Retry build is offered. */
+export const resultGateRow = { ...row, gate: { ...row.gate, phase: 'verify' } };
+export const failedItem = { ...item, phase: 'verify', reason: 'verify_failed', gate: resultGateRow.gate };

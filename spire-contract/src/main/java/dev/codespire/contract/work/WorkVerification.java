@@ -16,8 +16,10 @@ public record WorkVerification(UUID attemptId, String head, Outcome outcome, Str
     public static final int MAX_TAIL_CHARS = 64 * 1024;
     /** The item has no check commands, so there was nothing to run. */
     public static final String NO_CHECKS = "no_checks_declared";
+    /** The runtime had no room for the checks: free some, or raise its quota, and retry. */
+    public static final String QUOTA_FULL = "runtime_quota_full";
     public static final Set<String> UNVERIFIED_REASONS = Set.of(NO_CHECKS, "tool_missing", "timed_out",
-            "checkpoint_missing", "verify_could_not_run",
+            "checkpoint_missing", "verify_could_not_run", QUOTA_FULL,
             // A later plan step's run failed before it was verified (M4 slice 3, decision 7): its start is kept unverified.
             "step_run_failed");
     /**
@@ -25,7 +27,8 @@ public record WorkVerification(UUID attemptId, String head, Outcome outcome, Str
      * did not run on it. Not a missing checkpoint, which leaves nothing to deliver, and not a failed step run, whose
      * result names the step before it.
      */
-    public static final Set<String> ACCEPTABLE_REASONS = Set.of(NO_CHECKS, "tool_missing", "timed_out", "verify_could_not_run");
+    public static final Set<String> ACCEPTABLE_REASONS = Set.of(NO_CHECKS, "tool_missing", "timed_out", "verify_could_not_run",
+            QUOTA_FULL);
 
     /** @param exitCode null when the container never started */
     public record CheckResult(String command, Integer exitCode, long wallMillis, String outputTail) {

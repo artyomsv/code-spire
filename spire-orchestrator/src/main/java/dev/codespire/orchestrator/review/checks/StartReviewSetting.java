@@ -56,12 +56,13 @@ public class StartReviewSetting {
     /**
      * The condition a {@code review_checks_wait} claim adds so a read made in one setting is not claimed after a save
      * of another: it is checked in the claim's own statement (review of PR artyomsv/code-spire#630). Bound by
-     * {@link #bindStillAsked}; a missing row counts as {@code REQUIRED}, as {@link #checkScope} reads it.
+     * {@link #bindStillAsked}; a missing row counts as {@code REQUIRED}, as {@link #checkScope} reads it. A check
+     * repair's decision adds it for the same reason.
      */
-    static final String STILL_ASKED = " AND COALESCE((SELECT r.checks_scope FROM repository r"
+    public static final String STILL_ASKED = " AND COALESCE((SELECT r.checks_scope FROM repository r"
             + " WHERE r.id = review_checks_wait.repository_id), ?) = ?";
 
-    static void bindStillAsked(PreparedStatement statement, int first, CheckScope asked) throws SQLException {
+    public static void bindStillAsked(PreparedStatement statement, int first, CheckScope asked) throws SQLException {
         statement.setString(first, CheckScope.REQUIRED.name());
         statement.setString(first + 1, asked.name());
     }

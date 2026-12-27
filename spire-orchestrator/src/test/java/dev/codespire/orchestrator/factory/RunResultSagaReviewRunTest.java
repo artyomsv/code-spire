@@ -157,7 +157,7 @@ class RunResultSagaReviewRunTest {
         feedback.projection = saga.projection;
         feedback.pool = new HarnessCredentialPool() {
             @Override
-            public boolean markRejected(UUID id) {
+            public boolean markRejectedByRun(UUID id, String runId) {
                 marked.add(id);
                 return true;
             }

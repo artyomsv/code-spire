@@ -42,7 +42,8 @@ final class NoChangeReview {
         Optional<ReviewResult> result = of(command);
         result.ifPresent(r -> {
             LOG.infof("No change since the last review of %s and nothing open: no model call", command.reviewId());
-            results.emit(new ReviewGenerated(command.reviewId(), command.prId(), command.commit(), r));
+            results.emit(new ReviewGenerated(command.reviewId(), command.prId(), command.commit(), r)
+                    .withRun(command.agents().run()));
         });
         return result.isPresent();
     }

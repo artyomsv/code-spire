@@ -11,6 +11,7 @@ import io.quarkus.test.junit.QuarkusMock;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** What the review fix loop's tests share (artyomsv/code-spire#623): a posted review, a batch's run, its push, its hand-off. */
@@ -21,12 +22,33 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
     @Inject FixDispatch fixDispatch;
     @Inject WorkReviewFixes fixes;
     final List<RunCommand.PublishWorkRun> publications=new ArrayList<>();
+    /** The /fix runs whose cancel the broker took. */
+    final List<String> withdrawn=new ArrayList<>();
+    /** Whether the broker takes a cancel. Each try is in {@link #cancels}. */
+    boolean controlFails;
+    final List<String> cancels=new ArrayList<>();
+    /** While it is busy, no cancel goes out, whoever asks for one. */
+    boolean isSenderBusy;
+    int wakes;
     int reviewEvents=1;
 
     @BeforeEach void capturePublications() {
         QuarkusMock.installMockForType(new WorkPublicationTransport(){
             @Override public RunLaunch.Outcome publish(RunCommand.PublishWorkRun command){publications.add(command);return new RunLaunch.Dispatched();}
         },WorkPublicationTransport.class);
+    }
+    /** The sender of the cancels works in this thread, and finds no cancel of another test. */
+    @BeforeEach void sendCancelsHere() throws Exception {
+        executeWith("DELETE FROM run_cancel");
+        QuarkusMock.installMockForType(new RunCancelWaker(){
+            @Override public void soon(Runnable sweep){wakes++;if(!isSenderBusy)sweep.run();}
+        },RunCancelWaker.class);
+    }
+    @Override void onControl(RunCommand command) {
+        if(!(command instanceof RunCommand.CancelRun cancel)){super.onControl(command);return;}
+        cancels.add(cancel.runId());
+        if(controlFails)throw new IllegalStateException("TEST broker away");
+        withdrawn.add(cancel.runId());
     }
 
     static Finding blocker(String message) {return new Finding("TEST-file",null,Severity.BLOCKER,message,null);}
@@ -41,19 +63,29 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         reviews.registerHeader(review,repo,901,"TEST proposed work","TEST author","900123",run.branch(),run.baseBranch(),head,
                 execution.pullRequest().url(),"github","reviewing",1);
         reviews.setPrState(review,"OPEN");
+        projectPosted(head, EventEnvelope.domain(review,reviewEvents++,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(head,"TEST-summary")), findings);
+    }
+    void projectPosted(String head, EventEnvelope completed, Finding... findings) {
         ReviewResult result=new ReviewResult(List.of(findings),"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
         reviews.recordPosted(review,head,"TEST-summary", null);
-        domain.on(EventEnvelope.domain(review,reviewEvents++,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(head,"TEST-summary")));
+        domain.on(completed);
     }
     RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();dispatcher.drain();
+        int before=heldCommands.size();drainFix();
+        if(heldCommands.size()==before)drainFix(); // The first pass may only have asked for the cancel of a stale /fix.
         assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
         return heldCommands.getLast();
     }
+    /** The batch has its place in the queue, and its run is not sent. */
+    void fixIsHeldBack() {
+        int before=heldCommands.size();drainFix();
+        assertEquals(before,heldCommands.size(),"it would run beside a /fix that a worker may still start");
+    }
     /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
     UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
-        saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9));
+        saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9)
+                .withStepSummary(new StepSummary(List.of(),List.of(),List.of())));
         return verifyPassed(id);
     }
     /** Deliver issues the permit, and the held publisher pushes the fix to the item branch. @return the permit */
@@ -110,6 +142,25 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         assertTrue(runs.queued(new FactoryRunProjection.QueuedRun(fixRun,"codex","TEST-MODEL","main",HEAD,"TEST-branch","TEST-bot",null)
                 .asFixFor(review,"TEST-thread","TEST-comment-"+unique),null,null));
         return fixRun;
+    }
+    /** A person's /fix that no worker started for 31 minutes, so a batch may take its place. */
+    String staleManualFix() throws Exception {
+        String fixRun=queueManualFix();queuedSince(fixRun,31);
+        return fixRun;
+    }
+    /** No batch took its place, so it is the only fix there is: its command must still run. */
+    void stillWaits(String fixRun) throws Exception {
+        assertEquals(List.of(),cancels,"a worker would refuse it");
+        assertEquals(0,count("SELECT count(*) FROM run_cancel WHERE run_id=?",fixRun),"it would be sent later");
+        assertEquals("queued",runs.find(fixRun).orElseThrow().status());
+    }
+    /** The start of a run waits for its row, or something waits for a start that is not committed. */
+    void untilSomebodyWaitsForTheRow() throws Exception {
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(30);
+        while(count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%factory_run%'")==0) {
+            assertTrue(System.nanoTime()<deadline,"nobody waited for the row in 30 s");
+            Thread.sleep(20);
+        }
     }
     String runToken() throws Exception {
         try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT run_token FROM review_status WHERE review_id=?")) {

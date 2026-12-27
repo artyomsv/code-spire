@@ -82,12 +82,25 @@ final class VerifyUnits {
     }
 
     private Prepared prepared(VerifyUnit unit, VerifyWait.Bounds bounds) {
-        // An attempt never runs twice, so what is found is another attempt's leftover.
-        objects.remove(unit.runId(), null);
+        // Another worker may have ended this attempt and answers for it, its removal too.
+        if (!bounds.mayContinue().getAsBoolean()) {
+            return Prepared.failed(VerifyRun.Prepare.FAILED, false);
+        }
+        // Never what another attempt has: a newer one may be at work by now, and the worker ended every older one before it
+        // asked. This also takes the Secret that a version up to 0.3.6 shared between attempts.
+        objects.remove(unit.runId(), VerifyNames.attempt(unit.attemptId()));
+        if (!bounds.mayContinue().getAsBoolean()) { // The removal can take a minute.
+            return Prepared.failed(VerifyRun.Prepare.FAILED, false);
+        }
         try {
             client.persistentVolumeClaims().inNamespace(config.namespace()).resource(VerifyPods.claim(unit)).create();
         } catch (KubernetesClientException notMade) {
             throw ApiServerFault.failed("the verify disk of run " + unit.runId() + " could not be created", notMade);
+        }
+        // Whoever takes the attempt over deletes that claim, and a pod without its claim never starts. So after this answer
+        // the credential can still be made, but no container gets it.
+        if (!bounds.mayContinue().getAsBoolean()) {
+            return Prepared.failed(VerifyRun.Prepare.FAILED, false);
         }
         return prepare(unit, bounds);
     }
@@ -173,7 +186,8 @@ final class VerifyUnits {
 
     /**
      * The asked head is prepared and the prepare credential is gone: now the agent's code may run, unless the build was
-     * revoked or the time limit passed while the checkpoint was prepared. No checks pod is made then.
+     * revoked or the time limit passed while the checkpoint was prepared. No checks pod is made then. Whatever fails from
+     * here on keeps the head: the worker compares it with the asked one before it offers anybody to accept the build.
      */
     VerifyRun check(VerifyUnit unit, String head, VerifyWait.Bounds bounds) {
         if (!bounds.mayContinue().getAsBoolean()) {
@@ -182,7 +196,13 @@ final class VerifyUnits {
         if (bounds.isOver()) {
             return checked(head, new VerifyReport.Checks(List.of(NEVER_RAN), true));
         }
-        return checked(head, checks(unit, bounds));
+        try {
+            return checked(head, checks(unit, bounds));
+        } catch (RuntimeCallFailedException failed) {
+            LOG.warn("the checks of run {} could not run: {}", unit.runId(), failed.getMessage());
+            return failed.isQuotaFull() ? new VerifyRun(head, VerifyRun.Prepare.NO_ROOM, List.of(), false)
+                    : checked(head, new VerifyReport.Checks(List.of(), false));
+        }
     }
 
     /** With the attempt's web proxy first, for checks that may open hosts: a check's first download must find it. */
@@ -217,7 +237,10 @@ final class VerifyUnits {
         return new VerifyReport.Checks(List.of(NEVER_RAN), end == VerifyWait.End.TIMED_OUT);
     }
 
-    /** @param webIp the attempt's web proxy, or null for checks that have none */
+    /**
+     * @param webIp the attempt's web proxy, or null for checks that have none
+     * @throws RuntimeCallFailedException when the quota is full, so that the gate can say so
+     */
     private boolean createChecks(VerifyUnit unit, VerifyWait.Bounds bounds, String webIp) {
         String namespace = config.namespace();
         Pod checks = pods.checks(unit, bounds.secondsLeft());
@@ -228,6 +251,9 @@ final class VerifyUnits {
                     .resource(webIp == null ? checks : VerifyPods.withWeb(checks, webIp)).create();
             return true;
         } catch (KubernetesClientException notMade) {
+            if (ApiServerFault.isQuota(notMade)) {
+                throw ApiServerFault.failed("the checks pod of run " + unit.runId() + " could not be created", notMade);
+            }
             LOG.warn("the checks pod of run {} could not be created: {}", unit.runId(),
                     ApiServerFault.describe(notMade));
             return false;
@@ -242,7 +268,7 @@ final class VerifyUnits {
     private void stop(String pod) {
         try {
             client.pods().inNamespace(config.namespace()).withName(pod)
-                    .withGracePeriod(KubernetesRunRuntime.STOP_GRACE.toSeconds()).delete();
+                    .withGracePeriod(UnitTeardown.STOP_GRACE.toSeconds()).delete();
         } catch (KubernetesClientException kept) {
             LOG.warn("the pod {} could not be stopped: {}", pod, ApiServerFault.describe(kept));
         }
@@ -250,7 +276,7 @@ final class VerifyUnits {
 
     /**
      * How long the arm may hold the build lane beyond a time limit: a unit's own hold, and never less than what a verify
-     * adds to its limit. That is three removals (another attempt's leftovers, the prepare pod, the attempt itself) and
+     * adds to its limit. That is three removals (what is left before it starts, the prepare pod, the attempt itself) and
      * the tries to delete the prepare credential. The worker's ack budget is checked against this at startup.
      */
     static Duration holdWindow(KubernetesRuntimeConfig config) {
@@ -259,7 +285,7 @@ final class VerifyUnits {
         return ofAUnit.compareTo(ofAVerify) < 0 ? ofAVerify : ofAUnit;
     }
 
-    /** One attempt's pods, policies and claim, and the verify Secret. Idempotent. */
+    /** One attempt's pods, policies and claim, and its Secrets. Idempotent. */
     void remove(RunHandle handle, UUID attemptId) {
         objects.remove(handle.runId(), VerifyNames.attempt(attemptId));
     }

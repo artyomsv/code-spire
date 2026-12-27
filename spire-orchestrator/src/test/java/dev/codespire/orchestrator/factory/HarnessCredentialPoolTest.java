@@ -2,16 +2,11 @@ package dev.codespire.orchestrator.factory;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,50 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * retrying a dead key for ever or treating a five-minute pause as permanent.
  */
 @QuarkusTest
-class HarnessCredentialPoolTest {
+class HarnessCredentialPoolTest extends HarnessPoolFixture {
 
     @Inject
-    HarnessCredentialPool pool;
+    ProviderKeyChecks checks;
 
     @Inject
-    DataSource dataSource;
-
-    /**
-     * Only this suite's members are enabled, so a selection assertion is about what this test put in
-     * the pool. Disabled rather than deleted: another suite's run rows hold their members by foreign
-     * key, and a DELETE here would fail — which is the schema keeping a finished run's attribution
-     * from vanishing with the key.
-     */
-    @BeforeEach
-    void onlyOurMembers() {
-        sql("UPDATE harness_credential SET enabled = FALSE");
-    }
-
-    /**
-     * Leave no exhausted pool behind.
-     *
-     * <p>A test ending with one enabled, rejected member raises a global
-     * {@code HARNESS_POOL_EXHAUSTED} row for every suite that runs afterwards. Nothing resets it,
-     * and today every attention assertion in this codebase is a {@code hasItem} — so the first
-     * strict-count assertion anyone adds goes flaky by class ordering.
-     */
-    @AfterEach
-    void leaveNoExhaustedPool() {
-        sql("UPDATE harness_credential SET enabled = FALSE");
-    }
-
-    private UUID member(String suffix) {
-        return pool.add("TEST-pool-" + suffix + "-" + UUID.randomUUID(), "openai",
-                "https://api.openai.com", "TEST-agent-key-" + suffix).id();
-    }
-
-    private HarnessCredentialPool.MemberView view(UUID id) {
-        return pool.list().stream().filter(m -> m.id().equals(id)).findFirst().orElseThrow();
-    }
-
-    private UUID chosen() {
-        return assertInstanceOf(HarnessCredentialPool.Selection.Chosen.class, AnyKeyKind.select(pool)).member().id();
-    }
+    SeatRestStore rests;
 
     /**
      * Rotation is by REST, not by recency of use.
@@ -121,13 +79,13 @@ class HarnessCredentialPoolTest {
     @Test
     void rateLimitedAndRejectedAreDifferentStates() {
         UUID rateLimited = member("limited");
-        pool.markRateLimited(rateLimited, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(rateLimited, Instant.now().plus(1, ChronoUnit.HOURS));
         assertInstanceOf(HarnessCredentialPool.Selection.Resting.class, AnyKeyKind.select(pool),
                 "a rate limit is a promise: the pool says when capacity returns");
 
         sql("UPDATE harness_credential SET enabled = FALSE");
         UUID rejected = member("refused");
-        pool.markRejected(rejected);
+        TestPoolKeys.markRejected(rejected);
         assertInstanceOf(HarnessCredentialPool.Selection.AllRejected.class, AnyKeyKind.select(pool),
                 "a rejection is an answer: nothing returns, and the refusal must not quote a time");
     }
@@ -135,7 +93,7 @@ class HarnessCredentialPoolTest {
     @Test
     void aRateLimitedMemberReturnsWhenItsWindowPasses() {
         UUID id = member("returning");
-        pool.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
         assertInstanceOf(HarnessCredentialPool.Selection.Resting.class, AnyKeyKind.select(pool));
 
         // The window passes. Nothing runs, nothing is cleared -- the pool heals itself, which is the
@@ -153,7 +111,7 @@ class HarnessCredentialPoolTest {
     @Test
     void aRejectedMemberIsNotRetriedUntilAnOperatorActs() {
         UUID id = member("dead");
-        pool.markRejected(id);
+        TestPoolKeys.markRejected(id);
 
         assertInstanceOf(HarnessCredentialPool.Selection.AllRejected.class, AnyKeyKind.select(pool));
         // No amount of time brings it back -- there is no expiry column to age out.
@@ -184,8 +142,8 @@ class HarnessCredentialPoolTest {
 
         UUID resting = member("resting");
         UUID dead = member("dead");
-        pool.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
-        pool.markRejected(dead);
+        TestPoolKeys.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
+        TestPoolKeys.markRejected(dead);
 
         HarnessCredentialPool.Selection selection = AnyKeyKind.select(pool);
         HarnessCredentialPool.Selection.Resting rest =
@@ -199,9 +157,9 @@ class HarnessCredentialPoolTest {
     void aRejectedMemberIsNeverHandedOutWhileAHealthyOneExists() {
         UUID dead = member("dead");
         UUID healthy = member("healthy");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
         // The rejected member is made the one the ROTATION would otherwise prefer, so only the
-        // exclusion can produce the expected answer. A mutation proved this necessary: markRejected
+        // exclusion can produce the expected answer. A mutation proved this necessary: a refusal
         // stamps exhausted_at, so with both left as they were the rest ordering picked `healthy`
         // whether or not rejected members were filtered out, and the test held with the filter
         // deleted from select().
@@ -245,9 +203,9 @@ class HarnessCredentialPoolTest {
     @Test
     void anAlreadyRefusedMemberCannotBeRested() {
         UUID dead = member("dead");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
 
-        assertFalse(pool.markRateLimited(dead, Instant.now().plus(1, ChronoUnit.HOURS)),
+        assertEquals(Optional.empty(), rests.restKeepingLonger(dead),
                 "reporting success here would assert a rest that the CHECK forbids and the write"
                         + " never performed");
         assertTrue(view(dead).rejectedAt() != null, "and the rejection stands");
@@ -256,7 +214,7 @@ class HarnessCredentialPoolTest {
 
     @Test
     void restingAnUnknownMemberReportsThatItFoundNothing() {
-        assertFalse(pool.markRateLimited(UUID.randomUUID(), null));
+        assertEquals(Optional.empty(), rests.restKeepingLonger(UUID.randomUUID()));
     }
 
     /** Disabling is not deletion, so it must not be one-way. */
@@ -283,8 +241,8 @@ class HarnessCredentialPoolTest {
     void aMixedPoolReportsThePermanentlyLostHalfAsWellAsTheWait() {
         UUID resting = member("resting");
         UUID dead = member("dead");
-        pool.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
-        pool.markRejected(dead);
+        TestPoolKeys.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
+        TestPoolKeys.markRejected(dead);
 
         HarnessCredentialPool.Selection.Resting rest = assertInstanceOf(
                 HarnessCredentialPool.Selection.Resting.class, AnyKeyKind.select(pool));
@@ -303,9 +261,9 @@ class HarnessCredentialPoolTest {
     @Test
     void rejectingAMemberClearsItsRateLimitRatherThanStackingBoth() {
         UUID id = member("both");
-        pool.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
 
-        pool.markRejected(id);
+        assertTrue(checks.recordRefused(checks.stored(id).orElseThrow()));
 
         HarnessCredentialPool.MemberView view = pool.list().stream()
                 .filter(m -> m.id().equals(id)).findFirst().orElseThrow();
@@ -320,7 +278,7 @@ class HarnessCredentialPoolTest {
         // collapse the two states exist to prevent.
         UUID id = member("unstated");
 
-        pool.markRateLimited(id, null);
+        assertTrue(rests.restKeepingLonger(id).isPresent());
 
         HarnessCredentialPool.Selection.Resting rest = assertInstanceOf(
                 HarnessCredentialPool.Selection.Resting.class, AnyKeyKind.select(pool));
@@ -357,13 +315,10 @@ class HarnessCredentialPoolTest {
         sql("UPDATE harness_credential SET exhausted_at = now() WHERE id = '" + healthy + "'");
 
         // The broken one sorts first, so it is what select() reaches.
-        HarnessCredentialPool.Selection selection = AnyKeyKind.select(pool);
+        assertEquals(healthy, chosen(), "the same call is paid by the healthy member");
 
         assertTrue(view(broken).rejectedAt() != null,
                 "it must leave the pool; leaving it in makes one dispatch in N fail for ever");
-        assertInstanceOf(HarnessCredentialPool.Selection.Resting.class, selection,
-                "and the caller is told why nothing was handed out, not handed a broken member");
-        assertEquals(healthy, chosen(), "the healthy member still serves");
     }
 
     @Test
@@ -377,22 +332,5 @@ class HarnessCredentialPoolTest {
                 HarnessCredentialPool.Selection.Chosen.class, AnyKeyKind.select(pool)).member().apiKey());
         assertFalse(column(id, "api_key").contains("TEST-agent-key-crypto"),
                 "the stored form is ciphertext, not the key");
-    }
-
-    private String column(UUID id, String name) {
-        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
-             var rs = s.executeQuery("SELECT " + name + " FROM harness_credential WHERE id = '" + id + "'")) {
-            return rs.next() ? rs.getString(1) : "";
-        } catch (SQLException e) {
-            throw new IllegalStateException("read failed", e);
-        }
-    }
-
-    private void sql(String statement) {
-        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-            s.executeUpdate(statement);
-        } catch (SQLException e) {
-            throw new IllegalStateException("setup failed: " + statement, e);
-        }
     }
 }

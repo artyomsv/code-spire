@@ -68,6 +68,8 @@ class ResultSagaRetryTest {
 
     private ResultSaga sagaWith(int storedAttempt, int maxAttempts, Optional<String> credential) {
         ResultSaga saga = new ResultSaga();
+        saga.keyFeedback = new RecordingKeyFeedback(); // every generate failure asks for its key to be checked
+        saga.runs = firstRun();
         saga.terminalFailures = SagaRepositoryFakes.terminalFailures(SagaRepositoryFakes.noRestarts(new ArrayList<>()));
         saga.findings = SILENT_FINDINGS;
         saga.preferenceFilter = NO_PREFERENCES;
@@ -193,6 +195,16 @@ class ResultSagaRetryTest {
             }
         };
         return saga;
+    }
+
+    /** The round a failed generate's key is recorded under; the real read opens a database. */
+    private static dev.codespire.orchestrator.llm.ReviewRuns firstRun() {
+        return new dev.codespire.orchestrator.llm.NoRoundRuns() {
+            @Override
+            public int currentRun(String reviewId) {
+                return FIRST_RUN;
+            }
+        };
     }
 
     private static ReviewFailed failure(boolean retryable) {
@@ -558,6 +570,7 @@ class ResultSagaRetryTest {
         };
         // The saga needs a priceable model to price the ReviewGenerated call — this test's own
         // assertions are about priorSummaryRef, not the ledger, so the lines themselves don't matter.
+        saga.keyUse = new dev.codespire.orchestrator.llm.InMemoryKeyUse(); // every charge reads the round's key
         saga.llmModels = new LlmModelRegistry() {
             @Override
             public List<ChargeLine> priceCall(String model, ModelUsage usage) {
@@ -580,6 +593,7 @@ class ResultSagaRetryTest {
                 return FIRST_RUN;
             }
         };
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga);
         return saga;
     }
 

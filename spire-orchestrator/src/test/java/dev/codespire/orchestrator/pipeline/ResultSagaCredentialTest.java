@@ -175,6 +175,14 @@ class ResultSagaCredentialTest {
      */
     private static ResultSaga sagaWith(RecordingProviderRegistry registry, Optional<ScmProvider> resolved) {
         ResultSaga saga = new ResultSaga();
+        saga.keyFeedback = new RecordingKeyFeedback(); // every generate failure asks for its key to be checked
+        saga.runs = new dev.codespire.orchestrator.llm.NoRoundRuns() {
+            /** The round that key is recorded under; the real read opens a database. */
+            @Override
+            public int currentRun(String reviewId) {
+                return FIRST_RUN;
+            }
+        };
         saga.terminalFailures = SagaRepositoryFakes.terminalFailures(
                 SagaRepositoryFakes.noRestarts(new ArrayList<>()));
         saga.timeline = new TimelineBroadcaster() {

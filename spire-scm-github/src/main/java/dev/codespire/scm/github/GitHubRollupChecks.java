@@ -48,7 +48,9 @@ final class GitHubRollupChecks {
     private static final String QUERY = """
             query($owner: String!, $name: String!, $oid: GitObjectID!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) {
-                pullRequest(number: $number) { state merged headRefOid headRefName baseRefName baseRefOid }
+                pullRequest(number: $number) {
+                  state merged mergeable headRefOid headRefName baseRefName baseRefOid baseRef { target { oid } }
+                }
                 object(oid: $oid) {
                   ... on Commit {
                     statusCheckRollup {
@@ -58,7 +60,7 @@ final class GitHubRollupChecks {
                         nodes {
                           __typename
                           ... on CheckRun {
-                            id databaseId name status conclusion isRequired(pullRequestNumber: $number)
+                            id databaseId name status conclusion detailsUrl isRequired(pullRequestNumber: $number)
                             checkSuite { databaseId app { databaseId slug } }
                           }
                           ... on StatusContext { id context state isRequired(pullRequestNumber: $number) }
@@ -203,11 +205,35 @@ final class GitHubRollupChecks {
         return node.path("isRequired").asBoolean();
     }
 
-    /** The land fields the query does not ask for are null: only the review wait reads this state. */
+    /**
+     * The land fields the query does not ask for are null: only the review wait reads this state. Of the merge state it
+     * says one thing: {@code dirty} for a pull request that conflicts with its base. GitHub works that out only after it
+     * is asked, so any other answer than its two known ones is "not known yet", never "no conflict".
+     */
     private static LandState landState(JsonNode pull, CheckSummary checks) {
         if (!pull.path("merged").isBoolean()) throw unreadable("merged");
+        Boolean mergeable = mergeable(pull);
         return new LandState(lower(pull, "state"), pull.path("merged").asBoolean(), null, null, text(pull, "headRefOid"),
-                text(pull, "headRefName"), text(pull, "baseRefName"), text(pull, "baseRefOid"), null, null, checks);
+                text(pull, "headRefName"), text(pull, "baseRefName"), baseTip(pull, mergeable), mergeable,
+                Boolean.FALSE.equals(mergeable) ? GitHubPullRequestLander.DIRTY : null, checks);
+    }
+
+    private static Boolean mergeable(JsonNode pull) {
+        return switch (pull.path("mergeable").asText("")) {
+            case "MERGEABLE" -> Boolean.TRUE;
+            case "CONFLICTING" -> Boolean.FALSE;
+            default -> null;
+        };
+    }
+
+    /**
+     * The base branch as it is now: {@code baseRefOid} stays where it was when the pull request was last pushed to. Blank
+     * for a conflicting pull request whose branch GitHub did not send: the kept commit is not what a repair may merge.
+     */
+    private static String baseTip(JsonNode pull, Boolean mergeable) {
+        String tip = pull.path("baseRef").path("target").path("oid").asText("");
+        if (!tip.isBlank()) return tip;
+        return Boolean.FALSE.equals(mergeable) ? "" : text(pull, "baseRefOid");
     }
 
     /** A status in the REST shape the reduction reads; one GitHub still expects is pending. */
@@ -222,6 +248,7 @@ final class GitHubRollupChecks {
         ObjectNode run = JsonNodeFactory.instance.objectNode().put("id", node.path("databaseId").asLong())
                 .put("name", text(node, "name")).put("status", lower(node, "status"));
         if (COMPLETED.equals(text(node, "status"))) run.put("conclusion", lower(node, "conclusion"));
+        run.put("details_url", node.path("detailsUrl").asText("")); // a run without a page has no log to read
         JsonNode suite = node.path("checkSuite");
         run.putObject("check_suite").put("id", suite.path("databaseId").asLong());
         run.putObject("app").put("id", suite.path("app").path("databaseId").asLong())

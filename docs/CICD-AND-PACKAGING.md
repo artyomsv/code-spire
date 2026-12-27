@@ -290,6 +290,7 @@ master, scans and pushes `:edge` and `:sha-<short>` for all of them:
 | `spire-publisher`, `spire-model-proxy` | `images` | `:<module>:installDist` on JDK 25, then the module's Dockerfile | public |
 | `spire-egress-proxy` | `images` | `deploy/egress/Dockerfile` | public |
 | `spire-agent-codex` | `agents` | `deploy/agent/build-codex.sh`: two builds around `codex debug models` | public |
+| `spire-agent-codex-java25` (2026-12-24) | `agents` | `deploy/agent/build-codex-java25.sh`: the same two builds, stage `java25` of the Codex Dockerfile | public |
 | `spire-agent-claude-code` | `agents` | `deploy/agent/build-claude-code.sh` | public (operator decision 2026-11-15; removed on Anthropic's request) |
 
 The agent images build through their scripts rather than `build-push-action`, so CI publishes the recipe an

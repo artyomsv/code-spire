@@ -1107,6 +1107,20 @@
      body text until the style contract learned to read a class out of a template literal. */
   .prov-error { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--crit); }
   .prov-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  /* The Profiles page: a profile's older versions open under its own row, and a repository on one of them says so. */
+  .profile-toggle {
+    display: flex; align-items: center; gap: 4px; margin-top: 3px; padding: 0; background: none; border: 0; cursor: pointer;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 400; color: var(--text-3);
+  }
+  .profile-toggle:hover { color: var(--text); }
+  .prov-table .profile-older td { background: var(--panel-2); color: var(--text-2); }
+  .prov-sub.profile-behind { color: var(--warn); }
+  /* The repositories that a move to a new profile version changes, one line each. */
+  .move-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 12.5px; }
+  .move-list ul { align-self: stretch; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .move-list li { display: flex; align-items: baseline; gap: 10px; overflow-wrap: anywhere; }
+  .move-where { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
+  .move-change { max-width: 50%; text-align: right; overflow-wrap: normal; }
 
   .btn-danger { background: var(--crit); }
   .btn-ghost.danger:hover:not(:disabled) { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 40%, transparent); }
@@ -1447,7 +1461,7 @@
   /* A plan's steps in the Build step (M4 slice 3): one row each, with the agent's summary expandable beneath. */
   .step-rows { margin-top: 10px; }
   .step-row { align-items: baseline; }
-  .step-row.empty, .step-row.waiting { color: var(--text-3); }
+  .step-row.empty, .step-row.waiting, .step-row.queued { color: var(--text-3); }
   .step-state { font-size: 12px; color: var(--text-3); }
   .step-summary { flex-basis: 100%; margin: 4px 0 0 16px; font-size: 12.5px; line-height: 1.55; }
   .step-summary dt { color: var(--text-3); }
@@ -1879,6 +1893,13 @@
 .run-fields dd { margin: 0; overflow-wrap: anywhere; }
 .run-cost { font-family: var(--font-mono); font-size: 24px; margin-bottom: 20px; }
 .run-task { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; margin-top: 0; }
+.run-failure-title { margin: 0 0 12px; font-size: 14px; line-height: 1.5; }
+.run-failure-title code, .run-failure-report code { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; }
+.run-failure-title code { margin-left: 6px; }
+.run-failure-report { border-left: 2px solid var(--border); padding-left: 12px; margin-bottom: 14px; }
+.run-failure-report p { margin: 0 0 6px; }
+.run-failure-consequence { margin: 14px 0 10px; font-size: 13px; color: var(--text-2); }
+.review-run-failure { margin-top: 18px; }
 @media (max-width: 1000px) { .run-detail-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 500px) {
   .run-phases { grid-template-columns: 1fr; }
@@ -1924,6 +1945,7 @@
   }
   .jc.done { background: var(--good); color: #fff; }
   .jc.now-waiting, .jc.now-running { background: var(--iris); color: #fff; box-shadow: 0 0 0 2px var(--iris-soft); }
+  .jc.now-queued { background: var(--iris-soft); color: var(--iris-ink); border: 1px dashed var(--iris); }
   .jc.now-blocked { background: var(--warn); color: #fff; box-shadow: 0 0 0 2px var(--warn-soft); }
   .jc.now-failed { background: var(--crit); color: #fff; box-shadow: 0 0 0 2px var(--crit-soft); }
   .jc.now-stopped, .jc.now-ignored { background: var(--muted); color: #fff; }
@@ -1942,7 +1964,11 @@
   .work-why { font-size: 12.5px; color: var(--text-2); max-width: 46ch; line-height: 1.5; }
   .work-next { margin-top: 7px; text-decoration: none; }
   .pager { padding: 12px 18px; align-items: center; }
-  .attn-item a { color: var(--text); font-weight: 600; }
+  /* The tickets a banner names: the ticket on the left, what to do about it as its own button on the right. */
+  .attn-items { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .attn-items li { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
+  .attn-items .btn { text-decoration: none; }
+  .attn-ticket { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
   /* A chip that reports a state rather than filtering: no pointer, warning colours. */
   span.chip { cursor: default; }
   .chip.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 32%, transparent); color: var(--warn); }
@@ -2261,3 +2287,29 @@
 .whats-new-range { margin: 0; font-size: 12px; color: var(--text-3); }
 .whats-new-more { list-style: none; margin-left: -18px; color: var(--text-3); }
 .whats-new .changelog-group { padding: 0; }
+
+/* ---- AI providers (src/components/ai-providers) ---- */
+.ai-tabs { margin-bottom: 16px; }
+.ai-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }
+.ai-head p { margin: 0; font-size: 12.5px; color: var(--text-3); }
+.ai-card-head { flex-wrap: wrap; gap: 10px 16px; }
+.ai-card-head .prov-actions { flex-wrap: wrap; }
+.ai-card-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ai-address { overflow-wrap: anywhere; }
+.ai-line { padding: 12px 18px; }
+/* Below this width the table scrolls inside its own box, so the actions stay on one line on a phone. */
+.ai-keys { min-width: 860px; }
+.prov-table tbody th {
+  padding: 13px 18px; border-bottom: 1px solid var(--border);
+  font-size: 13px; font-weight: 600; text-align: left; color: var(--text); vertical-align: middle;
+}
+.prov-table tbody tr:last-child th { border-bottom: none; }
+.ai-keys .prov-actions { align-items: center; }
+.ai-keys .chip.ok { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 32%, transparent); color: var(--good); }
+.ai-keys .chip.danger { background: var(--crit-soft); border-color: color-mix(in srgb, var(--crit) 32%, transparent); color: var(--crit); }
+.key-meter { max-width: 190px; height: 5px; margin-top: 5px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.key-meter span { display: block; height: 100%; border-radius: 3px; background: var(--good); }
+.key-meter.full span { background: var(--warn); }
+.seat-windows { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.seat-window { flex: 1 1 150px; max-width: 190px; }
+.seat-window-head { display: flex; justify-content: space-between; gap: 10px; }

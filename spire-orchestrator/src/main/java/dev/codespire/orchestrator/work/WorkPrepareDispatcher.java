@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.contract.work.WorkItemEvent;
@@ -9,23 +10,23 @@ import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.factory.WorkDraftAssembly;
 import io.quarkus.narayana.jta.QuarkusTransaction;
-import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 
 /**
- * Dispatches the pending specification runs of generated items (M4 slice 3, A4), the pattern of {@link WorkRunDispatcher}:
+ * Dispatches a pending specification or plan run of a generated item (M4 slice 3, A4) when {@link FactoryQueue} says so,
+ * the pattern of {@link WorkRunDispatcher}:
  * the claim commits {@code pending → uncertain} before the broker send, a definite miss re-arms the row, and an
  * uncertain send is never repeated. Only M2's explicit dispatch resolution, which records a proven never-ran run as
  * DISPATCH_FAILED, re-arms an uncertain row. The ticket and the base head are read before the claim, outside any lock;
@@ -52,10 +53,18 @@ public class WorkPrepareDispatcher {
     @Inject WorkPrepareReads reads;
     @Inject BuildDefaults defaults;
     @Inject WorkItemArtifacts artifacts;
+    @Inject FactorySlots slots;
 
+<<<<<<< HEAD
     /** What a claim works from: the effect row, the authority observed, and the remote reads. */
     private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote, UUID token) {}
+=======
+    /** What a claim works from: its turn, the effect row, the authority observed, the remote reads, and the partitions asked for last. */
+    private record Claim(FactoryTurn turn, WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote,
+                         KnownPartitions known) {}
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
+<<<<<<< HEAD
     @Scheduled(every = "${spire.work-prepare-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
         sends.recoverResolved(WorkDispatch.Kind.DRAFT);
@@ -68,22 +77,35 @@ public class WorkPrepareDispatcher {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         for (UUID attempt : pending) dispatch(attempt);
     }
+=======
+    /** A claimed run and the worker it goes to, as the claim wrote it down. */
+    private record Claimed(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {}
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 
-    public void dispatch(UUID attempt) {
+    /** @return whether the run holds a slot now: it was sent, or nobody can say that it was not
+     *  @throws NoFreeSlot when the run may go and no slot is free for it */
+    public boolean dispatch(FactoryTurn turn) {
+        UUID attempt = turn.attemptId();
         WorkPrepareReads.Effect effect = reads.effect(attempt);
-        if (effect == null) return;
+        if (effect == null) return false;
         WorkItemEvent read = store.load(effect.itemId());
         if (WorkItemStop.byOperator(read)) return;
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
+<<<<<<< HEAD
         UUID token = UUID.randomUUID();
         WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote, token)));
         if (prepared == null) return;
         var binding = prepared.command().draft();
         var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt, token);
         if (!sends.authorize(send)) return;
+=======
+        Claim claim = new Claim(turn, effect, observed, remote, turn.topic().get());
+        Claimed claimed = QuarkusTransaction.requiringNew().call(() -> claim(claim));
+        if (claimed == null) return false;
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
         RunLaunch.Outcome outcome;
-        try { outcome = transport.dispatch(prepared.command()); }
+        try { outcome = transport.dispatch(claimed.command(), claimed.target()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Draft dispatch outcome is unknown", unknown)); }
         if (outcome instanceof RunLaunch.DefiniteMiss) {
             sends.missed(send);
@@ -97,9 +119,10 @@ public class WorkPrepareDispatcher {
             ps.setObject(3, attempt);
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        return !"pending".equals(state);
     }
 
-    private WorkDraftAssembly.Prepared claim(Claim claim) {
+    private Claimed claim(Claim claim) {
         UUID attempt = claim.effect().attempt();
         try (Connection c = dataSource.getConnection()) {
             if (!transitions.current(c, claim.observed())) return null;
@@ -110,12 +133,25 @@ public class WorkPrepareDispatcher {
             if (claim.remote().deferral() != null) { defer(c, claim, history); return null; }
             String refusal = refusal(claim, history, item);
             if (refusal != null) { stop(c, history, new Stop(attempt, refusal)); return null; }
-            // The setup changed after it was read: the next drain reads it again, with the head of its base branch.
+            // The setup changed after it was read: the next pass reads it again, with the head of its base branch.
             if (defaults.get(c, item.repositoryId(), false).revision() != claim.remote().setup().revision()) return null;
             if (setupChangedSinceSpecification(claim, item)) { stop(c, history, new Stop(attempt, "draft_setup_changed")); return null; }
-            return claimed(c, claim, item);
+            // After the refusals and the deferral, so that those need no free slot.
+            RunTarget target = slots.requireFree(c, claim.turn(), claim.known());
+            WorkDraftAssembly.Prepared prepared = claimed(c, claim, item);
+            if (prepared == null) return null;
+            sentTo(c, prepared.command().runId(), target);
+            return new Claimed(prepared.command(), target);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist the draft dispatch", failure); }
+    }
+
+    /** In the claim's transaction: the next claim counts the run for the worker that reads this partition. */
+    private static void sentTo(Connection c, String runId, RunTarget target) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET dispatched_to=?,dispatched_partition=? WHERE run_id=?")) {
+            ps.setString(1, target.workerId()); ps.setObject(2, target.partition(), java.sql.Types.INTEGER); ps.setString(3, runId);
+            ps.executeUpdate();
+        }
     }
 
     /** The row is still pending and the item still runs this attempt; a stale row is refused, never dispatched. */
@@ -222,13 +258,18 @@ public class WorkPrepareDispatcher {
     /**
      * A remote read did not answer: the row stays pending with the read's reason and a doubling backoff, and nothing is
      * decided. Only {@value #MAX_DEFERRALS} failures in a row stop the item, so a forge that never answers still ends it
-     * by name instead of leaving it active forever.
+     * by name instead of leaving it active forever. A rate limit waits for its reset and is not one of those failures;
+     * it has its own bound, {@value WorkRateWait#MAX_WAITS} waits in a row.
      */
     private void defer(Connection c, Claim claim, List<EventEnvelope> history) throws SQLException, java.io.IOException {
         UUID attempt = claim.effect().attempt();
-        String reason = claim.remote().deferral();
+        String reason = claim.remote().deferral().reason();
+        if (claim.remote().deferral().retryAt() != null) {
+            if (!waitForReset(c, attempt, claim.remote().deferral())) stop(c, history, new Stop(attempt, WorkRateWait.PERSISTED));
+            return;
+        }
         int deferrals;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET reason=?,deferrals=deferrals+1,"
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET reason=?,deferrals=deferrals+1,waits=0,"
                 + "retry_after=now()+?::bigint*POWER(2,deferrals)*interval '1 second',updated_at=now()"
                 + " WHERE attempt_id=? AND state='pending' RETURNING deferrals")) {
             ps.setString(1, reason); ps.setLong(2, FIRST_BACKOFF_SECONDS); ps.setObject(3, attempt);
@@ -238,6 +279,17 @@ public class WorkPrepareDispatcher {
             }
         }
         if (deferrals >= MAX_DEFERRALS) stop(c, history, new Stop(attempt, reason));
+    }
+
+    /** False when the waits in a row are used up. The caller holds the pending row's lock. */
+    private static boolean waitForReset(Connection c, UUID attempt, WorkPrepareReads.Deferral deferral) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET reason=?,waits=waits+1,retry_after=?,updated_at=now()"
+                + " WHERE attempt_id=? AND state='pending' AND waits<?")) {
+            ps.setString(1, deferral.reason());
+            ps.setTimestamp(2, java.sql.Timestamp.from(WorkRateWait.bounded(deferral.retryAt(), java.time.Instant.now())));
+            ps.setObject(3, attempt); ps.setInt(4, WorkRateWait.MAX_WAITS);
+            return ps.executeUpdate() == 1;
+        }
     }
 
     /** Which draft attempt cannot be bought, and the rule's reason. */

@@ -8,6 +8,7 @@ import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.FactoryPullRequests;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.test.junit.QuarkusMock;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -38,7 +39,9 @@ abstract class WorkSpecRunFixture extends WorkPreparedFixture {
 
     @Inject BuildDefaults defaults;
     @Inject WorkDraftSweep draftSweep;
-    @Inject WorkPrepareDispatcher prepare;
+    @Inject WorkPrepareDispatcher drafts;
+    /** The specifications and the plans alone, whatever else waits. */
+    EffectDrain prepare;
 
     final List<RunCommand.ExecuteWorkDraftRun> draftRuns = new ArrayList<>();
     final List<RunResult> proposed = new ArrayList<>();
@@ -46,17 +49,19 @@ abstract class WorkSpecRunFixture extends WorkPreparedFixture {
 
     @BeforeEach
     void specRunSetup() {
+        prepare = EffectDrain.ofDrafts(queueRows, drafts);
         stubHead();
         defaults.save(repository, new BuildDefaults.Input(defaults.get(repository).revision(), "main", "codex", model, null, null,
                 List.of(), null, BuildDefaults.GENERATED), "TEST-spec-admin");
         specApproveProfile();
         QuarkusMock.installMockForType(new WorkPrepareTransport() {
-            @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkDraftRun command) {
+            @Override public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkDraftRun command, RunTarget target) {
                 try {
                     assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE run_id=? AND state='uncertain'", command.runId()),
                             "The draft claim must be committed before dispatch");
                 } catch (SQLException failure) { throw new AssertionError(failure); }
                 draftRuns.add(command);
+                targets.put(command.runId(), target);
                 if (transportFailure != null) throw transportFailure;
                 return new RunLaunch.Dispatched();
             }

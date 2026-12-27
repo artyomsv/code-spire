@@ -77,7 +77,7 @@ it('picks up a sign-in that is already in flight instead of starting another', a
   expect(start).not.toHaveBeenCalled();
 });
 
-it('tells the pool when a sign-in finished, by the name the operator gave it', async () => {
+it('tells the pool when a sign-in finished, by the name the operator gave it and the seat it reached', async () => {
   vi.useFakeTimers();
   try {
     vi.spyOn(api, 'fetchHarnessSignInProgress').mockResolvedValue(prompted());
@@ -90,7 +90,7 @@ it('tells the pool when a sign-in finished, by the name the operator gave it', a
     await act(async () => { vi.advanceTimersByTime(2000); });
     await act(async () => { });
 
-    expect(done).toHaveBeenCalledWith('TEST-factory-seat');
+    expect(done).toHaveBeenCalledWith('TEST-factory-seat', 'TEST-credential');
   } finally { vi.useRealTimers(); }
 });
 

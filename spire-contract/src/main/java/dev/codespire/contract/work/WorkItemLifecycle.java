@@ -41,8 +41,8 @@ public final class WorkItemLifecycle {
                 policyRevision, previous != null && previous.admittedProfile() != null ? previous.admittedProfile()
                         : policy.selected(), previous != null && previous.admittedProfile() != null ? previous.admittedModes()
                         : policy.effective(), authority, policy, phase, status, reason,
-                previous != null && previous.admittedProfile() != null ? previous.admittedLimits() : policy.limits(), "POLICY_OBSERVED")
-                .controlled(previous==null?null:previous.control());
+                previous != null && previous.admittedProfile() != null ? previous.admittedLimits() : policy.limits(), "POLICY_OBSERVED",
+                null, WorkProgress.empty(), null, previous == null ? null : previous.control(), null, null, previous == null ? null : previous.raise());
         // A draft with nothing written is rebuilt as a composed item is, and keeps its draft (review of slice 5).
         if (previous == null || previous.draft() == null) return rebuilt;
         return WorkDraftLifecycle.awaitSpecification(rebuilt.drafted(previous.draft()), "POLICY_OBSERVED");
@@ -103,7 +103,7 @@ public final class WorkItemLifecycle {
         String mode=item.policy().effective().getOrDefault(WorkPolicy.Phase.valueOf(item.phase().toUpperCase(Locale.ROOT)),"off");
         if("off".equals(mode))return state(item,"not_eligible",item.phase()+"_off","WORK_ITEM_REFUSED",item.gate(),item.progress().reserve(false));
         if(item.progress().usageUnknown())return state(item,"awaiting_input","run_usage_unknown","WORK_ITEM_REFUSED",item.gate(),item.progress().reserve(false));
-        if(!(landFix?item.progress().withinKeepingExecution(item.policy().limits(),item.phase()):item.progress().within(item.policy().limits(),item.phase())))return state(item,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",item.gate(),item.progress().reserve(false));
+        if((landFix && "build".equals(item.phase())?item.repairLimitReached():item.progress().limitReached(item.policy().limits(),item.phase()))!=null)return state(item,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",item.gate(),item.progress().reserve(false));
         WorkItemEvent drafted=WorkDraftLifecycle.enter(item,new WorkDraftLifecycle.Entry(entry==EntryMode.DRAFT,available,decisionId,now));
         if(drafted!=null)return drafted;
         boolean fixSkipsGate=landFix && java.util.Set.of("build","deliver").contains(item.phase()) || entry==EntryMode.STEP && java.util.Set.of("build","verify").contains(item.phase());

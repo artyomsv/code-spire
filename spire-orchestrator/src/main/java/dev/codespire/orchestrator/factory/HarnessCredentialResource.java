@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
-import dev.codespire.llmcatalog.Vendors;
-import dev.codespire.orchestrator.security.PublicHttpsGuard;
+import dev.codespire.orchestrator.attention.AttentionBroadcaster;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.ClientErrorException;
@@ -17,11 +16,13 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * The harness credential pool's operator surface (FR-F12).
+ * The harness credential pool's operator surface (FR-F12): what every key and seat has in common, and the seat
+ * sign-in. An API key is added and changed under its provider ({@link ProviderKeyResource}).
  *
  * <p>Admin only, and by ADR-022's third rule rather than its first: this is CONFIGURATION, so even
  * the listing is admin — a pool listing is an inventory of every model endpoint this deployment
@@ -39,56 +40,19 @@ public class HarnessCredentialResource {
 
     private static final Logger LOG = Logger.getLogger(HarnessCredentialResource.class);
 
-    /** The vendor types this deployment can speak to, as the LLM registry lists them. */
-    private static final java.util.Set<String> TYPES = Vendors.TYPES;
-
     @Inject
     HarnessCredentialPool pool;
 
-    /**
-     * Relaxes the https/public-host guard in dev and test only, exactly as every sibling registry
-     * reads it. The same property name, so one setting governs every operator-entered base URL.
-     */
-    @org.eclipse.microprofile.config.inject.ConfigProperty(
-            name = "spire.security.allow-insecure-provider-urls", defaultValue = "false")
-    boolean allowInsecureProviderUrls;
+    @Inject
+    SeatRestStore rests;
 
-    /** What an operator sends to add a member. The key is write-only and never read back. */
-    public record NewCredential(String label, String type, String baseUrl, String apiKey) {
-    }
+    /** A refused key is a row on the attention panel only while it is in use, so each change here can move one. */
+    @Inject
+    AttentionBroadcaster attention;
 
     @GET
     public List<HarnessCredentialPool.MemberView> list() {
         return pool.list();
-    }
-
-    @POST
-    @Consumes(MediaType.APPLICATION_JSON)
-    public Response add(NewCredential in) {
-        if (in == null || blank(in.label()) || blank(in.type()) || blank(in.baseUrl()) || blank(in.apiKey())) {
-            throw badRequest("label, type, baseUrl and apiKey are all required. The key is stored "
-                    + "encrypted and is never returned by this API.");
-        }
-        if (!TYPES.contains(in.type().trim())) {
-            throw badRequest("type must be one of " + TYPES + ", was: " + in.type().trim());
-        }
-        // The SSRF/https guard every other registry applies, and it matters MORE here: this is the
-        // endpoint an agent container would be pointed at, so an http:// entry ships the key in
-        // cleartext off the sandbox network and a private address aims the agent at internal
-        // infrastructure. This was the one registry without it.
-        PublicHttpsGuard.validate(in.baseUrl().trim(), allowInsecureProviderUrls);
-        HarnessCredentialPool.MemberView added;
-        try {
-            added = pool.add(in.label().trim(), in.type().trim(), in.baseUrl().trim(), in.apiKey());
-        } catch (HarnessCredentialPool.DuplicateLabelException e) {
-            // 409 rather than the bare 500 a unique violation used to produce. The label is
-            // load-bearing: the migration says outright that "which key is dead" is unanswerable
-            // when two are called the same.
-            throw new ClientErrorException(Response.status(Response.Status.CONFLICT)
-                    .entity(e.getMessage()).build(), e);
-        }
-        LOG.infof("harness credential %s added to the pool", added.id());
-        return Response.status(Response.Status.CREATED).entity(added).build();
     }
 
     /**
@@ -111,6 +75,7 @@ public class HarnessCredentialResource {
         if (!pool.remove(uuid(id))) {
             throw new NotFoundException("no such harness credential: " + id);
         }
+        attention.refresh();
         return Response.noContent().build();
     }
 
@@ -130,6 +95,7 @@ public class HarnessCredentialResource {
                     .entity("harness_credential_still_on").type(MediaType.TEXT_PLAIN).build());
             case DELETED, ERASED -> LOG.warnf("harness credential %s was deleted by an operator (%s)", id, outcome);
         }
+        attention.refresh();
         return Response.ok(java.util.Map.of("outcome", outcome.name())).build();
     }
 
@@ -148,15 +114,16 @@ public class HarnessCredentialResource {
         if (!enabled) {
             throw new NotFoundException("no disabled harness credential with id: " + id);
         }
+        attention.refresh();
         return Response.noContent().build();
     }
 
     /**
      * The operator says a refused key works again — a rotated secret, or restored credit.
      *
-     * <p>This is the ONLY way a rejection clears. Nothing expires it, because a key the provider
-     * refused will be refused again, and a pool that retried it would spend one paid run per attempt
-     * to rediscover that.
+     * <p>An API key's rejection also clears when a check of it passes and when its secret is replaced
+     * ({@link ProviderKeyResource}). Nothing expires one, because a key the provider refused will be
+     * refused again, and a pool that retried it would spend one paid run per attempt to rediscover that.
      */
     @POST
     @Path("/{id}/clear-rejection")
@@ -166,11 +133,17 @@ public class HarnessCredentialResource {
             throw new NotFoundException("no such harness credential awaiting a cleared rejection: " + id);
         }
         LOG.warnf("harness credential %s was returned to the pool by an operator", id);
+        attention.refresh();
         return Response.noContent().build();
     }
 
+    /** When a rested member comes back. */
+    public record Rested(Instant restingUntil) {
+    }
+
     /**
-     * Rest a member by hand.
+     * Rest a member by hand: for the default time, and never for less than it already rests. The answer says until
+     * when, because the two can differ by days.
      *
      * <p>Here because <b>no harness reports a rate limit distinctly</b>, so nothing marks one
      * automatically. The run path deliberately does not infer it: {@code MODEL_UNAVAILABLE} covers a
@@ -185,15 +158,13 @@ public class HarnessCredentialResource {
     @POST
     @Path("/{id}/rest")
     @Consumes(MediaType.WILDCARD)
-    public Response rest(@PathParam("id") String id) {
+    public Rested rest(@PathParam("id") String id) {
         // 404 like its two siblings. It used to answer 204 whatever happened, so an operator who
         // mistyped an id -- or rested an already-refused member, whose CHECK makes the write a
         // no-op -- got a success AND a log line asserting a rest that was never written.
-        if (!pool.markRateLimited(uuid(id), null)) {
-            throw new NotFoundException("no harness credential to rest: " + id
-                    + " (an already-refused member cannot rest -- clear its rejection first)");
-        }
-        return Response.noContent().build();
+        return rests.restKeepingLonger(uuid(id)).map(Rested::new)
+                .orElseThrow(() -> new NotFoundException("no harness credential to rest: " + id
+                        + " (an already-refused member cannot rest -- clear its rejection first)"));
     }
 
     @Inject HarnessSignIns signIns;

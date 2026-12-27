@@ -78,7 +78,7 @@ class WorkRunStoreRetentionTest {
     /** A build that was claimed and whose unit was about to be created. */
     private String building(RunCommand.ExecuteWorkRun command) {
         ContainerSpec part = new ContainerSpec("TEST-image", List.of("TEST-command"), Map.of(), List.of());
-        assertTrue(store.claim(command));
+        assertTrue(store.claim(command).isClaimed());
         store.saveUnit(command.runId(), new RunUnitSpec(command.runId(), part, part, part, EnterpriseEnvironment.NONE,
                 EgressPolicy.OFF, 64 * 1024 * 1024, 500_000_000, 16 * 1024 * 1024, Duration.ofSeconds(60)));
         return command.runId();
@@ -152,7 +152,7 @@ class WorkRunStoreRetentionTest {
     @Test
     void aBuildThatNeverGotAsFarAsAUnitIsNeverDue() throws Exception {
         RunCommand.ExecuteWorkRun command = build(execution());
-        assertTrue(store.claim(command));
+        assertTrue(store.claim(command).isClaimed());
         store.terminal(new RunResult.RunFailed(command.runId(), "CANCELLED", "TEST before the start", false, null, List.of()));
         set(command.runId(), "updated_at=now() - interval '30 days'");
 
@@ -202,10 +202,10 @@ class WorkRunStoreRetentionTest {
     @Test
     void aBuildAnotherArmHoldsIsNeitherDueHereNorCalledGoneFromHere() throws Exception {
         String elsewhere = failed(WEEK.plusHours(1));
-        set(elsewhere, "held_by='TEST-another-arm'");
+        set(elsewhere, "held_by='TEST-another-arm',held_on='test-another-arm:TEST-host'");
 
         assertEquals(List.of(), due());
-        assertFalse(store.releasedWhenGone(elsewhere));
+        assertFalse(store.released(elsewhere));
         assertNull(text(elsewhere, "released_at"));
     }
 
@@ -216,7 +216,7 @@ class WorkRunStoreRetentionTest {
         String here = failed(Duration.ofDays(400));
         String elsewhere = failed(Duration.ofDays(400));
         set(here, "release_pending=true");
-        set(elsewhere, "release_pending=true,held_by='TEST-another-arm'");
+        set(elsewhere, "release_pending=true,held_by='TEST-another-arm',held_on='test-another-arm:TEST-host'");
 
         List<String> owed = store.awaitingRelease().stream().map(held -> held.execution().runId()).filter(ids::contains)
                 .toList();
@@ -242,7 +242,7 @@ class WorkRunStoreRetentionTest {
     void aBuildOfThisArmWhoseUnitIsGoneIsRecordedAndIsNotDueAgain() throws Exception {
         String gone = failed(WEEK.plusHours(1));
 
-        assertTrue(store.releasedWhenGone(gone));
+        assertTrue(store.released(gone));
 
         assertNotNull(text(gone, "released_at"));
         assertEquals(List.of(), due());

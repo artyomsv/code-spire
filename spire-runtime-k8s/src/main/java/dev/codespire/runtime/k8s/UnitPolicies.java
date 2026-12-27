@@ -70,13 +70,31 @@ final class UnitPolicies {
                 .build();
     }
 
-    /** The cluster's DNS, public addresses, and the private blocks the deployment allows (a self-hosted forge). */
+    /**
+     * The cluster's DNS, public addresses, the private blocks the deployment allows (a self-hosted forge), and the build
+     * store on its own port. Only for pods that run trusted code: an agent's web proxy has {@link #openedWeb}.
+     */
     static List<NetworkPolicyEgressRule> towardsTheWeb(KubernetesRuntimeConfig config) {
         List<NetworkPolicyEgressRule> egress = new ArrayList<>();
         egress.add(toDns(config));
         egress.add(toPublicAddresses(config));
         egress.addAll(toBlocks(config.extraAllowedCidrs()));
+        if (config.store() != null) {
+            egress.add(toStore(config.store()));
+        }
         return egress;
+    }
+
+    private static NetworkPolicyEgressRule toStore(StorePeer store) {
+        NetworkPolicyPeerBuilder peer = new NetworkPolicyPeerBuilder();
+        if (store.isBlock()) {
+            peer.withIpBlock(new IPBlockBuilder().withCidr(store.cidr()).build());
+        } else {
+            peer.withNamespaceSelector(new LabelSelectorBuilder()
+                            .withMatchLabels(Map.of(NAMESPACE_NAME_LABEL, store.namespace())).build())
+                    .withPodSelector(new LabelSelectorBuilder().withMatchLabels(store.podLabels()).build());
+        }
+        return new NetworkPolicyEgressRuleBuilder().withTo(peer.build()).withPorts(ports("TCP", List.of(store.port()))).build();
     }
 
     /** The publisher pod reaches the forge itself and takes nothing in. It exists only once the unit pod has ended. */

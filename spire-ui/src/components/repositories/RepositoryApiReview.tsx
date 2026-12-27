@@ -22,7 +22,8 @@ function failureOf(error: unknown): string | null {
 
 /**
  * "Review with" on the API: the provider select, and once a provider is named, its model select. Reads the providers,
- * the models and the default model through the keys Settings → LLM shares, so a save there reaches these selects.
+ * the models and the default model through the query keys Settings → AI providers uses, so a save there reaches these
+ * selects.
  */
 export default function RepositoryApiReview({ fields, harness, onChoose, onModel }: Props) {
   const llmProviders = useQuery({ queryKey: llmProvidersKey, queryFn: () => fetchLlmProviders() });

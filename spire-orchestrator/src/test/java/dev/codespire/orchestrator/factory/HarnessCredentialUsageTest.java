@@ -112,7 +112,7 @@ class HarnessCredentialUsageTest {
     @Test
     void seatUsageListsSeatsOnly() throws SQLException {
         UUID seat = seat("TEST-seat-1");
-        UUID key = pool.add("TEST-key-1-" + UUID.randomUUID(), "openai", "https://api.openai.com", "TEST-key").id();
+        UUID key = TestPoolKeys.add("TEST-key-1-" + UUID.randomUUID(), "openai", "TEST-key");
         try {
             assertTrue(usage.seatUsage().stream().anyMatch(s -> s.id().equals(seat)));
             assertFalse(usage.seatUsage().stream().anyMatch(s -> s.id().equals(key)));
@@ -124,12 +124,12 @@ class HarnessCredentialUsageTest {
     @Test
     void seatRestNamesTheLabelAndTime() throws SQLException {
         UUID seat = seat("TEST-seat-1");
-        UUID key = pool.add("TEST-key-1-" + UUID.randomUUID(), "openai", "https://api.openai.com", "TEST-key").id();
+        UUID key = TestPoolKeys.add("TEST-key-1-" + UUID.randomUUID(), "openai", "TEST-key");
         Instant t = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
         try {
             assertEquals(null, rests.seatRest(seat).orElseThrow().restingUntil());
 
-            pool.markRateLimited(seat, t);
+            TestPoolKeys.markRateLimited(seat, t);
 
             SeatRestStore.SeatRest rest = rests.seatRest(seat).orElseThrow();
             assertTrue(rest.label().startsWith("TEST-seat-1"));
@@ -146,7 +146,7 @@ class HarnessCredentialUsageTest {
         seat("TEST-seat-1");
         UUID second = seat("TEST-seat-2");
         Instant t = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
-        pool.markRateLimited(second, t);
+        TestPoolKeys.markRateLimited(second, t);
 
         PoolHealth health = rests.seatHealth("codex");
 

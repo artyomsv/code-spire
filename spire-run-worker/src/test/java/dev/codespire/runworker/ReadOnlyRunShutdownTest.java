@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.HarnessPayer;
 import dev.codespire.runtime.RunHandle;
 import jakarta.enterprise.inject.Vetoed;
 import java.time.Duration;
@@ -51,7 +52,8 @@ class ReadOnlyRunShutdownTest {
         bean.results = reporter;
         bean.leases = leases;
         bean.claims = claims;
-        bean.budget = Duration.ZERO;
+        bean.deadline = new StopDeadline();
+        bean.deadline.budget = Duration.ZERO;
         return bean;
     }
 
@@ -83,6 +85,17 @@ class ReadOnlyRunShutdownTest {
         assertTrue(failed.retryable());
         assertTrue(failed.detail().startsWith("worker_stopped: "), failed.detail());
         assertTrue(failed.detail().contains("this run"), "a specification is not a review: " + failed.detail());
+    }
+
+    /** The stop's report is charged, and the run's own start may never have arrived. */
+    @Test
+    void theReportOfAStoppedRunNamesWhoPays() {
+        HarnessPayer payer = new HarnessPayer("TEST-member-id", 3);
+        registry.begin(RUN_A, payer);
+
+        shutdown.stop(null);
+
+        assertEquals(payer, reported.getFirst().payer());
     }
 
     @Test
@@ -172,7 +185,7 @@ class ReadOnlyRunShutdownTest {
     /** What the launcher of a begun review asks, as the lane builds it. */
     private RunObserver observerOfTheReview() {
         registry.begin(REVIEW_RUN);
-        RunLane lane = new RunLane(claims, runtime, leases, registry, RunLauncherTest.failuresWith(null), results, null, 1);
+        RunLane lane = new RunLane(claims, runtime, leases, registry, RunLauncherTest.failuresWith(null), results, null, 1, null);
         return new RunLeaseKeeper(lane, new LaneResults(results, 1), ReviewRunDispatcherTest.REVIEW.execution());
     }
 
@@ -201,6 +214,8 @@ class ReadOnlyRunShutdownTest {
 
     private RunDispatcherTest.Delivery deliverReviewTo(RunLauncher launcher) {
         ReviewRunDispatcher lane = new ReviewRunDispatcher();
+        lane.hand = new WorkInHand();
+        lane.owed = DispatcherFixture.owedTo(lane.hand, results);
         lane.claims = claims;
         lane.runtime = runtime;
         lane.launcher = launcher;

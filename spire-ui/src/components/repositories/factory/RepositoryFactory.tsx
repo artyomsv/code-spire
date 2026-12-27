@@ -15,6 +15,9 @@ import InternetStep from './InternetStep';
 import { agentInternet, agentInternetKey, type AgentInternetSetting } from './agentInternetApi';
 import LandStep from './LandStep';
 import { landSettings, landSettingsKey, type LandSettings } from './landSettingsApi';
+import FixStep from './FixStep';
+import FixStepUnread from './FixStepUnread';
+import { fixSettings, fixSettingsKey } from './fixSettingsApi';
 import { policyKeys } from '../../work-items/workQueries';
 import { invalidateLive } from '../../../liveCache';
 
@@ -36,16 +39,20 @@ export default function RepositoryFactory({ repository, accounts, webhooks }: Pr
   const [notice, setNotice] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   // Keys shared with the repositories list, the profiles screen and the preparation form: a save here reaches them all.
-  // Each is per repository except the sources, one list for every repository, filtered below.
+  // Each is per repository except the sources, one list for every repository, filtered below. The /fix read is re-read
+  // with the others, because what it lacks is mostly the build setup, saved three steps above it.
   const keys = [sourcesApi.workSourcesKey, policyKeys.profiles(), policyKeys.policy(repository.id), buildDefaultsKey(repository.id),
-    agentInternetKey(repository.id), landSettingsKey(repository.id)];
+    agentInternetKey(repository.id), landSettingsKey(repository.id), fixSettingsKey(repository.id)];
   const sourcesRead = useQuery({ queryKey: sourcesApi.workSourcesKey, queryFn: () => sourcesApi.fetchWorkSources() });
   const profilesRead = useQuery({ queryKey: policyKeys.profiles(), queryFn: () => policyApi.profiles() });
   const policyRead = useQuery({ queryKey: policyKeys.policy(repository.id), queryFn: () => policyApi.policy(repository.id) });
   const buildRead = useQuery({ queryKey: buildDefaultsKey(repository.id), queryFn: () => buildDefaults(repository.id) });
   const internetRead = useQuery({ queryKey: agentInternetKey(repository.id), queryFn: () => agentInternet(repository.id) });
   const landRead = useQuery({ queryKey: landSettingsKey(repository.id), queryFn: () => landSettings(repository.id) });
-  const failure = sourcesRead.error ?? profilesRead.error ?? policyRead.error ?? buildRead.error ?? internetRead.error ?? landRead.error;
+  const fixRead = useQuery({ queryKey: fixSettingsKey(repository.id), queryFn: () => fixSettings(repository.id) });
+  const failure = sourcesRead.error ?? profilesRead.error ?? policyRead.error ?? buildRead.error ?? internetRead.error ?? landRead.error
+    // Before its first answer the /fix step says it itself: nothing in the other steps needs that answer.
+    ?? (fixRead.data === undefined ? null : fixRead.error);
   const error = failure ? String(failure) : '';
   // Shown once all six answered. A re-read that fails afterwards keeps them on screen and says so above them.
   const data: Loaded | null = sourcesRead.data !== undefined && profilesRead.data !== undefined && policyRead.data !== undefined
@@ -73,6 +80,8 @@ export default function RepositoryFactory({ repository, accounts, webhooks }: Pr
       <BuildStep key={`build:${data.build.revision}`} repositoryId={repository.id} defaults={data.build} reload={reload} {...shared} />
       <InternetStep key={`internet:${data.internet.revision}`} repositoryId={repository.id} setting={data.internet} reload={reload} {...shared} />
       <LandStep key={`land:${data.land.revision}`} repositoryId={repository.id} settings={data.land} reload={reload} {...shared} />
+      {fixRead.data === undefined ? <FixStepUnread repositoryId={repository.id} failure={fixRead.error} />
+        : <FixStep key={`fix:${fixRead.data.revision}`} repositoryId={repository.id} setting={fixRead.data} reload={reload} {...shared} />}
     </ol>
   </div>;
 }

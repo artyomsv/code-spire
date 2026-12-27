@@ -38,8 +38,8 @@ function remaining(expiresAt: string | null): string | null {
 
 interface Props {
   harness: string;
-  /** A member was created. The pool list reloads and says so. */
-  done: (label: string) => void;
+  /** The sign-in is stored: the name typed for it, and the seat it reached (an old one when the account had a seat). */
+  done: (label: string, seatId: string | null) => void;
 }
 
 /**
@@ -97,7 +97,7 @@ export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
         .then(next => {
           if (!active.current || generation.current !== mine) return;
           setSignIn(next);
-          if (next.state === 'COMPLETE') done(next.label);
+          if (next.state === 'COMPLETE') done(next.label, next.credentialId);
         })
         .catch(() => { /* one failed poll is not a failed sign-in; the next one answers */ })
         .finally(() => { outstanding = false; });

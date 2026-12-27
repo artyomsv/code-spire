@@ -170,6 +170,33 @@ class UnitSecretsTest {
                 value(fetch, "SPIRE_EGRESS_FILTER"));
     }
 
+    /** The store's port and host are for the clone alone: the agent talks to the other two proxies. */
+    @Test
+    void onlyTheFetchProxyOfThisUnitKnowsTheBuildStore() {
+        RunUnitSpec stored = StoredUnits.continued(RUN, StoredUnits.link(StoredUnits.PLAIN_LINK, StoredUnits.ADDRESS));
+        java.util.TreeSet<String> hosts = new java.util.TreeSet<>(stored.fetchHosts());
+        hosts.add(StoredUnits.ADDRESS);
+        stored = stored.withFetchHosts(hosts)
+                .withWeb(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("web.example.test")));
+
+        int proxies = 0;
+        for (Secret secret : UnitSecrets.of(stored, CONFIG, ANCHOR)) {
+            String conf = value(secret, "SPIRE_EGRESS_CONF");
+            if (conf == null) {
+                continue;
+            }
+            proxies++;
+            boolean isFetch = secret.getMetadata().getName().equals(UnitNames.environmentSecret(RUN, "fetchproxy"));
+            assertEquals(isFetch, conf.contains("ConnectPort 9000"), secret.getMetadata().getName());
+            assertEquals(isFetch, value(secret, "SPIRE_EGRESS_FILTER").contains("^10\\.0\\.0\\.5$"),
+                    secret.getMetadata().getName());
+            assertFalse(everything(secret).contains("X-Amz-"), secret.getMetadata().getName());
+        }
+        assertEquals(3, proxies);
+        Secret other = named(UnitSecrets.of(TestUnits.held(RUN), CONFIG, ANCHOR), UnitNames.environmentSecret(RUN, "fetchproxy"));
+        assertFalse(value(other, "SPIRE_EGRESS_CONF").contains("ConnectPort 9000"));
+    }
+
     @Test
     void aProxiedUnitAlwaysEnforcesWhateverModeTheSpecCarries() {
         RunUnitSpec report = TestUnits.proxiedReview(RUN);

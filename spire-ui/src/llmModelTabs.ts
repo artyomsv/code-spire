@@ -1,11 +1,9 @@
-import type { HarnessCredentialView, LlmProviderView, LlmType } from './api';
+import type { LlmProviderView, LlmType } from './api';
 
-const VENDORS: readonly string[] = ['openai', 'anthropic', 'gemini'];
-
-/** One tab of Settings → LLM → Models: a vendor type that has a registered API provider or harness key. */
+/** One tab of Settings → AI providers → Models: a vendor type that has a registered provider. */
 export interface ModelTab {
   type: LlmType;
-  /** The API providers of that type, by name, joined with " / "; "<type> (harness keys)" when it has only those. */
+  /** The providers of that type, by name, joined with " / ". */
   label: string;
 }
 
@@ -18,19 +16,14 @@ export interface TabbedRow {
 }
 
 /**
- * One tab per vendor type among the registered API providers and harness keys (a model belongs to a type, not to a
- * provider row): a vendor used only through a harness key, such as an Anthropic key for Claude Code, keeps its models
- * reachable. The default provider's type comes first, then the rest by label.
+ * One tab per vendor type among the registered providers (a model belongs to a type, not to a provider row). Every API
+ * key belongs to a provider of its type, so no other vendor can be used. The default provider's type comes first, then
+ * the rest by label.
  */
-export function modelTabs(providers: LlmProviderView[], credentials: HarnessCredentialView[] = []): ModelTab[] {
+export function modelTabs(providers: LlmProviderView[]): ModelTab[] {
   const names = new Map<LlmType, string[]>();
   for (const provider of providers) names.set(provider.type, [...(names.get(provider.type) ?? []), provider.name]);
   const tabs: ModelTab[] = [...names.entries()].map(([type, list]) => ({ type, label: list.join(' / ') }));
-  for (const type of new Set(credentials.map((credential) => credential.type))) {
-    if (VENDORS.includes(type) && !names.has(type as LlmType)) {
-      tabs.push({ type: type as LlmType, label: `${type} (harness keys)` });
-    }
-  }
   const defaultType = providers.find((p) => p.isDefault)?.type;
   return tabs.sort((a, b) => Number(b.type === defaultType) - Number(a.type === defaultType)
     || a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));

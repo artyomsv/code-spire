@@ -4,6 +4,7 @@ import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -54,6 +55,11 @@ public class ChecksWaitResolver {
     @Inject
     ChecksProgress progress;
 
+    /** Whether the waited head conflicts with its base: what the lists show and what the factory repairs. */
+    @Inject
+    ChecksConflicts conflicts;
+
+
     /** Reviews a skipped head again when its checks turn green. */
     @Inject
     SkippedRunRevival revival;
@@ -94,16 +100,32 @@ public class ChecksWaitResolver {
             drop(wait);
             return;
         }
+        Instant askedAt = Instant.now();
         ChecksVerdict verdict = reader.read(wait);
         readFailures.record(wait.run(), verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? verdict.reason() : null);
+        conflicts.record(wait.run(), verdict.merge(), askedAt);
         switch (ChecksWaitDecision.decide(wait, verdict, Instant.now())) {
             case KEEP_WAITING -> keepWaiting(wait, verdict);
-            case START -> outcomes.start(wait, verdict.asked());
+            case START -> start(wait, verdict);
             case START_UNFINISHED -> outcomes.startUnfinished(wait, verdict.missing(), verdict.asked());
             case SKIP -> {
                 boolean skipped = outcomes.skip(wait, verdict.failed(), verdict.asked());
                 if (skipped) progress.skipped(wait.run(), verdict.counts());
             }
+        }
+    }
+
+    /**
+     * A head without checks may have none because it conflicts, and GitHub works that out only once it is asked, so an
+     * unknown answer is asked again before the start, for a short time.
+     */
+    private void start(ChecksWait wait, ChecksVerdict verdict) {
+        if (verdict.kind() == ChecksVerdict.Kind.GREEN) {
+            outcomes.start(wait, verdict.asked());
+        } else if (verdict.merge() == null && conflicts.askAgainSoon(wait.run())) {
+            keepWaiting(wait, verdict);
+        } else {
+            outcomes.startWithoutChecks(wait, verdict.asked());
         }
     }
 

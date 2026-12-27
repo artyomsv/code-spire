@@ -11,13 +11,17 @@ import { invalidateLive } from '../liveCache';
 import { getReviewDiffLimit } from '../reviewDiffLimitApi';
 import { getReviewMaxAgents } from '../reviewMaxAgentsApi';
 import { getAutomaticRestart } from '../automaticRestartApi';
+import { getCheckLogLimit } from '../checkLogLimitApi';
+import BuildStoreCard from './BuildStoreCard';
 import CapFields, { initialCapFields } from './CapSettings';
 import ConversationFields from './ConversationSettings';
 import ReviewFields from './ReviewSettings';
 import ReviewDiffLimitField from './ReviewDiffLimitField';
 import ReviewMaxAgentsField from './ReviewMaxAgentsField';
 import AutomaticRestartFields from './AutomaticRestartFields';
+import CheckLogLimitField from './CheckLogLimitField';
 import {
+  checkLogFields,
   diffLimitFields,
   maxAgentsFields,
   restartFields,
@@ -47,15 +51,16 @@ export default function SettingsGeneral() {
   const read = useQuery({
     queryKey: generalSettingsKey,
     queryFn: async () => {
-      const [review, conversation, caps, diffLimit, maxAgents, restart] = await Promise.all([
+      const [review, conversation, caps, diffLimit, maxAgents, restart, checkLog] = await Promise.all([
         getReviewSettings(),
         getConversationSettings(),
         getCapSettings(),
         getReviewDiffLimit(),
         getReviewMaxAgents(),
         getAutomaticRestart(),
+        getCheckLogLimit(),
       ]);
-      return { review, conversation, caps, diffLimit, maxAgents, restart };
+      return { review, conversation, caps, diffLimit, maxAgents, restart, checkLog };
     },
   });
   // The form fills once, from a read made on this visit: a cached copy may be out of date, and a save would send it
@@ -72,6 +77,7 @@ export default function SettingsGeneral() {
       ...diffLimitFields(fresh.diffLimit),
       ...maxAgentsFields(fresh.maxAgents),
       ...restartFields(fresh.restart),
+      ...checkLogFields(fresh.checkLog),
     };
     setForm(stored);
     setLoaded(stored);
@@ -145,6 +151,14 @@ export default function SettingsGeneral() {
                 onChange={(v) => change('restart', v)}
               />
 
+              <h3 className="settings-group">Factory</h3>
+              <CheckLogLimitField
+                value={form.checkLog}
+                disabled={busy}
+                invalidStored={loaded?.checkLogInvalid === true}
+                onChange={(v) => change('checkLog', v)}
+              />
+
               <h3 className="settings-group">Conversation</h3>
               <ConversationFields
                 value={form.conversation}
@@ -166,6 +180,7 @@ export default function SettingsGeneral() {
           )}
         </div>
       </div>
+      <BuildStoreCard />
     </section>
   );
 }

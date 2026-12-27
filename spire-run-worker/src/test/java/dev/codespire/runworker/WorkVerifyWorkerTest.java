@@ -1,91 +1,49 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunVerification;
-import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.runtime.*;
-import org.eclipse.microprofile.reactive.messaging.Message;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Worker decisions with fake storage and runtime; the containers have their own Docker proof. */
-class WorkVerifyWorkerTest {
-    final RunCommand.ExecuteWorkRun held = HeldRunLauncherTest.COMMAND;
-    final UUID attempt = UUID.randomUUID();
-    final RunCommand.VerifyWork command = new RunCommand.VerifyWork(held.runId(), held.work(), attempt, HeldRunLauncherTest.HEAD, List.of("TEST-check"), 60);
-    final Map<UUID, RunCommand.VerifyWork> running = new LinkedHashMap<>();
-    final List<RunVerification.RunWorkVerified> finished = new ArrayList<>(), unsent = new ArrayList<>(), reported = new ArrayList<>();
-    final Set<UUID> claimed = new HashSet<>();
-    final List<UUID> removed = new ArrayList<>();
-    boolean heldPresent = true, unitPresent = true, revoked, reportAccepted = true, verifyThrows;
-    int verifies;
-    VerifyRun observation = new VerifyRun(HeldRunLauncherTest.HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(0, 5, List.of("TEST-ok"))), false);
-
-    final WorkVerifyStore store = new WorkVerifyStore() {
-        // Every method the worker reaches is answered here; the parent would open a database.
-        @Override public boolean claim(RunCommand.VerifyWork verify) { if (!claimed.add(verify.attemptId())) return false; running.put(verify.attemptId(), verify); return true; }
-        @Override public void finish(RunVerification.RunWorkVerified result) {
-            if (running.remove(result.verification().attemptId()) == null) return;
-            finished.add(result); unsent.add(result);
-        }
-        @Override public List<RunVerification.RunWorkVerified> unsent() { return List.copyOf(unsent); }
-        @Override public void sent(UUID id) { unsent.removeIf(result -> result.verification().attemptId().equals(id)); }
-        @Override public List<RunCommand.VerifyWork> running() { return List.copyOf(running.values()); }
-    };
-    final WorkRunStore runs = new WorkRunStore() {
-        @Override public Optional<Held> find(String id) {
-            return heldPresent ? Optional.of(new Held(held, null, "TEST-unit", "ready", null, null, null, Instant.now())) : Optional.empty();
-        }
-        @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) { return revoked; }
-    };
-    class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
-        @Override public List<RunHandle> discoverUnits() { return unitPresent ? List.of(new RunHandle(held.runId(), "TEST-unit")) : List.of(); }
-        @Override public RunHandle createHeld(RunUnitSpec spec, PublicationKey key) { throw new AssertionError("verify creates no build"); }
-        @Override public boolean publicationHeld(RunHandle run) { return true; }
-        @Override public Finalization publishHeld(RunHandle run, PublicationKey key, UUID permit, RunUnitSpec spec,
-                                                  java.util.function.Consumer<String> lines, BooleanSupplier allowed) { throw new AssertionError("verify publishes nothing"); }
-        @Override public void destroyHeld(RunHandle run, PublicationKey key) { throw new AssertionError("verify keeps the held build"); }
-        @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
-            verifies++;
-            assertEquals(held.work().publicationKey(), key.value());
-            if (verifyThrows) throw new IllegalStateException("TEST daemon refused");
-            return observation;
-        }
-        @Override public void removeVerify(RunHandle run, UUID id) { removed.add(id); }
-    }
-    final WorkVerifyWorker worker = new WorkVerifyWorker();
-
-    @BeforeEach void wire() {
-        worker.buildLane = BuildLaneTest.lane("on");
-        worker.store = store;
-        worker.runs = runs;
-        worker.runtime = new Runtime();
-        worker.registry = new RunRegistry();
-        worker.successors = new HeldUnitSuccessors() {
-            @Override public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun execution, RunCommand.VerifyWork verify) { return null; /* the fake runtime reads no topology */ }
-        };
-        worker.reporter = new RunVerificationReporter() {
-            @Override public boolean report(RunVerification result) { if (reportAccepted) reported.add((RunVerification.RunWorkVerified) result); return reportAccepted; }
-        };
-    }
-
-    void execute(RunCommand.VerifyWork verify) {
-        worker.execute(Message.of((RunCommand) verify, () -> CompletableFuture.completedFuture(null)), verify).toCompletableFuture().join();
-    }
-    WorkVerification only() { assertEquals(1, finished.size()); return finished.getFirst().verification(); }
-
+class WorkVerifyWorkerTest extends VerifyWorkerCase {
     @Test void aPassingVerifyIsStoredThenReported() {
         execute(command);
         assertTrue(only().passed());
         assertEquals(1, reported.size());
         assertEquals(List.of(attempt), removed, "the verify unit is removed after it ran");
+        assertEquals(List.of(attempt), cleaned);
+    }
+    /** The next user of the build removes it: the row says so only while it is not cleaned. */
+    @Test void aRemovalThatFailedStaysOwed() {
+        removalFails = true;
+        execute(command);
+        assertTrue(only().passed(), "the result stands");
+        assertEquals(List.of(), cleaned);
+    }
+    @Test void aRecoveredVerifyIsCleanedOnlyWhenItWasRemoved() {
+        removalFails = true;
+        running.put(attempt, command);
+        worker.recover();
+        assertEquals(1, finished.size());
+        assertEquals(List.of(), cleaned, "its removal failed");
+        removalFails = false;
+        UUID second = UUID.randomUUID();
+        running.put(second, new RunCommand.VerifyWork(held.runId(), held.work(), second, HeldRunLauncherTest.HEAD, List.of("TEST-check"), 60));
+        worker.recover();
+        assertEquals(List.of(second), cleaned);
+    }
+    /** Another worker may hold the build: this one removed nothing, so it records nothing. */
+    @Test void aRecoveredVerifyWhoseBuildIsNotHereStaysOwed() {
+        unitPresent = false;
+        running.put(attempt, command);
+        worker.recover();
+        assertEquals(1, finished.size());
+        assertEquals(List.of(), cleaned);
     }
     @Test void aRedeliveredVerifyClaimsOnceAndRunsOnce() {
         execute(command);
@@ -104,6 +62,38 @@ class WorkVerifyWorkerTest {
         execute(command);
         assertEquals("checkpoint_missing", only().reason());
     }
+    @Test void aCheckThatCannotEndAnOlderOneCouldNotRun() {
+        others = List.of(UUID.randomUUID());
+        othersEnd = false;
+        execute(command);
+        assertEquals("verify_could_not_run", only().reason());
+        assertEquals(0, verifies);
+        assertEquals(List.of(attempt), cleaned, "it made nothing, so nobody waits for it");
+    }
+    @Test void aCancelledHeldBuildCouldNotRun() {
+        cancelled = true;
+        execute(command);
+        assertEquals("verify_could_not_run", only().reason());
+        assertEquals(0, verifies);
+    }
+    /** 137 is the code of a kill, and also one that a check can end with by itself. Only a stop tells them apart. */
+    @Test void aCheckThatAStopKilledIsNoFailureOfTheCode() {
+        observation = new VerifyRun(HeldRunLauncherTest.HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(137, 5, List.of())), false);
+        execute(command);
+        assertEquals("check_failed", finished.getLast().verification().reason(), "nobody stopped this one");
+        duringChecks = () -> cancelled = true;
+        execute(new RunCommand.VerifyWork(held.runId(), held.work(), UUID.randomUUID(), HeldRunLauncherTest.HEAD, List.of("TEST-check"), 60));
+        assertEquals("verify_could_not_run", finished.getLast().verification().reason());
+    }
+    @Test void aCancelOrARevocationDuringACheckStopsIt() {
+        execute(command);
+        assertTrue(mayGoOn.getAsBoolean());
+        cancelled = true;
+        assertFalse(mayGoOn.getAsBoolean());
+        cancelled = false;
+        revoked = true;
+        assertFalse(mayGoOn.getAsBoolean());
+    }
     @Test void aRevokedHeldBuildCouldNotRun() {
         revoked = true;
         execute(command);
@@ -120,6 +110,23 @@ class WorkVerifyWorkerTest {
         execute(command);
         assertEquals("verify_could_not_run", only().reason());
         assertEquals(List.of(attempt), removed);
+    }
+    /** The gate can name a full quota; any other refused call keeps the general reason. */
+    @Test void aFullQuotaIsNamedAndTheAttemptIsStillRemoved() {
+        runtimeRefusal = dev.codespire.runtime.RuntimeCallFailedException.quotaFull("TEST full");
+        execute(command);
+        assertEquals("runtime_quota_full", only().reason());
+        assertEquals(List.of(attempt), removed);
+    }
+    @Test void aFullQuotaAfterAnotherHeadIsReportedAsAMissingCheckpoint() {
+        observation = new VerifyRun("c".repeat(40), VerifyRun.Prepare.NO_ROOM, List.of(), false);
+        execute(command);
+        assertEquals("checkpoint_missing", only().reason());
+    }
+    @Test void anotherRefusedCallCouldNotRun() {
+        runtimeRefusal = new dev.codespire.runtime.RuntimeCallFailedException("TEST refused");
+        execute(command);
+        assertEquals("verify_could_not_run", only().reason());
     }
     /** Checks that need a proxy the deployment has not: the gate says "could not run", and the attempt is removed. */
     @Test void aRefusedVerifyCouldNotRunAndIsStillRemoved() {
@@ -140,7 +147,7 @@ class WorkVerifyWorkerTest {
         assertEquals(List.of(attempt), removed);
         assertEquals(1, reported.size());
     }
-    /** Every worker reads the same rows, and they name no owner: one that takes no verify must end none. */
+    /** The check of a dead worker is for those that take checks. */
     @Test void aWorkerOffTheBuildLaneLeavesAnotherWorkersVerifyAlone() {
         worker.buildLane = BuildLaneTest.lane("off");
         running.put(attempt, command);

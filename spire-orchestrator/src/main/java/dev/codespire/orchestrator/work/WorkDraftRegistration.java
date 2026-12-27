@@ -95,6 +95,6 @@ public class WorkDraftRegistration {
     private static WorkPreparation preparation(WorkDraft draft, BuildDefaults.Defaults setup) {
         return new WorkPreparation(draft.specification(), draft.plan(), setup.baseBranch(), draft.baseCommit(), setup.harness(), setup.model(),
                 "system:draft@" + draft.setupRevision(), WorkPreparation.STEPS_BINDING, setup.effort(), setup.payWith(),
-                setup.verifyCommands(), setup.verifyTimeoutSeconds());
+                setup.verifyCommands(), setup.verifyTimeoutSeconds()).withToolchain(setup.toolchain());
     }
 }

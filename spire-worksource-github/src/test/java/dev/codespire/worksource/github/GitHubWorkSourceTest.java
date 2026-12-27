@@ -1,61 +1,20 @@
 package dev.codespire.worksource.github;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
-import dev.codespire.context.github.GitHubIssueConfig;
 import dev.codespire.worksource.*;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-class GitHubWorkSourceTest {
-    final ObjectMapper mapper = new ObjectMapper();
-    WireMockServer api;
-    GitHubWorkSource source;
-    WorkIssueLocation issue;
-    final String scope = "TEST-owner/TEST-repo";
-    final String path = "/repos/TEST-owner/TEST-repo/issues/42";
-    @BeforeEach void setup() {
-        api = new WireMockServer(WireMockConfiguration.options().dynamicPort()); api.start();
-        api.stubFor(get(urlEqualTo("/repos/" + scope)).willReturn(okJson("{\"id\":10001,\"full_name\":\"" + scope + "\",\"html_url\":\"" + api.baseUrl() + "/" + scope + "\"}")));
-        source = new GitHubWorkSource(config(), mapper, "10001", scope);
-        issue = new WorkIssueLocation(new WorkIssueRef(WorkSourceType.GITHUB, api.baseUrl(), "10001", "50001"), "42", URI.create(api.baseUrl() + "/" + scope + "/issues/42"));
-        api.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().toString())));
-        timeline(1, mapper.createArrayNode().add(event(101,"labeled",900123,0)), null);
-        api.stubFor(get(urlEqualTo(path+"/comments?per_page=100&page=1")).willReturn(okJson("[]")));
-    }
-    @AfterEach void stop() { api.stop(); }
+class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
     @Test void aPullRequestCannotBeRegisteredAsAnArtifact() {
         ObjectNode pullRequest=ticket();pullRequest.putObject("pull_request").put("url",api.baseUrl()+"/repos/"+scope+"/pulls/42");
         api.stubFor(get(urlEqualTo(path)).willReturn(okJson(pullRequest.toString())));
         assertThrows(WorkSourceException.class,()->source.resolve("42"));
     }
-    GitHubIssueConfig config() { return new GitHubIssueConfig(api.baseUrl(),"bearer","TEST-token",Set.of(scope)); }
-    ObjectNode ticket() {
-        ObjectNode node = mapper.createObjectNode().put("id",50001).put("number",42)
-                .put("repository_url",api.baseUrl()+"/repos/"+scope).put("title","TEST-ticket")
-                .put("body","TEST-body").put("state","open").put("updated_at","2026-09-13T12:00:00Z");
-        node.putArray("labels").addObject().put("name","TEST-suggest"); return node;
-    }
-    ObjectNode event(int id,String kind,int actor,int second) {
-        ObjectNode node=mapper.createObjectNode().put("id",id).put("event",kind)
-                .put("created_at",String.format("2026-09-13T12:00:%02dZ",second));
-        node.putObject("actor").put("id",actor); node.putObject("label").put("name","TEST-suggest"); return node;
-    }
-    void timeline(int page,ArrayNode events,String next) {
-        var response=okJson(events.toString()); if(next!=null)response.withHeader("Link","<"+next+">; rel=\"next\"");
-        api.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page="+page)).willReturn(response));
-    }
-
     @Test void dotPrefixedRepositoryNamesRemainValidScopes() {
         String name = "TEST-owner/.github";
         api.stubFor(get(urlEqualTo("/repos/" + name)).willReturn(okJson("{\"id\":10002,\"full_name\":\"" + name
@@ -82,10 +41,6 @@ class GitHubWorkSourceTest {
         api.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page=1")).willReturn(aResponse().withStatus(403)));
         assertThrows(WorkSourceException.class,()->source.labelEvents(issue,null));
     }
-    private String listing(int page) {
-        return "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=" + page;
-    }
-
     private void pullRequestPage(String linkedPath) {
         ObjectNode pr = ticket().put("id", 50002).put("number", 43);
         pr.putObject("pull_request");
@@ -134,6 +89,32 @@ class GitHubWorkSourceTest {
                 .willReturn(okJson(mapper.createArrayNode().add(pr).add(ticket()).toString())));
         WorkPage<WorkIssueLocation> page=source.candidates(null);
         assertEquals(List.of(issue),page.items());assertNull(page.nextCursor());
+    }
+    @Test void aListOfChangesNamesTheTimeOnEveryPage() {
+        String since = "&since=2026-12-24T10:00:00Z";
+        api.stubFor(get(urlEqualTo(listing(1) + since)).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())
+                .withHeader("Link", "<" + api.baseUrl() + listing(2) + since + ">; rel=\"next\"")));
+        api.stubFor(get(urlEqualTo(listing(2) + since)).willReturn(okJson("[]")));
+        java.time.Instant changed = java.time.Instant.parse("2026-12-24T10:00:00.987Z");
+        var first = source.listedIssues(null, changed);
+        TicketTitle title = new TicketTitle("TEST-ticket", java.time.Instant.parse("2026-09-13T12:00:00Z"));
+        assertEquals(List.of(WorkSource.ListedIssue.known(issue, Set.of("TEST-suggest")).titled(title)), first.items());
+        assertNull(source.listedIssues(first.nextCursor(), changed).nextCursor());
+    }
+    @Test void aRateLimitNamesWhenTheTrackerAnswersAgain() {
+        java.time.Instant reset = java.time.Instant.ofEpochSecond(java.time.Instant.now().getEpochSecond() + 1800);
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(403).withHeader("x-ratelimit-remaining", "0")
+                .withHeader("x-ratelimit-reset", Long.toString(reset.getEpochSecond()))));
+        assertEquals(reset, assertInstanceOf(WorkSource.Fetch.Unavailable.class, source.fetch(issue)).retryAt());
+        assertEquals(reset, assertThrows(WorkSourceException.class, () -> source.labelEvents(issue, null)).retryAt());
+        assertEquals(reset, assertThrows(WorkSourceException.class, () -> source.listedIssues(null, null)).retryAt());
+        assertEquals(reset, assertThrows(WorkSourceException.class,
+                () -> new GitHubWorkSource(config(), mapper, "10001", scope)).retryAt());
+    }
+    @Test void anotherRefusalNamesNoTime() {
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(403)));
+        assertNull(assertInstanceOf(WorkSource.Fetch.Unavailable.class, source.fetch(issue)).retryAt());
+        assertNull(assertThrows(WorkSourceException.class, () -> source.listedIssues(null, null)).retryAt());
     }
     @Test void aPullRequestCannotBeFetchedAsAWorkTicket() {
         ObjectNode pr=ticket();pr.putObject("pull_request");api.stubFor(get(urlEqualTo(path)).willReturn(okJson(pr.toString())));
@@ -200,6 +181,31 @@ class GitHubWorkSourceTest {
         api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(okJson("{\"id\":70001}")));
         assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect"));
         api.verify(0,postRequestedFor(urlEqualTo(path+"/comments")));
+    }
+    /** No comment on GitHub has readers of its own, so a reply costs the requests of an ordinary comment. */
+    @Test void aReplyCostsNoMoreThanAComment() {
+        api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(okJson("{\"id\":70001}")));
+        api.resetRequests();
+        assertEquals("70001",source.comment(issue,"TEST-comment","TEST-effect"));
+        int comment=api.getAllServeEvents().size();
+        api.resetRequests();
+        assertEquals("70001",source.reply(issue,new WorkSource.Reply("17","TEST-comment","TEST-effect")));
+        assertEquals(comment,api.getAllServeEvents().size());
+        api.verify(1,postRequestedFor(urlEqualTo(path+"/comments")));
+    }
+    /** Only a failed read before the write proves that nothing was written. */
+    @Test void onlyAFailureBeforeTheWriteSaysNothingWasWritten() {
+        api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(aResponse().withStatus(500)));
+        api.stubFor(patch(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+        assertFalse(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        assertFalse(assertThrows(WorkSourceException.class,()->source.transition(issue,"closed","TEST-effect")).nothingWritten());
+        api.resetRequests();
+        api.stubFor(get(urlEqualTo(path+"/comments?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        api.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        assertTrue(assertThrows(WorkSourceException.class,()->source.transition(issue,"closed","TEST-effect")).nothingWritten());
+        api.verify(0,postRequestedFor(urlEqualTo(path+"/comments")));api.verify(0,patchRequestedFor(urlEqualTo(path)));
     }
     @Test void aCommentNeedsAStableAcknowledgement() {
         api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(okJson("{}")));

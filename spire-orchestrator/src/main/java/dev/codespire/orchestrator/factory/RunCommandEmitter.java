@@ -25,13 +25,13 @@ public class RunCommandEmitter {
     /**
      * Control, onto {@code cs.run-control} — a different topic, on purpose.
      *
-     * <p>The work topic is read by an ordered, blocking consumer that holds each record for the whole
-     * duration of the run it started, so a cancel published there is read only once the run it
+     * <p>The work topic is read by a blocking consumer with few slots, and a run holds one for its whole
+     * duration, so a cancel published there waits for a free slot and may be read only once the run it
      * cancels has already finished. Publishing control on the work topic is therefore not a
      * near-equivalent shortcut; it is the no-op the separate topic exists to remove.
      *
-     * <p>Awaits the ack like {@link #dispatch}, so an operator's cancel that never reached the broker
-     * is a 5xx rather than a 202 for a run that keeps going.
+     * <p>Awaits the ack like {@link #dispatch}, so an operator's steer that never reached the broker is a 5xx. The cancel
+     * of a run is stored first, so it answers 202 and {@link RunCancels} sends it again.
      */
     @Inject
     @Channel("run-control-out")
@@ -46,9 +46,16 @@ public class RunCommandEmitter {
     @Channel("review-runs-out")
     Emitter<RunCommand> reviews;
 
-    public void dispatch(RunCommand command) {
-        KafkaSends.sendAndAwait(commands, command.runId(), command,
-                "run command " + command.getClass().getSimpleName() + " for " + command.runId());
+    /**
+     * The build lane. A partition above the number that the producer knows makes it ask the broker again. One that the topic does not
+     * have would end as a send that nobody can tell the end of, so the broker was asked before the partition was chosen
+     * ({@code WorkTopic}).
+     *
+     * @param target the partition, or {@link RunTarget#BY_KEY}
+     */
+    public void dispatch(RunCommand command, RunTarget target) {
+        String description = "run command " + command.getClass().getSimpleName() + " for " + command.runId();
+        KafkaSends.sendAndAwait(commands, new KafkaSends.Address(command.runId(), target.partition(), description), command);
     }
 
     /** A harness review run, onto {@code cs.review-runs}: the run-worker's review lane, never the build lane. */

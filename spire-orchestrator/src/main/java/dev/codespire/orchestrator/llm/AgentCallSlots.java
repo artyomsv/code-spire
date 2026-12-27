@@ -1,5 +1,7 @@
 package dev.codespire.orchestrator.llm;
 
+import dev.codespire.contract.review.FailedAgent;
+
 /**
  * The call slot of one review agent's call (review agents spec §3, "Identity: the agent goes in the slot"): the review's
  * run slot ({@link CallRefs#reviewSlot}) and {@code @<agent>}; the combined group keeps the bare slot, which is
@@ -15,5 +17,13 @@ public final class AgentCallSlots {
     public static String of(String commit, int run, String agent) {
         String slot = CallRefs.reviewSlot(commit, run);
         return agent == null || agent.isBlank() ? slot : slot + "@" + agent;
+    }
+
+    /**
+     * Where the key an agent's call was sent with is recorded ({@link ReviewKeyUse#recordSent}). The combined group has
+     * a name here, because its call slot is the round's, which holds the key the NEXT call is paid with.
+     */
+    public static String sentWith(String commit, int run, String agent) {
+        return of(commit, run, agent == null || agent.isBlank() ? FailedAgent.COMBINED : agent);
     }
 }

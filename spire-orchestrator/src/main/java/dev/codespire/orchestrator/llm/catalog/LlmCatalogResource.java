@@ -15,7 +15,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.util.List;
 import java.util.Map;
 
-/** Settings → LLM → Models: the catalog in use, and "Reload now". */
+/** Settings → AI providers → Models: the catalog in use, and "Reload now". */
 @Path("/api/llm-catalog")
 @RolesAllowed("spire-admin")
 @Produces(MediaType.APPLICATION_JSON)

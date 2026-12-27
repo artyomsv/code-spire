@@ -30,6 +30,7 @@ class LlmCredentialWireTest {
 
         assertNull(back.maxInputTokens(), "unknown, so the worker keeps today's budgets");
         assertNull(back.diffTokenCap());
+        assertNull(back.keyId(), "its calls name no payer, and the orchestrator falls back to the round's key");
         assertEquals(2048, back.maxTokens());
     }
 
@@ -47,11 +48,12 @@ class LlmCredentialWireTest {
     @Test
     void theLimitsRoundTrip() throws Exception {
         LlmCredential current = new LlmCredential("openai", "https://llm.example.invalid", "TEST-key", "TEST-model",
-                0.2, null, ModelParamProfile.legacyDefault(), 983_616, 90_000);
+                0.2, null, ModelParamProfile.legacyDefault(), 983_616, 90_000).withKeyId("TEST-key-id");
 
         LlmCredential back = mapper.readValue(mapper.writeValueAsString(current), LlmCredential.class);
 
         assertEquals(983_616, back.maxInputTokens());
         assertEquals(90_000, back.diffTokenCap());
+        assertEquals("TEST-key-id", back.keyId());
     }
 }

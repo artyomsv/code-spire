@@ -28,7 +28,6 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,11 +86,16 @@ public class RunResource {
     RunLaunch launch;
 
     /**
-     * Still injected for CONTROL. Cancel and steer publish to a different topic and record no row
-     * state on failure, so they have nothing to share with the dispatch leg and did not move.
+     * For a steer, which records no row state on failure. A cancel is stored first ({@link RunCancels}).
      */
     @Inject
     RunCommandEmitter emitter;
+
+    @Inject
+    RunCancels cancels;
+
+    @Inject
+    LiveRuns liveRuns;
 
     @Inject
     FactoryConfig config;
@@ -167,14 +171,16 @@ public class RunResource {
                 List.of(), config.wallClockSeconds(),
                 runCredentials.packScm(runId, account.botUsername(), account.secret()),
                 runCredentials.packHarness(runId, credential.apiKey()))
-                .withAgentInternet(internet.get(repository.id()).setting());
+                .withAgentInternet(internet.get(repository.id()).setting())
+                .paidWith(credential.payer());
 
         // Recorded BEFORE dispatch, so a run can never exist on the bus without a row. A retried
         // request for a run that failed to dispatch re-arms it; any other existing row is a run
         // that is queued, running or already finished, and dispatching over it would be dropped by
         // the worker's claim as a redelivery — a 201 for a run that never runs. So: 409, naming it.
         if (!projection.queued(new FactoryRunProjection.QueuedRun(runId, in.harness(), in.model(),
-                in.baseBranch(), in.baseCommit(), branch, account.botUsername(), credential.id()),
+                in.baseBranch(), in.baseCommit(), branch, account.botUsername(), credential.id())
+                .withCredentialVersion(credential.secretVersion()),
                 FactoryPullRequestBody.summaryOf(in.prompt()), repository.id())) {
             throw conflict(alreadyExists(runId));
         }
@@ -230,8 +236,9 @@ public class RunResource {
     private void refuseAnUnpriceableModel(String model, String harness) {
         try {
             if (models.isDisabled(model)) {
-                throw conflict("Run not dispatched: model '" + model + "' is switched off in Settings -> LLM ->"
-                        + " Models. Enable it, or dispatch with a model this deployment offers.");
+                throw conflict("Run not dispatched: model '" + model + "' is switched off in"
+                        + " Settings -> AI providers -> Models. Enable it, or dispatch with a model this"
+                        + " deployment offers.");
             }
         } catch (dev.codespire.orchestrator.llm.LlmModelRegistry.CatalogueUnavailable unreadable) {
             throw conflict("Run not dispatched: the model catalogue could not be read, so whether '" + model
@@ -244,7 +251,7 @@ public class RunResource {
         throw conflict("Run not dispatched: model '" + model + "' has no price for "
                 + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(", "))
                 + ", and the '" + harness + "' harness reports those. Enter each rate in"
-                + " Settings -> LLM -> Models, or mark the type as one this vendor does not bill."
+                + " Settings -> AI providers -> Models, or mark the type as one this vendor does not bill."
                 + " A run that cannot be priced cannot be counted against the spend cap.");
     }
 
@@ -374,21 +381,15 @@ public class RunResource {
     }
 
     /**
-     * The key this run calls the model with, taken from the pool and never from the reviewer.
+     * The key this run calls the model with: any usable key of its harness's vendor, in the pool's rotation. The
+     * agent never sees it, because a model proxy holds it.
      *
-     * <p>This used to fall back to the deployment's DEFAULT LLM provider — the same key the review
-     * pipeline uses. That key then went into a container running an untrusted model on an untrusted
-     * work item at full shell access, where a prompt-injected agent can read its own environment. One
-     * exfiltration disabled reviews and runs together, and the resulting spend spike was
-     * indistinguishable in the ledger from legitimate factory use.
+     * <p>There is no fallback to another vendor's key or to a seat. A pool with nothing usable is a refusal that names
+     * what to configure.
      *
-     * <p>So there is no fallback. An unconfigured pool is a refusal naming what to configure, which is
-     * the same call {@link #machineAccount} already makes for the push identity: the factory never
-     * borrows the reviewer's identity, in either direction.
-     *
-     * <p>Each refusal says which of the three states the pool is in, because they need three different actions —
-     * wait, replace a key, or configure one at all. Package-private so {@code RunResourceKeyKindTest} can check
-     * that the harness's key kind reaches the pool.
+     * <p>Each refusal says which of the five states the pool is in, because they need five different actions —
+     * wait, raise a budget, check a key at its new address, replace a key, or configure one at all. Package-private so
+     * {@code RunResourceKeyKindTest} can check that the harness's key kind reaches the pool.
      */
     HarnessCredentialPool.PoolMember harnessCredential(String harness) {
         HarnessCredentialPool.Selection selection;
@@ -410,18 +411,21 @@ public class RunResource {
             case HarnessCredentialPool.Selection.Resting resting -> throw conflict(
                     "No harness credential is available. Capacity returns at "
                             + resting.capacityReturnsAt() + "; the pool recovers on its own, so retry"
-                            + " then or add another credential with POST /api/harness-credentials."
+                            + " then or add another key in Settings → AI providers."
                             + (resting.rejected() == 0 ? ""
                                     : " " + resting.rejected() + " of them were refused outright and"
                                             + " will NOT come back without a new key."));
+            case HarnessCredentialPool.Selection.OverBudget over ->
+                    throw conflict(HarnessKeys.budgetReached(harness, over.resetsAt()).runRefusal());
+            case HarnessCredentialPool.Selection.AddressChanged ignored ->
+                    throw conflict(HarnessKeys.addressChanged(harness).runRefusal());
             case HarnessCredentialPool.Selection.AllRejected rejected -> throw conflict(
                     "All " + rejected.count() + " harness credential(s) were refused by their provider. "
                             + "Nothing recovers on its own: rotating onto a refused key spends a request "
                             + "per run to rediscover it is dead. Replace the keys, or clear one you have "
-                            + "fixed, with POST /api/harness-credentials.");
-            case HarnessCredentialPool.Selection.Empty ignored -> throw conflict(HarnessKeys.noKeySentence(harness, "this run")
-                    + " Add one with POST /api/harness-credentials. The factory deliberately does NOT borrow the"
-                    + " reviewer's key: it goes into a sandbox that runs an untrusted work item at full access.");
+                            + "fixed, in Settings → AI providers.");
+            case HarnessCredentialPool.Selection.Empty ignored ->
+                    throw conflict(HarnessKeys.noKeySentence(harness, "this run"));
         };
     }
 
@@ -429,15 +433,15 @@ public class RunResource {
      * The request no longer chooses the key, so a request that tries to is refused rather than
      * quietly overruled.
      *
-     * <p>{@code llmProviderId} named an LLM provider whose key the harness would run with. The pool
-     * rotates now, and honouring a pin would defeat the rotation that exists to survive exhaustion.
+     * <p>{@code llmProviderId} named an LLM provider whose key the harness would run with. The keys
+     * rotate now, and honouring a pin would defeat the rotation that exists to survive exhaustion.
      * Ignoring the field silently would be worse: the caller would believe they had pinned a key.
      */
     private static void refusePinnedProvider(String llmProviderId) {
         if (llmProviderId != null && !llmProviderId.isBlank()) {
             throw DispatchRequestParser.badRequest("llmProviderId is no longer accepted: the harness "
-                    + "credential comes from the rotating pool at /api/harness-credentials, "
-                    + "never from an LLM provider the reviewer also uses.");
+                    + "credential is chosen in rotation from every usable key of the harness's vendor "
+                    + "in Settings → AI providers.");
         }
     }
 
@@ -480,7 +484,7 @@ public class RunResource {
                 Response.status(Response.Status.BAD_REQUEST).entity(message).build());
     }
 
-    private static ClientErrorException conflict(String message) {
+    static ClientErrorException conflict(String message) {
         return new ClientErrorException(
                 Response.status(Response.Status.CONFLICT).entity(message).build());
     }
@@ -497,18 +501,20 @@ public class RunResource {
      * must pass over both quietly. This can see the row: an unknown run is 404 and a finished one is
      * 409, answered synchronously, instead of an operator watching a timeline that never changes.
      *
-     * <p>202, not 204: the broker has acknowledged the command, and the run stopping is what happens
-     * afterwards. A 2xx here means the instruction was accepted for delivery, never that the sandbox
-     * is already down.
+     * <p>202, not 204: the cancel is stored and sent ({@link RunCancels}), also to a run worker that comes later. A 2xx
+     * here never means that the sandbox is already down.
      */
     @POST
     @Path("/{runId:.+}/cancel")
     @Consumes(MediaType.APPLICATION_JSON)
     public Response cancel(@PathParam("runId") String runId, Map<String, Object> body) {
-        requireLive(runId, "cancelled");
+        liveRuns.requireCancellable(runId);
         String reason = text(body, "reason", "an operator cancelled this run");
-        emitter.control(new RunCommand.CancelRun(runId, reason));
-        LOG.infof("run %s: a cancel was published to the control topic", runId);
+        if (reason.length() > RunCancels.MAX_REASON_CHARS) {
+            throw badRequest("the reason has " + reason.length() + " characters; the most is " + RunCancels.MAX_REASON_CHARS);
+        }
+        cancels.request(runId, reason);
+        LOG.infof("run %s: a cancel was stored", runId);
         return Response.accepted().build();
     }
 
@@ -527,7 +533,7 @@ public class RunResource {
     @Path("/{runId:.+}/steer")
     @Consumes(MediaType.APPLICATION_JSON)
     public Response steer(@PathParam("runId") String runId, Map<String, Object> body) {
-        requireLive(runId, "steered");
+        liveRuns.requireLive(runId, "steered");
         String instruction = text(body, "instruction", "");
         // Constructed here so a blank or oversized instruction is a 400 the caller can read, rather
         // than a record the worker's deserializer rejects into silence: the compact constructor's
@@ -541,27 +547,6 @@ public class RunResource {
         emitter.control(command);
         LOG.infof("run %s: a steer was published to the control topic", runId);
         return Response.accepted().build();
-    }
-
-    /**
-     * The run exists and has not finished, or the caller is told which of those is false.
-     *
-     * @param verb what the caller was trying to do, so the 409 names it
-     */
-    private void requireLive(String runId, String verb) {
-        FactoryRunProjection.RunView run = projection.find(runId)
-                .orElseThrow(() -> new NotFoundException("no such run: " + runId));
-        if (!FactoryRunProjection.QUEUED.equals(run.status())
-                && !FactoryRunProjection.RUNNING.equals(run.status())
-                // An uncertain dispatch may be executing RIGHT NOW — that is the entire premise of
-                // the state — so it is exactly when a stop is wanted, and refusing here left it as
-                // the only live state with no lever on live spend. A `queued` run, where nothing can
-                // possibly be running yet, accepted one. A control record for a run nobody is running
-                // is passed over quietly by every replica, so allowing this costs nothing.
-                && !FactoryRunProjection.DISPATCH_UNCERTAIN.equals(run.status())) {
-            throw conflict("run " + runId + " is " + run.status() + " and cannot be " + verb
-                    + "; only a queued, running or unresolved run accepts control.");
-        }
     }
 
     /** A string field from a small JSON body, defaulted rather than demanded. */
@@ -629,7 +614,7 @@ public class RunResource {
     @GET
     @RolesAllowed({"spire-viewer", "spire-admin"})
     public ListPage<FactoryRunProjection.RunListEntry> list(@BeanParam RunListParams params) {
-        return projection.page(new FactoryRunProjection.RunFilter(knownStatus(params.status), knownKind(params.kind),
+        return projection.page(new FactoryRunProjection.RunFilter(knownStatus(params.status), RunKindFilter.of(blankToNull(params.kind)),
                 blankToNull(params.reviewId), PageParams.parse(params.offset, params.limit)));
     }
 
@@ -671,20 +656,6 @@ public class RunResource {
         }
         throw DispatchRequestParser.badRequest("unknown run status '" + value + "'; one of "
                 + FactoryRunProjection.STATUSES);
-    }
-
-    /** And a kind RunKind names, for the same reason. */
-    private static String knownKind(String kind) {
-        String value = blankToNull(kind);
-        if (value == null) {
-            return null;
-        }
-        try {
-            return RunKind.valueOf(value.toUpperCase(Locale.ROOT)).name();
-        } catch (IllegalArgumentException notAKind) {
-            throw DispatchRequestParser.badRequest("unknown run kind '" + value + "'; one of "
-                    + Arrays.toString(RunKind.values()));
-        }
     }
 
     /**

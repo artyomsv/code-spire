@@ -2,6 +2,7 @@ package dev.codespire.scm.gitlab;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.http.HttpRateLimit;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -109,8 +110,7 @@ public class GitLabClient {
 
     private static GitLabApiException failure(int status, String method, String path,
                                               HttpResponse<String> response) {
-        Integer retryAfter = response.headers().firstValue("Retry-After")
-                .map(GitLabClient::parseSecondsOrNull).orElse(null);
+        Integer retryAfter = HttpRateLimit.retryAfterSeconds(response.headers(), Instant.now());
         if (retryAfter == null) {
             // GitLab often omits Retry-After on 429s, sending only RateLimit-Reset (an
             // absolute Unix epoch second) instead — convert it to a relative delay.

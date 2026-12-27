@@ -203,7 +203,7 @@ class ConversationHarnessReplyTest {
     private WorkerLlmCredentials apiCredentials() {
         return new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 if (apiLlm == null) {
                     throw new AssertionError("a harness reply never resolves the API credential");
                 }

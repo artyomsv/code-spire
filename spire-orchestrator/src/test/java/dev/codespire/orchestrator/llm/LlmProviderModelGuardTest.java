@@ -36,7 +36,7 @@ class LlmProviderModelGuardTest {
     @BeforeEach
     void aProvider() {
         provider = UUID.fromString(providers.create(new LlmProviderInput("TEST-guard-" + UUID.randomUUID(), "openai",
-                "https://api.example.invalid", "TEST-KEY", null, null, true, false, null)).id());
+                "https://api.example.invalid", null, null, null, true, false, null)).id());
     }
 
     @AfterEach

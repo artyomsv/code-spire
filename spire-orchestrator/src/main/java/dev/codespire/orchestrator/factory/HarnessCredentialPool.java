@@ -1,9 +1,9 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.work.HarnessPayer;
 import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import javax.sql.DataSource;
@@ -19,15 +19,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The keys a factory run may call the model with, and the order they are handed out in (FR-F12).
+ * The keys that pay for model calls, and the order they are handed out in (FR-F12): a review takes a key of its
+ * provider, a harness run a key of its harness's vendor, and a run on a subscription takes a signed-in seat.
  *
- * <p><b>Separate from the reviewer's key, not shared carefully.</b> A run's credential goes to an
- * agent running an untrusted model on an untrusted work item at full shell access, which can read
- * its own environment. The reviewer's key never leaves this process. Taking the deployment's default
- * LLM provider for a run — which is what happened before this class — meant one exfiltration
- * disabled reviews and runs together, and a spend spike from a leaked key looked exactly like
- * legitimate factory use in the ledger. {@code scm_provider.role} settled the same argument for the
- * push identity; this is the model side of it.
+ * <p><b>One set of keys for reviews and runs.</b> An API key never enters an agent's container: a model proxy holds
+ * it, and a run on an API key with no such proxy is refused. So a run cannot leak the key a review pays with.
+ * {@link ProviderKeys} adds and changes the keys; this class chooses among them.
  *
  * <p><b>A pool, because the factory's failure mode is exhaustion.</b> A reviewer makes one call and
  * reports a failure to a person. An agent works for an hour and can exhaust a key's quota mid-run,
@@ -39,13 +36,10 @@ import java.util.UUID;
  * single "unavailable until" column forces one of those to be wrong, and the direction that reads a
  * rejection as a pause is how a pool stops rotating while still looking healthy.
  *
- * <p><b>The rejection has one automatic producer; the rate limit has none.</b> A unit whose credential
- * sits in a model proxy (harness review runs by default, harness reviews step 3) reports
- * {@code CREDENTIAL_REJECTED} when the vendor answered 401 on a model call, and
- * {@link RunCredentialFeedback} marks the member. Every other unit, and every rate limit, is still
- * operator-driven: see {@code techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md}.
- * The rotation, the separation from the reviewer's key and the exhaustion refusal are all live; the
- * self-healing is live for a proxied unit's refused key only.
+ * <p><b>What marks a member without a person.</b> A 401 on a model call marks the key: from a run behind a
+ * model proxy ({@link RunCredentialFeedback}), or from the check after a failed review. A vendor's limit rests a
+ * subscription seat until its reset ({@link SeatRestStore}). An API key's rate limit is not rested by anything
+ * automatic: see {@code techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md}.
  */
 @ApplicationScoped
 public class HarnessCredentialPool {
@@ -58,16 +52,8 @@ public class HarnessCredentialPool {
     @Inject
     EncryptionService encryption;
 
-    /**
-     * How long a member rests when the provider rate-limited it without saying for how long.
-     *
-     * <p>Bounded rather than indefinite: an unstated limit is still a promise that capacity returns,
-     * and leaving the member out for ever would turn the recoverable state into the permanent one —
-     * which is exactly the collapse the two states exist to prevent. An operator can shorten it by
-     * clearing the member by hand.
-     */
-    @ConfigProperty(name = "spire.run.credential-rate-limit-default-seconds", defaultValue = "900")
-    long defaultRateLimitSeconds;
+    @Inject
+    KeyPicks picks;
 
     /**
      * One member with its key decrypted.
@@ -81,24 +67,35 @@ public class HarnessCredentialPool {
      * it: a harness is paid only with a key of its own vendor ({@code HarnessPolicy.keyKind}), because a
      * key of another vendor is refused by the harness's endpoint and would be marked dead for it.
      *
-     * <p>{@code label} and {@code baseUrl} are operator METADATA: they name the key in a vendor console
-     * and in this pool's own listing, and {@code baseUrl} is validated on the way in like every sibling
-     * registry's. The endpoint the agent calls is the harness image's, not this row's, so registering a
-     * member against a self-hosted base URL does not change where the model call goes. Recorded in the
-     * javadoc because the REST surface demands the field, which reasonably implies it routes something.
+     * <p>{@code baseUrl} is the URL of the key's provider, never the key row's own copy, and a review calls
+     * it. A harness calls its vendor's own host whatever this says, which is why {@link #select} hands out
+     * only keys of providers at that host. It is blank for a seat.
+     *
+     * <p>{@code secretVersion} names which secret of the row {@code apiKey} is. A run keeps it, so a refusal that
+     * arrives later is known to be about this secret and not about one entered since. Null when it is not known.
      */
-    public record PoolMember(UUID id, String label, String type, String baseUrl, String apiKey) {
+    public record PoolMember(UUID id, String label, String type, String baseUrl, String apiKey, Integer secretVersion) {
+
+        /** A member whose secret's version is not known. */
+        public PoolMember(UUID id, String label, String type, String baseUrl, String apiKey) {
+            this(id, label, type, baseUrl, apiKey, null);
+        }
+
+        /** What a command says about who pays; null for a member that is no row of the pool. */
+        public HarnessPayer payer() {
+            return id == null ? null : new HarnessPayer(id.toString(), secretVersion);
+        }
 
         @Override
         public String toString() {
             return "PoolMember[id=" + id + ", label=" + label + ", type=" + type
-                    + ", baseUrl=" + baseUrl + ", apiKey=***]";
+                    + ", baseUrl=" + baseUrl + ", apiKey=***, secretVersion=" + secretVersion + "]";
         }
     }
 
     /**
-     * What the pool can offer, and when it cannot, WHY — because the three reasons need three
-     * different people to do three different things.
+     * What the pool can offer, and when it cannot, WHY — because the four reasons need
+     * different people to do different things.
      */
     public sealed interface Selection {
 
@@ -130,7 +127,22 @@ public class HarnessCredentialPool {
         record AllRejected(int count) implements Selection {
         }
 
-        /** The pool has no enabled member at all — nothing is configured, or all are disabled. */
+        /**
+         * Nothing is available now, and the first key to return is one that spent its budget.
+         *
+         * @param resetsAt when that key's budget starts again; raising a budget brings a key back at once
+         */
+        record OverBudget(Instant resetsAt) implements Selection {
+        }
+
+        /**
+         * Nothing is available now, and {@code count} keys wait for a check: their provider has another address than
+         * they were accepted at ({@link UsableKeys#AT_ACCEPTED_ADDRESS}). A check there brings a key back at once.
+         */
+        record AddressChanged(int count) implements Selection {
+        }
+
+        /** No enabled member could pay: none is configured, or each one or its provider is switched off. */
         record Empty() implements Selection {
         }
     }
@@ -144,76 +156,43 @@ public class HarnessCredentialPool {
      * the tie, which is the ONLY ordering that applies to a healthy pool where nothing has ever been
      * exhausted — that is, to a working deployment most of the time.
      *
-     * <p>Selection and the use stamp are ONE statement, so no caller can read a member and stamp it
-     * in two steps and let a third dispatch interleave between them. It is deliberately NOT a lock:
-     * two dispatches a millisecond apart may legitimately receive the same member, because a key is
-     * not exclusive and serving two runs at once is what a pool is for. A probe confirms the spread
-     * — eight concurrent sessions taking 320 members from a pool of four came out 80/80/80/80.
+     * <p>{@link KeyPicks} finds the member, waits for its row and asks the rule again before it stamps the
+     * use. It is deliberately NOT a lock that outlives the pick: two dispatches a millisecond apart may
+     * legitimately receive the same member, because a key is not exclusive and serving two runs at once
+     * is what a pool is for.
      *
-     * <p>The statement is a WRITE, so callers must run every refusal they can before reaching it:
+     * <p>A pick is a WRITE, so callers must run every refusal they can before reaching it:
      * a request refused afterwards has consumed a rotation slot for a member it never used.
      *
-     * <p><b>The ORDER BY and V52's partial index are one decision written twice, and only the index
-     * is load-bearing.</b> Deleting {@code last_used_at NULLS FIRST} from this clause changes no
-     * observable behaviour and no test can catch it, because the index carries that column as its
-     * second key and Postgres returns rows in full index order anyway. Two reviews independently
-     * failed to kill that mutation, which is worth recording so nobody hunts it a third time. What
-     * IS asserted is the mechanism the rotation actually rests on — the use stamp above — and
-     * removing that does fail a test. Change the index and this clause together.
+     * <p>For a harness run, so only keys of providers at the vendor's own API are handed out
+     * ({@link UsableKeys#AT_VENDOR_HOST}).
      *
      * @param keyKind the key vendor the run's harness is paid with ({@code harness_credential.type}).
-     *                Empty selects from every API key, as before key kinds were read.
+     *                Empty selects from every such key, as before key kinds were read.
      */
     public Selection select(Optional<String> keyKind) {
-        String sql = """
-                UPDATE harness_credential
-                   SET last_used_at = now(), updated_at = now()
-                 WHERE id = (
-                       SELECT id FROM harness_credential
-                        -- API keys only, and this is a CONTAINMENT boundary rather than a filter. A
-                        -- subscription row holds the whole sign-in file, refresh token included; it is
-                        -- reached only through selectSubscription, whose caller hands the agent a copy
-                        -- with the refresh token removed. The rule lives here rather than in
-                        -- a caller's discipline because three dispatch paths call this and each would
-                        -- have to remember.
-                        WHERE enabled AND auth_mode = 'API_KEY'
-                          AND rejected_at IS NULL
-                          AND (rate_limited_until IS NULL OR rate_limited_until <= now())
-                          AND (CAST(? AS VARCHAR) IS NULL OR type = CAST(? AS VARCHAR))
-                        ORDER BY exhausted_at NULLS FIRST, last_used_at NULLS FIRST
-                        LIMIT 1)
-                   -- Checked again here, after any wait for the row: a member switched off or erased
-                   -- while this pick waited must not be returned, or its missing key would be read as
-                   -- a corrupt one and the member marked refused (review of PR #179).
-                   AND enabled AND erased_at IS NULL
-                RETURNING id, label, type, base_url, api_key
-                """;
-        UUID chosen = null;
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
-             ResultSet rs = HarnessKeys.queryOfKind(ps, keyKind)) {
-            if (rs.next()) {
-                chosen = rs.getObject("id", UUID.class);
-                return new Selection.Chosen(decrypt(chosen, rs));
-            }
-        } catch (SQLException e) {
-            // Not an empty pool: a read fault is not "you have no credentials", and answering Empty
-            // would send an operator to configure keys they already have.
-            throw new IllegalStateException("The harness credential pool could not be read", e);
-        } catch (RuntimeException e) {
-            // A key that cannot be DECRYPTED -- a rotated keyset, a row restored from a backup taken
-            // under a different one, a broken AAD binding. EncryptionService throws
-            // IllegalStateException, not SQLException, so this used to escape as a bare 500 with the
-            // use stamp already committed: the member stayed in rotation and failed one dispatch in N
-            // for ever, with nothing naming which member or why.
-            //
-            // Retired rather than merely reported, because the answer is the same as a provider
-            // refusal: nothing but an operator brings it back.
-            LOG.errorf(e, "harness credential %s could not be decrypted; it leaves the pool until an"
-                    + " operator replaces it", chosen);
-            markRejected(chosen);
-            return whyNothingIsAvailable(keyKind);
-        }
-        return whyNothingIsAvailable(keyKind);
+        String kind = keyKind.orElse(null);
+        return picks.pick(KeyPicks.Scope.VENDOR, kind, kind)
+                .<Selection>map(Selection.Chosen::new)
+                .orElseGet(() -> whyNothingIsAvailable(c -> PoolHealth.read(c, keyKind)));
+    }
+
+    /**
+     * Hand out one of a provider's own keys, in the same rotation. For a call this service or a review worker makes
+     * itself: it goes to the provider's URL, so a gateway's key serves too.
+     */
+    public Selection selectForProvider(UUID providerId) {
+        return picks.pick(KeyPicks.Scope.PROVIDER, providerId)
+                .<Selection>map(Selection.Chosen::new)
+                .orElseGet(() -> whyNothingIsAvailable(c -> PoolHealth.readProvider(c, providerId)));
+    }
+
+    /**
+     * This one key of the provider again, for a later call of the same work; empty when it cannot pay now or is not
+     * this provider's, so it never goes to another provider's URL.
+     */
+    public Optional<PoolMember> reselect(UUID providerId, UUID keyId) {
+        return picks.pick(KeyPicks.Scope.KEY_OF_PROVIDER, providerId, keyId);
     }
 
     /**
@@ -248,7 +227,7 @@ public class HarnessCredentialPool {
                         -- returned (review of PR #178).
                         LIMIT 1
                         FOR UPDATE)
-                RETURNING id, label, type, base_url, api_key
+                RETURNING id, label, type, base_url, api_key, secret_version
                 """;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, harness);
@@ -289,65 +268,54 @@ public class HarnessCredentialPool {
 
     private PoolMember decrypt(UUID id, ResultSet rs) throws SQLException {
         return new PoolMember(id, rs.getString("label"), rs.getString("type"), rs.getString("base_url"),
-                encryption.decryptString(rs.getString("api_key"), aad(id)));
+                encryption.decryptString(rs.getString("api_key"), aad(id)), rs.getInt("secret_version"));
+    }
+
+    private interface HealthRead {
+        PoolHealth of(Connection c) throws SQLException;
     }
 
     /**
-     * Nothing was selectable: why, read for the kind the selection asked for. A resting key of another vendor is
+     * Nothing was selectable: why, read for the scope the selection asked for. A resting key of another vendor is
      * no reason for this run to wait, so a pool with none of its kind answers {@code Empty}.
      */
-    private Selection whyNothingIsAvailable(Optional<String> keyKind) {
+    private Selection whyNothingIsAvailable(HealthRead scope) {
         try (Connection c = dataSource.getConnection()) {
-            return PoolHealth.read(c, keyKind).whyNothingIsAvailable();
+            return scope.of(c).whyNothingIsAvailable();
         } catch (SQLException e) {
             throw new IllegalStateException("The harness credential pool could not be read", e);
         }
     }
 
     /**
-     * The provider rate-limited this member; it comes back on its own.
-     *
-     * <p>{@code until} is the provider's own answer when it gave one. A null becomes a bounded
-     * default computed by the DATABASE's clock, not this process's: every other timestamp on the row
-     * comes from {@code now()}, and a feature whose promise is "capacity returns at a stated time"
-     * must not state it against a second clock.
-     *
-     * <p>{@code exhausted_at} is stamped whether or not the member is currently selectable, since it
-     * is the rotation order rather than the availability test.
-     *
-     * @return whether a member was actually marked. False for an unknown id AND for an
-     *         already-refused member, whose CHECK forbids carrying both states — a caller that
-     *         reported success for either would assert a rest that never happened.
+     * The provider refused the key a run used. Two rules keep a working key in the pool:
+     * <ul>
+     *   <li>the refusal is about the secret the run was given, so it counts only while the key holds that one. A run
+     *   recorded before versions were kept is judged by its start against the last change of the secret;</li>
+     *   <li>a run refuses a key once. The claim ({@code factory_run.credential_feedback_at}, V126, the one
+     *   {@link SeatRestClaims} takes for a rest) commits with the mark, in one statement: a redelivery after an
+     *   operator brought the key back finds the claim and marks nothing.</li>
+     * </ul>
      */
-    public boolean markRateLimited(UUID id, Instant until) {
+    public boolean markRejectedByRun(UUID id, String runId) {
         boolean marked = update("""
-                UPDATE harness_credential
-                   SET rate_limited_until = COALESCE(?, now() + make_interval(secs => ?)),
-                       exhausted_at = now(), updated_at = now()
-                 WHERE id = ? AND rejected_at IS NULL
-                """, id, until == null ? null : Timestamp.from(until), (double) defaultRateLimitSeconds) == 1;
-        if (marked) {
-            LOG.warnf("harness credential %s is rate limited; the pool will rotate past it", id);
-        }
-        return marked;
-    }
-
-    /**
-     * The provider refused this member. Nothing but an operator brings it back.
-     *
-     * <p>No expiry, on purpose. A key that was refused will be refused again, so a pool that retried
-     * it would spend one request per run rediscovering that — and the runs it burns are paid ones.
-     */
-    public boolean markRejected(UUID id) {
-        boolean marked = update("""
-                UPDATE harness_credential
+                WITH claimed AS (
+                    UPDATE factory_run SET credential_feedback_at = now()
+                     WHERE run_id = ? AND credential_feedback_at IS NULL
+                    RETURNING credential_version, started_at)
+                UPDATE harness_credential k
                    SET rejected_at = now(), rate_limited_until = NULL, exhausted_at = now(),
                        updated_at = now()
-                 WHERE id = ? AND rejected_at IS NULL
-                """, id) == 1;
+                  FROM claimed
+                 WHERE k.rejected_at IS NULL
+                   AND CASE WHEN claimed.credential_version IS NULL
+                            THEN k.key_changed_at IS NULL OR k.key_changed_at <= claimed.started_at
+                            ELSE k.secret_version = claimed.credential_version END
+                   AND k.id = ?
+                """, id, runId) == 1;
         if (marked) {
-            LOG.errorf("harness credential %s was refused and is out of the pool until an operator"
-                    + " replaces or clears it", id);
+            LOG.errorf("harness credential %s was refused on run %s and is out of the pool until an operator"
+                    + " replaces or clears it", id, runId);
         }
         return marked;
     }
@@ -364,6 +332,7 @@ public class HarnessCredentialPool {
     /**
      * What the settings surface shows. Never carries the key.
      *
+     * @param baseUrl  the URL of the key's provider; blank for a seat.
      * @param authMode {@code API_KEY} or {@code SUBSCRIPTION}, so the screen can say which kind a row is.
      * @param identified false for a seat whose account is unknown: it is never used until signed in again.
      */
@@ -374,9 +343,11 @@ public class HarnessCredentialPool {
 
     public List<MemberView> list() {
         String sql = """
-                SELECT id, label, type, base_url, enabled, rate_limited_until, rejected_at, last_used_at,
-                       auth_mode, auth_mode <> 'SUBSCRIPTION' OR account_ref IS NOT NULL AS identified
-                  FROM harness_credential WHERE erased_at IS NULL ORDER BY label
+                SELECT k.id, k.label, k.type, COALESCE(p.base_url, k.base_url) AS base_url, k.enabled,
+                       k.rate_limited_until, k.rejected_at, k.last_used_at, k.auth_mode,
+                       k.auth_mode <> 'SUBSCRIPTION' OR k.account_ref IS NOT NULL AS identified
+                  FROM harness_credential k LEFT JOIN llm_provider p ON p.id = k.provider_id
+                 WHERE k.erased_at IS NULL ORDER BY k.label
                 """;
         List<MemberView> members = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
@@ -397,35 +368,6 @@ public class HarnessCredentialPool {
     public static class DuplicateLabelException extends IllegalStateException {
         DuplicateLabelException(String label, Throwable cause) {
             super("a harness credential named \"" + label + "\" already exists", cause);
-        }
-    }
-
-    /**
-     * Add a member. The key is Tink-encrypted with its AAD bound to the row, like every registry.
-     *
-     * @throws DuplicateLabelException when the label is taken. The unique label is load-bearing — the
-     *         migration's own reasoning is that "which key is dead" is unanswerable when two are
-     *         called the same — so the collision needs an answer an operator can act on.
-     */
-    public MemberView add(String label, String type, String baseUrl, String apiKey) {
-        UUID id = UUID.randomUUID();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("""
-                     INSERT INTO harness_credential (id, label, type, base_url, api_key)
-                     VALUES (?, ?, ?, ?, ?)
-                     """)) {
-            ps.setObject(1, id);
-            ps.setString(2, label);
-            ps.setString(3, type);
-            ps.setString(4, baseUrl);
-            ps.setString(5, encryption.encryptString(apiKey, aad(id)));
-            ps.executeUpdate();
-            return new MemberView(id, label, type, baseUrl, true, null, null, null, "API_KEY", true);
-        } catch (SQLException e) {
-            if ("23505".equals(e.getSQLState())) {
-                throw new DuplicateLabelException(label, e);
-            }
-            throw new IllegalStateException("The harness credential could not be added", e);
         }
     }
 
@@ -679,9 +621,12 @@ public class HarnessCredentialPool {
 
     /** What {@link #delete} did. */
     public enum Deletion {
-        /** No run used it, so the row is gone. */
+        /** Nothing used it, so the row is gone. */
         DELETED,
-        /** A run used it: its secret is erased and it is hidden, but the row stays so the run can name it. */
+        /**
+         * A run, a charge or a review round names it, or it was picked in the last hour: its secret is erased and it is
+         * hidden, but the row stays.
+         */
         ERASED,
         /** It is still switched on. Switch it off first, so no build is picking it while it goes. */
         STILL_ON,
@@ -692,9 +637,14 @@ public class HarnessCredentialPool {
      * Delete a switched-off member (operator feedback, 2026-09-27).
      *
      * <p>Switching off was the only way to remove one, and it kept the key or the person's sign-in file
-     * stored for ever. A member no run used is now deleted outright. One a run used cannot be — the run's
-     * attribution points at it — so its secret is erased and it leaves the pool screen, keeping only the
-     * name a finished run shows. Either way the secret is gone.
+     * stored for ever. A member that nothing names is now deleted outright. The row stays, with its secret
+     * erased and hidden from the pool screen, while something points at it:
+     * <ul>
+     *   <li>a run, or a pick of the last hour whose run may not be written yet;</li>
+     *   <li>a charge, which would lose the name of the key that paid;</li>
+     *   <li>a review round or reply that recorded it: its call may still answer, and is then charged to this key.</li>
+     * </ul>
+     * Either way the secret is gone.
      */
     public Deletion delete(UUID id) {
         try (Connection c = dataSource.getConnection()) {
@@ -712,7 +662,8 @@ public class HarnessCredentialPool {
         }
     }
 
-    private Deletion delete(Connection c, UUID id) throws SQLException {
+    /** {@link #delete(UUID)} in the caller's transaction, for a provider that goes with its keys. */
+    public Deletion delete(Connection c, UUID id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT enabled FROM harness_credential WHERE id = ? AND erased_at IS NULL FOR UPDATE")) {
             ps.setObject(1, id);
@@ -721,16 +672,19 @@ public class HarnessCredentialPool {
                 if (rs.getBoolean("enabled")) return Deletion.STILL_ON;
             }
         }
-        // Used by a run, or picked lately: a dispatch picks a member and registers its run a moment later,
-        // outside one transaction, so a member picked in the last hour may be about to be named by a run
-        // not written yet. Erasing keeps the row that run will point at; deleting would fail its insert.
+        // A pick of the last hour counts as used: a dispatch writes its run a moment after the pick, outside one
+        // transaction, and a deleted row would fail that insert.
         boolean used;
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT EXISTS (SELECT 1 FROM factory_run WHERE harness_credential_id = ?)
+                    OR EXISTS (SELECT 1 FROM llm_charge WHERE credential_ref = CAST(CAST(? AS uuid) AS text))
+                    OR EXISTS (SELECT 1 FROM review_key_use WHERE credential_id = ?)
                     OR EXISTS (SELECT 1 FROM harness_credential WHERE id = ? AND last_used_at > now() - interval '1 hour')
                 """)) {
             ps.setObject(1, id);
             ps.setObject(2, id);
+            ps.setObject(3, id);
+            ps.setObject(4, id);
             try (ResultSet rs = ps.executeQuery()) { rs.next(); used = rs.getBoolean(1); }
         }
         if (used) {
@@ -770,7 +724,7 @@ public class HarnessCredentialPool {
         }
     }
 
-    private static Instant instant(ResultSet rs, String column) throws SQLException {
+    static Instant instant(ResultSet rs, String column) throws SQLException {
         Timestamp value = rs.getTimestamp(column);
         return value == null ? null : value.toInstant();
     }
@@ -795,7 +749,7 @@ public class HarnessCredentialPool {
         }
     }
 
-    private static String aad(UUID id) {
+    static String aad(UUID id) {
         return "harness-credential:" + id;
     }
 }

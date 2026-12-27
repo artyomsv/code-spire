@@ -41,6 +41,21 @@ class WorkPreparationInternetTest {
         assertEquals(all.size(), all.stream().map(WorkPreparation::binding).distinct().count());
     }
 
+    /** The image decides what the build and its checks can run, so another one is another approval. */
+    @Test
+    void everyToolchainImageIsAnotherBinding() {
+        AgentInternet listed = new AgentInternet(HOSTS, List.of("a.example.test"));
+        List<WorkPreparation> all = List.of(under(null), under(null).withToolchain("test-java"),
+                under(null).withToolchain("test-java2"), under(listed), under(listed).withToolchain("test-java"));
+
+        assertEquals(all.size(), all.stream().map(WorkPreparation::binding).distinct().count());
+        assertEquals("test-java", under(null).withToolchain("test-java").withAgentInternet(listed).toolchain());
+        assertEquals(listed, under(listed).withToolchain("test-java").agentInternet());
+        assertEquals(under(null), under(null).withToolchain(" "), "blank is the harness's own image");
+        assertThrows(IllegalArgumentException.class,
+                () -> preparation(WorkPreparation.PAY_WITH_BINDING).withToolchain("test-java"));
+    }
+
     /** Spelled out from the format: a field added to the hash of a preparation with no setting would fail here. */
     @Test
     void withNoSettingTheBindingIsWhatAnOpenGateHolds() {

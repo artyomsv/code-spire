@@ -10,6 +10,16 @@ V72 removes that unused column. Source actor allowlists remain independent of re
 Unknown label attribution selects no profile even when an accompanying actor hint is allowed.
 Every eligible label, the pinned admission policy and the current ceiling restrict continuation.
 
+One act widens an admitted item, and only its numbers (artyomsv/code-spire#755, ADR-045). A verified operator with
+`spire-admin` may raise the limits of an item that stopped at one: to the current numbers of the profiles and the ceiling, or
+by at most 50 builds of the plan and 50 repairs in one act for this item only. Those builds may exceed the ceiling, so an admin can spend more on one item than the
+ceiling allows. Several acts add up. Modes, gates and pinned protected paths never change. Each act needs a note and is a
+durable event with the operator and both sets of numbers, encrypted in the database. On `cs.work-events` it is plain JSON, as every operator note is (ADR-014). No tracker command can do it. Deployment caps, key
+budgets and vendor limits still apply.
+
+The ceiling's `maxRunsPerItem` limits the builds of the plan only. Each item can start 15 repairs of its pull request beside them
+(artyomsv/code-spire#767). The ceiling's time, cost and calls cover both, and a `maxRunsPerItem` of 0 stops both.
+
 Dashboard gate answers use the verified operator subject. Tracker answers require authenticated
 delivery, this source's membership and an explicit command binding gate, generation and artifact.
 GitHub native PR approval additionally re-reads the named latest decisive review, linked current
@@ -86,7 +96,7 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   makes register, re-run and DLQ replay admin. *What does the payload contain* makes `GET /api/dlq`
   admin despite changing nothing — a dead-letter row carries the raw wire record, quoting source or
   carrying a brokered credential. *Is it configuration* makes every registry admin-only **including
-  its reads**: SCM providers, LLM providers and models, context providers, prompt overrides, webhook
+  its reads**: SCM providers, LLM providers, their keys and models, context providers, prompt overrides, webhook
   registrations and the global settings.
 - The third rule replaced an earlier decision that the registries were viewer-readable because no
   secret is ever in the payload. That was true, and it was the wrong test: a registry listing is an
@@ -96,6 +106,13 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
 - A viewer therefore sees the reviews list and any review's detail, timeline, threads and assembled
   context, plus the attention panel — and no configuration screen at all. The dashboard hides what it
   cannot use, but the refusal is the API's: hiding is a courtesy, `@RolesAllowed` is the control.
+- A viewer also sees the work items with their stored ticket titles (V172, ADR-043). A title is hidden from the moment the tracker refuses the
+  bot's account the ticket or its repository, until that account has seen the ticket again. A repository that comes back is not enough. A ticket that the tracker only leaves out of its list, for example a GitLab issue made confidential, keeps its title until
+  a read of that ticket is refused. Each scan pass reads 3 such tickets again, the one checked longest ago first, so the worst delay is about the
+  number of stored titles of the source, hidden ones too, divided by 3, times 5 minutes: 28 hours for 1000 titles. The scan leaves room for these reads in its request budget, so a busy source has about the same delay (31 hours for 1000 titles). There is no such read while the source waits for a rate limit (`docs/UNVERIFIED.md`, "Ticket titles on work items").
+  The names of the ticket's labels are stored and hidden with the title (V180). The search of that list finds a title or a label only while they may be shown, so it does
+  not tell what a hidden one was. The searched words can quote a ticket. They travel in the body of `POST /api/work-items/search`, so the log of nginx, of an Ingress or of
+  another proxy, which has the address of a request, does not have them. That POST changes nothing, takes JSON only and has the roles of the list.
 - **The dashboard grants nothing by default.** Every privileged control is gated on a role the session
   is known to hold, so the shell opens with nothing administrative offered and adds it once `/api/me`
   answers — never the reverse. `hasRole(null, …)` is `false`, and guarded routes have a third state
@@ -152,6 +169,22 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   for `spire-ui` → `spire-orchestrator` calls — but `spire-ui` is a browser application, not a
   service, so those are operator requests carrying an operator session, not machine-to-machine ones.
 
+### A second Docker host
+
+A second Docker host (deploy/README.md, "A second Docker host") moves the boundary of the installation, and an operator must choose that:
+
+- **Three ports leave the first host.** The broker (34792) and the database (34732) are opened only by `deploy/compose.shared.yml`, on the one address in `SPIRE_SHARED_ADDRESS`. It has no default. Before either port opens, `deploy/shared-address.sh` refuses `0.0.0.0`, a public address, anything but IPv4, and an address that is not the one in `deploy/.env`. It cannot see whether the firewall rule names that address. The bundled Keycloak (34767) is on every address in
+  any installation. `deploy/compose-worker.sh` fails in CI when the normal stack opens one of the two, or when they are on more than that address.
+- **None of the three has TLS, and the broker has no login.** Who can reach the broker can write commands to the run workers and results to the orchestrator. The network between the hosts must be private and encrypted, WireGuard for example.
+  The binding to one address is no firewall: another machine in that network reaches the ports.
+- **The containers of the runs are inside that network, so each host needs a firewall rule.** A check runs code that a model wrote, on Docker's default bridge when its repository has no internet setting. The egress proxy of a run is there too, and with the egress mode `off` the agent itself.
+  Without a rule they reach the broker: on the first host through the published port, on the second one through the tunnel. The guide makes the rules a step before the ports are opened, with a check from a container.
+  They are in the `raw` table, before Docker's own rules. The first host lets in only what comes from the private interface. The second one lets out only the bridge of its run worker, `spire-worker`. Both close all other bridges by default. `deploy/compose-worker.sh` compares the text of the rules in the guide, for WireGuard and for systemd, and the name of the bridge. In the live try a start script made the rules: neither WireGuard nor systemd did it.
+  **Nothing checks at run time that the rules are there.** They do not stop any person or program on either host, a host-network container, a container on the bridge `spire-worker`, or another machine in the private network. A broker with a login would, and Code Spire does not have one.
+  **They work for a Docker service that runs as root on that host only.** The traffic of rootless Docker and Podman comes from a normal program of the host and goes around them, and a daemon on another machine has no rule at all. The guide is not for those.
+- **The second host holds the main keyset and the owner of the database.** Its run worker needs both, as the first one does. So root there can read every stored token and key, and can change every row. It does not get the webhook keyset or the secrets of the other services.
+- **It has a Docker socket too** ("What is NOT mitigated", below). A run that leaves its container there reaches the same secrets as on the first host. A second host is not a way to keep runs away from the secrets.
+
 ## Inbound webhook hardening (`spire-gateway`)
 
 1. Verify the SCM signature with the per-hook secret — reject on mismatch. **Scheme is per-provider**
@@ -175,8 +208,70 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   for retry and diagnostics log only row ids. Legacy auth columns remain for one release.
   Compatible account/source kinds and equal origins are enforced before a credential is shared;
   disabled accounts resolve no context credentials. Account deletion is refused while sources
-  refer to it. Scope reports are advisory metadata and confer no authorization. LLM/harness
-  credential registries and deployment bootstrap secrets keep their existing boundaries.
+  refer to it. Scope reports are advisory metadata and confer no authorization. Deployment
+  bootstrap secrets keep their existing boundaries. Vendor API keys and seats are in
+  `harness_credential` under AAD `harness-credential:<id>` (V159). No API returns a key. A stored key is
+  sent only to the address it was accepted at: when its provider gets another address the key waits, and only an
+  operator's Check of the secret version and the address on their screen, or a new secret, releases it. So who can change a provider's
+  address cannot receive its stored keys by that change alone. An admin can still press Check there on purpose.
+- **The keys of the build storage** (ADR-053) are in `build_store` under one AAD for each key,
+  `build-store:<id>:<access-key or secret-key>:<place>` (V161). The place is the address, the bucket, the path and the path style. So a key
+  in the other column, and a key whose place was changed in the table, is not read: no part of it is shown and no request is
+  sent. Only `BuildStoreCipher` may open these keys, also in artyomsv/code-spire#674 and later tasks. What is left: the card shows
+  the changed address and asks for the keys again, so look at the address before you type them. They come from the
+  form in Settings → General only: no environment variable, ConfigMap or Secret holds them. No API returns the secret key;
+  of the access key an admin sees the last four characters. A saved key is used only for the address, the bucket
+  and the path style it was saved for, so it goes to no other host; for another one both keys must be typed again. A path that
+  was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
+  which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
+  line or an exception: the client (`spire-object-store`) gives a named cause only.
+- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683 and artyomsv/code-spire#675). The agent's container gets no link and no key, on both
+  arms. On Kubernetes no network rule opens the store for it. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
+  link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the
+  link, and gives it the time that the container may run. On Kubernetes that container is the gate of the build, which holds the
+  forge's write credential too. The link and the data key are in the Secret of that one pod, made with it and deleted after it. They
+  are in no stored unit.
+  **On Docker** that container is one of its own, without the forge credential, and the worker removes it when it has ended. When Docker refuses the removal, it stays until the next removal of the build. The link and the data key are in the environment of
+  the container that uses them. So who may use the Docker socket can read them with `docker inspect`, as the forge credential today: in the upload while its container is there, in the
+  container that prepares a check until the check is removed, in the publisher until the build is released, and in the init container of a build that started from this one for as
+  long as that build is on this disk. The link has ended by then or ends soon; the data key does not end, and it opens only this one object. The agent has no
+  Docker socket.
+  There is no network rule for the store on Docker, and the network does not protect the build there. The containers that use the store are on the default bridge. With
+  `SPIRE_RUN_EGRESS_MODE` `report` or `enforce` the agent is not on that bridge and has only its egress proxy. `report` lets it open any host on ports 443 and 80 through
+  that proxy, a store there too. `enforce` lets it open only the hosts that the run may open. With `off` the agent is on the bridge and can open a connection to the store's
+  address. So can the check commands of a repository with no internet setting, in every mode. None of them has a link, a data key or a key of the store, so none can read or write
+  an object of a private bucket.
+  Three readers get a link that can only read, with the same data key: the clone of a build that starts from this one, the pod that
+  prepares a check, and the publisher of a permit. The Secrets of the last two go with their pods. The Secret of the clone goes just after
+  the agent has started, as its forge credential does, so for that moment both are in the cluster while the agent runs. The agent cannot
+  read a Secret. The fetch proxy of the clone gets the store as one more host and port. tinyproxy has one list of ports for all
+  hosts, so while the clone runs, it may also reach the forge on the store's port. The proxy closes before the agent starts. The network rule for a store
+  (`runWorker.runs.egress.store`) is on the proxy pod, the gate, the publisher and the pod that prepares a check, and never on the
+  agent's pod, a web proxy or the checks. The object is encrypted before it leaves, with a random key for each build that is stored
+  encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open.
+  **With an `http` store anybody on the network path can read a signed link:** a node that carries the traffic, the fetch proxy, and the network of the store. Such a
+  person can use it until it ends. A GET link downloads that one encrypted object; a PUT link replaces that one object. Neither lists the bucket, deletes, or
+  reaches another object, and the data key is never on the wire. The tunnel of the clone (`CONNECT`) only keeps the link out of the proxy's log. `https` avoids all
+  of this. `http` is an administrator's choice, for a private address only. So that a replaced object cannot cost a build, the disk of a build in an `http` store goes only
+  after the PUT link has ended and the run worker has opened the whole object with the key of the build. Until then readers use the disk. This has a limit: a store checks a link when an
+  upload starts, so somebody who starts one just before the end and is still sending it 15 minutes later can replace the only copy. That build is then lost; its code is not read. The
+  store's keys go to the run worker encrypted, in each command and on `cs.build-stores`; the broker sees no key. The link and the data
+  key are secrets of a run: `OutcomeWriter` and the log filter remove them, and no exception holds them. A deleted store loses its
+  keys in the orchestrator at once and in each run worker with the next `BuildStoresCurrent` it reads. No other row holds them:
+  every command is saved without its stores. Two copies are not removed by a delete, both encrypted: records in Kafka until
+  their retention ends, and a command in `dlq_entry` after it failed. If one of them is sent again, the run worker refuses a store
+  that it knows as deleted. To be sure, change the keys at the store. Its objects stay in the bucket.
+  The publisher follows an `http` link only to a private address, at the connection itself and with no proxy. Without a proxy it
+  follows an `https` link only to an address that is not loopback, link-local or unspecified. The addresses that it checked are
+  the only ones that its process gets for that name from then on, so a name that changes its answer gains nothing, and the
+  certificate must still be for the name. If the container has a proxy, the `https` link goes through it, because an installation
+  behind a corporate proxy must work; there the certificate proves the name, and the proxy decides which addresses it reaches.
+- **The build storage calls an address that an admin types.** A save checks the host that is really called, which holds the
+  bucket when the path style is off. The client's own name lookup refuses loopback, link-local and
+  unspecified addresses, also inside an IPv6 address, at every connect, and connects to the addresses it checked, so a name
+  that changes its answer gains nothing. It follows no redirect and uses no proxy. `http://` reaches private addresses only.
+  Private addresses are allowed on purpose, because a store of your own is usually there. So **Test tells an admin whether a
+  private address and port answers**, and roughly how. It never shows what was answered.
 - **Event payloads are encrypted** in the event log — events don't carry diffs (ADR-011: metadata
   only, diffs re-fetched), but **findings and context items may quote source code**, which must not
   sit in the DB in cleartext. Randomized (AES-GCM) by default; where an encrypted value must
@@ -191,7 +286,7 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   dedicated worker-only key. The narrowing path — a separate envelope key for worker credentials — is
   recorded in ADR-015. Keep the holder list this short as services are added.
 - **Scope honesty — the message bus (ADR-014):** the "never rests in cleartext" guarantee applies to
-  **application-managed stores** (Postgres, MinIO). Source-quoting payloads on `cs.results` DO rest on
+  **application-managed stores** (Postgres, and an object store if one is used). Source-quoting payloads on `cs.results` DO rest on
   the broker's disk for the retention window without app-layer Tink (findings stay inline + plaintext
   per ADR-011/-014). Note (ADR-015): the SCM **credential** on `cs.commands` IS app-encrypted with the
   KEK — the worker holds it in active mode — so credentials never rest in cleartext on the bus, even
@@ -326,6 +421,10 @@ opens/updates a PR triggers a paid LLM call.
   deployment that configures nothing has no ceiling and behaves exactly as before; and the cap is
   **soft**, since charges are recorded after a call completes, with overshoot bounded by in-flight
   reviews × per-review cost.
+- **A budget for each API key (V159, ADR-023 amended 2026-12-22).** The pool stops choosing a key when this app has spent
+  its monthly budget on it. It is as soft as the caps: the charge is written after the call, so a key can go over. It is
+  not a limit at the vendor. The key keeps working for anyone who holds it, and what is spent outside this app is not
+  seen. Set the vendor's own limit too.
 - **Deferred (FR-later):** per-repo/workspace **admission rate limit** (Spec B — the only part of the
   caps work needing new storage), per-repo *spend* caps (blocked on `llm_charge` carrying no
   `provider_type`), and bot-authored-PR skip. Draft/WIP-PR skip and the giant-PR guard are no longer
@@ -345,7 +444,7 @@ A run is an init clone, an agent, and a publisher sidecar. The split IS the cont
 | Container | Holds | Cannot reach |
 |---|---|---|
 | init | the SCM credential | the handoff; it exits before the agent starts |
-| agent | the model key, or a placeholder in a model-proxied unit (review runs by default) | any git credential — it physically cannot push |
+| agent | a placeholder in a model-proxied unit (every run by default); without a model proxy, a seat's sign-in file at most, never an API key | any git credential — it physically cannot push |
 | publisher | the SCM write credential | the workspace; `/handoff` is mounted read-only |
 
 Work leaves the agent only as a git bundle on `/handoff`. The publisher gates it
@@ -355,11 +454,15 @@ everything else rests on.
 
 Every container of every unit runs with `cap-drop ALL`, `no-new-privileges`,
 a pids limit, and memory and CPU bounds. `SandboxControlsTest` asserts each of them
-reaches all three containers — until it was written, nothing anywhere did.
+reaches all three containers — until it was written, nothing anywhere did. On Docker the clone, prepare and
+publisher containers may have 512 processes and threads, the model and egress proxies 64, a sign-in 256. The
+agent and the check commands may have `SPIRE_RUN_AGENT_MAX_TASKS` (512 unless it is set), because a Java build
+needs more. The host shares its own number between all programs, so slots times this limit must leave room for them.
+On Kubernetes the cluster sets the limit of a pod.
 
 ### The agent's egress goes through a per-run proxy (Docker arm)
 
-The agent container holds the model credential and runs model output with a shell, so it is the one
+The agent container runs model output with a shell, and may hold a seat's credential (below), so it is the one
 container whose network is closed. With `spire.run.egress.mode` at `report` (the default) or `enforce`,
 each unit gets its own `--internal` Docker network, created with the bridge option
 `com.docker.network.bridge.gateway_mode_ipv4=isolated`. `--internal` alone removes the route to other
@@ -407,8 +510,14 @@ save, a plan the factory wrote and that still waits is refused; a task copied fr
 
 - **As installed** changes nothing. On Docker that is `SPIRE_RUN_EGRESS_MODE`, whose default `report` lets every site through.
 - **Open lets a steered agent send the repository's code to any site.** On Kubernetes no model or write credential is in its pod.
-  On Docker's default the agent holds the model credential and could send that too, and Open there also lets it ask for private
-  addresses that the host can reach: the Docker proxy filters by host name only.
+  On Docker by default its container holds no API key either, but Open there also lets it ask for private
+  addresses that the host can reach: the Docker proxy filters by host name only. The agent of a run on a seat holds the
+  seat's sign-in file, and could send it, where the deployment left the run without a model proxy.
+- **What an open web proxy reaches on Docker.** Beside a model proxy, the agent's way to the web is a proxy container of its
+  own. It holds no model or forge credential, but its configuration can hold the corporate proxy's authentication. When it is
+  open it takes `CONNECT` (HTTPS) to ports 80 and 443, and plain HTTP to **any** port.
+  It checks no address, so private addresses that the host can reach are included. A Docker build had the same reach through
+  its one egress proxy in `report`. On Kubernetes a policy blocks the private addresses.
 - **A list makes that harder, not impossible.** The proxy sees a host name only. A host that takes uploads or serves anyone's
   content is open for both directions, and one on a shared CDN may lead to others behind it.
 - On Kubernetes the way out is a pod of its own (`unit-<d>-web`), which holds no credential and never shares a pod with one.
@@ -418,15 +527,17 @@ save, a plan the factory wrote and that still waits is refused; a task copied fr
   names exist.
 - A package's install script runs with the agent's rights. The push gate and the review still stand before the default branch.
 
-### On review runs the agent holds a placeholder (harness reviews step 3)
+### The agent holds a placeholder, never an API key
 
 The agent still runs model output with a shell, and the egress proxy keeps it from sending what it holds
 anywhere undeclared, but a declared model host is exactly where a stolen key works. So under
-`spire.run.credential-proxy.mode` `REVIEWS` (the default: review-lane units) or `ALL`, a unit's agent is
+`spire.run.credential-proxy.mode` `REVIEWS` (review-lane units) or `ALL` (the default: every unit), a unit's agent is
 handed **placeholder** credential values, and the real one goes to a per-run model proxy (`spire-model-proxy`)
 in its own container. The agent's network holds only the agent and the model proxy, and the model proxy reaches the
-egress proxy on a second internal network the agent is not on, so the agent has no way out but the model proxy. The
-model proxy drops every credential header the agent sends, injects the real one, forwards only the harness's declared
+egress proxy on a second internal network the agent is not on, so the agent has no way out but the model proxy. A unit
+with web access is the exception: a web proxy joins the agent's network and leads out to the sites it lets through, with
+no way to the model proxy's second network. The model proxy drops every
+credential header the agent sends, injects the real one, forwards only the harness's declared
 model paths (a path with `..`, `%` escapes or reserved characters is refused before matching), refuses methods
 other than GET and POST, absolute-form targets and upgrades, and replaces a 401 or 403 body (OpenAI's 401 echoes part
 of the refused key). Every other answer is passed on failing closed: response headers are an allowlist and a listed
@@ -445,9 +556,15 @@ harness's hosts, even when the global mode is `report`.
 
 What this does not remove: the agent can still spend the credential through the model proxy, on the declared paths,
 for as long as the run lasts; it just cannot carry it out. `docker inspect` of the model proxy prints the
-credential, as it printed the agent's before. A harness that declares no credential route (today every harness but
-Codex), and every factory build under `REVIEWS`, still hands the agent the real credential. None of it has a live
-proof yet (`docs/UNVERIFIED.md`, the step 3 entry).
+credential, as it printed the agent's before.
+
+**No setting puts an API key in an agent.** An API key is shared by every review and every run it pays for (one pool
+since 2026-12-22, ADR-031), so a run on one whose unit
+would have no model proxy is refused before a container or a secret exists (`credential_proxy_required`): proxy mode
+`OFF`, a build under `REVIEWS`, egress `off`, or a harness that declares no credential route. A run on a subscription
+seat is not refused there, and its agent then holds the sign-in file with its access token and id token, never a refresh
+token. Reviews behind the model proxy are live-proven; a build on an API key behind it on Docker is not
+(`docs/UNVERIFIED.md`).
 
 ### Fork pull requests on a harness (harness reviews step 8)
 
@@ -518,7 +635,7 @@ the unit as it was built, encrypted, with the build's credentials in it: that wa
 that never saw the build publish it.
 
 **The permit is a lease.** The publisher refuses to push after `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30; 300 from the
-chart with its run worker). On this arm a cancel leaves a permit's publisher pod, because its log is the one record of a
+chart with its run worker). For a build that is in a build store it is 300 or more, on both arms, because the publisher downloads the build first. On this arm a cancel leaves a permit's publisher pod, because its log is the one record of a
 push, so that lifetime is also how long a push may land after an item lost its authority.
 
 **What it removes.** The Docker socket. The run worker holds a namespaced Role in the run namespace and nothing
@@ -634,8 +751,9 @@ live-proven (docs/UNVERIFIED.md).
   Docker arm cannot.
 - **Egress is only partly restricted on the Docker arm.** The agent is behind its proxy (above), but
   `report` is the default and lets every host through until enforce is switched on. Enforce is global,
-  with no per-repository extra hosts yet, so it is meant first for review runs and not for factory
-  builds that need package registries. A model-proxied unit enforces whatever the mode (above). The verify check
+  so a build that needs a package registry needs the repository's internet setting beside it. A model-proxied
+  unit enforces whatever the mode on the way to its model (above). A web proxy beside it follows the repository's setting, and
+  with no setting under `report` it lets every host through. The verify check
   containers of a repository with no internet setting, and the operator's sign-in container, are still on the default
   bridge. With the setting Off a check container has no network; with a list or Open it is on an internal network of its
   attempt, behind an egress proxy that filters by host name (Open filters nothing, private addresses included). On the Kubernetes arm a verify's

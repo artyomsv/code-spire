@@ -40,11 +40,6 @@ public final class TinyproxyConfig {
     public record Listener(int port, String allow) {
     }
 
-    /** The egress proxy of a Docker unit, which listens on {@link EgressPolicy#PROXY_PORT} for its internal subnet. */
-    public static String configFor(EgressPolicy egress, EnterpriseEnvironment enterprise, String subnet) {
-        return configFor(egress, enterprise, new Listener(EgressPolicy.PROXY_PORT, subnet));
-    }
-
     public static String configFor(EgressPolicy egress, EnterpriseEnvironment enterprise, Listener listener) {
         List<String> lines = new ArrayList<>(List.of(
                 "Port " + listener.port(),
@@ -65,6 +60,22 @@ public final class TinyproxyConfig {
         }
         lines.addAll(upstreamLines(enterprise));
         return String.join("\n", lines);
+    }
+
+    /**
+     * The configuration of a clone's proxy that lets the clone reach a build store too. The store's port counts for every
+     * host that the filter allows, because tinyproxy knows no other rule. A store without TLS is never asked through the
+     * corporate proxy.
+     */
+    public static String withStore(String config, StoreLink link) {
+        StringBuilder result = new StringBuilder(config);
+        if (!EgressPolicy.PORTS.contains(link.port())) {
+            result.append("\nConnectPort ").append(link.port());
+        }
+        if (link.isPlain() && config.contains("\nUpstream http ")) {
+            result.append("\nUpstream none \"").append(link.target()).append('"');
+        }
+        return result.toString();
     }
 
     /**

@@ -40,7 +40,8 @@ class RunUnitBuilderTest {
 
     private static final String SCM_TOKEN = "TEST-scm-token-do-not-print";
 
-    private static final String HARNESS_KEY = "TEST-harness-key";
+    /** What a seat's run carries. An API key never reaches the agent, so its units are RunUnitBuilderModelProxyTest's. */
+    private static final String SIGN_IN_FILE = "TEST-sign-in-file";
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -58,6 +59,7 @@ class RunUnitBuilderTest {
         builder.maxWallClockSeconds = 3600;
         builder.enterprise = unconfigured();
         builder.egressMode = EgressPolicy.Mode.OFF;
+        builder.runtime = new RunLauncherTest.FakeRuntime();
         return builder;
     }
 
@@ -118,7 +120,7 @@ class RunUnitBuilderTest {
                 "fix the typo", "codex", "gpt-5.6", "spire-agent-codex:1",
                 List.of("deploy/**"), 3600,
                 packedScm(SCM_LOGIN, SCM_TOKEN),
-                encryption.encryptString(HARNESS_KEY, RunCommand.harnessCredentialAad(RUN_ID)));
+                encryption.encryptString(SIGN_IN_FILE, RunCommand.harnessCredentialAad(RUN_ID))).paidBySignIn();
     }
 
     @Test
@@ -185,7 +187,7 @@ class RunUnitBuilderTest {
                 original.branch(), original.prompt(), original.harness(), original.model(),
                 original.agentImage(), original.protectedPaths(), original.maxWallClockSeconds(),
                 original.scmCredential(), original.harnessCredential(), false, "develop",
-                original.reasoningEffort());
+                original.reasoningEffort()).paidBySignIn();
 
         Map<String, String> env = builder.builtRun(withFloorOnly, new CodexAdapter()).unit()
                 .publisher().environment();
@@ -197,9 +199,9 @@ class RunUnitBuilderTest {
     /** A run paid by a sign-in hands the agent the file, never as a key (M3.5 part F). */
     @Test
     void aRunPaidBySignInHandsTheAgentTheFileNotAKey() {
-        Map<String, String> env = builder.builtRun(command().paidBySignIn(), new CodexAdapter()).unit().agent().environment();
+        Map<String, String> env = unit().agent().environment();
 
-        assertEquals(HARNESS_KEY, env.get("CODEX_SIGN_IN_FILE"));
+        assertEquals(SIGN_IN_FILE, env.get("CODEX_SIGN_IN_FILE"));
         assertFalse(env.containsKey("OPENAI_API_KEY"));
     }
 
@@ -277,14 +279,12 @@ class RunUnitBuilderTest {
     }
 
     @Test
-    void theAgentGetsTheModelCredentialAndTheWorkspacePath() {
+    void theAgentGetsTheHarnessAndTheWorkspacePath() {
         RunUnitSpec unit = unit();
 
-        assertEquals(HARNESS_KEY, unit.agent().environment().get("OPENAI_API_KEY"));
-        // The codex arm's argv is a shell and one line, because `codex login --with-api-key` reads
-        // the key from stdin and nothing else avoids the pipe. The workspace and the harness are
-        // still both named in it, which is what this test is about; CodexAdapterTest owns the line's
-        // shape.
+        // The codex arm's argv is a shell and one line, which puts the credential in place first. The
+        // workspace and the harness are still both named in it, which is what this test is about;
+        // CodexAdapterTest owns the line's shape.
         String line = String.join(" ", unit.agent().argv());
         assertTrue(line.contains("/workspace"), line);
         assertTrue(line.contains("codex exec"), line);
@@ -480,16 +480,14 @@ class RunUnitBuilderTest {
         assertFalse(spec.environmentFor(spec.publisher()).containsKey("HTTPS_PROXY"));
     }
 
-    /** The unit carries the configured mode and the hosts the HARNESS declares for this payment, never the command's. */
+    /** The unit carries the configured mode and the hosts the HARNESS declares, never the command's. A key's are RunUnitBuilderModelProxyTest's. */
     @Test
     void theUnitsEgressIsTheConfiguredModeWithTheHarnessesHosts() {
         RunUnitBuilder builder = builder(encryption);
         builder.egressMode = EgressPolicy.Mode.ENFORCE;
 
-        assertEquals(new EgressPolicy(EgressPolicy.Mode.ENFORCE, java.util.Set.of("api.openai.com")),
-                builder.builtRun(command(), new CodexAdapter()).unit().egress());
         assertEquals(new EgressPolicy(EgressPolicy.Mode.ENFORCE, java.util.Set.of("chatgpt.com")),
-                builder.builtRun(command().paidBySignIn(), new CodexAdapter()).unit().egress());
+                builder.builtRun(command(), new CodexAdapter()).unit().egress());
     }
 
     /** Off is the kill switch: today's unit, with the corporate proxy in the agent too. */

@@ -16,6 +16,7 @@ import io.fabric8.kubernetes.client.KubernetesClientException;
  * their IPs. It returns once the agent runs. Whatever fails, nothing of the unit stays ({@link #removeAfterFailedCreate}).
  */
 final class UnitCreate {
+    static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
     private final KubernetesClient client;
     private final KubernetesRuntimeConfig config;
     private final HandoffStore handoff;
@@ -119,7 +120,7 @@ final class UnitCreate {
         String runId = spec.runId();
         UnitStart.ProxyAddresses proxies = start.awaitProxies(spec);
         if (teardown.isCancelled(runId)) {
-            throw UnitNotStartedException.runtime(KubernetesRunRuntime.CANCELLED_BEFORE_START);
+            throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
         }
         Pod unitPod = UnitPod.of(new UnitContext(spec, config, anchor), proxies.proxy(), handoff);
         client.pods().inNamespace(config.namespace())
@@ -127,7 +128,7 @@ final class UnitCreate {
         start.awaitAgent(runId);
         // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
         if (teardown.isCancelled(runId)) {
-            throw UnitNotStartedException.runtime(KubernetesRunRuntime.CANCELLED_BEFORE_START);
+            throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
         }
     }
 }

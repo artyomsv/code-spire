@@ -23,6 +23,8 @@ dependencies {
     // The scrubber the failure lines go through; not via spire-workspace, so both callers depend on
     // the same JDK-only module rather than one inheriting the other's git library.
     implementation(project(":spire-secrets"))
+    // A finished build in the build store is encrypted here, before it leaves the container.
+    implementation(project(":spire-encryption"))
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
     // JGit logs through SLF4J 1.7. With no binding it prints a three-line warning to stderr at
     // every start, which the worker's log stream then carries for every run. The publisher's
@@ -31,6 +33,8 @@ dependencies {
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    // TestAddresses: a stand-in store must be at a private address, because loopback is refused.
+    testImplementation(testFixtures(project(":spire-object-store")))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

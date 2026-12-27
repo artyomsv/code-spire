@@ -6,7 +6,7 @@
 #
 # The image carries no model list (no dev.codespire.agent.models label). Claude Code's CLI has no command
 # that prints its models, and it runs any Anthropic API model by name, so the orchestrator offers it the
-# enabled Anthropic models of the model catalog (ai-catalog/v1/catalog.yaml) and of Settings → LLM → Models.
+# enabled Anthropic models of the model catalog (ai-catalog/v1/catalog.yaml) and of Settings → AI providers → Models.
 # A new Claude model is therefore a catalog change, not an image rebuild.
 set -euo pipefail
 

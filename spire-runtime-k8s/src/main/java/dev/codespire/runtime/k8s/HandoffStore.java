@@ -22,6 +22,13 @@ interface HandoffStore {
     /** The volume the publisher's pod mounts under {@code volumeName}; its mount is read-only. */
     Volume reader(String runId, String volumeName);
 
+    /**
+     * Removes the run's handoff and nothing else of the unit. Idempotent.
+     *
+     * @return whether it is gone, or is certain to go
+     */
+    boolean remove(String runId);
+
     /** Whether the run's handoff is still there to read: false once it is gone or is being removed. */
     boolean isKept(String runId);
 }

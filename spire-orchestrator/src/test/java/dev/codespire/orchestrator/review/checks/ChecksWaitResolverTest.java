@@ -113,6 +113,7 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         assertEquals(1, fetches().size());
     }
 
+
     @Test
     void redSkipsTheReviewChargesNothingAndSendsNothing() {
         waiting();

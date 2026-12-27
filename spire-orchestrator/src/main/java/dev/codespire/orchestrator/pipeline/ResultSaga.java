@@ -23,7 +23,6 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.port.ScmType;
-import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.ReviewDepth;
@@ -32,10 +31,8 @@ import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.llm.CallRefs;
-import dev.codespire.orchestrator.llm.ChargeCall;
-import dev.codespire.orchestrator.llm.ChargeKind;
-import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.restart.FailureOutlook;
@@ -107,13 +104,15 @@ public class ResultSaga {
 
     @Inject
     dev.codespire.orchestrator.llm.WorkerLlmCredentials workerLlmCredentials;
+    @Inject dev.codespire.orchestrator.llm.ReviewKeyUse keyUse; // the payer of an answer that names none
+    @Inject ReviewKeyFeedback keyFeedback; // checks the key of a round that failed to generate
 
     @Inject
     dev.codespire.orchestrator.llm.LlmModelRegistry llmModels;
 
     /** Which run of a review a charge belongs to — a re-run spends again on the same commit. */
     @Inject
-    dev.codespire.orchestrator.llm.ReviewRuns runs;
+    ReviewRuns runs;
 
     @Inject
     dev.codespire.orchestrator.context.WorkerContextCredentials workerContextCredentials;
@@ -128,6 +127,7 @@ public class ResultSaga {
     @Inject dev.codespire.orchestrator.readmodel.DeferredFindings deferredFindings; // null in a test that defers none
     @Inject TerminalFailures terminalFailures; // the note of a failed run, and its restart later (V139)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
+    @Inject EarlierRunAnswers earlierRuns; // an earlier run's answer on the same head, dropped under the round lock
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
     /** Max pipeline runs before a retryable failure fails terminally (C8), read on each failure (no restart). */
@@ -243,10 +243,6 @@ public class ResultSaga {
     }
 
     /**
-     * A harness review run the run worker refused to start (an unproxied fork): the review is refused with the
-     * attention row, as a start's refusal is, never retried as a failure. Same guards as {@link #acceptHarnessOutcome}.
-     */
-    /**
      * The round of the review being made now (round-aware re-review), read from this saga's own collaborators; null
      * when it cannot be read, and the review then keeps today's rule. Public: the harness and agent results put it on
      * their commands too.
@@ -255,6 +251,7 @@ public class ResultSaga {
         return new ReviewRounds(runs, projection, repositories).of(reviewId).orElse(null);
     }
 
+    /** The run worker did not start the run: refused with an attention row, never retried. */
     public void acceptHarnessRefusal(String reviewId, String commit, HarnessReviewStart.Refused refused) {
         MDC.put("reviewId", reviewId);
         try {
@@ -330,9 +327,17 @@ public class ResultSaga {
                 // review's repository names, else the global default, and pack it encrypted. The resolve
                 // also answers whether the model can be priced — the pre-spend guard, which arrives with
                 // the credential so it cannot be skipped here.
-                DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId());
+                ReviewRefusals.Call call = new ReviewRefusals.Call(e.reviewId(), e.commit(), "GenerateReview",
+                        ReviewProjection.STAGE_REVIEW);
+                int run = runs.roundOrUnknown(e.reviewId());
+                if (run == ReviewRuns.UNKNOWN_RUN) { // its key is recorded under the run: a guess overwrites another's
+                    refusals().refuse(call, ReviewRefusals.Reason.ROUND_UNKNOWN);
+                    return;
+                }
+                DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId(),
+                        CallRefs.reviewSlot(e.commit(), run));
                 if (!llm.isSpendable()) {
-                    skipUnspendable(e.reviewId(), "GenerateReview", llm);
+                    refusals().stopUnspendable(call, llm);
                     return;
                 }
                 // Task 6: the pre-spend gate, right beside priceability — both answer the same question
@@ -352,7 +357,7 @@ public class ResultSaga {
                         e.reviewId(), repo, e.prId(), e.commit(), e.contextRef(), 1, null, scmCred, llm.packed(),
                         prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions())
                         // The repository's depth (V130); a missing repository reviews in Economy.
-                        .withAgents(new ReviewAgents(runs.currentRun(e.reviewId()), projection.repositoryIdOf(e.reviewId())
+                        .withAgents(new ReviewAgents(run, projection.repositoryIdOf(e.reviewId())
                                 .map(id -> agentSettings.of(id).depth()).orElse(ReviewDepth.DEFAULT), maxAgents.current())
                                 .withSeparateRuns()) // this orchestrator holds a fan-out (review of PR #502, H-3)
                         .withReviewRound(reviewRoundOf(e.reviewId()))); // round-aware re-review; null keeps today's rule
@@ -366,21 +371,17 @@ public class ResultSaga {
                 // uncounted paid calls without bound. Safe against redelivery with no new mechanism:
                 // recordCharges is INSERT ... ON CONFLICT (call_ref, token_type) DO NOTHING, and a
                 // superseded run's call_ref differs from the new run's because CallRefs.reviewSlot keys
-                // on the commit. Everything AFTER this still belongs to the current run only.
-                chargeGeneratedCalls(e);
+                // on the commit and the run that sent it. Everything AFTER this belongs to the current run only.
+                charges().generated(e, () -> runs.currentRun(e.reviewId()));
                 // Review quality 7c: an API review's findings are verified before they are posted. A harness review
                 // never comes this way (acceptHarnessOutcome); its run checks its own findings (7b).
-                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated", () -> verifyThenPost(e));
+                earlierRuns.unlessEarlier(e, () -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated",
+                        () -> verifyThenPost(e)));
             }
             case FindingsVerified e -> {
                 // Charged first and outside the staleness guard, for the reason ReviewGenerated's charge is.
-                chargeVerifyCall(e);
-                ifCurrentRun(e.reviewId(), e.commit(), "FindingsVerified", () -> {
-                    if (e.run() != runs.currentRun(e.reviewId())) {
-                        // A re-run on the same commit: the earlier run's answer is charged above, never posted.
-                        timeline.record("result", "dropped:FindingsVerified", e.reviewId(), "an earlier run's answer");
-                        return;
-                    }
+                charges().verified(e);
+                earlierRuns.unlessEarlier(e, () -> ifCurrentRun(e.reviewId(), e.commit(), "FindingsVerified", () -> {
                     ReviewGenerated verified = e.asGenerated();
                     if (!verifyPending.claimForAnswer(verified, e.run(),
                             java.time.Instant.now().plusSeconds(VERIFY_POST_LEASE_SECONDS))) {
@@ -394,7 +395,7 @@ public class ResultSaga {
                     onReviewGenerated(verified);
                     // Only after the post was sent: a failure above leaves the obligation for the sweep.
                     verifyPending.done(e.reviewId(), e.commit(), e.run());
-                });
+                }));
             }
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
@@ -445,13 +446,7 @@ public class ResultSaga {
             case FollowUpGenerated e -> {
                 projection.appendEvent(new EventLine(e.reviewId(), "result", "FollowUpGenerated",
                         Previews.of(e.answerText()), e.threadRef().value(), e.triggeringCommentId()));
-                if (e.usage() != null) {
-                    // Thread AND triggering comment: the worker claims on the pair, so a follow-up's
-                    // ledger identity has to be the pair too or turn 2 is dropped as turn 1's redelivery.
-                    charge(new ChargeRequest(e.reviewId(),
-                            CallRefs.followUpSlot(e.threadRef().value(), e.triggeringCommentId()),
-                            ChargeKind.FOLLOWUP), e.usage());
-                }
+                charges().followUp(e);
                 if (e.decision() != null) {
                     // A reply withdrew the finding (slice 3): recorded now, no verdict is posted until the next round.
                     declines().record(e.reviewId(), new DeclineRecorder.Seen(e.threadRef().value(), e.decision(),
@@ -543,7 +538,10 @@ public class ResultSaga {
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
             case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed",
-                    () -> onReviewFailed(e, FailureOutlook.of(e)));
+                    () -> {
+                        onReviewFailed(e, FailureOutlook.of(e));
+                        checkKey(e); // last, so nothing here can hide the failure
+                    });
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
     }
@@ -571,9 +569,14 @@ public class ResultSaga {
         if (e.result().degraded() || e.result().findings().stream().noneMatch(ResultSaga::verifiable)) {
             return onReviewGenerated(e);
         }
-        DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId());
+        int run = runs.roundOrUnknown(e.reviewId());
+        if (run == ReviewRuns.UNKNOWN_RUN) { // as for the review call; this review is paid for, so it is posted
+            return postUnverified(e, "the review's run number could not be read", "run number unreadable");
+        }
+        DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId(), CallRefs.reviewSlot(e.commit(), run));
         if (!llm.isSpendable()) {
-            return postUnverified(e, "the review's model may not be paid for now", llm.detail());
+            return postUnverified(e, llm.isKeyRefusal() ? "the review's provider has no API key that can pay now"
+                    : "the review's model may not be paid for now", llm.detail());
         }
         dev.codespire.orchestrator.caps.SpendGate.Decision spendDecision = spendGate.decide();
         if (spendDecision.refused()) {
@@ -583,7 +586,6 @@ public class ResultSaga {
         if (scmCredential.isEmpty()) {
             return postUnverified(e, "the repository's account is unavailable", "no enabled SCM provider");
         }
-        int run = runs.currentRun(e.reviewId());
         // Held first: if the command or its answer is lost, the deadline sweep posts this result unverified.
         verifyPending.hold(e, run, java.time.Instant.now().plusSeconds(verifyDeadlineSeconds));
         timeline.record("result", "VerifyFindings", e.reviewId(), e.result().findings().size() + " findings to verify");
@@ -600,7 +602,7 @@ public class ResultSaga {
     public void acceptVerifyPost(VerifyPendingStore.Due due) {
         ReviewGenerated post = due.post();
         ifCurrentRun(post.reviewId(), post.commit(), "VerifyPost", () -> {
-            if (due.run() != runs.currentRun(post.reviewId())) {
+            if (earlierRuns.isEarlier(post.reviewId(), due.run())) {
                 timeline.record("result", "dropped:VerifyPost", post.reviewId(), "an earlier run's post");
                 return;
             }
@@ -623,8 +625,7 @@ public class ResultSaga {
         LOG.warnf("Posting %s unverified — %s", e.reviewId(), detail);
         List<String> notes = new java.util.ArrayList<>(e.result().inputNotes());
         notes.add("The findings were not verified: " + reason + ".");
-        return onReviewGenerated(new ReviewGenerated(e.reviewId(), e.prId(), e.commit(), e.result().withInputNotes(notes),
-                e.verdicts(), e.reconcileUsage()));
+        return onReviewGenerated(e.withResult(e.result().withInputNotes(notes)));
     }
 
     /**
@@ -635,9 +636,8 @@ public class ResultSaga {
      */
     private boolean onReviewGenerated(ReviewGenerated generated) { // true when its PostComments was sent
         // Round-aware re-review, slice 3: a verdict on a thread declined since this review started is dropped first.
-        ReviewGenerated e = new ReviewGenerated(generated.reviewId(), generated.prId(), generated.commit(),
-                generated.result(), declines().withoutDeclined(generated.reviewId(), generated.verdicts()),
-                generated.reconcileUsage());
+        ReviewGenerated e = generated.withVerdicts(
+                declines().withoutDeclined(generated.reviewId(), generated.verdicts()));
         projection.appendEvent(e.reviewId(), "result", "ReviewGenerated",
                 e.result().findings().size() + " findings");
         int round = runs.roundOrUnknown(e.reviewId());
@@ -828,31 +828,24 @@ public class ResultSaga {
         }
     }
 
-    /**
-     * End a review because policy refused to spend on it. Mirrors {@link #onReviewFailed}'s terminal
-     * shape so the aggregate leaves REVIEWING — without that the review sits there until REVIEW_STUCK
-     * fires, blaming a webhook or a worker for what was a deliberate decision, and ADR-024's archive
-     * guard refuses to clear anything still 'reviewing'.
-     *
-     * <p>Status is 'refused', not 'failed': the archive guard, the attention queries and the reviews
-     * list all key on status, so filing a policy decision as an infrastructure failure would put it in
-     * the same bucket as a genuine outage. This project split pr_state out of status for the same
-     * reason — two different facts cannot share one badge.
-     *
-     * <p>{@code setError} is deliberately NOT called. There is no provider or worker error here, and
-     * populating it would make the detail page show an infrastructure error for a policy decision.
-     */
+    /** End a review because policy refused to spend on it ({@link ReviewRefusals}). */
     private void refuse(String reviewId, String commit, String phase, int stage, CapRefusal refusal) {
-        projection.clearScheduledRetry(reviewId);
-        PostPendingStore.release(postPending, reviewId); // an earlier run's held post: the review ends here
-        timeline.record("result", "refused:" + phase, reviewId, refusal.detail());
-        projection.updateStatus(reviewId, "refused", stage);
-        projection.setNote(reviewId, refusal.note());
-        // logDetail, not detail: the log is the one surface no viewer reads, so it is where the
-        // configured limit belongs beside the measured figure.
-        LOG.warnf("Refused %s for %s — %s", phase, reviewId, refusal.logDetail());
-        // retryable=false, so the decider yields a terminal state and the run leaves REVIEWING.
-        lifecycle.handle(reviewId, new RecordCommand.RecordFailure(commit, phase, false));
+        refusals().refuse(new ReviewRefusals.Call(reviewId, commit, phase, stage), ReviewRefusals.Reason.of(refusal));
+    }
+
+    ReviewRefusals refusals() {
+        return new ReviewRefusals(new ReviewRefusals.Sinks(projection, postPending, timeline, lifecycle));
+    }
+
+    private ReviewCharges charges() {
+        return new ReviewCharges(new ReviewCharges.Sources(projection, llmModels, keyUse));
+    }
+
+    /** A worker's failure to generate may be its key's: the vendor is asked about it, off this thread. */
+    private void checkKey(ReviewFailed e) {
+        if (ReviewKeyFeedback.GENERATE.equals(e.phase())) {
+            keyFeedback.generateFailed(e, () -> runs.roundOrUnknown(e.reviewId()));
+        }
     }
 
     /**
@@ -940,17 +933,6 @@ public class ResultSaga {
     }
 
     /**
-     * A paid command that will not be issued, said out loud: timeline note, dashboard note and a WARN.
-     * The dashboard note is what turns "nothing happened" into "here is what to fix" — the same shape
-     * as {@link #emitWithCredential}'s missing-provider skip.
-     */
-    private void skipUnspendable(String reviewId, String phase, DefaultLlm llm) {
-        timeline.record("result", "skipped:" + phase, reviewId, llm.detail());
-        projection.setNote(reviewId, llm.note());
-        LOG.warnf("Skipping %s for %s — %s", phase, reviewId, llm.detail());
-    }
-
-    /**
      * Resolve the workspace's provider credential (ADR-015) and emit the built
      * command. If the provider was disabled/removed mid-review the credential is
      * absent, so the command is skipped with a visible note rather than emitted
@@ -970,69 +952,6 @@ public class ResultSaga {
         }
         commands.emit(build.apply(cred.get()));
         return true;
-    }
-
-    /**
-     * Which paid call this is. {@code slot} is {@link CallRefs#reviewSlot} for a review or reconcile
-     * call and {@link CallRefs#followUpSlot} for a follow-up — between them these carry the worker's
-     * whole idempotency identity, so the ref derived from one is stable across redelivery and distinct
-     * across genuinely separate calls.
-     */
-    private record ChargeRequest(String reviewId, String slot, ChargeKind kind) {
-    }
-
-    /**
-     * The paid calls one {@code ReviewGenerated} stands for: the review call, and the ADR-019 reconcile
-     * call when a follow-up commit triggered one. Both share the run-discriminated slot, since both
-     * were made for this run of this commit.
-     */
-    private void chargeGeneratedCalls(ReviewGenerated e) {
-        ModelUsage reviewUsage = e.result().usage();
-        if (reviewUsage == null && !ReviewResult.NO_CALL_SUMMARY.equals(e.result().summary())) {
-            // A no-call Re-run (round-aware re-review, slice 3) paid for nothing and is not a defect.
-            // Guarded like the two sibling sites below, which is what this one was missing:
-            // charge() dereferences the usage for the model name, so a usage-less result
-            // NPE'd the WHOLE handler into cs.dlq — findings, verdicts and PostComments with
-            // it. Not charged either: llm_charge.model is NOT NULL and there is no model to
-            // name, and a blank one would feed latestModelFor and render the review's real
-            // spend as "no charges recorded yet".
-            //
-            // WARN rather than silence because this cannot happen by design:
-            // TokenUsageMapper always answers a ModelUsage (a null input yields an
-            // unreconciled TOTAL), so a null here means the worker emitted a result with no
-            // accounting at all — a defect upstream, not a case to absorb. Recording nothing
-            // quietly would hide it behind an empty cost card.
-            LOG.warnf("No usage on ReviewGenerated for %s — no charge recorded; the worker"
-                    + " emitted a result without token accounting", e.reviewId());
-        }
-        if (reviewUsage == null && e.reconcileUsage() == null) {
-            return; // nothing was paid for, so do not spend a query resolving which run this is
-        }
-        String slot = CallRefs.reviewSlot(e.commit(), runs.currentRun(e.reviewId()));
-        if (reviewUsage != null) {
-            charge(new ChargeRequest(e.reviewId(), slot, ChargeKind.REVIEW), reviewUsage);
-        }
-        if (e.reconcileUsage() != null) {
-            charge(new ChargeRequest(e.reviewId(), slot, ChargeKind.RECONCILE), e.reconcileUsage());
-        }
-    }
-
-    /** The verify call one {@code FindingsVerified} stands for (7c), in the same run slot as its review call. */
-    private void chargeVerifyCall(FindingsVerified e) {
-        if (e.verifyUsage() == null) {
-            return; // no call was paid for: nothing to check, or the call failed before it answered
-        }
-        // The run that sent the call, carried on the answer: a replay after the next run started keeps its key.
-        String slot = CallRefs.reviewSlot(e.commit(), e.run());
-        charge(new ChargeRequest(e.reviewId(), slot, ChargeKind.VERIFY), e.verifyUsage());
-    }
-
-    /** Price a call and append its lines. */
-    private void charge(ChargeRequest request, ModelUsage usage) {
-        List<ChargeLine> lines = llmModels.priceCall(usage.model(), usage);
-        projection.recordCharges(ChargeCall.forReview(request.reviewId(),
-                CallRefs.of(request.reviewId(), request.slot(), request.kind()),
-                request.kind(), usage.model(), lines));
     }
 
     /** ADR-013: a superseded/cancelled run's results never trigger the next command. */

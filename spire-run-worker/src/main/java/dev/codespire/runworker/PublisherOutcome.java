@@ -77,6 +77,10 @@ public final class PublisherOutcome {
 
     private final PublisherPaths paths = new PublisherPaths();
 
+    private final StoreReport stored = new StoreReport();
+
+    private final PushEvidence evidence = new PushEvidence();
+
     private final Set<String> handoffRefusals = new LinkedHashSet<>();
 
     private final HandoffArtifact artifact;
@@ -118,6 +122,7 @@ public final class PublisherOutcome {
         if (node == null || !node.isObject()) {
             return;
         }
+        evidence.accept(node);
         switch (node.path("event").asText("")) {
             case "checkpoint" -> {
                 String head = node.path("head").asText("");
@@ -154,6 +159,7 @@ public final class PublisherOutcome {
             case "artifact_part" -> artifact.part(node);
             case "step_summary" -> stepSummary = capped(node, HandoffText.STEP_SUMMARY);
             case "repository_changed" -> repositoryChanged = Math.max(0, node.path("bundles").asInt(0));
+            case "store_bundle", "stored", "store_failed" -> stored.accept(node);
             case "handoff_file_refused" -> refuse(node.path("file").asText(""), node.path("why").asText(""));
             default -> {
             }
@@ -170,10 +176,20 @@ public final class PublisherOutcome {
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
     }
 
-    /** Whether a held build's gate said how it ended: a checkpoint, a refusal or a failure of its own. */
+    /** Whether a commit of this run reached the forge, or null when what the publisher said does not settle it. */
+    Boolean pushed() {
+        return evidence.pushed();
+    }
+
+    /** Whether a held build's gate said how it ended: a checkpoint, no build at all, a refusal or a failure of its own. */
     boolean gateAnswered() {
-        return checkpointHead != null || refused()
+        return checkpointHead != null || nothingToPublish || refused()
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+    }
+
+    /** What the unit said about sending its work to a build store. */
+    StoreReport stored() {
+        return stored;
     }
 
     public boolean refused() {

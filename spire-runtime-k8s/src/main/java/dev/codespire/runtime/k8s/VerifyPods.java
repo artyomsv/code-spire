@@ -63,13 +63,13 @@ final class VerifyPods {
         Map<String, String> environment = new LinkedHashMap<>(unit.spec().prepare().environment());
         environment.putAll(unit.spec().enterprise().environment());
         return UnitSecrets.environment(
-                unit.metadata(VerifyNames.secret(unit.runId()), UnitSecrets.SECRET_ROLE), environment);
+                unit.metadata(VerifyNames.secret(unit.runId(), unit.attemptId()), UnitSecrets.SECRET_ROLE), environment);
     }
 
     /** The configuration of the attempt's web proxy: what its checks may open. No credential is in it. */
     static Secret webSecret(VerifyUnit unit) {
         return UnitSecrets.environment(
-                unit.metadata(VerifyNames.webSecret(unit.runId()), UnitSecrets.SECRET_ROLE),
+                unit.metadata(VerifyNames.webSecret(unit.runId(), unit.attemptId()), UnitSecrets.SECRET_ROLE),
                 UnitSecrets.proxyEnvironment(unit.spec().internet().proxy(), unit.spec().enterprise(),
                         UnitSecrets.WEB_LISTENER));
     }
@@ -84,7 +84,7 @@ final class VerifyPods {
     static Pod web(VerifyUnit unit, long deadlineSeconds) {
         Affinity placement = new AffinityBuilder().withNodeAffinity(NodePlacement.awayFromControlPlane()).build();
         return WebPod.of(new WebPod.Shape(unit.metadata(unit.webPod(), VerifyNames.WEB_ROLE),
-                VerifyNames.webSecret(unit.runId()), Math.max(1, deadlineSeconds) + WEB_MARGIN_SECONDS, placement),
+                VerifyNames.webSecret(unit.runId(), unit.attemptId()), Math.max(1, deadlineSeconds) + WEB_MARGIN_SECONDS, placement),
                 unit.config());
     }
 
@@ -104,10 +104,20 @@ final class VerifyPods {
                 .withSpec(hardened(deadlineSeconds)
                         .withInitContainers(PodSupport.seal(canaries, config.dnsAddress(), config))
                         .withContainers(prepareContainer(unit))
-                        .withVolumes(handoff.reader(unit.runId(), VerifyUnitSpec.HANDOFF), workspace(unit),
-                                PodSupport.diskEmptyDir(VerifyNames.TMP_VOLUME, sizeOf(unit)))
+                        .withVolumes(prepareVolumes(unit))
                         .build())
                 .build();
+    }
+
+    /** No claim of the build for a prepare that reads the build store: that disk may be gone, and the pod would wait for it. */
+    private List<Volume> prepareVolumes(VerifyUnit unit) {
+        List<Volume> volumes = new ArrayList<>();
+        if (unit.spec().prepare().mounts().stream().anyMatch(mount -> VerifyUnitSpec.HANDOFF.equals(mount.volume()))) {
+            volumes.add(handoff.reader(unit.runId(), VerifyUnitSpec.HANDOFF));
+        }
+        volumes.add(workspace(unit));
+        volumes.add(PodSupport.diskEmptyDir(VerifyNames.TMP_VOLUME, sizeOf(unit)));
+        return volumes;
     }
 
     /** The handoff is read-only whatever the spec says; the clone and the checkpoint go to the claim. */
@@ -123,7 +133,7 @@ final class VerifyPods {
         ContainerBuilder builder = PodSupport.fromSpec(VerifyNames.PREPARE, prepare, ContainerResources.pushingPublisher())
                 .withSecurityContext(PodSupport.restrictedWritable())
                 .withVolumeMounts(mounts);
-        return PodSupport.withEnvironmentSecret(builder, VerifyNames.secret(unit.runId())).build();
+        return PodSupport.withEnvironmentSecret(builder, VerifyNames.secret(unit.runId(), unit.attemptId())).build();
     }
 
     /**
@@ -203,7 +213,7 @@ final class VerifyPods {
                 .withShareProcessNamespace(false)
                 .withSecurityContext(PodSupport.podSecurityWithDisk())
                 .withActiveDeadlineSeconds(Math.max(1, deadlineSeconds))
-                .withTerminationGracePeriodSeconds(KubernetesRunRuntime.STOP_GRACE.toSeconds())
+                .withTerminationGracePeriodSeconds(UnitTeardown.STOP_GRACE.toSeconds())
                 .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity();
     }
 

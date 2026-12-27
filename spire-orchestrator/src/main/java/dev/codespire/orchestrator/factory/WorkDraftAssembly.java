@@ -48,7 +48,8 @@ public class WorkDraftAssembly {
                 setup.harness(), setup.model(), subject, null, source.repositoryId()), config);
         ScmProvider account = funding.account(c, source.repositoryId());
         boolean subscription = PayWith.SUBSCRIPTION.equals(setup.payWith());
-        RunFunding.Funded funded = funding.fund(new RunFunding.Choice(in.harness(), in.model(), setup.effort(), subscription));
+        RunFunding.Funded funded = funding.fund(new RunFunding.Choice(in.harness(), in.model(), setup.effort(), subscription),
+                request.item().workItemId());
         String id = RunIds.of(source.scm(), in.workspace(), in.slug(), subject, 1);
         String branch = RunCommand.ExecuteWorkDraftRun.DRAFT_BRANCH_PREFIX + request.binding().attemptId();
         WorkItemEvent item = request.item();
@@ -57,10 +58,11 @@ public class WorkDraftAssembly {
                 FactoryCloneUrls.cloneUrl(source.scm(), account.baseUrl(), source.repository()), in.baseBranch(), in.baseCommit(), branch,
                 in.prompt(), in.harness(), in.model(), funded.image(), item.policy().limits().protectedPaths().stream().sorted().toList(), wall,
                 credentials.packScm(id, account.botUsername(), account.secret()), credentials.packHarness(id, funded.handedOver()))
-                .atEffort(setup.effort());
+                .atEffort(setup.effort()).paidWith(funded.member().payer());
         if (subscription) execution = execution.paidBySignIn();
         FactoryRunProjection.QueuedRun row = new FactoryRunProjection.QueuedRun(id, in.harness(), in.model(), in.baseBranch(), in.baseCommit(),
-                branch, account.botUsername(), funded.member().id()).ofKind(RunKind.valueOf(request.binding().kind().name()));
+                branch, account.botUsername(), funded.member().id()).withCredentialVersion(funded.member().secretVersion())
+                .ofKind(RunKind.valueOf(request.binding().kind().name()));
         return new Prepared(new RunCommand.ExecuteWorkDraftRun(id, execution, request.binding()), subscription ? row.paidBySubscription() : row);
     }
 }

@@ -2,8 +2,11 @@ import { useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { invalidateLive } from '../liveCache';
-import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type PostedVerdict, type ReviewDetail as ReviewDetailData } from '../api';
-import { archivedBadge, CONTEXT_STAGE, findingsCard, generalDiscussionCard, metaCard, stageLabel, STATUS_LABEL, statusCell, stepper } from '../render';
+import { POSTED_LABEL } from '../postedVerdict';
+import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type ReviewDetail as ReviewDetailData } from '../api';
+import { archivedBadge, CONTEXT_STAGE, findingsCard, generalDiscussionCard, metaCard, stageLabel, STATUS_LABEL, stepper } from '../render';
+import { CONFLICT_WAIT, waitsOnConflict } from './checkCounts';
+import ReviewHeaderStatus from './ReviewHeaderStatus';
 import EventStream from './EventStream';
 import ContextCard from './ContextCard';
 import ReviewActions from './ReviewActions';
@@ -11,8 +14,7 @@ import ReviewCostCard from './ReviewCostCard';
 import { PrStateIcon } from './ReviewIcons';
 import HarnessRunLink from './HarnessRunLink';
 import DeferredFindingsCard from './DeferredFindingsCard';
-
-const POSTED_LABEL: Record<PostedVerdict, string> = { approved: 'Approved', changes_requested: 'Changes requested', commented: 'Comment' };
+import ReviewRunFailure from './ReviewRunFailure';
 
 /** The link comes from the forge API; only a web address is rendered as one. */
 const isWebAddress = (url: string) => /^https?:\/\//i.test(url);
@@ -102,14 +104,7 @@ export default function ReviewDetail() {
             <span className="repo">
               {r.repo}#{r.pr}
             </span>
-            {statusCell({
-              status: r.status,
-              findings: r.openFindings,
-              // The count the verdict was decided on; an older server without it still has the blocker count.
-              blockerCount: r.openBlocking ?? r.openBlockers,
-              answering: r.answering,
-              degraded: r.degraded,
-            }, 0)}
+            <ReviewHeaderStatus review={r} />
             {blockingCount(r)}
             <PrStateIcon prState={r.prState} tabIndex={0} />
             {archivedBadge(r.archivedAt)}
@@ -133,7 +128,7 @@ export default function ReviewDetail() {
           <span className="k">//</span>
           <h3>Pipeline</h3>
           <span className="badge">
-            {r.status === 'reviewing' ? 'running · ' + stageLabel(r.stage) : STATUS_LABEL[r.status]}
+            {r.status === 'reviewing' ? 'running · ' + stageLabel(r.stage) : waitsOnConflict(r) ? CONFLICT_WAIT : STATUS_LABEL[r.status]}
           </span>
         </div>
         {stepper(r)}
@@ -142,6 +137,7 @@ export default function ReviewDetail() {
       <div className="grid2" style={{ marginTop: 18 }}>
         <div>
           {findingsCard(r)}
+          <ReviewRunFailure review={r} />
           <DeferredFindingsCard findings={r.deferred} />
           {/* The socket reports stage progress; the assembled context itself lives in the worker
               behind its own endpoint, so the card has to be told when there is something to

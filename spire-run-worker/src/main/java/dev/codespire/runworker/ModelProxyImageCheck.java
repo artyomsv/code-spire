@@ -13,15 +13,15 @@ import org.jboss.logging.Logger;
 import java.util.function.Supplier;
 
 /**
- * Says at startup when proxied units could not start their model proxy. The image is built locally and is not on a
- * registry yet, so a deployment that upgraded without building it would otherwise learn of it from its first failed
- * review run. A missing image stops the proxied lane, not the worker: it is logged at ERROR naming
- * {@value #VARIABLE}, builds run on, and each proxied run fails as {@code IMAGE_UNAVAILABLE} before anything is
- * created ({@link ModelProxyResults#imageMissing}). An unset image is a configuration fault and still refuses startup.
+ * Says at startup when proxied units could not start their model proxy. A deployment that builds its images itself and
+ * upgraded without building this one would otherwise learn of it from its first failed run. A missing image stops the
+ * proxied runs, not the worker: it is logged at ERROR naming {@value #VARIABLE}, and each proxied run (every run, under
+ * the default mode) fails as {@code IMAGE_UNAVAILABLE} before anything is created
+ * ({@link ModelProxyResults#imageMissing}). An unset image is a configuration fault and still refuses startup.
  *
  * <p>With {@code spire.run.egress.mode=off} no unit is proxied (a model proxy reaches its vendor only through the
- * unit's egress proxy), so the image is not looked at and one WARN names both settings instead: the operator asked for
- * the credential to be held away from the agent and is not getting it.
+ * unit's egress proxy), so the image is not looked at and one WARN names both settings instead: every run on an API key
+ * is then refused ({@link RunUnitBuilder#PROXY_REQUIRED}), and a seat's agent holds its credential.
  */
 @ApplicationScoped
 public class ModelProxyImageCheck {
@@ -54,8 +54,8 @@ public class ModelProxyImageCheck {
         }
         if (egressMode == EgressPolicy.Mode.OFF) {
             LOG.warnf("spire.run.credential-proxy.mode is %s but spire.run.egress.mode is off, so no run unit is"
-                    + " proxied and every agent holds its model credential; set SPIRE_RUN_EGRESS_MODE to report or"
-                    + " enforce, or SPIRE_RUN_CREDENTIAL_PROXY_MODE to OFF to say so", mode);
+                    + " proxied: every run on an API key is refused (%s), and a subscription seat's agent holds its"
+                    + " credential; set SPIRE_RUN_EGRESS_MODE to report or enforce", mode, RunUnitBuilder.PROXY_REQUIRED);
             return;
         }
         if (image == null || image.isBlank()) {
@@ -64,19 +64,18 @@ public class ModelProxyImageCheck {
         try {
             runtime.get().describeImage(image);
         } catch (RuntimeException e) {
-            // Logged, not thrown: the lane stops, the worker does not. Every proxied run fails as IMAGE_UNAVAILABLE
-            // naming the variable (ModelProxyResults.imageMissing) while builds run on. No stack and no message: a
-            // pull's message can quote a registry reply.
+            // Logged, not thrown: the proxied runs stop, the worker does not. Each fails as IMAGE_UNAVAILABLE naming
+            // the variable (ModelProxyResults.imageMissing). No stack and no message: a pull's message can quote a
+            // registry reply.
             LOG.errorf("spire.run.credential-proxy.image (%s) names %s, which this worker's runtime cannot find or"
-                    + " pull, so every %s run unit will fail as IMAGE_UNAVAILABLE until it is built (deploy/.env.example"
-                    + " says how) or SPIRE_RUN_CREDENTIAL_PROXY_MODE is OFF", VARIABLE, image, mode);
+                    + " pull, so every run unit that mode %s proxies will fail as IMAGE_UNAVAILABLE until it is built"
+                    + " (deploy/.env.example says how)", VARIABLE, image, mode);
         }
     }
 
     private IllegalStateException refusal(String problem) {
         return new IllegalStateException("spire.run.credential-proxy.image (" + VARIABLE + ") " + problem
-                + ": the model proxy holds the credential of every " + mode + " run unit, so they cannot start"
-                + " without it. Build the spire-model-proxy image (deploy/.env.example says how),"
-                + " or set SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF.");
+                + ": in mode " + mode + " the model proxy holds the credential of a run unit, which cannot start"
+                + " without it. Build the spire-model-proxy image (deploy/.env.example says how) and name it.");
     }
 }

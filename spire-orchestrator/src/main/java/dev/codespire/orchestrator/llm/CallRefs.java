@@ -52,13 +52,10 @@ public final class CallRefs {
      * were written under and a replayed event yields its own row instead of a second one — the same
      * reasoning as {@link #followUpSlot}'s legacy fallback.
      *
-     * <p><b>Known limit, stated rather than implied:</b> a {@code ReviewGenerated} redelivered from run
-     * <i>N</i> after run <i>N+1</i> has started is priced under <i>N+1</i>'s ref, because the run
-     * number is read when the result arrives rather than carried on the wire. The ADR-013 stale-run
-     * gate cannot separate those either — {@code ifCurrentRun} compares the commit, and a re-run keeps
-     * the commit — so this is a pre-existing hole in the same place, not one the run discriminator
-     * introduces. Closing it properly means carrying the run on {@code GenerateReview} and back on
-     * {@code ReviewGenerated}, the way {@code triggeringCommentId} is carried for follow-ups.
+     * <p>{@code run} is the run that SENT the call, never the one that is current when its result arrives: a
+     * result delivered again after the next run started would otherwise be a second charge of one call. The
+     * worker puts it on the call's usage ({@code ModelUsage.run}) and on the answer. Only an answer of an
+     * older worker, which names none, is charged under the current run.
      */
     public static String reviewSlot(String commit, int run) {
         if (run <= ReviewRuns.FIRST_RUN) {

@@ -102,7 +102,7 @@ class ResultSagaVerifyTest {
         ResultSaga saga = saga();
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.notPriceable("TEST-model");
             }
         };
@@ -183,7 +183,7 @@ class ResultSagaVerifyTest {
                 generated(finding(Severity.MAJOR)).result(), List.of(), ModelUsage.of("TEST-model", 4, 1));
 
         saga.on(answer);
-        saga.runs = runs(2);
+        reRun(saga);
         saga.on(answer);
 
         assertEquals(List.of(REVIEW_ID + "|" + COMMIT + "|VERIFY", REVIEW_ID + "|" + COMMIT + "|VERIFY"),
@@ -195,7 +195,7 @@ class ResultSagaVerifyTest {
     @Test
     void anEarlierRunsAnswerOnTheSameCommitIsNotPosted() {
         ResultSaga saga = saga();
-        saga.runs = runs(2);
+        reRun(saga);
 
         saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated(finding(Severity.MAJOR)).result(), List.of(),
                 ModelUsage.of("TEST-model", 4, 1)));
@@ -203,6 +203,12 @@ class ResultSagaVerifyTest {
         assertTrue(emitted.isEmpty(), emitted.toString());
         assertTrue(timelineLines.contains("dropped:FindingsVerified"), timelineLines.toString());
         assertEquals(1, projection.charges.size(), "still charged: the call was paid for");
+    }
+
+    /** A forced re-run on the same commit: the history and the count both say run 2. */
+    private void reRun(ResultSaga saga) {
+        loadedRound = 2;
+        saga.runs = runs(2);
     }
 
     private static dev.codespire.orchestrator.llm.ReviewRuns runs(int current) {
@@ -394,7 +400,7 @@ class ResultSagaVerifyTest {
     void anEarlierRunsObligationPostsNothing() {
         ResultSaga saga = saga();
         saga.on(generated(finding(Severity.MAJOR)));
-        saga.runs = runs(2);
+        reRun(saga);
 
         sweeper(saga).sweep(LATE);
 
@@ -425,11 +431,14 @@ class ResultSagaVerifyTest {
         assertTrue(emitted.stream().noneMatch(ActionCommand.VerifyFindings.class::isInstance), emitted.toString());
     }
 
+    /** The round of the review's loaded history. */
+    private int loadedRound = 1;
+
     private ResultSaga saga() {
         ResultSaga saga = new ResultSaga();
         saga.findings = HarnessSagaFakes.SILENT_FINDINGS;
         saga.preferenceFilter = HarnessSagaFakes.NO_PREFERENCES;
-        saga.lifecycle = HarnessSagaFakes.lifecycle(recorded);
+        saga.lifecycle = HarnessSagaFakes.lifecycle(recorded, () -> loadedRound);
         saga.commands = HarnessSagaFakes.commands(emitted);
         saga.timeline = HarnessSagaFakes.timeline(timelineLines);
         saga.threads = HarnessSagaFakes.silentThreads();

@@ -23,32 +23,50 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Every table a work-item read can reach has a change-feed decision (spec §6, "coverage check"). The files are derived
- * from the {@code @Inject} graph of the four resources, not listed, because a read's SQL often sits one class away.
+ * from the {@code @Inject} graph of the work-item resources and the static calls in it, not listed, because a read's SQL
+ * often sits one class away. A class that only static calls reach has no beans there, so its injected fields are not followed.
  *
  * <p>The graph also walks the action (POST) helpers, so it over-approximates; the tables only actions or background
- * jobs reach are EXEMPT with that reason, traced on 2026-10-29. Limit: a GET that starts reading an already-exempt
- * table is not caught here; a table new to the graph is.
+ * jobs reach are EXEMPT with that reason, traced on 2026-10-29. Limits: a GET that starts reading an already-exempt
+ * table is not caught here; a table new to the graph is. SQL that is only a constant of another class is not followed.
  */
 @QuarkusTest
 class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
-    private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource");
+    private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
+            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
+            "WorkItemReviewResource", "WorkLimitRaiseResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
+    /** A call or a method reference: the class at the start of {@code SlotRows.open(}, {@code A.Nested.of(} and {@code A::read}. */
+    private static final Pattern STATIC_CALL = Pattern.compile("(?<![\\w.])([A-Z]\\w*)(?:\\.[A-Z]\\w*)*(?:\\.[a-z]\\w*\\(|::\\w)");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");
 
+<<<<<<< HEAD
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect", "work_delivery_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix");
+=======
+    /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
+    private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
+            "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
+            "work_check_log_notice", "factory_run", "llm_charge", "work_delivery_effect");
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
+    private static final String QUEUE = "covered: FactoryQueue sends '*' when the view of the queue changes (FactoryQueueNotices)";
+    private static final String REVIEW = "covered: WorkItemReviewResource reads it, and the page re-reads that on the reviews feed"
+            + " (ReviewChangeNotices, useReviewChanges)";
+    private static final String RETRY_GUARD = "not shown: WorkAutomaticRetryFacts asks it whether something is still at work, and"
+            + " automaticRetry on the item page leaves that answer out";
     private static final Map<String, String> EXEMPT = exempt();
 
     @Inject DataSource dataSource;
@@ -64,7 +82,7 @@ class WorkItemChangeCoverageTest {
             assertFalse(reached.isEmpty(), resource + " reaches no table: the derivation is broken, not the map");
             for (String table : reached) {
                 if (ITEM.contains(table) || SHARED.contains(table)) {
-                    if (!triggered.contains(table)) missing.add(table + " (mapped, but V104 gives it no work_item_changed_ trigger)");
+                    if (!triggered.contains(table)) missing.add(table + " (missing work_item_changed_ trigger)");
                 } else if (!EXEMPT.containsKey(table)) {
                     missing.add(table + " (read via " + resource + "): add an item trigger, a shared trigger, or an EXEMPT reason");
                 }
@@ -81,14 +99,30 @@ class WorkItemChangeCoverageTest {
         assertEquals(Set.of(), unmapped, "a table with a work_item_changed_ trigger must be ITEM or SHARED here");
     }
 
+    @Test
+    void aTableThatOnlyAStaticHelperReadsIsFound() {
+        Map<String, String> sources = Map.of(
+                "TestResource.java", "class TestResource { @Inject TestBean bean; }",
+                "TestBean.java", "class TestBean { void read() { TestHelper.open(c); rows.map(TestMapper::row); } }",
+                "TestHelper.java", "class TestHelper { @Inject TestOther other; static void open() { sql(\"SELECT 1 FROM test_helper\"); } }",
+                "TestMapper.java", "class TestMapper { static void row() { sql(\"SELECT 1 FROM test_mapper\"); } }",
+                "TestOther.java", "class TestOther { void read() { sql(\"SELECT 1 FROM test_other\"); } }");
+
+        assertEquals(Set.of("test_helper", "test_mapper"),
+                reached(sources, "TestResource", Set.of("test_helper", "test_mapper", "test_other")));
+    }
+
     private static Set<String> reached(Map<String, String> sources, String resource, Set<String> tables) {
+        Set<String> beans = beans(sources, resource);
         Set<String> seen = new HashSet<>();
-        Deque<String> queue = new ArrayDeque<>(declaring(sources, resource));
+        Deque<String> queue = new ArrayDeque<>(beans);
+        Map<String, List<String>> byType = sources.keySet().stream()
+                .collect(Collectors.groupingBy(file -> Path.of(file).getFileName().toString().replace(".java", "")));
         while (!queue.isEmpty()) {
             String file = queue.pop();
             if (!seen.add(file)) continue;
-            Matcher injected = INJECTED.matcher(sources.get(file));
-            while (injected.find()) queue.addAll(declaring(sources, injected.group(1)));
+            Matcher called = STATIC_CALL.matcher(sources.get(file));
+            while (called.find()) queue.addAll(byType.getOrDefault(called.group(1), List.of()));
         }
         Set<String> reached = new TreeSet<>();
         for (String file : seen) {
@@ -96,6 +130,18 @@ class WorkItemChangeCoverageTest {
             while (read.find()) if (tables.contains(read.group(1).toLowerCase())) reached.add(read.group(1).toLowerCase());
         }
         return reached;
+    }
+
+    private static Set<String> beans(Map<String, String> sources, String resource) {
+        Set<String> beans = new HashSet<>();
+        Deque<String> queue = new ArrayDeque<>(declaring(sources, resource));
+        while (!queue.isEmpty()) {
+            String file = queue.pop();
+            if (!beans.add(file)) continue;
+            Matcher injected = INJECTED.matcher(sources.get(file));
+            while (injected.find()) queue.addAll(declaring(sources, injected.group(1)));
+        }
+        return beans;
     }
 
     /** The files that declare {@code type}: its class, or a class implementing it (an interface's beans). */
@@ -135,23 +181,41 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
-        exempt.put("factory_run", "step_index is set once when a run is dispatched and never updated");
+        List.of("work_verify_effect", "work_prepare_effect", "run_worker", "run_worker_hold").forEach(table -> exempt.put(table, QUEUE));
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
+        exempt.put("review_status", REVIEW + "; " + RETRY_GUARD);
+        exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
+                + " screens show the list stored on work_item_gate and work_land_effect");
+        exempt.put("review_deferred_finding", REVIEW);
+        exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
+        exempt.put("review_finding", "not a work-item read: FindingRows writes it, and DeferredFindings only binds values"
+                + " with that class");
+        exempt.put("run_cancel", "covered: automaticRetry on the item page asks whether a person cancelled a run of the round, and"
+                + " the end of that run changes factory_run, which notifies");
+        exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"
+                + " AttentionBroadcaster; no work-item screen shows the switch");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
+        exempt.put("work_run_hold_outbox", "accepted staleness: the Raise limits preview reads it once when its panel opens, no notice"
+                + " repeats that read, and the raise checks the row again under the item lock; else only a gate answer reads it. "
+                + RETRY_GUARD);
+        exempt.put("review_checks_wait", RETRY_GUARD + "; else only actions read it: explicit Recheck checks the skipped review"
+                + " under lock before starting another review attempt");
+        exempt.put("build_store", "accepted staleness: the Raise limits preview reads once whether the store of a checkpoint was"
+                + " deleted, and the raise checks it again under the item lock; else only actions read it");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
                     + " screen shows an account's requests");
         }
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
-                "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_receipt", "work_land_observation",
-                "work_phase_attempt", "work_prepare_effect", "work_verify_effect",
-                // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
-                "work_run_hold_outbox",
+                "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
+                "work_phase_attempt", "build_store_selection",
+                // Deleting a key asks whether a review round recorded it.
+                "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-                "app_setting", "dlq_entry", "llm_charge", "review_status")) {
+                "app_setting", "dlq_entry")) {
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);

@@ -23,6 +23,7 @@ val quarkusPlatformVersion: String by project
 dependencies {
     implementation(enforcedPlatform("$quarkusPlatformGroupId:$quarkusPlatformArtifactId:$quarkusPlatformVersion"))
     implementation(project(":spire-contract"))
+    implementation(project(":spire-secrets"))
     implementation(project(":spire-workspace")) // reuse the immutable publisher protected-path floor
     implementation(project(":spire-worksource-github"))
     implementation(project(":spire-worksource-jira"))
@@ -31,6 +32,7 @@ dependencies {
     implementation(project(":spire-llm")) // prompt sample preview: PromptRenderer (real clipping/fencing)
     implementation(project(":spire-llm-catalog")) // the public model catalog: parse, validate, resolve
     implementation(project(":spire-encryption")) // AES-GCM encryption at rest (ADR-009 / ADR-015)
+    implementation(project(":spire-object-store")) // build storage: check and test the S3 settings
     implementation(project(":spire-http")) // forge API usage: the meter each GitHub client reports to
     implementation(project(":spire-scm-bitbucket")) // read-only: fetch PR metadata for manual register
     implementation(project(":spire-scm-github")) // read-only: fetch PR metadata for manual register
@@ -55,13 +57,20 @@ dependencies {
     testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
     testImplementation("io.rest-assured:rest-assured")
-    testImplementation("org.wiremock:wiremock:3.13.2")
+    testImplementation("org.wiremock:wiremock:3.13.3")
+    testImplementation(testFixtures(project(":spire-object-store")))
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.flywaydb:flyway-database-postgresql")
 }
 
 tasks.test {
     useJUnitPlatform()
+    // FactoryDrainQueryIT, GuideStatementsIT, GuideLostHostIT and GuideHiddenItemsIT run the SQL that these files print, so a changed statement must run the tests again.
+    inputs.file(rootProject.layout.projectDirectory.file("docs/HISTORY.md")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/README.md")).withPathSensitivity(PathSensitivity.RELATIVE)
+    // GuideDatabase makes the tables of the run worker from its own migrations.
+    inputs.dir(rootProject.layout.projectDirectory.dir("spire-run-worker/src/main/resources/db/migration"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // Run only inside the worker's real-container journey proof, under its Docker task lock.
     exclude("**/WorkItemRunJourneyDriver.class")
     val pathVariable = System.getenv().keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"

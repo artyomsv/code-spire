@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -99,11 +98,11 @@ class ImageBuildSeesEveryModuleTest {
     }
 
     private static Set<String> includedModules() throws IOException {
-        return matches(INCLUDE, Files.readString(repoRoot().resolve("settings.gradle.kts")));
+        return matches(INCLUDE, Files.readString(RootBuild.repoRoot().resolve("settings.gradle.kts")));
     }
 
     private static Set<String> copiedModules() throws IOException {
-        return matches(COPY_BUILD_FILE, Files.readString(repoRoot().resolve("Dockerfile")));
+        return matches(COPY_BUILD_FILE, Files.readString(RootBuild.repoRoot().resolve("Dockerfile")));
     }
 
     private static Set<String> matches(Pattern pattern, String text) {
@@ -113,14 +112,5 @@ class ImageBuildSeesEveryModuleTest {
             found.add(matcher.group(1));
         }
         return found;
-    }
-
-    private static Path repoRoot() {
-        String root = System.getProperty("spire.repoRoot");
-        if (root == null || root.isBlank()) {
-            throw new IllegalStateException("spire.repoRoot is unset — the Gradle test task must pass it "
-                    + "(see spire-arch/build.gradle.kts)");
-        }
-        return Path.of(root);
     }
 }

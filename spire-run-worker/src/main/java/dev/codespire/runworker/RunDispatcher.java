@@ -31,6 +31,10 @@ import java.util.function.Supplier;
  * the ack may throw. The record is settled and the claim is taken, so a throw here would only
  * dead-letter a command that has already run — a phantom the operator is invited to replay into a
  * claim that drops it.
+ *
+ * <p>Unordered, on the named pool {@code build-runs}, whose {@code max-concurrency} is how many factory runs this
+ * instance has in hand at once ({@link BuildSlots}). Each kind on this lane takes one slot for its whole time. No two
+ * commands need an order: a run gets one execute command, and a check is sent after the result of its build.
  */
 @ApplicationScoped
 public class RunDispatcher {
@@ -101,6 +105,21 @@ public class RunDispatcher {
     @Inject
     RunRegistry registry;
 
+    @Inject
+    WorkInHand hand;
+
+    @Inject
+    HeldElsewhere elsewhere;
+
+    @Inject
+    BuildLaneWork laneWork;
+
+    @Inject
+    RunWorkerStatusReporter status;
+
+    @Inject
+    OwedResults owed;
+
     /**
      * One ack budget for both publish paths.
      *
@@ -123,31 +142,48 @@ public class RunDispatcher {
 
     @Incoming("run-commands-in")
     @Acknowledgment(Acknowledgment.Strategy.MANUAL)
-    @Blocking(ordered = true)
+    @Blocking(value = "build-runs", ordered = false)
     public CompletionStage<Void> onCommand(Message<RunCommand> message) {
         RunCommand command = message.getPayload();
         if (command == null) {
             LOG.warn("nacking an unreadable run command; the failure strategy dead-letters it");
             return message.nack(new IllegalArgumentException("unreadable run command"));
         }
+        if (!hand.enter(command.runId())) {
+            // Neither claimed nor acked, so the broker gives the record to the next worker.
+            LOG.infof("run %s: this worker drains; the command is left for the next one", command.runId());
+            return RunExecution.DONE;
+        }
         // The run id on the MDC for the WHOLE handling, cancel and redelivery included: a cancel
         // and a redelivery are the two lines an operator most needs to find by run id.
         MDC.put(RUN_ID_MDC, command.runId());
+        boolean isListed = false;
         try {
+            // Before the list: the orchestrator would count a slot for an id that leaves it again, and give it away wrongly.
+            if (elsewhere.isGivenBack(message, command)) return RunExecution.DONE;
+            isListed = true;
+            // Told before the claim and until the result is sent: the orchestrator counts the slot of this worker by it.
+            laneWork.enter(command);
+            status.report();
             return handle(message, command);
         } finally {
             MDC.remove(RUN_ID_MDC);
+            hand.leave(command.runId());
+            if (isListed) {
+                laneWork.leave(command);
+                status.report();
+            }
         }
     }
 
     private CompletionStage<Void> handle(Message<RunCommand> message, RunCommand command) {
         if (command instanceof RunCommand.ExecuteWorkRun work) return workRuns.execute(message, work);
-        // On the work channel on purpose: a verify takes the one execution slot, like a build (M4).
+        // On the build lane on purpose: a verify takes a build slot, like a build (M4).
         if (command instanceof RunCommand.VerifyWork verify) return verifies.execute(message, verify);
         if (command instanceof RunCommand.CancelRun cancel) {
             // Loud, because this branch cannot cancel anything: control rides cs.run-control into a
-            // listener beside this executor, and a cancel read HERE queues behind the very run it
-            // means to stop. The old line said "cancel requested" and acked, which reads as though
+            // listener beside this executor, and a cancel read HERE waits for a free slot, which may
+            // be the slot of the very run it means to stop. The old line said "cancel requested" and acked, which reads as though
             // something happened — the same silent no-op the control topic was created to remove,
             // reachable now only by a DLQ replay onto the wrong topic or a stale producer.
             // RunControlListener warns about the mirror-image case for the same reason.
@@ -172,13 +208,13 @@ public class RunDispatcher {
             Optional<String> refusal = runtime.refusalOf(LaneWork.DRAFT);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, draft.execution(), refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, draft.execution(),
-                    keeper -> begun(draft.runId(), () -> launcher.launchReadOnly(draft, keeper)));
+                    keeper -> begun(draft.execution(), () -> launcher.launchReadOnly(draft, keeper)));
         }
         if (command instanceof RunCommand.ExecuteRun plain) {
             Optional<String> refusal = runtime.refusalOf(LaneWork.PUSHING_RUN);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, plain, refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, plain, keeper -> LatePublish.publishesLate(runtime)
-                    ? begun(plain.runId(), () -> launcher.launch(plain, keeper)) : launcher.launch(plain, keeper));
+                    ? begun(plain, () -> launcher.launch(plain, keeper)) : launcher.launch(plain, keeper));
         }
         if (command instanceof RunCommand.ExecuteReviewRun || command instanceof RunCommand.ExecuteUntrustedReviewRun) {
             LOG.warnf("run %s: a review run arrived on cs.run-commands, where it is NOT run; it rides"
@@ -192,12 +228,12 @@ public class RunDispatcher {
      * A run that ends with its worker begins in the registry before its launch, so a stopping worker can answer for it:
      * every read-only run, and a pushing run whose work only this worker could publish ({@link LatePublish}).
      */
-    private RunResult begun(String runId, Supplier<RunResult> launch) {
-        registry.begin(runId);
+    private RunResult begun(RunCommand.ExecuteRun execute, Supplier<RunResult> launch) {
+        registry.begin(execute.runId(), execute.payer());
         return launch.get();
     }
 
     private RunLane lane() {
-        return new RunLane(claims, runtime, leases, registry, failures, results, transcript, resultAckSeconds);
+        return new RunLane(claims, runtime, leases, registry, failures, results, transcript, resultAckSeconds, owed);
     }
 }

@@ -28,6 +28,9 @@ import java.util.Objects;
 })
 public sealed interface HarnessSignInCommand {
 
+    /** The longest that a sign-in waits for a person. A run worker that drains waits for it too. */
+    java.time.Duration MAX_WAIT = java.time.Duration.ofMinutes(14);
+
     String signInId();
 
     /**

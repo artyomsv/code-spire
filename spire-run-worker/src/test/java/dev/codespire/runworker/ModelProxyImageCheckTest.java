@@ -46,7 +46,7 @@ class ModelProxyImageCheckTest {
     }
 
     /**
-     * A missing image stops the proxied lane, not the worker: builds run on, and each proxied run fails as
+     * A missing image stops the proxied runs, not the worker: each proxied run fails as
      * IMAGE_UNAVAILABLE naming the variable (RunLauncherModelProxyTest). Startup only logs it, at ERROR.
      */
     @Test

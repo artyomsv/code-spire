@@ -47,6 +47,8 @@ class WorkSpecDispatchIT extends WorkSpecRunFixture {
         assertTrue(prompt.length() <= DISPATCH_PROMPT_LIMIT, "prompt length " + prompt.length());
         assertTrue(prompt.matches("(?s).*\\(truncated: \\d+ more characters\\).*"), "the cut is named inside the quote");
         assertState(store.load(id), "spec", "active", "phase_started");
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND harness_credential_id IS NOT NULL"
+                + " AND credential_version=1", command.runId()), "the row names the secret the run was given");
     }
 
     @Test

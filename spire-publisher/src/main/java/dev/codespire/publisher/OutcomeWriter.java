@@ -6,9 +6,11 @@ import dev.codespire.workspace.ChangedPath;
 import dev.codespire.secrets.SecretScrub;
 
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
@@ -53,13 +55,22 @@ public final class OutcomeWriter {
      */
     private final SecretScrub scrub;
 
+    /** What {@link #scrub} was made from, so {@link #hiding} can add to it. */
+    private final List<SecretScrub.Credential> hidden;
+
+    /**
+     * Whether a push was reported, shared by every writer made from this one. Each failure repeats it, because the line of
+     * an earlier push can be lost, and the end alone does not say whether something reached the forge before.
+     */
+    private final AtomicBoolean hasPushed;
+
     public OutcomeWriter() {
         this(System.out);
     }
 
     /** Injectable so a test can read what was written instead of scraping a real stdout. */
     public OutcomeWriter(PrintStream out) {
-        this(out, null);
+        this(out, List.of(), new AtomicBoolean());
     }
 
     /**
@@ -72,13 +83,50 @@ public final class OutcomeWriter {
     }
 
     public OutcomeWriter(PrintStream out, String username, String secret) {
+        this(out, List.of(new SecretScrub.Credential(username, secret)), new AtomicBoolean());
+    }
+
+    private OutcomeWriter(PrintStream out, List<SecretScrub.Credential> hidden, AtomicBoolean hasPushed) {
         this.out = out;
-        this.scrub = secret == null || secret.isEmpty()
-                ? SecretScrub.none()
-                : SecretScrub.of(List.of(new SecretScrub.Credential(username, secret)));
+        this.hidden = hidden;
+        this.hasPushed = hasPushed;
+        this.scrub = SecretScrub.of(hidden);
+    }
+
+    /** The same writer, which also removes these: a signed link and the key of a finished build. */
+    OutcomeWriter hiding(List<SecretScrub.Credential> more) {
+        List<SecretScrub.Credential> all = new ArrayList<>(hidden);
+        all.addAll(more);
+        return new OutcomeWriter(out, List.copyOf(all), hasPushed);
+    }
+
+    /** A writer to another stream, which removes the same secrets. */
+    OutcomeWriter to(PrintStream other) {
+        return new OutcomeWriter(other, hidden, hasPushed);
+    }
+
+    /** Writes the lines that a writer {@link #to} another stream wrote there. */
+    void copy(String lines) {
+        lines.lines().forEach(this::emit);
+    }
+
+    /** The bundle that rebuilds the head alone, named by its SHA-256: the one that may go to the build store. */
+    void storeBundle(String head, String sha256) {
+        write(entry("event", "store_bundle", "head", head, "sha256", sha256));
+    }
+
+    /** The finished build is in the build store. */
+    void stored(long bytes) {
+        write(entry("event", "stored", "bytes", bytes));
+    }
+
+    /** The finished build did not go to the build store. It stays where it was. */
+    void storeFailed(String cause) {
+        write(entry("event", "store_failed", "cause", cause));
     }
 
     public void pushed(String ref, List<ChangedPath> changed) {
+        hasPushed.set(true);
         write(entry("event", "pushed", "ref", ref, "changed", describe(changed)));
     }
 
@@ -152,7 +200,7 @@ public final class OutcomeWriter {
     }
 
     public void failed(String cause, String detail) {
-        write(entry("event", "failed", "cause", cause, "detail", scrub.clean(detail)));
+        write(entry("event", "failed", "cause", cause, "detail", scrub.clean(detail), "pushedBefore", hasPushed.get()));
     }
 
     private static List<Map<String, String>> describe(List<ChangedPath> paths) {

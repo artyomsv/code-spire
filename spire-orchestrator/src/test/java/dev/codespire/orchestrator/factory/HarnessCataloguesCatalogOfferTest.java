@@ -49,8 +49,9 @@ class HarnessCataloguesCatalogOfferTest {
 
     private HarnessCatalogues catalogues(String claudeImage, CatalogTestDoubles.FakeManualModels manual) {
         HarnessCatalogues catalogues = new HarnessCatalogues();
-        catalogues.dataSource = dataSource;
-        catalogues.mapper = mapper;
+        catalogues.store = new HarnessCatalogueStore();
+        catalogues.store.dataSource = dataSource;
+        catalogues.store.mapper = mapper;
         catalogues.models = CatalogTestDoubles.testCatalog(manual);
         catalogues.pricer = pricer;
         catalogues.config = new FactoryConfig() {

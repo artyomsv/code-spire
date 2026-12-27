@@ -85,11 +85,19 @@ it('shows a dash for a seat with no report', async () => {
 });
 
 it('shows a reported window with its reset', async () => {
+  serveUsage(usage({ seats: [seat({ usage: { observedAt: new Date().toISOString(), numbers: {
+    'x-codex-primary-used-percent': 1, 'x-codex-primary-reset-after-seconds': 7200 } } })] }));
+  show();
+  expect(await screen.findByRole('img', { name: 'Seat · Primary window: 1 %' })).toBeInTheDocument();
+  expect(screen.getByText('resets in 2 h 00 m')).toBeInTheDocument();
+});
+
+it('does not show the old percentage of a window whose reset has passed', async () => {
   serveUsage(usage({ seats: [seat({ usage: { observedAt: '1970-01-01T00:00:00Z', numbers: {
     'x-codex-primary-used-percent': 1, 'x-codex-primary-reset-after-seconds': 1 } } })] }));
   show();
-  expect(await screen.findByRole('img', { name: 'Seat · Primary window: 1 %' })).toBeInTheDocument();
-  expect(screen.getByText(/^resets /)).toBeInTheDocument();
+  expect(await screen.findByText('reset passed')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Seat · Primary window: —' })).toBeInTheDocument();
 });
 
 it('lists an unknown usage name raw', async () => {
@@ -103,7 +111,7 @@ it('offers sign-in when there is no seat', async () => {
   serveUsage(usage({ seats: [] }));
   show();
   const link = await screen.findByRole('link', { name: 'Sign in a seat' });
-  expect(link).toHaveAttribute('href', '#/settings/harness-credentials');
+  expect(link).toHaveAttribute('href', '#/settings/ai-providers?tab=harnesses');
 });
 
 it('lists repositories for the whole deployment and pull requests for one', async () => {

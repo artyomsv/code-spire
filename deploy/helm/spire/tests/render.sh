@@ -366,6 +366,7 @@ check_repo_config() {
     # not appear in the files a packaged deployment is built from.
     local packaged
     for packaged in "$REPO/deploy/compose.yml" "$REPO/deploy/compose.ghcr.yml" \
+                    "$REPO/deploy/compose.shared.yml" "$REPO/deploy/compose.worker.yml" \
                     "$REPO/deploy/.env.example"; do
         if grep -q 'SPIRE_SECURITY_ALLOW_INSECURE_PROVIDER_URLS' "$packaged" 2>/dev/null; then
             fail "$(basename "$packaged") mentions SPIRE_SECURITY_ALLOW_INSECURE_PROVIDER_URLS — that "\
@@ -605,8 +606,9 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
             fail "the run namespace's quota lacks $key"
         fi
     done
-    # Two reviews, one specification or plan run, a seat sign-in and the self-check's pods at their limits.
-    for want in 'pods: "14"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "17"' 'limits.memory: "18Gi"' \
+    # Two reviews and one factory run at their limits, twice, with a seat sign-in and a self-check, and room left for the
+    # publisher of a delivery.
+    for want in 'pods: "27"' 'requests.cpu: "4"' 'requests.memory: "10Gi"' 'limits.cpu: "32"' 'limits.memory: "35Gi"' \
         'persistentvolumeclaims: "13"' 'requests.storage: "26Gi"'; do
         if printf '%s\n' "$quota" | matches -Fx "    $want"; then
             pass "the default quota has $want"
@@ -622,6 +624,39 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
     else
         fail "agentCidrs does not reach the run worker as SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS"
     fi
+    check_run_store_egress "$out"
+}
+
+# The way to a private build store: absent by default, and each of its two shapes under the names the run worker reads.
+check_run_store_egress() {   # check_run_store_egress <default render>
+    local block pods shape='runWorker.runs.egress.store'
+    if deployment "$1" spire-run-worker | matches -- SPIRE_RUN_K8S_EGRESS_STORE_; then
+        fail "a build store's way out is open although none is set"
+    else
+        pass "no way to a private build store is open by default"
+    fi
+    block="$(run_on --set "$shape.cidr=10.20.30.40/32" --set "$shape.port=9000")"
+    pods="$(run_on --set "$shape.namespace=test-store" --set "$shape.podLabels.app=test-s3" \
+        --set "$shape.podLabels.app\.kubernetes\.io/name=test-name" \
+        --set "$shape.podLabels.part=test-main" --set "$shape.port=8333")"
+    if [ "$(store_egress "$block")" = "10.20.30.40/32|||9000" ]; then
+        pass "a build store's block reaches the run worker"
+    else
+        fail "a build store's block does not reach the run worker: $(store_egress "$block")"
+    fi
+    if [ "$(store_egress "$pods")" = "|test-store|app=test-s3,app.kubernetes.io/name=test-name,part=test-main|8333" ]; then
+        pass "a build store's pods reach the run worker"
+    else
+        fail "a build store's pods do not reach the run worker: $(store_egress "$pods")"
+    fi
+}
+
+store_egress() {   # store_egress <rendered>: cidr|namespace|labels|port
+    local name values=""
+    for name in CIDR NAMESPACE POD_LABELS PORT; do
+        values="$values|$(env_value "$1" spire-run-worker "SPIRE_RUN_K8S_EGRESS_STORE_$name")"
+    done
+    printf '%s' "${values#|}"
 }
 
 # The value of one env entry of a Deployment, without its quotes.
@@ -639,13 +674,17 @@ pod_labels() {   # pod_labels <rendered> <deployment>
     ' | LC_ALL=C sort
 }
 
-# One field of the run worker's startup probe, empty when it is not set.
-startup_probe_field() {   # startup_probe_field <deployment text> <field>
-    printf '%s\n' "$1" | awk -v f="$2" '
-        /^ *startupProbe:$/ { p = 1; next }
+# One field of a probe of the run worker (startupProbe, livenessProbe), empty when it is not set.
+probe_field() {   # probe_field <deployment text> <probe> <field>
+    printf '%s\n' "$1" | awk -v probe="$2" -v f="$3" '
+        $0 == ("          " probe ":") { p = 1; next }
         p && /^          [^ ]/ { p = 0 }
         p && $1 == (f ":") { print $2 }
     '
+}
+
+startup_probe_field() {   # startup_probe_field <deployment text> <field>
+    probe_field "$1" startupProbe "$2"
 }
 
 # The run worker's JVM start, in seconds, before its self-check begins (an allowance, not a measurement).
@@ -709,6 +748,13 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
     else
         fail "SPIRE_RUN_BUILD_LANE is '$got', expected on"
     fi
+    got="$(run_on --set-string runWorker.hostId=TEST-host)" || fail "a render with runWorker.hostId was refused"
+    got="$(env_value "$got" spire-run-worker SPIRE_RUN_HOST_ID)"
+    if [ "$got" = TEST-host ]; then
+        pass "SPIRE_RUN_HOST_ID is runWorker.hostId"
+    else
+        fail "SPIRE_RUN_HOST_ID is '$got', expected TEST-host: two run namespaces of one name would count as one host"
+    fi
     got="$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_DISK_SIZE)"
     if [ "$got" = 2Gi ]; then
         pass "SPIRE_RUN_K8S_DISK_SIZE is 2Gi by default"
@@ -739,10 +785,12 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         fail "SPIRE_RUN_HEARTBEAT_SELF_EXIT is '$got', expected off; a self-exit would race the liveness probe"
     fi
 
-    if printf '%s\n' "$dep" | matches -x '      terminationGracePeriodSeconds: 60'; then
-        pass "the run worker has 60 s to end its review runs when it stops"
+    # A slow answer must not count as a dead worker: the restart would cut its runs.
+    got="$(probe_field "$dep" livenessProbe timeoutSeconds)"
+    if [ "$got" = 5 ]; then
+        pass "the run worker has 5 s to answer its liveness probe"
     else
-        fail "the run worker's terminationGracePeriodSeconds is not 60"
+        fail "the liveness probe's timeoutSeconds is '$got', expected 5"
     fi
 
     got="$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS | tr ',' '\n' | sed '/^$/d' | LC_ALL=C sort)"
@@ -765,6 +813,11 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         fail "the startup probe budget could not be read (period '$period', threshold '$threshold', start timeout '$start', seal deadline '$deadline')"
         return
     fi
+    # Only digits may reach the arithmetic: Bash runs a command that hides in an array subscript there.
+    case "${delay:-0}$period$threshold" in *[!0-9]*)
+        fail "the startup probe's numbers are not whole numbers (delay '$delay', period '$period', threshold '$threshold')"
+        return ;;
+    esac
     budget=$(( ${delay:-0} + period * threshold ))
     needed=$(( RUN_WORKER_JVM_START + start + deadline ))
     if [ "$budget" -ge "$needed" ]; then
@@ -772,6 +825,110 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
     else
         fail "the startup probe allows $budget s, less than the self-check needs: $RUN_WORKER_JVM_START + $start + $deadline = $needed s"
     fi
+}
+
+# One exact line of the run worker's Deployment.
+has_line() {   # has_line <deployment text> <line> <what it means>
+    if printf '%s\n' "$1" | matches -Fx -- "$2"; then pass "$3"; else fail "not true: $3. Expected the line '$2'"; fi
+}
+
+lacks() {   # lacks <deployment text> <pattern> <what its absence means>
+    if printf '%s\n' "$1" | matches -- "$2"; then fail "not true: $3. Found '$2'"; else pass "$3"; fi
+}
+
+# What lets the old run worker finish its work when a deploy replaces it. That the time is long enough for a run is not
+# computed here: the worker refuses a shorter one at its start, and RunAckBudgetShippedTest holds the default.
+check_run_drain() {   # check_run_drain <rendered with the run worker on>
+    local dep seconds grace life probe
+    dep="$(deployment "$1" spire-run-worker)"
+    seconds="$(env_value "$1" spire-run-worker SPIRE_RUN_DRAIN_SECONDS)"
+    case "$seconds" in ''|0|*[!0-9]*)
+        fail "SPIRE_RUN_DRAIN_SECONDS is '$seconds', expected the time of a drain"
+        return ;;
+    esac
+    grace=$((seconds + 90))
+    has_line "$dep" '    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}' "the old run worker stops only when the new one is ready"
+    has_line "$dep" "      terminationGracePeriodSeconds: $grace" "the pod has the drain and 90 s for its stop"
+    has_line "$dep" '            preStop:' "the pod drains before it is stopped"
+    has_line "$dep" "                command: [\"/usr/local/bin/spire-drain\", \"$seconds\"]" "the hook drains for as long as the worker was told"
+    for probe in livenessProbe startupProbe; do
+        if [ "$(probe_field "$dep" "$probe" terminationGracePeriodSeconds)" = 90 ]; then
+            pass "a restart by the $probe has 90 s and not a whole drain"
+        else
+            fail "a restart by the $probe has not 90 s but '$(probe_field "$dep" "$probe" terminationGracePeriodSeconds)'"
+        fi
+    done
+    # The kubelet does not renew the token of a pod that is ending. It renews one with a fifth of its life left.
+    has_line "$dep" '      automountServiceAccountToken: false' "the default token of the cluster is not mounted beside the chart's own"
+    has_line "$dep" '              mountPath: /var/run/secrets/kubernetes.io/serviceaccount' "the token is where the Kubernetes client looks for it"
+    has_line "$dep" '                  name: kube-root-ca.crt' "the API server's certificate is beside the token"
+    has_line "$dep" '                    - path: namespace' "the pod's namespace is beside the token"
+    life="$(printf '%s\n' "$dep" | sed -n 's/^ *expirationSeconds: \([0-9][0-9]*\)$/\1/p')"
+    if [ "${life:-0}" -ge $((5 * grace)) ]; then
+        pass "a fifth of the token's life covers the whole ending of the pod"
+    else
+        fail "the token lives '$life' s, less than five times the pod's ending of $grace s"
+    fi
+}
+
+# A drain that is too short for a run must reach the worker, which refuses it and names the number it needs. Kubernetes
+# refuses a token of less than 600 s, and the pod would then never start.
+check_run_short_drain() {
+    local value life
+    for value in 1 9; do
+        life="$(deployment "$(run_on --set runWorker.drainSeconds="$value")" spire-run-worker | sed -n 's/^ *expirationSeconds: \([0-9][0-9]*\)$/\1/p')"
+        if [ "$life" = 600 ]; then
+            pass "with a drain of $value s the token lives 600 s, the least that Kubernetes gives"
+        else
+            fail "with a drain of $value s the token lives '$life' s, expected 600"
+        fi
+    done
+}
+
+# No drain: the pod and the quota of a chart that had none. A missing value is that too, because helm upgrade
+# --reuse-values brings the older chart's values, and its quota with them.
+check_run_no_drain() {
+    local value out dep file
+    quota pods=10 requests.cpu=1650m requests.memory=4768Mi limits.cpu=15000m limits.memory=16576Mi \
+        persistentvolumeclaims=2 requests.storage=4096Mi
+    for value in 0 null; do
+        if ! out="$(run_on "${QUOTA_ARGS[@]}" --set runWorker.drainSeconds="$value")"; then
+            fail "drainSeconds $value with the smallest quota for each slot once was refused: $(printf '%s\n' "$out" | tail -1)"
+            continue
+        fi
+        pass "drainSeconds $value takes the smallest quota for each slot once"
+        dep="$(deployment "$out" spire-run-worker)"
+        has_line "$dep" '      terminationGracePeriodSeconds: 90' "with drainSeconds $value the pod has 90 s to stop"
+        has_line "$dep" '      automountServiceAccountToken: true' "with drainSeconds $value the pod has the default token"
+        lacks "$dep" 'preStop:' "with drainSeconds $value the pod has no hook"
+        lacks "$dep" 'serviceAccountToken:' "with drainSeconds $value the pod has no token of its own"
+        lacks "$dep" '^            terminationGracePeriodSeconds:' "with drainSeconds $value no probe has a time of its own"
+        if [ "$(env_value "$out" spire-run-worker SPIRE_RUN_DRAIN_SECONDS)" = 0 ]; then
+            pass "with drainSeconds $value the run worker is told that it has none"
+        else
+            fail "with drainSeconds $value SPIRE_RUN_DRAIN_SECONDS is '$(env_value "$out" spire-run-worker SPIRE_RUN_DRAIN_SECONDS)'"
+        fi
+    done
+    # The default quota of the chart before drainSeconds.
+    quota pods=14 requests.cpu=2 requests.memory=5Gi limits.cpu=17 limits.memory=18Gi \
+        persistentvolumeclaims=13 requests.storage=26Gi
+    fits "the older chart's default quota with no drainSeconds" "${QUOTA_ARGS[@]}" --set runWorker.drainSeconds=null
+    for value in -1 abc 1.5 100000; do
+        too_small "a drain of $value" "runWorker.drainSeconds must be a whole number of seconds from 0 to 99999" \
+            --set runWorker.drainSeconds="$value"
+    done
+    out="$(run_on --set runWorker.drainSeconds=TEST-secret)" || true
+    if printf '%s\n' "$out" | matches -F -- 'TEST-secret'; then
+        fail "a refused drain time is printed"
+    else
+        pass "a refused drain time is not printed"
+    fi
+    has_line "$(deployment "$(run_on --set runWorker.drainSeconds=99999)" spire-run-worker)" '      terminationGracePeriodSeconds: 100089' "the longest drain reaches the pod"
+    # The same number from a values file reaches the template as a float.
+    file="$(mktemp)"
+    printf 'runWorker:\n  drainSeconds: 7200\n' > "$file"
+    has_line "$(deployment "$(run_on -f "$file")" spire-run-worker)" '      terminationGracePeriodSeconds: 7290' "a drain set in a values file reaches the pod"
+    rm -f "$file"
 }
 
 # Each unit image ends with the chart's version.
@@ -820,6 +977,592 @@ check_run_off() {
     fi
 }
 
+# --set-string arguments for keys of runWorker.runs.quota, in QUOTA_ARGS.
+quota() {   # quota <key>=<value>...
+    local pair key
+    QUOTA_ARGS=()
+    for pair in "$@"; do
+        key="${pair%%=*}"
+        QUOTA_ARGS+=(--set-string "runWorker.runs.quota.${key//./\\.}=${pair#*=}")
+    done
+}
+
+# The run worker renders with these values.
+fits() {   # fits <description> <helm args...>
+    local what="$1" out
+    shift
+    if out="$(run_on "$@")"; then
+        pass "$what is accepted"
+    else
+        fail "$what was refused: $(printf '%s\n' "$out" | tr '\n' ' ')"
+    fi
+}
+
+# The render fails, and says so in these words.
+too_small() {   # too_small <description> <message fragment> <helm args...>
+    local what="$1" needle="$2" out
+    shift 2
+    if out="$(run_on "$@")"; then
+        fail "$what is not refused with '$needle'"
+    elif printf '%s' "$out" | matches -F -- "$needle"; then
+        pass "$what is refused: $needle"
+    else
+        fail "$what is not refused with '$needle': $(printf '%s\n' "$out" | tail -1)"
+    fi
+}
+
+# The smallest quota for the default slots, 2 reviews and 1 build. Each counts twice, for the run worker that drains and the
+# new one: 6 units of 3 pods, one pod of a sign-in and 4 of a self-check.
+SMALLEST_QUOTA=(pods=23 requests.cpu=3200m requests.memory=9152Mi limits.cpu=30500m limits.memory=33152Mi
+    persistentvolumeclaims=4 requests.storage=8192Mi)
+# The same quota with one key a step smaller, as "<key>=<too small>=<smallest>".
+ONE_STEP_SMALLER=(pods=22=23 requests.cpu=3199m=3200m requests.memory=9151Mi=9152Mi limits.cpu=30499m=30500m
+    limits.memory=33151Mi=33152Mi persistentvolumeclaims=3=4 requests.storage=8191Mi=8192Mi)
+# Room for any number of slots used below.
+WIDE_QUOTA=(pods=999 requests.cpu=999 requests.memory=999Gi limits.cpu=999 limits.memory=999Gi
+    persistentvolumeclaims=999 requests.storage=999Gi)
+
+# The two slot numbers of the run worker, "<builds>/<reviews>", rendered with these values and the wide quota.
+slots_of() {   # slots_of <helm args...>
+    local out
+    quota "${WIDE_QUOTA[@]}"
+    out="$(run_on "${QUOTA_ARGS[@]}" "$@")" || { printf 'refused: %s' "$(printf '%s\n' "$out" | tail -1)"; return; }
+    printf '%s/%s' "$(env_value "$out" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)" \
+        "$(env_value "$out" spire-run-worker SPIRE_RUN_REVIEW_CONCURRENCY)"
+}
+
+# Each slot value reaches its own variable in plain decimal form, and only a whole number of at least 1 is taken.
+check_run_slots() {
+    local got value name file
+    quota "${WIDE_QUOTA[@]}"
+    got="$(env_value "$(run_on)" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)"
+    if [ "$got" = 1 ]; then
+        pass "SPIRE_RUN_BUILD_CONCURRENCY is 1 by default"
+    else
+        fail "SPIRE_RUN_BUILD_CONCURRENCY is '$got' by default, expected 1"
+    fi
+    got="$(env_value "$(run_on)" spire-run-worker SPIRE_RUN_TOPIC_PARTITIONS)"
+    if [ "$got" = 12 ]; then
+        pass "the topics of the runs get at least 12 partitions"
+    else
+        fail "SPIRE_RUN_TOPIC_PARTITIONS is '$got', expected 12"
+    fi
+    got="$(slots_of --set runWorker.buildConcurrency=3 --set runWorker.reviewConcurrency=4)"
+    if [ "$got" = 3/4 ]; then
+        pass "buildConcurrency and reviewConcurrency reach the run worker"
+    else
+        fail "the slots of the run worker are '$got' (builds/reviews), expected the 3/4 that were set"
+    fi
+    # helm upgrade --reuse-values: the older chart's values have no such key. A null removes it, as there.
+    got="$(slots_of --set runWorker.buildConcurrency=null --set runWorker.reviewConcurrency=null)"
+    if [ "$got" = 1/2 ]; then
+        pass "a missing slot number is the run worker's own default"
+    else
+        fail "the slots with no number set are '$got' (builds/reviews), expected 1/2"
+    fi
+    got="$(slots_of --set-string runWorker.buildConcurrency=03 --set-string 'runWorker.reviewConcurrency= +4 ')"
+    if [ "$got" = 3/4 ]; then
+        pass "a slot number in another form the worker takes is rendered in decimal form"
+    else
+        fail "the slots 03 and +4 are rendered as '$got' (builds/reviews), expected 3/4"
+    fi
+    # A values file's number is a float to the template, which prints a large one as 1e+06. No quota has room for it.
+    file="$(mktemp)"
+    printf 'runWorker:\n  buildConcurrency: 1000000\n' > "$file"
+    too_small "a quota for a million build slots" 'for 2 review slots (runWorker.reviewConcurrency), 1000000 build slots' -f "$file"
+    printf 'runWorker:\n  buildConcurrency: 1.5\n' > "$file"
+    too_small "a build slot number of 1.5 in a values file" 'runWorker.buildConcurrency is "1.5"' -f "$file"
+    rm -f "$file"
+    for name in SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY smallrye.messaging.worker.build-runs.max-concurrency \
+        _PROD_SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY SPIRE_RUN_BUILD_CONCURRENCY \
+        _PROD_SPIRE_RUN_BUILD_CONCURRENCY %prod.smallrye.messaging.worker.build-runs.max-concurrency; do
+        too_small "$name in extraEnv" "sets $name. Set runWorker.buildConcurrency instead" \
+            --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
+    done
+    for name in SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY SPIRE_RUN_REVIEW_CONCURRENCY \
+        _PROD_SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY _PROD_SPIRE_RUN_REVIEW_CONCURRENCY; do
+        too_small "$name in extraEnv" "sets $name. Set runWorker.reviewConcurrency instead" \
+            --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
+    done
+    # The other numbers of the sum, and what decides that it counts twice, as <name>=<the chart value to use>.
+    for value in SPIRE_RUN_BUILD_LANE=buildLane SPIRE_RUN_K8S_REQUEST_CPU=runs.requests.cpu \
+        SPIRE_RUN_K8S_REQUEST_MEMORY=runs.requests.memory SPIRE_RUN_K8S_DISK_SIZE=runs.disk.size \
+        SPIRE_RUN_DRAIN_SECONDS=drainSeconds; do
+        name="_PROD_${value%%=*}"
+        too_small "$name in extraEnv" "sets $name. Set runWorker.${value#*=} instead" \
+            --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
+    done
+    quota "${WIDE_QUOTA[@]}"
+    for value in 0 -1 1.5 two 2147483648; do
+        too_small "a build slot number of $value" \
+            "runWorker.buildConcurrency is \"$value\"; it must be a whole number of at least 1" \
+            "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency="$value"
+    done
+    too_small "a review slot number of 0" 'runWorker.reviewConcurrency is "0"; it must be a whole number of at least 1' \
+        --set runWorker.reviewConcurrency=0
+    too_small "a build slot number of 0 with the build lane off" 'runWorker.buildConcurrency is "0"' \
+        --set-string runWorker.buildLane=off --set runWorker.buildConcurrency=0
+}
+
+# How many run workers the Deployment asks for, rendered with these values and the wide quota.
+replicas_of() {   # replicas_of <helm args...>
+    local out
+    quota "${WIDE_QUOTA[@]}"
+    out="$(run_on "${QUOTA_ARGS[@]}" "$@")" || { printf 'refused: %s' "$(printf '%s\n' "$out" | tail -1)"; return; }
+    deployment "$out" spire-run-worker | sed -n 's/^  replicas: //p'
+}
+
+has_replicas() {   # has_replicas <expected> <what they are set with> <helm args...>
+    local want="$1" what="$2" got
+    shift 2
+    got="$(replicas_of "$@")"
+    if [ "$got" = "$want" ]; then pass "$what: replicas is $want"; else fail "$what: replicas is '$got', expected $want"; fi
+}
+
+# The number of run workers: every form that is taken or refused, and its limit, the partitions that the pod is told.
+check_run_replicas() {
+    local value file most
+    has_replicas 1 "the default"
+    has_replicas 2 "a value of 2" --set runWorker.replicas=2
+    # helm upgrade --reuse-values: the older chart's values have no such key. A null removes it, as there.
+    has_replicas 1 "a missing value" --set runWorker.replicas=null
+    file="$(mktemp)"
+    printf 'runWorker:\n  replicas: 2\n' > "$file"
+    has_replicas 2 "a value in a file" -f "$file"
+    rm -f "$file"
+    quota "${WIDE_QUOTA[@]}"
+    for value in 0 -1 1.5 two; do
+        too_small "a replica number of $value" "runWorker.replicas is \"$value\"; it must be a whole number from 1 to" \
+            "${QUOTA_ARGS[@]}" --set runWorker.replicas="$value"
+    done
+    most="$(env_value "$(run_on)" spire-run-worker SPIRE_RUN_TOPIC_PARTITIONS)"
+    case "$most" in ''|*[!0-9]*) fail "the partitions are '$most', so the limit of replicas cannot be checked"; return ;; esac
+    has_replicas "$most" "one for each partition" --set runWorker.replicas="$most"
+    quota "${WIDE_QUOTA[@]}"
+    too_small "one replica more than the partitions" "from 1 to $most" "${QUOTA_ARGS[@]}" --set runWorker.replicas=$((most + 1))
+    # Without a profile the variable is one that the container already has.
+    too_small "the partitions in extraEnv for a profile" "The chart fixes it at $most" \
+        --set runWorker.extraEnv[0].name=_PROD_SPIRE_RUN_TOPIC_PARTITIONS --set-string runWorker.extraEnv[0].value=99
+    check_run_spread "$(deployment "$(run_on)" spire-run-worker)"
+    check_run_budget "$(object "$(run_on)" PodDisruptionBudget spire-run-worker)"
+}
+
+check_run_budget() {   # check_run_budget <PodDisruptionBudget text>
+    has_line "$1" '  maxUnavailable: 1' "the disruption budget lets one run worker be missing, and the only one too"
+    has_line "$1" '  unhealthyPodEvictionPolicy: AlwaysAllow' "a run worker that is not ready blocks no node drain"
+    has_line "$1" '      app.kubernetes.io/component: run-worker' "the disruption budget counts the run workers"
+}
+
+check_run_spread() {   # check_run_spread <deployment text>
+    has_line "$1" '          topologyKey: kubernetes.io/hostname' "the run workers are spread over the nodes"
+    has_line "$1" '          whenUnsatisfiable: ScheduleAnyway' "a run worker starts although it cannot be spread"
+    has_line "$1" '          matchLabelKeys: [pod-template-hash]' "the pods of an older version do not count for the spread"
+    has_line "$1" '              app.kubernetes.io/component: run-worker' "the spread counts the run workers"
+}
+
+# The smallest quota for two run workers with the default slots: 12 units of 3 pods, a sign-in and one self-check.
+TWO_WORKERS_QUOTA=(pods=41 requests.cpu=5900m requests.memory=17408Mi limits.cpu=57500m limits.memory=64256Mi
+    persistentvolumeclaims=8 requests.storage=16384Mi)
+
+check_run_replicas_quota() {
+    local pair key smallest less two=(--set runWorker.replicas=2)
+    quota "${TWO_WORKERS_QUOTA[@]}"
+    fits "the smallest quota for two run workers" "${QUOTA_ARGS[@]}" "${two[@]}"
+    for pair in "${TWO_WORKERS_QUOTA[@]}"; do
+        key="${pair%%=*}"
+        smallest="${pair#*=}"
+        less="$(($(amount "$key" "$smallest") - 1))$(printf '%s' "$smallest" | tr -d '0-9')"
+        quota "${TWO_WORKERS_QUOTA[@]}" "$key=$less"
+        too_small "a quota for two run workers with $key $less" "quota.$key is $less and must be at least $smallest" \
+            "${QUOTA_ARGS[@]}" "${two[@]}"
+    done
+    quota pods=40
+    too_small "a quota too small for two run workers" 'for each of the 2 run workers (runWorker.replicas)' "${QUOTA_ARGS[@]}" "${two[@]}"
+    # Only for one run worker does no drain need less.
+    too_small "a quota with a drain for two run workers" 'beside the new one (runWorker.drainSeconds)' "${QUOTA_ARGS[@]}" "${two[@]}"
+    quota pods=22
+    too_small "a quota with a drain for one run worker" '(runWorker.drainSeconds; 0 switches that off)' "${QUOTA_ARGS[@]}"
+    # With no drain too: a run worker that a deploy stops leaves its pods, and the deploy does not wait until they are gone.
+    check_run_replicas_no_drain "${two[@]}" --set runWorker.drainSeconds=0
+}
+
+check_run_replicas_no_drain() {   # check_run_replicas_no_drain <helm args...>
+    local pair key smallest less
+    quota "${TWO_WORKERS_QUOTA[@]}"
+    fits "the smallest quota for two run workers without a drain" "${QUOTA_ARGS[@]}" "$@"
+    for pair in "${TWO_WORKERS_QUOTA[@]}"; do
+        key="${pair%%=*}"
+        smallest="${pair#*=}"
+        less="$(($(amount "$key" "$smallest") - 1))$(printf '%s' "$smallest" | tr -d '0-9')"
+        quota "${TWO_WORKERS_QUOTA[@]}" "$key=$less"
+        too_small "a quota without a drain for two run workers with $key $less" "quota.$key is $less and must be at least $smallest" \
+            "${QUOTA_ARGS[@]}" "$@"
+    done
+    quota pods=40
+    too_small "a quota without a drain that is too small" 'because a run worker that a deploy stops leaves its pods for some minutes' "${QUOTA_ARGS[@]}" "$@"
+}
+
+# The guide's quota for one run worker without a drain whose deploy comes while work runs: what a drain needs.
+check_run_no_drain_guide() {
+    local pair size=()
+    for pair in "${SMALLEST_QUOTA[@]}"; do size+=("${pair#*=}"); done
+    size[6]="$(($(amount requests.storage "${size[6]}") / 1024))Gi"
+    pair="${size[0]} pods, ${size[1]} and ${size[2]} of requests, ${size[3]} and ${size[4]} of limits, ${size[5]} claims and ${size[6]} of storage."
+    if guide_part | matches -F -- "$pair"; then
+        pass "the guide names the quota for a deploy without a drain while work runs"
+    else
+        fail "the guide does not name the quota for a deploy without a drain while work runs: $pair"
+    fi
+}
+
+# The guide's table for one more run worker, held to the chart: the first number is what one more really needs, and with the
+# chart's default quota it makes the quota of the example.
+check_run_replicas_guide() {
+    local part example default two i key need more now then row
+    part="$(part_of_guide "Several run workers")"
+    example="$(mktemp)"
+    printf '%s\n' "$part" | yaml_blocks > "$example"
+    if ! matches -E '^  replicas: 2$' "$example"; then
+        fail "the guide's example for two run workers has no replicas: 2 (this check would be vacuous)"
+        rm -f "$example"
+        return
+    fi
+    fits "the guide's example for two run workers" -f "$example"
+    default="$(object "$(run_on)" ResourceQuota spire-run-units)"
+    two="$(object "$(run_on -f "$example")" ResourceQuota spire-run-units)"
+    rm -f "$example"
+    for i in "${!SMALLEST_QUOTA[@]}"; do
+        key="${SMALLEST_QUOTA[$i]%%=*}"
+        need=$(($(amount "$key" "${TWO_WORKERS_QUOTA[$i]#*=}") - $(amount "$key" "${SMALLEST_QUOTA[$i]#*=}")))
+        now="$(printf '%s\n' "$default" | sed -n "s/^    $key: \"\(.*\)\"\$/\1/p")"
+        row="$(printf '%s\n' "$part" | awk -F'|' -v key=" \`$key\` " '
+            $2 == key { gsub(/^ +| +$/, "", $3); gsub(/^ +| +$/, "", $4); print $3 "|" $4 }')"
+        IFS='|' read -r more then <<< "$row"
+        if ! is_quantity "$key" "$more" || ! is_quantity "$key" "$then" || ! is_quantity "$key" "$now"; then
+            fail "the guide's row of $key for one more run worker cannot be read: '$row', with '$now' by default"
+        elif [ "$(amount "$key" "$more")" = "$need" ] && printf '%s\n' "$two" | matches -Fx "    $key: \"$then\"" \
+            && [ $(($(amount "$key" "$now") + need)) = "$(amount "$key" "$then")" ]; then
+            pass "one more run worker needs $more of $key, and two have $then in the guide's example"
+        else
+            fail "the guide's $key for one more run worker ($more more, $then for two) is not what the chart needs, its default and its example"
+        fi
+    done
+}
+
+# One part of the guide, from its heading to the next. The self-test names a copy of the guide in GUIDE.
+part_of_guide() {   # part_of_guide <heading>
+    tr -d '\r' < "${GUIDE:-$REPO/deploy/README.md}" | awk -v heading="### $1" '/^### /{ on = ($0 == heading) } on'
+}
+
+guide_part() { part_of_guide "Several builds at a time"; }
+
+yaml_blocks() { awk '/^```yaml$/ { on = 1; next } /^```$/ { on = 0 } on'; }
+
+# The other quotas that an operator may copy: the values for Java builds, and each --set of one key.
+check_run_quota_examples() {
+    local example chart="${RENDER_CHART:-$CHART}" file cpu
+    example="$(mktemp)"
+    part_of_guide "Builds that compile Java" | yaml_blocks > "$example"
+    if matches -E '^    limits: ' "$example" && matches -E '^      limits\.cpu: ' "$example"; then
+        fits "the guide's example for Java builds" -f "$example"
+    else
+        fail "the guide's example for Java builds has no limits or no quota (this check would be vacuous)"
+    fi
+    rm -f "$example"
+    for file in "${GUIDE:-$REPO/deploy/README.md}" "$chart/values.yaml" "$chart/templates/run-namespace.yaml"; do
+        cpu="$(sed -n "s/.*--set 'runWorker\.runs\.quota\.limits\\\\*\.cpu=\([0-9][0-9]*\)'.*/\1/p" "$file")"
+        if [ -z "$cpu" ]; then
+            fail "no --set example of limits.cpu could be read from ${file##*/} (this check would be vacuous)"
+            continue
+        fi
+        quota limits.cpu="$cpu"
+        fits "the --set example of limits.cpu in ${file##*/}" "${QUOTA_ARGS[@]}"
+    done
+}
+
+# Whether a cell of the guide is a quantity of its key: a count, CPU as 2 or 500m, memory and storage as 512Mi or 5Gi. Every
+# cell must pass here before it reaches arithmetic: Bash runs a command that hides in an array subscript there.
+is_quantity() {   # is_quantity <quota key> <text>
+    local number='(0|[1-9][0-9]{0,8})' form
+    case "$1" in
+        pods|persistentvolumeclaims) form="^$number\$" ;;
+        *.cpu) form="^${number}m?\$" ;;
+        *) form="^$number(Mi|Gi)\$" ;;
+    esac
+    [[ "$2" =~ $form ]]
+}
+
+# A quantity as a whole number of pods, claims, millicores or Mi. Only for text that is_quantity took.
+amount() {   # amount <quota key> <quantity>
+    case "$1:$2" in
+        *:*Gi) echo $((${2%Gi} * 1024)) ;;
+        *:*Mi) echo "${2%Mi}" ;;
+        *cpu:*m) echo "${2%m}" ;;
+        *cpu:*) echo $(($2 * 1000)) ;;
+        *) echo "$2" ;;
+    esac
+}
+
+# The guide's table and example, held to the chart: the first number column is what one more build slot really needs, the
+# second is the chart's default quota, and the third is their sum and the quota of the example. The slot numbers that the
+# guide names are the chart's default ones and the example's.
+check_run_quota_guide() {
+    local example default two pair key need more now then unit cell part rows=0 row="" slots=()
+    local -a enough=() short=()
+    example="$(mktemp)"
+    guide_part | yaml_blocks > "$example"
+    part="$(guide_part)"
+    default="$(run_on)"
+    two="$(run_on -f "$example")"
+    for row in "$default" "$two"; do
+        slots+=("$(env_value "$row" spire-run-worker SPIRE_RUN_REVIEW_CONCURRENCY)" \
+            "$(env_value "$row" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)")
+    done
+    for row in "| Quota key | Add for one more build slot | Default (${slots[0]} reviews, ${slots[1]} build) | For ${slots[2]} reviews, ${slots[3]} builds |" \
+        "| Docker (\`deploy/.env\`) | \`SPIRE_RUN_BUILD_CONCURRENCY\` (${slots[1]}) | \`SPIRE_RUN_REVIEW_CONCURRENCY\` (${slots[0]}) |" \
+        "| Kubernetes (chart value) | \`runWorker.buildConcurrency\` (${slots[1]}) | \`runWorker.reviewConcurrency\` (${slots[0]}) |"; do
+        if printf '%s\n' "$part" | matches -Fx -- "$row"; then
+            pass "the guide has the chart's slot numbers: $row"
+        else
+            fail "the guide's slot numbers are not the chart's and the example's; expected the row: $row"
+        fi
+    done
+    default="$(object "$default" ResourceQuota spire-run-units)"
+    two="$(object "$two" ResourceQuota spire-run-units)"
+    for pair in "${SMALLEST_QUOTA[@]}"; do
+        key="${pair%%=*}"
+        need="$(amount "$key" "${pair#*=}")"
+        unit="$(printf '%s' "${pair#*=}" | tr -d '0-9')"
+        row="$(printf '%s\n' "$part" | awk -F'|' -v key=" \`$key\` " '
+            $2 == key { split($3, a, " "); gsub(/^ +| +$/, "", $4); gsub(/^ +| +$/, "", $5); print a[1] "|" $4 "|" $5 }')"
+        [ -n "$row" ] || { fail "the guide's table has no row for $key"; continue; }
+        IFS='|' read -r more now then <<< "$row"
+        for cell in "$more" "$now" "$then"; do
+            is_quantity "$key" "$cell" && continue
+            fail "the guide's $key has a cell that is not a quantity of it: $cell"
+            continue 2
+        done
+        rows=$((rows + 1))
+        if printf '%s\n' "$default" | matches -Fx "    $key: \"$now\"" && printf '%s\n' "$two" | matches -Fx "    $key: \"$then\"" \
+            && [ $(($(amount "$key" "$now") + $(amount "$key" "$more"))) = "$(amount "$key" "$then")" ]; then
+            pass "the guide's $key is $now by default and $then in its example for two builds, $more more"
+        else
+            fail "the guide's $key ($more more, $now by default, $then for two builds) is not the chart's default, its example and their sum"
+        fi
+        enough+=("$key=$((need + $(amount "$key" "$more")))$unit")
+        short+=("$key=$((need + $(amount "$key" "$more") - 1))$unit")
+    done
+    rm -f "$example"
+    [ "$rows" = "${#SMALLEST_QUOTA[@]}" ] || return
+    quota "${enough[@]}"
+    fits "the smallest quota and the guide's room for one more build slot" "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    for pair in "${short[@]}"; do
+        quota "${enough[@]}" "$pair"
+        too_small "the guide's room for one more build slot less one step of ${pair%%=*}" "quota.${pair%%=*} is" \
+            "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    done
+}
+
+# Quotas that hold every slot, each as small as it can be.
+check_run_quota_fits() {
+    quota "${SMALLEST_QUOTA[@]}"
+    fits "the smallest quota for the default slots" "${QUOTA_ARGS[@]}"
+    # No build slot counts with the build lane off, however many are set: 2 units, twice, a sign-in and a
+    # self-check, and no claim.
+    quota pods=17 requests.cpu=2300m requests.memory=6400Mi limits.cpu=21500m limits.memory=22784Mi \
+        persistentvolumeclaims=0 requests.storage=0Gi
+    fits "a quota for the reviews alone with the build lane off" "${QUOTA_ARGS[@]}" \
+        --set-string runWorker.buildLane=off --set runWorker.buildConcurrency=9
+    # The clone sets the least a unit pod requests, and the agent's limits the most.
+    quota requests.cpu=2750m requests.memory=3328Mi
+    fits "the smallest requests for a small agent" "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    quota requests.cpu=14450m requests.memory=27584Mi
+    fits "the smallest requests for an agent that asks for more than its limits" "${QUOTA_ARGS[@]}" \
+        --set-string runWorker.runs.requests.cpu=4 --set runWorker.runs.requests.memory=8Gi
+    # A big run disk counts twice, for a build that starts from an earlier one; beside a small one a check's 2Gi is more.
+    quota requests.storage=20Gi
+    fits "the smallest storage for a 5Gi run disk" "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=5Gi
+    quota requests.storage=6Gi
+    fits "the smallest storage for a 1Gi run disk" "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=1Gi
+    quota requests.cpu=0.5 limits.memory=1G
+    fits "a quota in a form the template does not read" "${QUOTA_ARGS[@]}"
+    # Too small when the form is read, so only the skip lets these through.
+    quota requests.cpu=100m
+    fits "any CPU quota beside an agent request the template does not read" "${QUOTA_ARGS[@]}" \
+        --set-string runWorker.runs.requests.cpu=0.25
+    quota requests.storage=1Gi
+    fits "any storage quota beside a run disk the template does not read" "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.disk.size=1.5Gi
+}
+
+# The limits of one agent: they reach the run worker as whole numbers, and the quota counts them for every slot.
+check_agent_limits() {
+    local got
+    quota "${WIDE_QUOTA[@]}"
+    got="$(agent_limits)"
+    if [ "$got" = 2000/4096 ]; then
+        pass "an agent has 2000 millicores and 4096 Mi by default"
+    else
+        fail "the default limits of an agent are '$got' (millicores/Mi), expected 2000/4096"
+    fi
+    got="$(agent_limits --set-string runWorker.runs.limits.cpu=4 --set runWorker.runs.limits.memory=8Gi)"
+    if [ "$got" = 4000/8192 ]; then
+        pass "runs.limits reaches the run worker"
+    else
+        fail "the set limits of an agent are '$got' (millicores/Mi), expected 4000/8192"
+    fi
+    # helm upgrade --reuse-values: the older chart's values have no such key. A null removes it, as there.
+    got="$(agent_limits --set runWorker.runs.limits=null)"
+    if [ "$got" = 2000/4096 ]; then
+        pass "missing limits are the default ones"
+    else
+        fail "missing limits are '$got' (millicores/Mi), expected 2000/4096"
+    fi
+    quota "${WIDE_QUOTA[@]}"
+    too_small "an agent limit in a form the quota cannot count" 'runWorker.runs.limits.cpu is "0.5"' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.runs.limits.cpu=0.5
+    too_small "an agent memory under the least" 'runWorker.runs.limits.memory is "1023Mi"' \
+        "${QUOTA_ARGS[@]}" --set runWorker.runs.limits.memory=1023Mi
+    too_small "an agent limit in extraEnv" 'sets SPIRE_RUN_AGENT_MEMORY_MIB. Set runWorker.runs.limits.memory instead' \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_AGENT_MEMORY_MIB --set-string runWorker.extraEnv[0].value=8192
+    # 6 units, each with 2 CPUs and 4 GiB more than the smallest quota counts.
+    quota limits.cpu=42499m limits.memory=57728Mi
+    too_small "a quota under the CPUs of larger agents" 'limits.cpu is 42499m and must be at least 42500m' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.runs.limits.cpu=4 --set runWorker.runs.limits.memory=8Gi
+    quota limits.cpu=42500m limits.memory=57727Mi
+    too_small "a quota under the memory of larger agents" 'limits.memory is 57727Mi and must be at least 57728Mi' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.runs.limits.cpu=4 --set runWorker.runs.limits.memory=8Gi
+    quota limits.cpu=42500m limits.memory=57728Mi
+    fits "the smallest quota for larger agents" \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.runs.limits.cpu=4 --set runWorker.runs.limits.memory=8Gi
+}
+
+agent_limits() {   # agent_limits <helm args...>
+    local out
+    out="$(run_on "${QUOTA_ARGS[@]}" "$@")" || { printf 'refused: %s' "$(printf '%s\n' "$out" | tail -1)"; return; }
+    printf '%s/%s' "$(env_value "$out" spire-run-worker SPIRE_RUN_AGENT_CPU_MILLIS)" \
+        "$(env_value "$out" spire-run-worker SPIRE_RUN_AGENT_MEMORY_MIB)"
+}
+
+# The agent images with a toolchain: one string in the orchestrator's pod template. It is the value and not a reference to
+# the ConfigMap, because only a changed pod template restarts the pod.
+toolchains_of() {   # toolchains_of <rendered>
+    env_value "$1" spire-orchestrator SPIRE_FACTORY_TOOLCHAIN_IMAGES
+}
+
+check_toolchain_images() {
+    local out got
+    out="$(run_on --set image.tag=1.2.3)"
+    got="$(toolchains_of "$out")"
+    if [ "$got" = 'codex/java25=ghcr.io/artyomsv/spire-agent-codex-java25:1.2.3' ]; then
+        pass "with the run worker a toolchain image with no value is the registry's at the chart's tag"
+    else
+        fail "the toolchain images are '$got' with the run worker on, expected the registry's image at 1.2.3 on the orchestrator"
+    fi
+    absent "$out" spire-run-worker SPIRE_FACTORY_TOOLCHAIN_IMAGES
+    got="$(toolchains_of "$(run_on --set factory.toolchainImages.codex.java25=null \
+        --set factory.toolchainImages.test-harness.test-x=TEST-registry/test-agent:1)")"
+    if [ "$got" = 'test_harness/test-x=TEST-registry/test-agent:1' ]; then
+        pass "a toolchain image that is set is listed, and a null one is not"
+    else
+        fail "the set toolchain image is '$got', expected test_harness/test-x alone"
+    fi
+    got="$(toolchains_of "$(run_on --set factory.agentImages.codex=null)")"
+    if [ -z "$got" ]; then
+        pass "a harness with no agent image offers no toolchain image"
+    else
+        fail "a toolchain image is '$got' for a harness that was taken out"
+    fi
+    # Helm drops a null for a key of the chart's values.yaml only. These names are the operator's own, so the null reaches the template.
+    if out="$(run_on --set factory.toolchainImages.codex.java25=null --set factory.toolchainImages.codex.test-x=null)" \
+        && [ -z "$(toolchains_of "$out")" ]; then
+        pass "a toolchain image of the operator's own that is null is not listed"
+    else
+        fail "the toolchain images are '$(toolchains_of "$out")' with every name null"
+    fi
+    if out="$(run_on --set factory.toolchainImages.codex.java25=null --set factory.agentImages.test-harness=null \
+        --set factory.toolchainImages.test-harness.test-x=)" && [ -z "$(toolchains_of "$out")" ]; then
+        pass "a harness of the operator's own that is null offers no toolchain image"
+    else
+        fail "a toolchain image is '$(toolchains_of "$out")' for an added harness that is null"
+    fi
+    if printf '%s\n' "$out" | matches SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS; then
+        fail "an agent image of the operator's own is rendered although it is null"
+    else
+        pass "an agent image of the operator's own that is null renders nothing"
+    fi
+    local pair
+    for pair in "test-harness test_harness" "test_harness test-harness"; do
+        got="$(toolchains_of "$(run_on --set image.tag=1.2.3 --set factory.toolchainImages.codex.java25=null \
+            --set "factory.agentImages.${pair% *}=TEST-registry/test-agent:1" --set "factory.toolchainImages.${pair#* }.test-x=")")"
+        if [ "$got" = 'test_harness/test-x=ghcr.io/artyomsv/spire-agent-test-harness-test-x:1.2.3' ]; then
+            pass "the harness of a toolchain image is found with the two spellings $pair"
+        else
+            fail "the toolchain image is '$got' with the two spellings $pair, expected the registry's for test_harness"
+        fi
+    done
+    if render values-simple.yaml --namespace "$RELEASE_NS" | matches SPIRE_FACTORY_TOOLCHAIN_IMAGES; then
+        fail "a toolchain image is rendered with the run worker off and no value set"
+    else
+        pass "without the run worker a toolchain image with no value renders nothing"
+    fi
+    too_small "a toolchain name the orchestrator cannot read" 'factory.toolchainImages.codex.TEST_x is not a usable name' \
+        --set factory.toolchainImages.codex.TEST_x=TEST-registry/test-agent:1
+    too_small "a toolchain image that holds two" 'factory.toolchainImages.codex.test-x is not one image reference' \
+        --set-string 'factory.toolchainImages.codex.test-x=TEST-registry/a:1\,TEST-registry/b:1'
+    out="$(run_on --set-string 'factory.toolchainImages.codex.test-x=TEST-user:TEST-secret@TEST-registry/a:1\,b')"
+    if printf '%s' "$out" | matches 'TEST-secret'; then
+        fail "a refused toolchain image is printed with what it holds"
+    else
+        pass "a refused toolchain image is named by its path only"
+    fi
+    too_small "one toolchain image under two spellings of its harness" 'are the same agent image name' \
+        --set factory.toolchainImages.Codex.java25=TEST-registry/test-agent:1
+    # The chart's own images at latest, and every unit image that the install uses at a version.
+    if out="$(run_on --set image.tag=latest --set factory.agentImages.codex=TEST-registry/test-agent:1 \
+        --set runWorker.images.publisher=TEST-registry/test-publisher:1 --set runWorker.images.modelProxy=TEST-registry/test-model:1 \
+        --set runWorker.images.egressProxy=TEST-registry/test-egress:1)" && [ -z "$(toolchains_of "$out")" ]; then
+        pass "a toolchain image nobody asked for does not stop an install at the tag latest"
+    else
+        fail "an install at the tag latest is stopped by a toolchain image nobody asked for: $(printf '%s\n' "$out" | tail -1)"
+    fi
+}
+
+# A quota one step too small is refused, and the message names the key and the smallest value that fits.
+check_run_quota_refuses() {
+    local step key rest
+    for step in "${ONE_STEP_SMALLER[@]}"; do
+        key="${step%%=*}"
+        rest="${step#*=}"
+        quota "$key=${rest%%=*}"
+        too_small "a quota with $key ${rest%%=*}" \
+            "runWorker.runs.quota.$key is ${rest%%=*} and must be at least ${rest#*=}" "${QUOTA_ARGS[@]}"
+    done
+    quota requests.cpu=2749m requests.memory=3327Mi
+    too_small "a quota under the clone's requests" 'requests.cpu is 2749m and must be at least 2750m; ' "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    too_small "a quota under the clone's memory" 'requests.memory is 3327Mi and must be at least 3328Mi' "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    # A build slot more counts one unit, two claims and two disks more, all of them twice.
+    quota "${WIDE_QUOTA[@]}" pods=28 persistentvolumeclaims=7 requests.storage=15Gi
+    too_small "the pods of two build slots" 'quota.pods is 28 and must be at least 29' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    too_small "the claims of two build slots" 'quota.persistentvolumeclaims is 7 and must be at least 8' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    too_small "the disks of two build slots" 'quota.requests.storage is 15Gi and must be at least 16384Mi' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    quota requests.storage=20479Mi
+    too_small "the storage for a 5Gi run disk" 'requests.storage is 20479Mi and must be at least 20480Mi' \
+        "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=5Gi
+    quota requests.storage=6143Mi
+    too_small "the storage for a 1Gi run disk" 'requests.storage is 6143Mi and must be at least 6144Mi' \
+        "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=1Gi
+    quota pods=16
+    too_small "a quota too small for the reviews with the build lane off" 'quota.pods is 16 and must be at least 17' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.buildLane=off
+}
+
 check_run_images_edge() { check_run_images "$1" edge; }
 
 check_run_worker() {
@@ -834,6 +1577,20 @@ check_run_worker() {
     check_run_rbac "$out"
     check_run_namespace "$out"
     check_run_worker_pod "$out"
+    check_run_drain "$out"
+    check_run_short_drain
+    check_run_no_drain
+    check_run_slots
+    check_run_quota_fits
+    check_run_quota_refuses
+    check_agent_limits
+    check_toolchain_images
+    check_run_quota_guide
+    check_run_quota_examples
+    check_run_replicas
+    check_run_replicas_quota
+    check_run_replicas_guide
+    check_run_no_drain_guide
     # A raised timeout with a startupSeconds raised to match passes: the check reads both from the render.
     check_run_worker_pod "$(run_on --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT \
         --set-string runWorker.extraEnv[0].value=10m --set runWorker.startupSeconds=780)"
@@ -888,6 +1645,26 @@ check_run_worker() {
     fi
     absent "$(render values-simple.yaml --namespace "$RELEASE_NS")" spire-orchestrator SPIRE_WORK_PUBLICATION_PERMIT_SECONDS
 
+    # A run's hold on a build slot: the orchestrator has the default, so the chart renders only a value that was set.
+    got="$(env_value "$(run_on --set factory.slotHoldLimit=2h)" spire-orchestrator SPIRE_FACTORY_SLOT_HOLD_LIMIT)"
+    if [ "$got" = 2h ]; then
+        pass "factory.slotHoldLimit reaches the orchestrator"
+    else
+        fail "SPIRE_FACTORY_SLOT_HOLD_LIMIT is '$got', expected the 2h that was set"
+    fi
+    absent "$(run_on)" spire-orchestrator SPIRE_FACTORY_SLOT_HOLD_LIMIT
+    absent "$(run_on --set factory.slotHoldLimit=null)" spire-orchestrator SPIRE_FACTORY_SLOT_HOLD_LIMIT
+
+    # The wait for the host of a build: the same.
+    got="$(env_value "$(run_on --set factory.hostWait=2h)" spire-orchestrator SPIRE_FACTORY_HOST_WAIT)"
+    if [ "$got" = 2h ]; then
+        pass "factory.hostWait reaches the orchestrator"
+    else
+        fail "SPIRE_FACTORY_HOST_WAIT is '$got', expected the 2h that was set"
+    fi
+    absent "$(run_on)" spire-orchestrator SPIRE_FACTORY_HOST_WAIT
+    absent "$(run_on --set factory.hostWait=null)" spire-orchestrator SPIRE_FACTORY_HOST_WAIT
+
     # Agent images are a map rendered generically, on the orchestrator alone.
     out="$(run_on --set factory.agentImages.test-harness=TEST-registry/test-agent:1)"
     cm="$(object "$out" ConfigMap spire-config)"
@@ -913,14 +1690,6 @@ check_run_worker() {
         pass "an agent image that is set wins over the registry's"
     else
         fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got', expected the image that was set"
-    fi
-    # The quota's room for a build is asked only of a worker that builds: with the build lane off no build makes a claim.
-    out="$(run_on --set-string runWorker.buildLane=off --set-string runWorker.runs.quota.persistentvolumeclaims=1 \
-        --set 'runWorker.runs.quota.requests\.storage=1Gi')"
-    if printf '%s' "$out" | matches '^Error'; then
-        fail "a quota with no room for a claim was refused with the build lane off: $(printf '%s' "$out" | grep Error | head -1)"
-    else
-        pass "with the build lane off the quota needs no room for a build's claims"
     fi
     out="$(render values-simple.yaml --namespace "$RELEASE_NS")"
     if printf '%s' "$out" | matches 'SPIRE_FACTORY_AGENT_IMAGE'; then
@@ -1062,6 +1831,24 @@ self_test() {
     refuses "a publication permit lifetime over an hour" \
         'factory.publicationPermitSeconds is "7200"; give whole seconds from 30 to 3600' \
         --set factory.publicationPermitSeconds=7200 || broken=1
+    refuses "a slot hold limit with no unit" \
+        'factory.slotHoldLimit is "90"; give whole seconds, minutes or hours such as 90m' \
+        --set factory.slotHoldLimit=90 || broken=1
+    refuses "a slot hold limit of nothing" \
+        'factory.slotHoldLimit is "0"; give whole seconds, minutes or hours such as 90m' \
+        --set factory.slotHoldLimit=0 || broken=1
+    refuses "a host wait with no unit" \
+        'factory.hostWait is "60"; give whole seconds, minutes or hours such as 60m' \
+        --set factory.hostWait=60 || broken=1
+    refuses "a host wait of nothing" \
+        'factory.hostWait is "0"; give whole seconds, minutes or hours such as 60m' \
+        --set factory.hostWait=0 || broken=1
+    refuses "a host wait that is false" \
+        'factory.hostWait is "false"; give whole seconds, minutes or hours such as 60m' \
+        --set factory.hostWait=false || broken=1
+    refuses "a slot hold limit that is false" \
+        'factory.slotHoldLimit is "false"; give whole seconds, minutes or hours such as 90m' \
+        --set factory.slotHoldLimit=false || broken=1
     refuses "a repeated chart-owned name on the gateway (its database user)" \
         'gateway.extraEnv[0] sets QUARKUS_DATASOURCE_USERNAME, which this container already has' \
         --set gateway.extraEnv[0].name=QUARKUS_DATASOURCE_USERNAME --set gateway.extraEnv[0].value=spire || broken=1
@@ -1152,14 +1939,6 @@ self_test() {
         --set runWorker.images.publisher=TEST-registry/spire-publisher:1 \
         --set runWorker.images.modelProxy=TEST-registry/spire-model-proxy:1 \
         --set runWorker.images.egressProxy=TEST-registry/spire-egress-proxy:1 || broken=1
-    refuses "a quota with room for one claim" \
-        'runWorker.runs.quota.persistentvolumeclaims is 1; a build needs 2 claims at once' \
-        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
-        --set-string runWorker.runs.quota.persistentvolumeclaims=1 || broken=1
-    refuses "a quota with room for one disk" \
-        'runWorker.runs.quota.requests.storage is 3Gi, under twice runWorker.runs.disk.size (2Gi)' \
-        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
-        --set 'runWorker.runs.quota.requests\.storage=3Gi' || broken=1
     refuses "an agent image key that is not a harness name" \
         'factory.agentImages has the key "1bad"' \
         --set factory.agentImages.1bad=TEST-registry/test-agent:1 || broken=1
@@ -1191,6 +1970,35 @@ self_test() {
         'runWorker.extraEnv[0] sets SPIRE_RUN_CREDENTIAL_PROXY_MODE, which this container already has' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.extraEnv[0].name=SPIRE_RUN_CREDENTIAL_PROXY_MODE --set runWorker.extraEnv[0].value=REVIEWS || broken=1
+    local store=runWorker.runs.egress.store wide
+    refuses "a build store with a block and no port" \
+        'runWorker.runs.egress.store has the keys cidr; give cidr and port' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.cidr=10.20.30.40/32" || broken=1
+    refuses "a build store of both shapes" \
+        'runWorker.runs.egress.store has the keys cidr,namespace,podLabels,port' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.cidr=10.20.30.40/32" --set "$store.namespace=test-store" \
+        --set "$store.podLabels.app=test-s3" --set "$store.port=9000" || broken=1
+    refuses "a build store in a namespace whose name is empty" \
+        'runWorker.runs.egress.store needs a namespace and at least one of its podLabels' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.namespace=" --set "$store.podLabels.app=test-s3" --set "$store.port=9000" || broken=1
+    refuses "a build store on port 0" \
+        'runWorker.runs.egress.store.port is 0' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.cidr=10.20.30.40/32" --set "$store.port=0" || broken=1
+    refuses "a build store that is a name and no block" \
+        'runWorker.runs.egress.store.cidr is "store.example.invalid"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.cidr=store.example.invalid" --set "$store.port=9000" || broken=1
+    for wide in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 192.0.0.0/8 0.0.0.0/0; do
+        refuses "a build store's block of $wide" "store.cidr is $wide, which holds the whole private range" \
+            --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+            --set "$store.cidr=$wide" --set "$store.port=9000" || broken=1
+    done
+    refuses_bad_store_blocks || broken=1
+    refuses_bad_store_pods || broken=1
     refuses "a startup time of zero" \
         'runWorker.startupSeconds is 0' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
@@ -1242,18 +2050,290 @@ self_test() {
         's/^  value: ALL$/  value: REVIEWS/' || broken=1
     breaks "a build lane that ignores its value" check_run_worker_pod 'SPIRE_RUN_BUILD_LANE is' "$rw" \
         's/value: {{ \.Values\.runWorker\.buildLane | quote }}/value: "off"/' || broken=1
+    breaks "a host name that is not passed on" check_run_worker_pod 'SPIRE_RUN_HOST_ID is' "$rw" \
+        's/value: {{ \.Values\.runWorker\.hostId | default "" | quote }}/value: ""/' || broken=1
     breaks "a chart that skips the self-check" check_run_worker_pod 'sets SPIRE_RUN_K8S_SELF_CHECK' "$rw" \
         's/^- name: SPIRE_RUN_K8S_SEAL_NODE_CANARY$/- name: SPIRE_RUN_K8S_SELF_CHECK\n  value: skip\n&/' || broken=1
     breaks "worker labels that differ from the pod's" check_run_worker_pod 'differs from the run worker pod' "$rw" \
         's/value: {{ include "spire\.runWorker\.podLabelList" \. | quote }}/value: "app.kubernetes.io\/name=spire"/' || broken=1
     breaks "pod labels that differ from the worker labels" check_run_worker_pod 'differs from the run worker pod' "$rw" \
         's/{{- include "spire\.runWorker\.podLabels" \. | nindent 8 }}/app.kubernetes.io\/name: spire/' || broken=1
-    breaks "a run worker with the default grace period" check_run_worker_pod 'terminationGracePeriodSeconds is not 60' "$rw" \
-        '/terminationGracePeriodSeconds: 60/d' || broken=1
+    breaks "a liveness probe with the default timeout" check_run_worker_pod "timeoutSeconds is ''" "$rw" \
+        '/timeoutSeconds: 5/d' || broken=1
+    # The drain: each part taken away once.
+    breaks "a drain with no time for it" check_run_drain 'the pod has the drain and 90 s' "$rw" \
+        's/{{- \$grace := add \$drain 90 }}/{{- $grace := 90 }}/' || broken=1
+    breaks "a drain with no time for the stop" check_run_drain 'the pod has the drain and 90 s' "$rw" \
+        's/{{- \$grace := add \$drain 90 }}/{{- $grace := $drain }}/' || broken=1
+    breaks "a pod that does not ask its worker to drain" check_run_drain 'the pod drains before it is stopped' "$rw" \
+        's/^            preStop:$/            postStart:/' || broken=1
+    breaks "a hook with a time of its own" check_run_drain 'the hook drains for as long' "$rw" \
+        's/spire-drain", {{ \$drain | quote }}/spire-drain", "60"/' || broken=1
+    breaks "an old worker that stops first" check_run_drain 'stops only when the new one is ready' "$rw" \
+        's/maxSurge: 1, maxUnavailable: 0/maxSurge: 0, maxUnavailable: 1/' || broken=1
+    breaks "a liveness restart that may last a whole drain" check_run_drain 'the livenessProbe has not 90 s' "$rw" \
+        '/timeoutSeconds: 5/,/startupProbe:/{/terminationGracePeriodSeconds: 90/d}' || broken=1
+    breaks "a startup restart that may last a whole drain" check_run_drain 'the startupProbe has not 90 s' "$rw" \
+        '/startupProbe:/,/securityContext/{/terminationGracePeriodSeconds: 90/d}' || broken=1
+    breaks "the cluster's default token beside a drain" check_run_drain 'default token of the cluster is not mounted' "$rw" \
+        's/automountServiceAccountToken: {{ eq \$drain 0 }}/automountServiceAccountToken: true/' || broken=1
+    breaks "a token that ends in a drain" check_run_drain 'less than five times' "$rw" \
+        's/{{ max 600 (mul 6 \$grace) }}/3607/' || broken=1
+    breaks "a token that Kubernetes refuses" check_run_short_drain 'drain of 1 s the token lives .546. s' "$rw" \
+        's/{{ max 600 (mul 6 \$grace) }}/{{ mul 6 $grace }}/' || broken=1
+    breaks "a token where no client looks" check_run_drain 'where the Kubernetes client looks' "$rw" \
+        's/mountPath: \/var\/run\/secrets\/kubernetes\.io\/serviceaccount/mountPath: \/TEST/' || broken=1
+    breaks "a token with no certificate beside it" check_run_drain "server's certificate is beside" "$rw" \
+        's/name: kube-root-ca\.crt/name: test-other/' || broken=1
+    breaks "a token with no namespace beside it" check_run_drain "pod's namespace is beside" "$rw" \
+        's/- path: namespace/- path: test-other/' || broken=1
+    catches "a drain switched off" check_run_drain "SPIRE_RUN_DRAIN_SECONDS is '0'" \
+        --set runWorker.drainSeconds=0 || broken=1
+    breaks "a missing drain time that is refused" check_run_no_drain 'drainSeconds null with the smallest quota .* was refused' "$rw" \
+        '/\$value := \.Values\.runWorker\.drainSeconds/{n;s/{{- if kindIs "invalid" \$value -}}/{{- if false -}}/}' || broken=1
+    breaks "a negative drain" check_run_no_drain 'a drain of -1 is not refused' "$rw" \
+        's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^-?(0|[1-9][0-9]{0,4})$/' || broken=1
+    breaks "a drain in words" check_run_no_drain 'a drain of abc is not refused' "$rw" \
+        's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,4}|abc)$/' || broken=1
+    breaks "a drain longer than the script takes" check_run_no_drain 'a drain of 100000 is not refused' "$rw" \
+        's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,5})$/' || broken=1
+    breaks "a refused drain time in the log" check_run_no_drain 'a refused drain time is printed' "$rw" \
+        's/{{- fail "\(runWorker\.drainSeconds must be [^"]*\)" -}}/{{- fail (printf "\1 %s" $seconds) -}}/' || broken=1
+    breaks "the longest drain refused" check_run_no_drain 'not true: the longest drain reaches the pod' "$rw" \
+        's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,3})$/' || broken=1
+    breaks "a hook without a drain" check_run_no_drain 'the pod has no hook' "$rw" \
+        '/volumeMounts:/,/lifecycle:/s/^          lifecycle:$/          {{- end }}\n          {{- if true }}\n          lifecycle:/' || broken=1
+    breaks "a token of its own without a drain" check_run_no_drain 'the pod has no token of its own' "$rw" \
+        '/terminationGracePeriodSeconds: {{ \$grace }}/{n;s/{{- if \$drain }}/{{- if true }}/}' || broken=1
+    breaks "a probe with a time of its own without a drain" check_run_no_drain 'no probe has a time of its own' "$rw" \
+        '/timeoutSeconds: 5/{n;s/{{- if \$drain }}/{{- if true }}/}' || broken=1
     breaks "a startup probe shorter than startupSeconds" check_run_worker_pod 'less than the self-check needs' "$rw" \
         's/failureThreshold: {{ div .*/failureThreshold: 5/' || broken=1
     breaks "a startupSeconds below what the self-check needs" check_run_worker_pod 'less than the self-check needs' values.yaml \
         's/^  startupSeconds: 480$/  startupSeconds: 300/' || broken=1
+    # The slots and the quota's room for them. Each rule is broken once, and its own assertion must say so.
+    local rq=templates/_run-quota.tpl sizes=files/unit-sizes.yaml
+    breaks "a build slot number that ignores its value" check_run_slots "are '1/4'" "$rw" \
+        's/"worker" \.Values\.runWorker "key" "buildConcurrency") | quote/"worker" (dict "buildConcurrency" 1) "key" "buildConcurrency") | quote/' || broken=1
+    breaks "a review slot number that ignores its value" check_run_slots "are '3/2'" "$rw" \
+        's/"worker" \.Values\.runWorker "key" "reviewConcurrency") | quote/"worker" (dict "reviewConcurrency" 2) "key" "reviewConcurrency") | quote/' || broken=1
+    breaks "a default of two build slots" check_run_slots "is '2' by default" values.yaml \
+        's/^  buildConcurrency: 1$/  buildConcurrency: 2/; s/pods: "27"/pods: "29"/; s/requests\.cpu: "4"/requests.cpu: "5"/; s/requests\.memory: 10Gi/requests.memory: 12Gi/; s/limits\.cpu: "32"/limits.cpu: "40"/; s/limits\.memory: 35Gi/limits.memory: 43Gi/' || broken=1
+    breaks "topics with one partition" check_run_slots "SPIRE_RUN_TOPIC_PARTITIONS is '1'" "$rw" \
+        '/SPIRE_RUN_TOPIC_PARTITIONS/{n;s/{{ include "spire\.runWorker\.partitions" \. | quote }}/"1"/;}' || broken=1
+    breaks "a missing slot number that is refused" check_run_slots "no number set are 'refused" "$rq" \
+        's/{{- if kindIs "invalid" \$value -}}/{{- if false -}}/' || broken=1
+    breaks "a slot number of 0" check_run_slots 'build slot number of 0 is not refused' "$rq" \
+        's/0\*\[1-9\]\[0-9\]{0,9}/[0-9]{1,10}/' || broken=1
+    breaks "a negative slot number" check_run_slots 'build slot number of -1 is not refused' "$rq" \
+        's/\[+\]?0/[+-]?0/' || broken=1
+    breaks "a slot number that starts as a number" check_run_slots 'build slot number of 1\.5 is not refused' "$rq" \
+        's/\[0-9\]{0,9}\$/[0-9]{0,9}/' || broken=1
+    breaks "a slot number in words" check_run_slots 'build slot number of two is not refused' "$rq" \
+        's/\^\[+\]?0\*\[1-9\]\[0-9\]{0,9}\$/^([+]?0*[1-9][0-9]{0,9}|two)$/' || broken=1
+    breaks "a slot number above what the worker can read" check_run_slots 'number of 2147483648 is not refused' "$rq" \
+        's/(atoi \$slots) 2147483647/(atoi $slots) 9999999999/' || broken=1
+    breaks "a slot number rendered as it was typed" check_run_slots "are rendered as '03/" "$rq" \
+        's/{{- atoi \$slots -}}/{{- $slots -}}/' || broken=1
+    breaks "a large slot number in a values file" check_run_slots 'a million build slots is not refused with' "$rq" \
+        's/{{- if kindIs "float64" \$value -}}/{{- if false -}}/' || broken=1
+    breaks "a fraction that is rounded" check_run_slots 'number of 1\.5 in a values file is not refused' "$rq" \
+        's/{{- if eq (floor \$value) \$value -}}/{{- if true -}}/' || broken=1
+    breaks "a build pool set in extraEnv" check_run_slots 'BUILD_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/"SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY"/"TEST_OTHER"/' || broken=1
+    breaks "a review pool set in extraEnv" check_run_slots 'REVIEW_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/"SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY"/"TEST_OTHER"/' || broken=1
+    breaks "a build pool set in extraEnv for a profile" check_run_slots \
+        '_PROD_SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/^{{- \$name = regexReplaceAll .*$//' || broken=1
+    breaks "a review pool set in extraEnv for a profile" check_run_slots \
+        '_PROD_SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/^{{- \$name = regexReplaceAll .*$//' || broken=1
+    breaks "an agent limit that ignores its value" check_agent_limits "set limits of an agent are '2000/8192'" "$rw" \
+        's/value: {{ include "spire\.runWorker\.agentLimit" (dict "root" \. "name" "cpu") | quote }}/value: "2000"/' || broken=1
+    breaks "a quota that counts the default agent" check_agent_limits 'memory of larger agents is not refused' "$rq" \
+        's/(max 0 (sub \$limit (index \$sizes\.unitPod\.agentLimits \$resource)))/0/' || broken=1
+    breaks "an agent limit set in extraEnv" check_agent_limits 'limit in extraEnv is not refused' "$rq" \
+        's/"SPIRE_RUN_AGENT_MEMORY_MIB"/"TEST_OTHER"/' || broken=1
+    breaks "a toolchain image that ignores the chart's version" check_toolchain_images 'expected the registry' templates/_helpers.tpl \
+        '/define "spire.toolchainImages"/,$s/= include "spire\.runImage" .* -}}/= "TEST-wrong" -}}/' || broken=1
+    breaks "a toolchain image that needs the same spelling of its harness" check_toolchain_images 'with the two spellings' templates/_helpers.tpl \
+        's/(has (\$harness | lower | replace "-" "_") \$agents)/(has $harness $agents)/' || broken=1
+    breaks "a toolchain image the orchestrator is not told" check_toolchain_images 'on the orchestrator' templates/orchestrator.yaml \
+        's/^- name: SPIRE_FACTORY_TOOLCHAIN_IMAGES$/- name: TEST_OTHER/' || broken=1
+    breaks "a toolchain list that restarts no pod" check_toolchain_images 'on the orchestrator' templates/orchestrator.yaml \
+        's/^  value: {{ \. | quote }}$/  valueFrom: {configMapKeyRef: {name: spire-config, key: TEST_OTHER}}/' || broken=1
+    breaks "one toolchain image listed twice" check_toolchain_images 'two spellings of its harness is not refused' templates/_helpers.tpl \
+        's/{{- if hasKey \$seen \$entry -}}/{{- if false -}}/' || broken=1
+    breaks "a toolchain image at the tag latest" check_toolchain_images 'stopped by a toolchain image nobody asked for' templates/_helpers.tpl \
+        's/\$\.Values\.runWorker\.enabled \$versioned (has/$.Values.runWorker.enabled (has/' || broken=1
+    breaks "a null toolchain image that stays listed" check_toolchain_images 'with every name null' templates/_helpers.tpl \
+        's/ \$agents) (not (kindIs "invalid" \$image)) -}}/ $agents) -}}/' || broken=1
+    breaks "a toolchain image of a null harness" check_toolchain_images 'for an added harness that is null' templates/_helpers.tpl \
+        's/^{{- if not (kindIs "invalid" \$image) -}}$/{{- if true -}}/' || broken=1
+    breaks "a null agent image that is rendered" check_toolchain_images "operator's own is rendered although" templates/_helpers.tpl \
+        's/enabled (not (kindIs "invalid" \$image)) -}}/enabled -}}/' || broken=1
+    breaks "a refusal that prints the toolchain image" check_toolchain_images 'printed with what it holds' templates/_helpers.tpl \
+        's/(printf "%s is not one image reference: it holds a comma, an equals sign or a space\." \$path)/(printf "%s is not one image reference: %s" $path $value)/' || broken=1
+    # The guide against the chart: a size that the chart changes and the guide does not, and each number column of the guide.
+    breaks "a unit that grew and a guide that did not" check_run_quota_guide "one more build slot was refused" "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2500, memoryMi: 4609}/' || broken=1
+    breaks "a unit that shrank and a guide that did not" check_run_quota_guide 'less one step of limits\.memory is not refused' "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2500, memoryMi: 4607}/' || broken=1
+    breaks "a default quota that the guide does not know" check_run_quota_guide "guide's pods \(6 more, 27 by default" values.yaml \
+        's/pods: "27"/pods: "28"/' || broken=1
+    misguides "a wrong room for one more slot" "guide's pods \(7 more" 's/^| `pods` | 6 |/| `pods` | 7 |/' || broken=1
+    misguides "a room with no unit" 'requests\.memory has a cell that is not a quantity of it: 2752$' \
+        's/^| `requests\.memory` | 2752Mi |/| `requests.memory` | 2752 |/' || broken=1
+    misguides "a count with a unit" 'pods has a cell that is not a quantity of it: 27m$' \
+        's/^| `pods` | 6 | 27 |/| `pods` | 6 | 27m |/' || broken=1
+    misguides "an example with another number of builds" 'slot numbers .* For 2 reviews, 1 builds' \
+        's/^  buildConcurrency: 2$/  buildConcurrency: 1/' || broken=1
+    misguides "a wrong default slot number" 'slot numbers .*buildConcurrency. \(1\)' \
+        's/`runWorker\.buildConcurrency` (1)/`runWorker.buildConcurrency` (2)/' || broken=1
+    # A cell is text and never a command. The array must be one that this script has: with set -u an unknown name stops the
+    # script before the command runs. The first cell is what one more slot needs, the second the default.
+    local ran column
+    ran="$(mktemp -u)"
+    for column in 's/^\(| `pods` | \)6 |' 's/^\(| `pods` | 6 | \)27 |'; do
+        misguides "a command in a cell" 'pods has a cell that is not a quantity of it: SMALLEST_QUOTA\[' \
+            "$column/\\1SMALLEST_QUOTA[\$(touch\${IFS}${ran//\//\\\/})] |/" || broken=1
+    done
+    if [ -e "$ran" ]; then
+        fail "self-test: check_run_quota_guide ran a command that a cell of the guide held"
+        rm -f "$ran"
+        broken=1
+    else
+        pass "self-test: check_run_quota_guide runs no command that a cell of the guide holds"
+    fi
+    misguides "an example that is not the table's" "guide's limits\.cpu \(9000m more" 's/limits\.cpu: "41"/limits.cpu: "42"/' || broken=1
+    misguides "an example for Java builds that is too small" "example for Java builds was refused.*limits\.memory is 56Gi" \
+        's/limits\.memory: 59Gi/limits.memory: 56Gi/' check_run_quota_examples || broken=1
+    misguides "an example for Java builds with no quota" "example for Java builds has no limits or no quota" \
+        '/limits\.cpu: "44"/d' check_run_quota_examples || broken=1
+    misguides "a --set example that lowers the quota" "limits\.cpu in .* was refused.*limits\.cpu is 24" \
+        's/cpu=41/cpu=24/' check_run_quota_examples || broken=1
+    breaks "a refusal that names a quota too small" check_run_quota_examples 'limits\.cpu in run-namespace\.yaml was refused' templates/run-namespace.yaml \
+        's/cpu=41/cpu=24/' || broken=1
+    breaks "a values comment that names a quota too small" check_run_quota_examples 'limits\.cpu in values\.yaml was refused' values.yaml \
+        's/cpu=41/cpu=24/' || broken=1
+    misguides "a table with a row missing" "no row for requests\.storage" '/^| `requests\.storage`/d' || broken=1
+    breaks "a drain set in extraEnv for a profile" check_run_slots '_PROD_SPIRE_RUN_DRAIN_SECONDS in extraEnv is not refused' "$rq" \
+        's/"SPIRE_RUN_DRAIN_SECONDS"/"TEST_OTHER"/' || broken=1
+    breaks "a run disk set in extraEnv for a profile" check_run_slots '_PROD_SPIRE_RUN_K8S_DISK_SIZE in extraEnv is not refused' "$rq" \
+        's/"SPIRE_RUN_K8S_DISK_SIZE"/"TEST_OTHER"/' || broken=1
+    breaks "a startup probe number that is not a number" check_run_worker_pod 'numbers are not whole numbers' "$rw" \
+        's/failureThreshold: {{ div .*/failureThreshold: a[0]/' || broken=1
+    breaks "a pool set in extraEnv with dots" check_run_slots 'build-runs\.max-concurrency in extraEnv is not refused' "$rq" \
+        's/regexReplaceAll "\[^A-Za-z0-9\]" (toString \$e\.name) "_" | upper/toString $e.name/' || broken=1
+    breaks "build slots counted with the build lane off" check_run_quota_fits 'with the build lane off was refused' "$rq" \
+        's/{{- \$builds = 0 -}}//' || broken=1
+    breaks "no slots counted with the build lane off" check_run_quota_refuses 'with the build lane off is not refused' "$rq" \
+        's/{{- \$builds = 0 -}}/{{- $builds = 0 -}}{{- $reviews = 0 -}}/' || broken=1
+    breaks "a quota check that asks for more than the smallest quota" check_run_quota_fits 'default slots was refused' "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2501, memoryMi: 4608}/' || broken=1
+    breaks "a quota check with no least request" check_run_quota_refuses "under the clone's requests is not refused" "$sizes" \
+        's/leastRequests: {cpuMillis: 250, memoryMi: 256}/leastRequests: {cpuMillis: 0, memoryMi: 0}/' || broken=1
+    breaks "a quota check that ignores the agent's limits" check_run_quota_fits 'more than its limits was refused' "$rq" \
+        's/min (atoi \.agent) \.limit/atoi .agent/' || broken=1
+    breaks "a quota check with no pod for a sign-in" check_run_quota_refuses 'with pods 22 is not refused' "$rq" \
+        's/(add (mul 3 \$units) 1 \$selfCheck\.pods)/(add (mul 3 $units) $selfCheck.pods)/' || broken=1
+    breaks "a quota check with no pods for a self-check" check_run_quota_refuses 'with pods 22 is not refused' "$rq" \
+        's/(add (mul 3 \$units) 1 \$selfCheck\.pods)/(add (mul 3 $units) 1)/' || broken=1
+    breaks "a quota check that forgets what a self-check requests" check_run_quota_refuses 'requests\.memory 9151Mi is not refused' "$rq" \
+        's/ (index \$selfCheck\.requests \$resource)//' || broken=1
+    breaks "a quota check that forgets the limits of a self-check" check_run_quota_refuses 'limits\.memory 33151Mi is not refused' "$rq" \
+        's/ (index \$selfCheck\.limits \$resource)//' || broken=1
+    breaks "a quota check that counts the reviews of one run worker" check_run_quota_refuses 'with pods 22 is not refused' "$rq" \
+        's/mul \$workers (add \$reviews \$builds)/add $reviews (mul $workers $builds)/' || broken=1
+    breaks "a quota check that counts the builds of one run worker" check_run_quota_refuses 'with pods 22 is not refused' "$rq" \
+        's/mul \$workers (add \$reviews \$builds)/add (mul $workers $reviews) $builds/' || broken=1
+    breaks "a quota check that counts the disks of one run worker" check_run_quota_refuses 'persistentvolumeclaims 3 is not refused' "$rq" \
+        's/\$buildUnits := mul \$workers \$builds/$buildUnits := $builds/' || broken=1
+    breaks "a quota check that counts two run workers without a drain" check_run_no_drain 'for each slot once was refused' "$rq" \
+        's/\$workers := \$replicas/$workers := mul 2 $replicas/' || broken=1
+    breaks "a quota check that counts the only run worker twice without a drain" check_run_no_drain 'for each slot once was refused' "$rq" \
+        's/{{- if \$isTwice -}}/{{- if true -}}/' || broken=1
+    breaks "a quota check that counts a self-check without a drain" check_run_no_drain 'for each slot once was refused' "$rq" \
+        's/ternary \$sizes\.selfCheck \$none \$isTwice/$sizes.selfCheck/' || broken=1
+    breaks "a quota check that counts one claim for a build" check_run_quota_refuses 'persistentvolumeclaims 3 is not refused' "$rq" \
+        's/"need" (mul 2 \$buildUnits))/"need" $buildUnits)/' || broken=1
+    breaks "a quota check that counts one disk for a build" check_run_quota_refuses 'requests\.storage 8191Mi is not refused' "$rq" \
+        's/(add (atoi \$disk) (max (atoi \$disk) \$sizes\.checkDiskMi))/(atoi $disk)/' || broken=1
+    breaks "a quota check that forgets a check's own disk" check_run_quota_refuses 'storage for a 1Gi run disk is not refused' "$rq" \
+        's/(max (atoi \$disk) \$sizes\.checkDiskMi)/(atoi $disk)/' || broken=1
+    breaks "a quota check that forgets the disk of the build before" check_run_quota_refuses \
+        'storage for a 5Gi run disk is not refused' "$rq" \
+        's/(max (atoi \$disk) \$sizes\.checkDiskMi)/$sizes.checkDiskMi/' || broken=1
+    breaks "an agent request that cannot be read counted as 0" check_run_quota_fits \
+        'beside an agent request the template does not read was refused' "$rq" \
+        's/^{{- if \$agent -}}$/{{- $agent = $agent | default "0" -}}{{- if $agent -}}/' || broken=1
+    breaks "a run disk that cannot be read counted as 0" check_run_quota_fits \
+        'beside a run disk the template does not read was refused' "$rq" \
+        's/^{{- if \$disk -}}$/{{- $disk = $disk | default "0" -}}{{- if $disk -}}/' || broken=1
+    breaks "a web pod that requests less CPU" check_run_quota_refuses 'requests\.cpu 3199m is not refused' "$sizes" \
+        's/requests: {cpuMillis: 50, memoryMi: 64}/requests: {cpuMillis: 49, memoryMi: 64}/' || broken=1
+    breaks "a web pod that requests less memory" check_run_quota_refuses 'requests\.memory 9151Mi is not refused' "$sizes" \
+        's/requests: {cpuMillis: 50, memoryMi: 64}/requests: {cpuMillis: 50, memoryMi: 63}/' || broken=1
+    breaks "a web pod with a lower CPU limit" check_run_quota_refuses 'limits\.cpu 30499m is not refused' "$sizes" \
+        's/limits: {cpuMillis: 500, memoryMi: 256}/limits: {cpuMillis: 499, memoryMi: 256}/' || broken=1
+    breaks "a web pod with a lower memory limit" check_run_quota_refuses 'limits\.memory 33151Mi is not refused' "$sizes" \
+        's/limits: {cpuMillis: 500, memoryMi: 256}/limits: {cpuMillis: 500, memoryMi: 255}/' || broken=1
+    # The number of run workers.
+    breaks "a number of run workers that ignores its value" check_run_replicas "a value of 2: replicas is '1'" "$rw" \
+        's/^  replicas: {{ .* }}$/  replicas: 1/' || broken=1
+    breaks "a default of two run workers" check_run_replicas "the default: replicas is '2'" values.yaml \
+        's/^  replicas: 1$/  replicas: 2/' || broken=1
+    breaks "two run workers where none are named" check_run_replicas "a missing value: replicas is '2'" "$rq" \
+        's/{{- \$asked = 1 -}}/{{- $asked = 2 -}}/' || broken=1
+    breaks "no run worker" check_run_replicas 'replica number of 0 is not refused' "$rq" \
+        's/"^\[1-9\]\[0-9\]?\$" \$replicas/"^[0-9][0-9]?$" $replicas/' || broken=1
+    breaks "a negative number of run workers" check_run_replicas 'replica number of -1 is not refused' "$rq" \
+        's/"^\[1-9\]\[0-9\]?\$" \$replicas/"^-?[1-9][0-9]?$" $replicas/' || broken=1
+    breaks "a run worker and a half" check_run_replicas 'replica number of 1\.5 is not refused' "$rq" \
+        's/"^\[1-9\]\[0-9\]?\$" \$replicas/"^[1-9][0-9]?" $replicas/' || broken=1
+    breaks "a number of run workers in words" check_run_replicas 'replica number of two is not refused' "$rq" \
+        's/"^\[1-9\]\[0-9\]?\$" \$replicas/"^([1-9][0-9]?|two)$" $replicas/' || broken=1
+    breaks "a run worker with no partition" check_run_replicas 'one replica more than the partitions is not refused' "$rq" \
+        's/(gt (atoi \$replicas) \$most)/false/' || broken=1
+    breaks "partitions that the limit does not know" check_run_replicas "one for each partition: replicas is 'refused" "$rw" \
+        '/SPIRE_RUN_TOPIC_PARTITIONS/{n;s/{{ include "spire\.runWorker\.partitions" \. | quote }}/"20"/;}' || broken=1
+    breaks "partitions set in extraEnv for a profile" check_run_replicas 'extraEnv for a profile is not refused' "$rq" \
+        's/eq \$name "SPIRE_RUN_TOPIC_PARTITIONS"/eq $name "TEST_OTHER"/' || broken=1
+    breaks "run workers on any node" check_run_replicas 'run workers are spread over the nodes' "$rw" \
+        's/^          topologyKey: kubernetes\.io\/hostname$/          topologyKey: test.example\/other/' || broken=1
+    breaks "a spread that must be kept" check_run_replicas 'starts although it cannot be spread' "$rw" \
+        's/whenUnsatisfiable: ScheduleAnyway/whenUnsatisfiable: DoNotSchedule/' || broken=1
+    breaks "a spread that counts the old pods" check_run_replicas 'older version do not count' "$rw" \
+        '/matchLabelKeys: \[pod-template-hash\]/d' || broken=1
+    breaks "a spread that counts nothing" check_run_replicas 'the spread counts the run workers' "$rw" \
+        '/include "spire\.runWorker\.podLabels" \. | nindent 14/d' || broken=1
+    breaks "a budget that blocks every node drain" check_run_replicas 'lets one run worker be missing' "$rw" \
+        's/^  maxUnavailable: 1$/  minAvailable: 1/' || broken=1
+    breaks "a budget that a run worker that never starts blocks" check_run_replicas 'not ready blocks no node drain' "$rw" \
+        '/^  unhealthyPodEvictionPolicy: AlwaysAllow$/d' || broken=1
+    breaks "a budget that counts nothing" check_run_replicas 'disruption budget counts the run workers' "$rw" \
+        '/include "spire\.runWorker\.podLabels" \. | nindent 6/d' || broken=1
+    breaks "a quota for one of the run workers" check_run_replicas_quota 'two run workers with pods 40 is not refused' "$rq" \
+        's/mul 2 \$replicas/mul 2 1/' || broken=1
+    breaks "a quota without a drain that forgets the pods of the stopped run workers" check_run_replicas_quota \
+        'without a drain for two run workers with pods 40 is not refused' "$rq" 's/{{- if \$isTwice -}}/{{- if $drains -}}/' || broken=1
+    breaks "a refusal that does not name the pods of the stopped run workers" check_run_replicas_quota \
+        'drain that is too small is not refused with' "$rq" 's/, with every slot counted twice, because a run worker that a deploy stops[^"]*//' || broken=1
+    breaks "a refusal that promises several run workers a smaller quota" check_run_replicas_quota \
+        'a drain for two run workers is not refused with' "$rq" 's/ternary "" "; 0 switches that off"/ternary "; 0 switches that off" "; 0 switches that off"/' || broken=1
+    breaks "a refusal that does not name the run workers" check_run_replicas_quota 'too small for two run workers is not refused with' "$rq" \
+        's/\$reviews \$builds \$each \$twice/$reviews $builds "" $twice/' || broken=1
+    breaks "a self-check beside a sibling that is not counted" check_run_replicas_quota 'without a drain for two run workers with pods 40 is not refused' "$rq" \
+        's/ternary \$sizes\.selfCheck \$none \$isTwice/ternary $sizes.selfCheck $none $drains/' || broken=1
+    misguides "a quota without a drain that is too small under load" 'without a drain while work runs: 23 pods' \
+        's/^  23 pods, 3200m/  20 pods, 3200m/' check_run_no_drain_guide || broken=1
+    misguides "a wrong room for one more run worker" "guide's pods for one more run worker \(17 more" \
+        's/^| `pods` | 18 | 45 |/| `pods` | 17 | 45 |/' check_run_replicas_guide || broken=1
+    misguides "a wrong quota for two run workers" "guide's pods for one more run worker \(18 more, 46" \
+        's/^| `pods` | 18 | 45 |/| `pods` | 18 | 46 |/' check_run_replicas_guide || broken=1
+    misguides "an example for two run workers that is too small" 'example for two run workers was refused' \
+        's/^      pods: "45"$/      pods: "40"/' check_run_replicas_guide || broken=1
     catches "a build lane switched off" check_run_worker_pod "SPIRE_RUN_BUILD_LANE is 'off'" \
         --set-string runWorker.buildLane=off || broken=1
     # The budget and the timeouts come from the render: inputs the old values.yaml read could not see.
@@ -1272,6 +2352,49 @@ self_test() {
     return "$broken"
 }
 
+# What the run worker refuses at its start as a build store, the chart refuses before it installs anything.
+# KubernetesStoreSettingsTest holds the same input for the run worker.
+refuses_bad_store_blocks() {
+    local store=runWorker.runs.egress.store bad broken=0
+    local on=(--set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS")
+    # int reads true as 1, so a port is checked as text first.
+    for bad in true 9000.5 09000 65536; do
+        refuses "a build store on port $bad" "store.port is $bad; give a whole number" \
+            "${on[@]}" --set "$store.cidr=10.20.30.40/32" --set "$store.port=$bad" || broken=1
+    done
+    for bad in 10.20.30.400/32 10.20.30.256/32 010.20.30.40/32 10.20.30.40/33; do
+        refuses "a build store's malformed block $bad" "store.cidr is \"$bad\"; give one IPv4 block" \
+            "${on[@]}" --set "$store.cidr=$bad" --set "$store.port=9000" || broken=1
+    done
+    for bad in 169.254.169.254/32 127.0.0.1/32 127.20.0.0/16; do
+        refuses "a build store's block $bad" "store.cidr is $bad, which is inside loopback or link-local" \
+            "${on[@]}" --set "$store.cidr=$bad" --set "$store.port=9000" || broken=1
+    done
+    return "$broken"
+}
+
+refuses_bad_store_pods() {
+    local store=runWorker.runs.egress.store bad broken=0 a63 a253
+    local on=(--set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" --set "$store.port=9000")
+    a63="$(printf '%063d' 0 | tr 0 a)"
+    a253="$(printf '%0253d' 0 | tr 0 a)"
+    refuses "a build store whose podLabels are a list" "store needs a namespace and at least one of its podLabels" \
+        "${on[@]}" --set "$store.namespace=test-store" --set "$store.podLabels={app}" || broken=1
+    for bad in Test-store test.store test-store- "a$a63"; do
+        refuses "a build store in the namespace $bad" "store.namespace is \"$bad\"" \
+            "${on[@]}" --set "$store.namespace=$bad" --set "$store.podLabels.app=test-s3" || broken=1
+    done
+    for bad in "" store/main -store "a$a63"; do
+        refuses "a build store's label value '$bad'" "store.podLabels has the value \"$bad\" for the key \"app\"" \
+            "${on[@]}" --set "$store.namespace=test-store" --set "$store.podLabels.app=$bad" || broken=1
+    done
+    for bad in -app app/ TEST/app a/b/c "a$a63" "a$a253/app"; do
+        refuses "a build store's label key $bad" "store.podLabels has the key \"$bad\"" \
+            "${on[@]}" --set "$store.namespace=test-store" --set "$store.podLabels.$bad=test-s3" || broken=1
+    done
+    return "$broken"
+}
+
 # A forbidden shape must make the render fail with the refusal's own message.
 refuses() {   # refuses <description> <message fragment> <helm args...>
     local what="$1" needle="$2" out rc
@@ -1283,6 +2406,26 @@ refuses() {   # refuses <description> <message fragment> <helm args...>
         return 0
     fi
     fail "self-test: the chart did NOT refuse $what (exit $rc): $(printf '%s' "$out" | grep Error | head -1)"
+    return 1
+}
+
+# A changed copy of the guide must trip check_run_quota_guide, or the check that is named, with that check's own message.
+misguides() {   # misguides <what> <message fragment> <sed script> [check function]
+    local copy res check="${4:-check_run_quota_guide}"
+    copy="$(mktemp)"
+    sed -e "$3" "$REPO/deploy/README.md" > "$copy"
+    if cmp -s "$REPO/deploy/README.md" "$copy"; then
+        fail "self-test: the mutation for $1 changed nothing"
+        rm -f "$copy"
+        return 1
+    fi
+    res="$(GUIDE="$copy" "$check")"
+    rm -f "$copy"
+    if printf '%s\n' "$res" | matches -E "FAIL.*($2)"; then
+        pass "self-test: $check catches $1"
+        return 0
+    fi
+    fail "self-test: $check did NOT catch $1"
     return 1
 }
 

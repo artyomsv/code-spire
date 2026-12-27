@@ -19,6 +19,7 @@ import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.llm.InMemoryKeyUse;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
@@ -32,6 +33,7 @@ import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.readmodel.ReviewThreadView;
 import dev.codespire.orchestrator.readmodel.SuppressionBatch;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
 
 import java.util.List;
@@ -39,6 +41,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * The saga's collaborators for {@link ResultSagaHarnessReviewTest}, each overriding every method the ContextAssembled,
@@ -84,6 +88,11 @@ final class HarnessSagaFakes {
 
     /** A review in REVIEWING on {@link #COMMIT}; every record command is kept and appends nothing. */
     static ReviewLifecycleService lifecycle(List<RecordCommand> recorded) {
+        return lifecycle(recorded, () -> 0);
+    }
+
+    /** The same, in the round {@code round} answers at each read. */
+    static ReviewLifecycleService lifecycle(List<RecordCommand> recorded, IntSupplier round) {
         return new ReviewLifecycleService() {
             @Override
             public List<DomainEvent> handle(String reviewId, RecordCommand command) {
@@ -94,9 +103,27 @@ final class HarnessSagaFakes {
             @Override
             public ReviewState currentState(String reviewId) {
                 return new ReviewState(reviewId, REPO, PR, ReviewState.Status.REVIEWING, COMMIT, Set.of(), null,
-                        Map.of(), Set.of());
+                        Map.of(), Set.of(), round.getAsInt());
             }
         };
+    }
+
+    /** The real check over {@code saga}'s lifecycle and timeline; its lock, a Postgres advisory lock, is only a call here. */
+    static EarlierRunAnswers earlierRuns(ResultSaga saga) {
+        return earlierRuns(saga, new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                return work.get();
+            }
+        });
+    }
+
+    static EarlierRunAnswers earlierRuns(ResultSaga saga, ReviewRoundLock lock) {
+        EarlierRunAnswers answers = new EarlierRunAnswers();
+        answers.rounds = lock;
+        answers.lifecycle = saga.lifecycle;
+        answers.timeline = saga.timeline;
+        return answers;
     }
 
     static CommandsEmitter commands(List<ActionCommand> emitted) {
@@ -181,9 +208,10 @@ final class HarnessSagaFakes {
 
     /** What the API path reaches before GenerateReview: an LLM to spend on, a spend cap that allows, a prompt. */
     static void wireCalls(ResultSaga saga) {
+        saga.earlierRuns = earlierRuns(saga); // over the lifecycle and the timeline the test has set by now
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
             }
         };
@@ -207,8 +235,9 @@ final class HarnessSagaFakes {
         saga.agentSettings = SagaRepositoryFakes.defaultAgentSettings();
     }
 
-    /** What a charge reaches: a price and the round it is filed under. */
+    /** What a charge reaches: a price, the round it is filed under and the key it names. */
     private static void wireCharges(ResultSaga saga) {
+        saga.keyUse = new InMemoryKeyUse();
         saga.llmModels = new LlmModelRegistry() {
             @Override
             public List<ChargeLine> priceCall(String model, ModelUsage usage) {

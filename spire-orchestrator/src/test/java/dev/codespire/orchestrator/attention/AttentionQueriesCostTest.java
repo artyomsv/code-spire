@@ -54,7 +54,7 @@ class AttentionQueriesCostTest {
 
         assertTrue(rows.stream().anyMatch(r -> "LLM_COST_UNPRICED".equals(r.code())
                 && r.severity() == AttentionView.Severity.WARNING
-                && "/settings/llm".equals(r.action())
+                && "/settings/ai-providers?tab=models".equals(r.action())
                 && "/api/attention/ack/LLM_COST_UNPRICED".equals(r.dismiss())));
         assertTrue(rows.stream().noneMatch(r -> "LLM_USAGE_UNRECONCILED".equals(r.code())));
     }
@@ -220,7 +220,7 @@ class AttentionQueriesCostTest {
 
         assertTrue(rows.stream().anyMatch(r -> "RUN_SPEND_UNPRICED".equals(r.code())
                 && r.severity() == AttentionView.Severity.WARNING
-                && "/settings/llm".equals(r.action())
+                && "/settings/ai-providers?tab=models".equals(r.action())
                 && "/api/attention/ack/RUN_SPEND_UNPRICED".equals(r.dismiss())));
         assertTrue(rows.stream().noneMatch(r -> "LLM_USAGE_UNRECONCILED".equals(r.code())),
                 "a run's row must not be reported as a defect in the review path's usage mapper");

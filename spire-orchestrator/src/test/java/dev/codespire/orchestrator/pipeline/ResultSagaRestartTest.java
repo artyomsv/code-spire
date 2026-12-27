@@ -63,6 +63,14 @@ class ResultSagaRestartTest {
     /** The run is on attempt 1 of {@code maxAttempts}. */
     private ResultSaga saga(int maxAttempts) {
         ResultSaga saga = new ResultSaga();
+        saga.keyFeedback = new RecordingKeyFeedback(); // every generate failure asks for its key to be checked
+        saga.runs = new dev.codespire.orchestrator.llm.NoRoundRuns() {
+            /** The round that key is recorded under; the real read opens a database. */
+            @Override
+            public int currentRun(String reviewId) {
+                return FIRST_RUN;
+            }
+        };
         saga.lifecycle = HarnessSagaFakes.lifecycle(recorded);
         saga.timeline = HarnessSagaFakes.timeline(new ArrayList<>());
         saga.projection = projection;

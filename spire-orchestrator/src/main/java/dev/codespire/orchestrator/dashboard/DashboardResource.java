@@ -14,6 +14,7 @@ import dev.codespire.orchestrator.dashboard.DashboardQueries.RepositoryUse;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.TokenPoint;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Totals;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Window;
+import dev.codespire.orchestrator.readmodel.ReadSnapshot;
 import dev.codespire.orchestrator.security.OperatorRoles;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
@@ -42,7 +43,7 @@ import java.util.UUID;
  * <p>Viewer-readable, like usage: it reports on reviews a viewer can already see, and it names a pool
  * member only by its label (never its key or account). The caps and each seat's limits stay on {@code /api/usage},
  * which the dashboard reads beside this one, because they are the deployment's whatever repository is picked. Every
- * figure of one response comes from one snapshot ({@link DashboardSnapshot}).
+ * figure of one response comes from one snapshot ({@link ReadSnapshot}).
  */
 @Path("/api/dashboard")
 @Produces(MediaType.APPLICATION_JSON)
@@ -144,7 +145,7 @@ public class DashboardResource {
     }
 
     @Inject
-    DashboardSnapshot snapshot;
+    ReadSnapshot snapshot;
 
     @Inject
     DashboardQueries queries;

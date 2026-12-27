@@ -16,7 +16,9 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -53,6 +55,39 @@ class WorkerLlmProviderTest {
         WorkerLlmProvider.LlmClient client = new WorkerLlmProvider().clientFor(cred, LlmConfig.DEFAULT_TIMEOUT);
         assertEquals(983_616, client.limits().maxInputTokens());
         assertEquals(90_000, client.limits().diffTokenCap());
+    }
+
+    /** Every paid path builds its client here, so this one place decides whether a charge can name its payer. */
+    @Test
+    void aPoolKeysClientNamesItAndAnyOtherDoesNot() {
+        var cred = new LlmCredential("openai", "https://llm.example.invalid", "sk-test", "TEST-MODEL", 0.2, 256);
+
+        assertInstanceOf(PayerNamingLlmProvider.class, new WorkerLlmProvider()
+                .clientFor(cred.withKeyId("TEST-key-id"), LlmConfig.DEFAULT_TIMEOUT).provider());
+        assertInstanceOf(CircuitBreakingLlmProvider.class,
+                new WorkerLlmProvider().clientFor(cred, LlmConfig.DEFAULT_TIMEOUT).provider());
+    }
+
+    @Test
+    void aFailedReviewCallsKeyIsReadFromItsCommand() {
+        var command = new ActionCommand.GenerateReview("review::TEST-WS/TEST-REPO#1",
+                new RepoRef("TEST-WS", "TEST-REPO"), 1, "TESTSHA", null, 1, null, null, "TEST-CREDENTIAL");
+        var cred = new LlmCredential("openai", "https://llm.example.invalid", "sk-test", "TEST-MODEL", 0.2, 256);
+
+        assertEquals("TEST-key-id", unpacking(() -> cred.withKeyId("TEST-key-id")).payerOf(command));
+        assertNull(unpacking(() -> cred).payerOf(command));
+        assertNull(unpacking(() -> {
+            throw new IllegalStateException("TEST-unreadable");
+        }).payerOf(command), "the failure is still reported, without a key");
+    }
+
+    private static WorkerLlmProvider unpacking(java.util.function.Supplier<LlmCredential> credential) {
+        return new WorkerLlmProvider() {
+            @Override
+            LlmCredential unpack(String reviewId, String llmCredential) {
+                return credential.get();
+            }
+        };
     }
 
     @Test
@@ -107,6 +142,20 @@ class WorkerLlmProviderTest {
         assertEquals(Duration.ofSeconds(42), captured.get(1), "AnswerFollowUp uses the budget");
         assertNotEquals(LlmConfig.DEFAULT_TIMEOUT, captured.get(0),
                 "a test whose fake budget matched the library default could not tell them apart");
+    }
+
+    /** A run's calls name it; a reply is identified by its thread and comment. */
+    @Test
+    void aReviewCallsClientNamesItsRunAndAReplysDoesNot() {
+        WorkerLlmProvider provider = capturing(new java.util.ArrayList<>(), 42);
+
+        assertInstanceOf(RunNamingLlmProvider.class, provider.forCommand(new ActionCommand.GenerateReview(
+                "review::TEST-WS/TEST-REPO#1", new RepoRef("TEST-WS", "TEST-REPO"), 1,
+                "TESTSHA", null, 1, null, null, "TEST-CREDENTIAL")).provider());
+        assertInstanceOf(CircuitBreakingLlmProvider.class, provider.forCommand(new ActionCommand.AnswerFollowUp(
+                "review::TEST-WS/TEST-REPO#1", new RepoRef("TEST-WS", "TEST-REPO"), 1,
+                new ThreadRef("TEST-THREAD"), "TEST-COMMENT", "TEST question?", null,
+                "TEST-CREDENTIAL", false, 1, 0L, 1.0, null)).provider());
     }
 
     /** A provider whose credential needs no decryption and whose built client is observable. */

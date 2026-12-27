@@ -5,6 +5,7 @@ import * as api from '../api';
 import * as restartApi from '../automaticRestartApi';
 import * as diffLimitApi from '../reviewDiffLimitApi';
 import * as maxAgentsApi from '../reviewMaxAgentsApi';
+import * as checkLogApi from '../checkLogLimitApi';
 import { queryWrapper } from '../test/queryWrapper';
 import { INTERVAL_PAST_WINDOW, INTERVAL_REFUSED, INVALID_STORED_RESTART, MAXIMUM_REFUSED } from './AutomaticRestartFields';
 
@@ -14,6 +15,7 @@ const STORED = { skipped: true, failed: true, intervalMinutes: 15, windowHours: 
 describe('SettingsGeneral — Automatic restart', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(checkLogApi, 'getCheckLogLimit').mockResolvedValue({ limitKib: null });
     vi.spyOn(restartApi, 'getAutomaticRestart').mockResolvedValue(STORED);
     vi.spyOn(diffLimitApi, 'getReviewDiffLimit').mockResolvedValue({ limitTokens: null });
     vi.spyOn(maxAgentsApi, 'getReviewMaxAgents').mockResolvedValue({ maxAgents: null });

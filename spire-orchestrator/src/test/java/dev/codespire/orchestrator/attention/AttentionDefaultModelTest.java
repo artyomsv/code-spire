@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.attention;
 
 import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -39,6 +40,7 @@ class AttentionDefaultModelTest {
 
     @BeforeEach
     void reset() {
+        TestPoolKeys.eraseAll(dataSource);
         sql("DELETE FROM llm_provider");
         sql("DELETE FROM app_setting WHERE key = 'llm.default-model'");
         sql("DELETE FROM llm_model WHERE name = '" + MODEL + "'");
@@ -55,7 +57,7 @@ class AttentionDefaultModelTest {
                 .filter(v -> "LLM_DEFAULT_MODEL_MISSING".equals(v.code()))
                 .findFirst().orElseThrow(() -> new AssertionError("no row in " + queries.collect()));
         assertEquals(AttentionView.Severity.BLOCKING, row.severity());
-        assertEquals("/settings/llm", row.action());
+        assertEquals("/settings/ai-providers?tab=models", row.action());
         assertFalse(codes().contains("MODEL_NOT_PRICEABLE"), "nothing to price when no model is chosen");
     }
 

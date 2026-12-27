@@ -105,11 +105,27 @@ public final class SpireDriver {
     public void resetRegistries(String scmProviderName, String llmProviderName, String modelName,
                                 String contextProviderName, String webhookTarget) {
         deleteByField("/api/context-providers", "name", contextProviderName);
+        switchKeysOff(llmProviderName);
         deleteByField("/api/llm-providers", "name", llmProviderName);
         clearDefaultLlmModelIfItIs(modelName);
         deleteByField("/api/llm-models", "name", modelName);
         deleteByField("/api/providers", "name", scmProviderName);
         deleteByField("/gw/webhook-repos", "target", webhookTarget);
+    }
+
+    /** A provider with a switched-on key is not deleted, because a review may be picking that key. */
+    private void switchKeysOff(String llmProviderName) {
+        for (JsonNode provider : get("/api/llm-providers")) {
+            if (!llmProviderName.equals(provider.path("name").asText())) {
+                continue;
+            }
+            for (JsonNode key : get("/api/llm-providers/" + provider.get("id").asText() + "/keys")) {
+                if (key.path("enabled").asBoolean()) {
+                    String path = "/api/harness-credentials/" + key.get("id").asText();
+                    send(request(path, tokenFor(path)).DELETE());
+                }
+            }
+        }
     }
 
     private void deleteByField(String collectionPath, String field, String value) {

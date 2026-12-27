@@ -35,10 +35,9 @@ then argv, or argv builders outside the SPI.
 
 ## Narrowed (harness reviews step 3, PR #394, 2026-11-09)
 
-In a model-proxied unit (review-lane units under the default `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`, every unit
-under `ALL`) the adapter is never handed the real credential: `RunUnitBuilder` builds the invocation from placeholder
+In a model-proxied unit (review-lane units under `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`, every unit
+under `ALL`, the default since 2026-12-22) the adapter is never handed the real credential: `RunUnitBuilder` builds the invocation from placeholder
 values (`ModelProxyEnvironment.placeholders`), and `RunUnitBuilderTest.aReviewRunIsProxied` and
 `aSeatReviewRunHandsTheProxyOnlyTheTokenAndAccount` fail if any invocation the arm sees holds it. So an arm that
-copied a credential into argv there would leak only a placeholder. The issue stands for unproxied units (factory
-builds under `REVIEWS`) and for any harness that declares no credential route, which is handed the real credential as
-before.
+copied a credential into argv there would leak only a placeholder. The issue stands for unproxied units, which since
+2026-12-22 are a subscription seat's only: a run on an API key with no model proxy is refused.

@@ -17,12 +17,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class TinyproxyConfigTest {
 
+    /** A Docker unit's egress proxy: its port, for clients of its internal network only. */
+    private static final TinyproxyConfig.Listener ON_A_SUBNET =
+            new TinyproxyConfig.Listener(EgressPolicy.PROXY_PORT, "172.30.0.0/16");
+
     @Test
     void reportModeHasNoFilterAndEnforceDeniesByDefault() {
         String report = TinyproxyConfig.configFor(new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of()),
-                EnterpriseEnvironment.NONE, "172.30.0.0/16");
+                EnterpriseEnvironment.NONE, ON_A_SUBNET);
         String enforce = TinyproxyConfig.configFor(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("api.openai.com")),
-                EnterpriseEnvironment.NONE, "172.30.0.0/16");
+                EnterpriseEnvironment.NONE, ON_A_SUBNET);
 
         assertTrue(report.contains("Allow 172.30.0.0/16"), report);
         assertTrue(report.contains("Port 8888"), report);
@@ -59,13 +63,32 @@ class TinyproxyConfigTest {
         assertTrue(config.contains("Allow 127.0.0.1"), config);
     }
 
-    @Test
-    void theSubnetFormIsTheListenerFormOnTheEgressPort() {
-        EgressPolicy report = new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of());
+    private static String withStore(String link, EnterpriseEnvironment enterprise) {
+        ContainerSpec clone = new ContainerSpec("TEST-image:TEST", List.of(),
+                Map.of(StoreLink.VARIABLE, link, StoreLink.ADDRESS, "10.0.0.5"), List.of());
+        String config = TinyproxyConfig.configFor(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("test-store.example")),
+                enterprise, new TinyproxyConfig.Listener(8889, null));
+        String extended = TinyproxyConfig.withStore(config, StoreLink.of(clone).orElseThrow());
+        assertTrue(extended.startsWith(config), extended);
+        assertFalse(extended.contains("TEST-signature"), extended);
+        return extended.substring(config.length());
+    }
 
-        assertEquals(TinyproxyConfig.configFor(report, EnterpriseEnvironment.NONE,
-                        new TinyproxyConfig.Listener(8888, "172.30.0.0/16")),
-                TinyproxyConfig.configFor(report, EnterpriseEnvironment.NONE, "172.30.0.0/16"));
+    @Test
+    void onlyAStoreOnItsOwnPortOpensOneMore() {
+        assertEquals("", withStore("https://test-store.example/TEST?X=TEST-signature", EnterpriseEnvironment.NONE));
+        assertEquals("", withStore("http://test-store.example/TEST?X=TEST-signature", EnterpriseEnvironment.NONE));
+        assertEquals("\nConnectPort 9000",
+                withStore("http://test-store.example:9000/TEST?X=TEST-signature", EnterpriseEnvironment.NONE));
+    }
+
+    /** A store without TLS is asked directly, by the address that the clone names. */
+    @Test
+    void aPlainStoreIsNeverAskedThroughTheCorporateProxy() {
+        EnterpriseEnvironment corporate = new EnterpriseEnvironment(List.of(), Map.of("HTTPS_PROXY", "http://TEST-proxy:3128"));
+
+        assertEquals("\nUpstream none \"10.0.0.5\"", withStore("http://test-store.example/TEST?X=TEST-signature", corporate));
+        assertEquals("", withStore("https://test-store.example/TEST?X=TEST-signature", corporate));
     }
 
     @Test
@@ -88,7 +111,7 @@ class TinyproxyConfigTest {
                 "HTTPS_PROXY", "http://TEST-user:TEST-pass@TEST-proxy:3128/",
                 "NO_PROXY", "intranet.example.test, .corp.example.test"));
 
-        String config = TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, "172.30.0.0/16");
+        String config = TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, ON_A_SUBNET);
 
         assertTrue(config.contains("Upstream http TEST-user:TEST-pass@TEST-proxy:3128"), config);
         assertTrue(config.contains("Upstream none \"intranet.example.test\""), config);
@@ -106,7 +129,7 @@ class TinyproxyConfigTest {
                 "HTTPS_PROXY", "https://TEST-user:TEST-pass@TEST-proxy.example.test:8443"));
 
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, "172.30.0.0/16"));
+                () -> TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, ON_A_SUBNET));
 
         assertTrue(refused.getMessage().contains("SPIRE_RUN_HTTPS_PROXY"), refused.getMessage());
         assertTrue(refused.getMessage().contains("https"), refused.getMessage());
@@ -122,7 +145,7 @@ class TinyproxyConfigTest {
         EnterpriseEnvironment corporate = new EnterpriseEnvironment(List.of(), Map.of(
                 "HTTPS_PROXY", "http://TEST-user:TEST-p%25ss+word@TEST-proxy:3128"));
 
-        String config = TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, "172.30.0.0/16");
+        String config = TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, ON_A_SUBNET);
 
         assertTrue(config.contains("Upstream http TEST-user:TEST-p%ss+word@TEST-proxy:3128"), config);
     }
@@ -140,7 +163,7 @@ class TinyproxyConfigTest {
             EnterpriseEnvironment corporate = new EnterpriseEnvironment(List.of(), Map.of("HTTPS_PROXY", url));
 
             IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                    () -> TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, "172.30.0.0/16"), url);
+                    () -> TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, ON_A_SUBNET), url);
             assertFalse(refused.getMessage().contains("TEST-p"), "the refusal must not quote the credential: " + url);
         }
     }
@@ -150,6 +173,6 @@ class TinyproxyConfigTest {
         EnterpriseEnvironment corporate = new EnterpriseEnvironment(List.of(), Map.of("HTTPS_PROXY", "http://TEST-proxy"));
 
         assertThrows(IllegalArgumentException.class,
-                () -> TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, "172.30.0.0/16"));
+                () -> TinyproxyConfig.configFor(EgressPolicy.OFF, corporate, ON_A_SUBNET));
     }
 }

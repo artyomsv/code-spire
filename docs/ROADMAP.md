@@ -670,9 +670,9 @@ down is the original design-time roadmap (kept for reference).
     entirely; a review's cost is now derived from the `llm_charge` ledger. The operator-entered pricing
     this item delivered is unchanged and is still the reason there is no hardcoded price table — only
     where the resulting figure lives, and the fact that it can now be *absent* rather than `0`.
-12. **MinIO / object-store BlobStore** · M. The `BlobStore` port itself is wired and in production use —
+12. **Object-store BlobStore** · M. The `BlobStore` port itself is wired and in production use —
     `PostgresBlobStore` holds encrypted assembled context (`worker.context_blob`). What remains is an
-    **object-store adapter** (MinIO/S3) plus the large-diff and future-artifact cases that outgrow a
+    **object-store adapter** (S3-compatible: Garage, SeaweedFS or a cloud store) plus the large-diff and future-artifact cases that outgrow a
     Postgres column.
 
 ### What is actually left

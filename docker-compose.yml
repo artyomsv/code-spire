@@ -1,5 +1,5 @@
 # Local development infrastructure for Code Spire (P1 split: Postgres +
-# Redpanda; Keycloak/MinIO arrive with P2). Copy .env.example -> .env first.
+# Redpanda; Keycloak arrives with P2). Copy .env.example -> .env first.
 # Host ports live in the 34xxx project range.
 name: spire-dev
 

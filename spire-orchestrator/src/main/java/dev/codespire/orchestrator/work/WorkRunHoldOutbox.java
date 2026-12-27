@@ -4,6 +4,7 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Set;
 
@@ -12,16 +13,20 @@ import java.util.Set;
  * {@link WorkRunHolds} sends the row as {@code HoldWorkRun}: a build that runs is cancelled, and a build that waits at
  * its checkpoint is ended, so the run worker's retention can release its workspace.
  *
- * <p>The rule is by status, not by milestone: one milestone can leave an item able to go on. From {@code stopped},
- * {@code failed} and {@code not_eligible} only a readmit moves the item, and a readmit starts a new generation whose
- * builds have new run ids and never start from an older generation's run. An item that waits for an answer
+ * <p>The rule is by status: one milestone can leave an item able to go on. From {@code stopped}, {@code failed} and
+ * {@code not_eligible} only a readmit moves the item, and a readmit starts a new generation whose builds have new run ids
+ * and never start from an older generation's run. The exception is an item that stopped at a limit: an admin may raise its
+ * limits, and it goes on with the builds it has (artyomsv/code-spire#755). {@link WorkLimitStopExpiry} ends them when
+ * nobody did, and a readmit ends them at once, because nothing else would. An item that waits for an answer
  * ({@code waiting_approval}, {@code awaiting_input}, {@code capability_unavailable}) is never held: Retry build starts
  * from the build that waits.
  */
 final class WorkRunHoldOutbox {
     private static final Set<String> OVER = Set.of("stopped", "failed", "not_eligible");
     /** A review fix handed over on the reviewed head leaves its fix's build unpublished (artyomsv/code-spire#623). */
-    private static final Set<String> UNPUBLISHED_HAND_OFFS = Set.of("review_fix_findings_left", "review_fix_run_failed", "review_fix_stopped");
+    private static final Set<String> UNPUBLISHED_HAND_OFFS = Set.of("review_fix_findings_left", "review_fix_checks_left",
+            "review_fix_checks_unreported", "review_fix_run_failed", "review_fix_stopped", "review_fix_conflict_left",
+            "review_fix_conflict_run_failed", WorkReviewFixRefusal.PROTECTED_PATHS, WorkReviewFixRefusal.MERGE_MISSING);
 
     private WorkRunHoldOutbox() {}
 
@@ -30,16 +35,23 @@ final class WorkRunHoldOutbox {
      * dropped whatever status stopped it; two of those statuses are not in {@link #OVER}. A review fix handed over is too.
      */
     static boolean dropsItsBuilds(WorkItemEvent item) {
-        return OVER.contains(item.workflowStatus())
+        return OVER.contains(item.workflowStatus()) && !stoppedAtLimit(item)
+                || "READMITTED".equals(item.milestone())
                 || "LAND_HANDED".equals(item.milestone()) && "land_fix_stopped".equals(item.reason())
                 || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone()) && UNPUBLISHED_HAND_OFFS.contains(item.reason());
     }
 
-    private static final String HOLD_EACH_RUN = """
+    /** Whether the item waits for higher limits, so its builds are kept for a while. */
+    static boolean stoppedAtLimit(WorkItemEvent item) {
+        return "stopped".equals(item.workflowStatus()) && "policy_cap_reached".equals(item.reason());
+    }
+
+    private static final String INSERT = """
             INSERT INTO work_run_hold_outbox(run_id,work_item_id,generation,build_attempt_id,preparation_binding)
             SELECT run_id,work_item_id,generation,attempt_id,preparation_binding FROM work_run_effect
-            WHERE work_item_id=? AND run_id IS NOT NULL AND preparation_binding IS NOT NULL
-            """;
+            WHERE preparation_binding IS NOT NULL""";
+
+    private static final String HOLD_EACH_RUN = INSERT + " AND work_item_id=? AND run_id IS NOT NULL";
 
     /**
      * One row for each run of the item, once: a hold for a run that has ended changes nothing. The rule fires on every
@@ -70,9 +82,27 @@ final class WorkRunHoldOutbox {
         insert(connection, HOLD_EACH_RUN + " ON CONFLICT (run_id) DO UPDATE SET created_at=now()", workItemId);
     }
 
-    private static void insert(Connection connection, String sql, String workItemId) throws SQLException {
+    /**
+     * One build of an item that goes on: the next build does not start from it, because its host was away for too long. Without
+     * this its work would stay on that host until the item ends.
+     */
+    static void holdRun(Connection connection, String runId) throws SQLException {
+        insert(connection, INSERT + " AND run_id=? ON CONFLICT DO NOTHING", runId);
+    }
+
+    /** Whether nobody may start from this build any more. */
+    static boolean isHeld(Connection connection, String runId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT 1 FROM work_run_hold_outbox WHERE run_id=?")) {
+            statement.setString(1, runId);
+            try (ResultSet row = statement.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+
+    private static void insert(Connection connection, String sql, String id) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, workItemId);
+            statement.setString(1, id);
             statement.executeUpdate();
         }
     }

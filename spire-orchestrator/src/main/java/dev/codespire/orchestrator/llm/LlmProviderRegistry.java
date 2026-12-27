@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.llm;
 
-import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.ProviderKeys;
+import dev.codespire.orchestrator.factory.ProviderOwnKeys;
 import dev.codespire.orchestrator.settings.AppSettingRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -17,10 +19,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The LLM provider registry (ADR-018) — CRUD over {@code llm_provider}, the single
- * owner of LLM API keys. Keys are Tink-encrypted at rest (AAD bound to the row id)
- * and are NEVER returned by the API — only resolved internally to broker a
- * credential to the worker. Mirrors {@link dev.codespire.orchestrator.provider.ProviderRegistry}.
+ * The LLM provider registry (ADR-018): CRUD over {@code llm_provider}, the endpoints models are called at. The keys of
+ * a provider are rows of their own ({@link ProviderKeys}); only its first one is made here, with the provider.
  */
 @ApplicationScoped
 public class LlmProviderRegistry {
@@ -29,9 +29,12 @@ public class LlmProviderRegistry {
     DataSource dataSource;
 
     @Inject
-    EncryptionService encryption;
+    ProviderOwnKeys keys;
 
-    /** A panel row derives from last_check_ok, so recording one is exactly when to re-push. */
+    @Inject
+    HarnessCredentialPool pool;
+
+    /** Which provider is on and which is the default are panel rows, so a write pushes the panel again. */
     @Inject
     dev.codespire.orchestrator.attention.AttentionBroadcaster attention;
 
@@ -44,7 +47,7 @@ public class LlmProviderRegistry {
     public List<LlmProviderView> list() {
         List<LlmProviderView> out = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT * FROM llm_provider ORDER BY created_at");
+             PreparedStatement ps = c.prepareStatement(LlmProviderRows.VIEW + " ORDER BY p.created_at");
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 out.add(LlmProviderRows.toView(rs));
@@ -57,7 +60,7 @@ public class LlmProviderRegistry {
 
     public Optional<LlmProviderView> get(UUID id) {
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT * FROM llm_provider WHERE id = ?")) {
+             PreparedStatement ps = c.prepareStatement(LlmProviderRows.VIEW + " WHERE p.id = ?")) {
             ps.setObject(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(LlmProviderRows.toView(rs)) : Optional.empty();
@@ -70,10 +73,13 @@ public class LlmProviderRegistry {
     // ---- writes (API) ------------------------------------------------------
 
     /**
-     * Register a provider: a connection, with no model. The first provider becomes the default provider, and the
-     * operator then picks its model. A provider created with {@code isDefault} replaces the default in the same
+     * Register a provider: a connection, with no model. While there is no default provider the new one becomes it, and
+     * the operator then picks its model. A provider created with {@code isDefault} replaces the default in the same
      * transaction: with {@code defaultModel} the model is written beside it (the caller has checked the choice),
      * without one the old default's model is cleared, so no review spends a model chosen for another provider.
+     *
+     * <p>An {@code apiKey} becomes the provider's first key, named after it. Without one the provider has no key until
+     * one is added.
      *
      * @throws IllegalArgumentException when {@code isDefault} would replace an enabled default and no
      *         {@code defaultModel} is given
@@ -81,7 +87,6 @@ public class LlmProviderRegistry {
     @Transactional
     public LlmProviderView create(LlmProviderInput in) {
         UUID id = UUID.randomUUID();
-        String apiKey = require(in.apiKey(), "apiKey");
         boolean asked = Boolean.TRUE.equals(in.isDefault());
         try (Connection c = dataSource.getConnection()) {
             LlmDefaultModel.lockDefaultPair(c);
@@ -89,14 +94,16 @@ public class LlmProviderRegistry {
                 throw new IllegalArgumentException("A default provider exists; send defaultModel with isDefault, so the"
                         + " default provider and its model change together.");
             }
-            // First provider is auto-defaulted; else honor the flag. Only one default.
-            boolean makeDefault = asked || LlmProviderRows.isEmpty(c);
+            // Not "the first row": the keys' migration makes providers that are not the default.
+            boolean makeDefault = asked || !LlmProviderRows.hasDefault(c);
             if (makeDefault) {
                 LlmProviderRows.clearDefault(c);
                 replaceDefaultModel(c, asked ? in.defaultModel() : null);
             }
-            LlmProviderRows.insert(c, new LlmProviderRows.NewRow(id, in,
-                    encryption.encryptString(apiKey, LlmProviderRows.aad(id)), makeDefault));
+            LlmProviderRows.insert(c, new LlmProviderRows.NewRow(id, in, makeDefault));
+            if (in.apiKey() != null && !in.apiKey().isBlank()) {
+                keys.addNamedAfterProvider(c, id, in.apiKey().strip());
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to create LLM provider", e);
         }
@@ -113,8 +120,9 @@ public class LlmProviderRegistry {
     }
 
     /**
-     * Update everything except the type and the default flag (the default changes through
-     * {@link LlmDefaultModel#setDefaultProvider}, with its model).
+     * Update everything except the type, the keys ({@link ProviderKeys#update}) and the default flag (the default
+     * changes through {@link LlmDefaultModel#setDefaultProvider}, with its model). After a new address the keys wait
+     * until each passes a check there.
      *
      * @throws IllegalArgumentException when the type would change: the models chosen for this provider are of its
      *         vendor, so another vendor is another provider
@@ -130,21 +138,14 @@ public class LlmProviderRegistry {
             if (!storedType.orElseThrow().equals(in.type())) {
                 throw new IllegalArgumentException("Provider type cannot change; create a new provider for another vendor.");
             }
-            boolean rotateKey = in.apiKey() != null && !in.apiKey().isBlank();
-            String sql = "UPDATE llm_provider SET name=?, base_url=?, temperature=?, "
-                    + "max_tokens=?, enabled=?, updated_at=now()"
-                    + (rotateKey ? ", api_key=?" : "") + " WHERE id=?";
-            try (PreparedStatement ps = c.prepareStatement(sql)) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE llm_provider SET name=?, base_url=?, temperature=?,"
+                    + " max_tokens=?, enabled=?, updated_at=now() WHERE id=?")) {
                 ps.setString(1, in.name());
                 ps.setString(2, in.baseUrl());
                 ps.setDouble(3, LlmProviderRows.temperatureOf(in));
                 LlmProviderRows.setIntOrNull(ps, 4, in.maxTokens());
                 ps.setBoolean(5, in.enabled() == null || in.enabled());
-                int idx = 6;
-                if (rotateKey) {
-                    ps.setString(idx++, encryption.encryptString(in.apiKey(), LlmProviderRows.aad(id)));
-                }
-                ps.setObject(idx, id);
+                ps.setObject(6, id);
                 ps.executeUpdate();
             }
         } catch (SQLException e) {
@@ -168,11 +169,11 @@ public class LlmProviderRegistry {
         }
     }
 
-    /** The enabled default provider, without its key; empty when none. "A default provider exists" reads this. */
+    /** The enabled default provider; empty when none. "A default provider exists" reads this. */
     public Optional<LlmProviderView> enabledDefault() {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT * FROM llm_provider WHERE is_default = TRUE AND enabled = TRUE")) {
+                     LlmProviderRows.VIEW + " WHERE p.is_default = TRUE AND p.enabled = TRUE")) {
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(LlmProviderRows.toView(rs)) : Optional.empty();
             }
@@ -182,7 +183,9 @@ public class LlmProviderRegistry {
     }
 
     /**
-     * Delete a provider no repository reviews with.
+     * Delete a provider no repository reviews with, and its keys, which must be switched off first: a switched-on key
+     * may be picked at this moment. Each key goes as {@link HarnessCredentialPool#delete(Connection, UUID)} says, so
+     * one a run used keeps its name for that run's history.
      *
      * <p>The check and the delete share one transaction, and the provider row is locked first. A
      * repository save that names it takes a key-share lock on the same row for its foreign key, so the
@@ -192,7 +195,8 @@ public class LlmProviderRegistry {
      * <p>Deleting the default provider clears the default model in the same transaction: the model was chosen for
      * this provider's vendor, and while it stays set the model-in-use guard would keep it from being deleted.
      *
-     * @throws ProviderInUse when a repository names this provider; nothing is deleted
+     * @throws ProviderInUse when a repository names this provider, or one of its keys is switched on; nothing is
+     *         deleted
      */
     @Transactional
     public boolean delete(UUID id) {
@@ -202,6 +206,11 @@ public class LlmProviderRegistry {
             List<String> naming = LlmProviderRows.repositoriesNaming(c, id);
             if (!naming.isEmpty()) {
                 throw new ProviderInUse(naming);
+            }
+            for (UUID key : LlmProviderRows.liveKeysOf(c, id)) {
+                if (pool.delete(c, key) == HarnessCredentialPool.Deletion.STILL_ON) {
+                    throw ProviderInUse.byActiveKeys();
+                }
             }
             boolean deleted;
             try (PreparedStatement ps = c.prepareStatement("DELETE FROM llm_provider WHERE id = ?")) {
@@ -218,39 +227,26 @@ public class LlmProviderRegistry {
         }
     }
 
-    /** A provider that repositories review with; switch it off instead, or choose another for them first. */
+    /** A provider that repositories review with, or that has a key switched on; the message says which. */
     public static final class ProviderInUse extends RuntimeException {
         public ProviderInUse(List<String> repositories) {
             super("This LLM provider is used by repositories: " + String.join(", ", repositories)
-                    + ". Choose another provider in their settings first, or switch this one off.");
+                    + ". Choose another provider in their settings first.");
+        }
+
+        private ProviderInUse(String message) {
+            super(message);
+        }
+
+        /** A reason and not a sentence: the screen has the keys and says what to do. */
+        static ProviderInUse byActiveKeys() {
+            return new ProviderInUse("provider_has_active_keys");
         }
     }
 
-    /**
-     * Record the outcome of verifying this provider's credential. A passing check nulls the
-     * stored error, so a stale message never outlives the failure it described.
-     *
-     * @param detail a safe, non-echoing reason on failure; null on success
-     */
-    @Transactional
-    public void recordCheck(UUID id, boolean ok, String detail) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "UPDATE llm_provider SET last_check_at = now(), last_check_ok = ?, "
-                             + "last_check_error = ? WHERE id = ?")) {
-            ps.setBoolean(1, ok);
-            ps.setString(2, ok ? null : detail);
-            ps.setObject(3, id);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to record the credential check for " + id, e);
-        }
-        attention.refresh();
-    }
+    // ---- resolution (internal) ---------------------------------------------
 
-    // ---- resolution (internal — carries the decrypted key) -----------------
-
-    /** The enabled default provider, key decrypted, with the default review model (null when none is chosen). */
+    /** The enabled default provider with the default review model (null when none is chosen). */
     public record ResolvedDefault(LlmProviderConfig provider, String model) {
     }
 
@@ -268,45 +264,36 @@ public class LlmProviderRegistry {
                 if (!rs.next()) {
                     return Optional.empty();
                 }
-                return Optional.of(new ResolvedDefault(LlmProviderRows.decrypted(rs, encryption), rs.getString("default_model")));
+                return Optional.of(new ResolvedDefault(LlmProviderRows.config(rs), rs.getString("default_model")));
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to resolve the default LLM provider and model", e);
         }
     }
 
-    /** The global default, enabled provider with its key decrypted; empty when none is set. */
+    /** The global default, enabled provider; empty when none is set. */
     public Optional<LlmProviderConfig> resolveDefault() {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
                      "SELECT * FROM llm_provider WHERE is_default = TRUE AND enabled = TRUE")) {
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(LlmProviderRows.decrypted(rs, encryption)) : Optional.empty();
+                return rs.next() ? Optional.of(LlmProviderRows.config(rs)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to resolve the default LLM provider", e);
         }
     }
 
-    /** One provider with its key decrypted, for a re-check. Empty when unknown. */
+    /** One provider, switched off or not. Empty when unknown. */
     public Optional<LlmProviderConfig> resolveById(UUID id) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("SELECT * FROM llm_provider WHERE id = ?")) {
             ps.setObject(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(LlmProviderRows.decrypted(rs, encryption)) : Optional.empty();
+                return rs.next() ? Optional.of(LlmProviderRows.config(rs)) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to resolve LLM provider " + id, e);
         }
-    }
-
-    // ---- helpers -----------------------------------------------------------
-
-    private static String require(String value, String field) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("LLM provider '" + field + "' is required");
-        }
-        return value;
     }
 }

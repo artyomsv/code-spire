@@ -18,7 +18,7 @@ const missingLabel = (types: string[]) => types.map(type => TOKEN_TYPE_LABEL[typ
  * every type the harness reports, and the save would refuse it anyway. Only for a server that sends no keyPriced.
  */
 function localBlock(price: LlmModelView | undefined, unpriced: (model: LlmModelView) => string[]): string | null {
-  if (!price) return 'no price yet — add it in Settings → LLM';
+  if (!price) return 'no price yet — add it in Settings → AI providers → Models';
   const missing = unpriced(price);
   return missing.length ? `no price for ${missingLabel(missing)}` : null;
 }
@@ -83,7 +83,7 @@ export default function BuildModelFields({ harness, known, choices, model, effor
   const runs = known?.status === 'OK' ? known.offered.find(entry => entry.slug === model) : undefined;
   return <>
     {harness && known && known.status !== 'OK' && <p className="factory-note" role="status">{NO_LIST[known.status]}</p>}
-    <SettingField label="Model" scope={scope} hint="Required. The model the agent calls. An API-key run also needs a rate for every token type this harness reports, set in Settings → LLM.">
+    <SettingField label="Model" scope={scope} hint="Required. The model the agent calls. An API-key run also needs a rate for every token type this harness reports, set in Settings → AI providers → Models.">
       <select aria-label="Model" value={model} onChange={event => { setModel(event.target.value); setEffort(''); }}>
         <option value="">{choices.length ? 'Select a model' : 'No model is available'}</option>
         {choices.map(choice => <option key={choice.value} value={choice.value} disabled={choice.blocked !== null}>

@@ -40,6 +40,7 @@ class RunUnitBuilderCloneDepthTest {
         builder.publisherImage = "TEST-publisher";
         builder.maxWallClockSeconds = 3600;
         builder.egressMode = dev.codespire.runtime.EgressPolicy.Mode.OFF;
+        builder.runtime = new RunLauncherTest.FakeRuntime();
     }
 
     private RunCommand.ExecuteRun execution(String runId, String branch) throws Exception {

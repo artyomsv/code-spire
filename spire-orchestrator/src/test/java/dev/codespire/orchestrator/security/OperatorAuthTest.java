@@ -79,6 +79,7 @@ class OperatorAuthTest {
     @TestSecurity(user = "TEST-unrelated-operator", roles = "TEST-unrelated-role")
     void anUnrelatedRoleCannotReadWorkItems() {
         given().when().get("/api/work-items").then().statusCode(403);
+        given().when().get("/api/work-items/repositories").then().statusCode(403);
     }
 
     @Test
@@ -126,6 +127,16 @@ class OperatorAuthTest {
     void aViewerCannotChangeConfiguration() {
         given().contentType("application/json").body("{\"mode\":\"observe\"}")
                 .when().put("/api/settings/review-mode").then().statusCode(403);
+    }
+
+    /** A move to another profile version changes what the factory may do in a repository. */
+    @Test
+    @TestSecurity(user = "dev-viewer", roles = "spire-viewer")
+    void aViewerCannotCreateAProfileVersionOrMoveARepository() {
+        given().contentType("application/json").body("{}")
+                .when().post("/api/work-policy/profiles/versions").then().statusCode(403);
+        given().contentType("application/json").body("{}")
+                .when().post("/api/work-policy/profiles/00000000-0000-0000-0000-000000000000/moves").then().statusCode(403);
     }
 
     /** Registering a pull request starts a review, which spends money. */

@@ -2,7 +2,7 @@ const cols = [
   'spire-contract', 'spire-worksource', 'spire-diff', 'spire-http', 'spire-encryption', 'spire-secrets', 'spire-workspace', 'spire-llm',
   'spire-scm-* (3)', 'spire-context-* (4)', 'spire-context-code', 'spire-worksource-github, -gitlab', 'spire-worksource-jira',
   'spire-harness', 'spire-harness-codex, -claude-code', 'spire-runtime', 'spire-runtime-docker',
-  'spire-llm-catalog', 'spire-runtime-k8s',
+  'spire-llm-catalog', 'spire-runtime-k8s', 'spire-object-store',
 ];
 const row = (label, on) => ({ label, marks: Object.fromEntries(on.map((i) => [i, 'd'])) });
 
@@ -10,17 +10,17 @@ export default {
   slug: 'libraries',
   title: 'The libraries',
   kicker: 'Which module is built from which. A dot means a direct dependency in the Gradle build.',
-  summary: 'There are 36 Gradle modules. Six become container images. The others are libraries: ports (the plug shapes), adapters (one for each outside system), and small shared tools. Read a row from left to right to see what a module needs.',
+  summary: 'There are 37 Gradle modules. Six become container images. The others are libraries: ports (the plug shapes), adapters (one for each outside system), and small shared tools. Read a row from left to right to see what a module needs.',
   size: [1440, 0],
   matrix: {
     rot: true, labelW: 310, cw: 50, cols,
     rows: [
       { band: 'Deployable modules' },
       row('spire-gateway', [0, 4, 8, 11]),
-      row('spire-orchestrator', [0, 2, 3, 4, 6, 7, 8, 9, 11, 12, 17]),
+      row('spire-orchestrator', [0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17, 19]),
       row('spire-review-worker', [0, 2, 3, 4, 7, 8, 9, 10]),
-      row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16, 18]),
-      row('spire-publisher', [5, 6]),
+      row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16, 18, 19]),
+      row('spire-publisher', [4, 5, 6]),
       row('spire-model-proxy', []),
       { band: 'Libraries that need other libraries' },
       row('spire-scm-bitbucket, -github, -gitlab', [0, 2, 3]),
@@ -35,6 +35,7 @@ export default {
       row('spire-harness-codex, -claude-code', [13]),
       row('spire-runtime-docker', [15]),
       row('spire-runtime-k8s', [5, 15]),
+      row('spire-object-store', [5]),
       { band: 'Tools that are not deployed' },
       row('spire-review-eval (+ spire-review-worker)', [0, 2, 7, 17]),
     ],
@@ -59,6 +60,7 @@ export default {
     { h: 'Small shared tools', head: ['Module', 'What it does'], rows: [
       ['`spire-diff`', 'Parses a diff, finds line anchors, counts tokens. Pure code.'],
       ['`spire-http`', 'A JSON-over-HTTP client that pins the host and follows redirects by hand. This is the guard against requests to a wrong host. Its package `usage` counts the requests a forge client sends: a client reports each answer to a `ForgeApiMeter`, and a service drains its `ForgeApiCounters` once a minute into a `ForgeApiUsageReported` message.'],
+      ['`spire-object-store`', 'A client for one S3-compatible bucket: write, read, measure, delete, signed links. It wraps the AWS SDK, refuses loopback, link-local and unspecified addresses at every connect, and gives a named cause for a failure. The orchestrator and the run worker use it. The publisher does not: it sends one file to one signed link.'],
       ['`spire-encryption`', 'Tink AES-256-GCM for data at rest. One keyset, each ciphertext bound to its row.'],
       ['`spire-secrets`', '`SecretScrub`: the one place that removes credentials from text.'],
       ['`spire-workspace`', 'JGit code for the publisher: clone, bundles, the push gate, `ProtectedPaths`.'],
@@ -75,7 +77,7 @@ export default {
       '`spire-contract` is the centre. Every service and every adapter needs it. A change inside it reaches everything.',
       '`spire-contract` itself needs `spire-worksource`. So the work-source value types are part of the contract for every module.',
       '`spire-review-eval` also depends on `spire-review-worker`, a deployable that is not a column here, so that it replays the review path of production.',
-      'The run worker shares almost nothing with the reviewer side: only `spire-contract` and `spire-encryption`. It can be deployed apart.',
+      'The run worker shares almost nothing with the reviewer side: only `spire-contract`, `spire-encryption`, `spire-secrets` and `spire-object-store`. It can be deployed apart.',
       'The orchestrator and the review worker need nearly the same adapters. The orchestrator uses them for settings checks, previews and factory work. The review worker uses them for the review itself.',
       'The work-source adapters sit on top of the context and SCM adapters of the same vendor. They share the vendor client.',
       '`spire-model-proxy` has no project dependency at all. It is kept small on purpose, because it holds a credential.',

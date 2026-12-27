@@ -21,17 +21,31 @@ final class WatchdogFixture {
 
     final Leases leases = new Leases();
 
+    final RunRegistry registry = new RunRegistry();
+
     private final OrphanWatchdog watchdog = new OrphanWatchdog();
 
     WatchdogFixture(RunLauncherTest.FakeRuntime runtime, RunClaimStore claims) {
         watchdog.runtime = runtime;
         watchdog.claims = claims;
         watchdog.leases = leases;
-        watchdog.registry = new RunRegistry();
+        watchdog.registry = registry;
+        watchdog.stops = unusedBuilds();
         watchdog.results = new Reporter(reported);
         watchdog.enabled = true;
         watchdog.staleAfterSeconds = STALE_AFTER.toSeconds();
         watchdog.heartbeatEvery = Duration.ofSeconds(30);
+    }
+
+    /** Nobody uses a held build, so each stop runs. Who does is read from the database (TwoWorkersWatchdogTest). */
+    static HeldStops unusedBuilds() {
+        return new HeldStops() {
+            @Override
+            boolean whileUnused(String heldRunId, Duration staleAfter, Runnable stop) {
+                stop.run();
+                return true;
+            }
+        };
     }
 
     void sweep() {
@@ -66,6 +80,10 @@ final class WatchdogFixture {
         void abandoned(String runId) {
             Instant heartbeat = Instant.now().minus(STALE_AFTER.multipliedBy(2));
             byRun.put(runId, new Lease(runId, "TEST-dead-worker", "TEST-unit", heartbeat, null));
+        }
+
+        void alive(String runId) {
+            byRun.put(runId, new Lease(runId, "TEST-other-worker", "TEST-unit", Instant.now(), null));
         }
 
         @Override

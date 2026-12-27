@@ -6,14 +6,14 @@ export default {
   slug: 'egress-proxy',
   title: 'spire-egress-proxy',
   kicker: 'The way out for the agent and the model proxy. It records every host, and it can refuse.',
-  summary: 'The egress proxy is tinyproxy on Alpine. When it is on, the agent network has no route to the internet, so each outgoing connection of the agent must go through this proxy. It holds no credential. It does not cover the init container or the publisher.',
+  summary: 'The egress proxy is tinyproxy on Alpine. When it is on, the agent network has no route to the internet, so each outgoing connection of the agent must go through this proxy. It holds no model or forge credential. It does not cover the init container or the publisher.',
   size: [1440, 620],
   groups: [
     g('ep', 330, 96, 586, 252, 'spire-egress-proxy', { subject: true }),
   ],
   nodes: [
-    n('agent', 'service', 40, 130, 190, 70, 'Agent', ['in a build run']),
-    n('mp', 'service', 40, 256, 190, 70, 'Model proxy', ['in a proxied review run']),
+    n('agent', 'service', 40, 130, 190, 70, 'Agent', ['with no model proxy']),
+    n('mp', 'service', 40, 256, 190, 70, 'Model proxy', ['in a proxied run']),
 
     n('acl', 'part', X[0], Y[0], PW, PH, 'Access rule', ['only the subnet of', 'the unit may connect']),
     n('filt', 'part', X[1], Y[0], PW, PH, 'Host filter', ['report: lets all through', 'enforce: default deny']),
@@ -37,13 +37,14 @@ export default {
   ],
   sections: [
     { h: 'What it is responsible for', items: [
-      'When the egress mode is not `off`, it is the only route out for the agent. In a proxied unit it is the only route out for the model proxy.',
+      'When the egress mode is not `off`, it is the only route out for the agent. In a proxied unit it is the only route out for the model proxy, and the agent has a route out only when the unit has a web proxy.',
       'It writes each connection attempt to its log: host, port, allowed or refused.',
       'In `enforce` mode it refuses every host that is not on the list.',
+      'The same image runs the web proxy (`spire-web`, port 8891) of a run that writes code beside a model proxy. The internet setting of the repository gives its mode and its hosts, not the harness.',
     ] },
     { h: 'The modes', head: ['Mode', 'Filter', 'When'], rows: [
-      ['`report`', 'None. Every host passes and is logged.', 'The default for a build run.'],
-      ['`enforce`', '`FilterDefaultDeny Yes`, and one anchored pattern for each declared host.', 'By setting, and always when the unit has a model proxy.'],
+      ['`report`', 'None. Every host passes and is logged.', 'The default for a unit with no model proxy.'],
+      ['`enforce`', '`FilterDefaultDeny Yes`, and one anchored pattern for each declared host.', 'By setting, and always on the way to the model when the unit has a model proxy.'],
       ['`off`', 'No proxy is started, and no internal networks.', 'By setting only.'],
     ] },
     { h: 'Where the host list comes from', p: [

@@ -34,8 +34,11 @@ final class SignInWorkerFixture {
 
     HarnessSignInWorker worker() {
         HarnessSignInWorker worker = new HarnessSignInWorker();
+        worker.hand = new WorkInHand();
         worker.runtime = runtime;
         worker.harnesses = new HarnessRegistry();
+        worker.deadline = new StopDeadline();
+        worker.deadline.budget = Duration.ofSeconds(5);
         worker.ackSeconds = 5;
         worker.results = new Capturing(sent, id -> false);
         return worker;
@@ -79,9 +82,12 @@ final class SignInWorkerFixture {
         final CountDownLatch allEntered = new CountDownLatch(HarnessSignInWorker.START_PERMITS);
         Function<Consumer<SignInStep>, Handle> onStart = steps -> { throw new AssertionError("no start expected"); };
         Optional<Handle> found = Optional.empty();
+        /** What the last start was asked to make. */
+        SignInUnitSpec started;
         RuntimeException findFailure;
         RuntimeException removeFailure;
         Runnable onDestroy = () -> { };
+        Duration endWindow = Duration.ZERO;
         private Consumer<String> lines;
 
         void blockStarts() {
@@ -105,9 +111,12 @@ final class SignInWorkerFixture {
 
         @Override public RuntimeType type() { return RuntimeType.DOCKER; }
 
+        @Override public Duration endWindow() { return endWindow; }
+
         @Override
         public Handle start(SignInUnitSpec spec, Consumer<String> output, Consumer<SignInStep> steps) {
             this.lines = output;
+            this.started = spec;
             return onStart.apply(steps);
         }
 

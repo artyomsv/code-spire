@@ -10,6 +10,9 @@ import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
 /**
  * Requests and limits of every container of a unit, from the spec's "Resources" table. A container with no
  * request or limit is a defect: the scheduler cannot place it and one runaway process can starve its node.
+ *
+ * <p>The chart counts its quota with the sums of these sizes, in {@code deploy/helm/spire/files/unit-sizes.yaml}: a
+ * changed size changes that file too ({@code ChartUnitSizesTest}).
  */
 final class ContainerResources {
 

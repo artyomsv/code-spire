@@ -47,6 +47,7 @@ final class ReviewSummarySql {
             + " COALESCE((SELECT COUNT(DISTINCT c.call_ref) " + LIVE_CHARGES
             + " AND c.pricing_mode = 'UNKNOWN'), 0) AS unpriced_calls,"
             + " cw.checks_done, cw.checks_failed, cw.checks_total, cw.checks_scope,"
+            + " (cw.state = 'waiting' AND cw.conflicting IS TRUE) AS waits_on_conflict,"
             + " seat.*"
             + " FROM review_status rs"
             + SHOWN_WAIT

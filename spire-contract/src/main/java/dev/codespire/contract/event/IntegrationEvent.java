@@ -74,43 +74,49 @@ public sealed interface IntegrationEvent {
 
     enum CloseReason { MERGED, DECLINED }
 
-    /**
-     * Signed acting identity, never a commit author. Comment text is reduced to an explicit command.
-     *
-     * @param mergedBy for kind {@code merged} only: the stable provider id the forge names as the merger, which
-     *     need not be the sender (M4 land, A2); null otherwise
-     */
-    record RepositoryActivity(RepoRef repo,String kind,String actorId,String branch,String head,long prId,
-                              String reviewId,String commentId,boolean fixCommand,String mergedBy) implements IntegrationEvent {
-        public RepositoryActivity(RepoRef repo,String kind,String actorId,String branch,String head,long prId,
-                                  String reviewId,String commentId,boolean fixCommand) {
-            this(repo,kind,actorId,branch,head,prId,reviewId,commentId,fixCommand,null);
+    /** Signed actor id for authorization; only a merge has a merger id. {@code command}: a comment's {@code /word} or null. */
+    record RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                              String reviewId, String commentId, boolean fixCommand, String mergedBy,
+                              ActivityAttribution attribution, ActivityCommand command) implements IntegrationEvent {
+        public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                                  String reviewId, String commentId, boolean fixCommand, String mergedBy,
+                                  ActivityAttribution attribution) {
+            this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, mergedBy, attribution, null);
         }
+
+        public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                                  String reviewId, String commentId, boolean fixCommand) {
+            this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, null);
+        }
+
+        public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
+                                  String reviewId, String commentId, boolean fixCommand, String mergedBy) {
+            this(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand, mergedBy, null);
+        }
+
         public RepositoryActivity withMergedBy(String value) {
-            return new RepositoryActivity(repo,kind,actorId,branch,head,prId,reviewId,commentId,fixCommand,value);
+            return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
+                    value, attribution, command);
+        }
+
+        public RepositoryActivity withAttribution(ActivityAttribution value) {
+            return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
+                    mergedBy, value, command);
+        }
+
+        public RepositoryActivity withCommand(ActivityCommand value) {
+            return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
+                    mergedBy, attribution, value);
         }
     }
 
     // --- ingress (produced by spire-gateway / ScmIngress) ---
 
     /**
-     * {@code providerType} is the {@code scm_provider.type} that produced this event
-     * (from the webhook adapter or the manual-register URL), so the saga resolves the
-     * exact provider by (type, workspace) — a GitHub org and a Bitbucket workspace can
-     * share a name. Nullable for backward compatibility with events serialized before
-     * this field existed; the saga then falls back to workspace-only resolution.
-     *
-     * @param fromFork whether the source branch lives in a DIFFERENT repository than the base.
-     *     <p>Carried because a fix run pushes to {@code sourceBranch} in the BASE repository, and for
-     *     a fork those two do not belong together — the name would resolve against the wrong
-     *     repository, creating a stray branch or landing a machine-authored commit on an unrelated
-     *     branch of the same name. ADR-040 puts forks out of scope for its {@code existing} branch
-     *     mode, and this is what lets the orchestrator tell.
-     *     <p>Each provider spells it differently (two repository names on GitHub and Bitbucket, two
-     *     numeric project ids on GitLab), which is the shape that has diverged here before — so the
-     *     gateway asserts all three agree rather than trusting each adapter's own test.
-     *     <p>Null is unknown provenance (a manual registration, or a record that predates the component): downstream
-     *     treats it as untrusted, and it never overwrites a value a webhook recorded.
+     * providerType disambiguates workspaces across forges. Older records use workspace-only resolution.
+     * fromFork compares head and base repositories. Only an explicit false permits existing-branch fixes
+     * in the base repository (ADR-040). Unknown provenance from manual or legacy events never overwrites
+     * webhook evidence. The gateway tests all three providers' mappings.
      */
     record PullRequestEventReceived(RepoRef repo, long prId, PrAction action,
                                     String title, String description,
@@ -238,8 +244,7 @@ public sealed interface IntegrationEvent {
             languages = languages == null ? null : List.copyOf(languages);
             references = references == null ? null : Set.copyOf(references);
             codeReferences = codeReferences == null ? CodeReferences.empty() : codeReferences;
-            linkSources = linkSources == null ? List.of()
-                    : List.copyOf(linkSources.subList(0, Math.min(linkSources.size(), LinkSource.MAX_SOURCES)));
+            linkSources = LinkSource.boundedSources(linkSources);
             ruleFiles = ruleFiles == null ? List.of() : List.copyOf(ruleFiles);
             ciContext = ciContext == null ? List.of() : List.copyOf(ciContext);
         }
@@ -320,10 +325,13 @@ public sealed interface IntegrationEvent {
 
     /**
      * Findings ride INLINE (ADR-011); may quote source — bus at-rest posture per ADR-014. verdicts + reconcileUsage
-     * are set only by the follow-up reconcile flow (ADR-019); both empty/null on a first review.
+     * are set only by the follow-up reconcile flow (ADR-019); both empty/null on a first review. {@code run} is the run
+     * whose command this answers: only that run posts it. Null from an older worker, which reads as the current run. A
+     * call's charge is keyed to the run on its own usage, which is an earlier one when the worker answered from its store.
      */
     record ReviewGenerated(String reviewId, long prId, String commit, ReviewResult result,
-                           List<FindingVerdict> verdicts, ModelUsage reconcileUsage) implements IntegrationEvent {
+                           List<FindingVerdict> verdicts, ModelUsage reconcileUsage, Integer run)
+            implements IntegrationEvent {
 
         public ReviewGenerated {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
@@ -331,6 +339,26 @@ public sealed interface IntegrationEvent {
 
         public ReviewGenerated(String reviewId, long prId, String commit, ReviewResult result) {
             this(reviewId, prId, commit, result, List.of(), null);
+        }
+
+        /** An answer that names no run. */
+        public ReviewGenerated(String reviewId, long prId, String commit, ReviewResult result,
+                               List<FindingVerdict> verdicts, ModelUsage reconcileUsage) {
+            this(reviewId, prId, commit, result, verdicts, reconcileUsage, null);
+        }
+
+        // Withers, so a rebuild site cannot drop the run without a word.
+
+        public ReviewGenerated withRun(Integer answeredRun) {
+            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, reconcileUsage, answeredRun);
+        }
+
+        public ReviewGenerated withResult(ReviewResult replacement) {
+            return new ReviewGenerated(reviewId, prId, commit, replacement, verdicts, reconcileUsage, run);
+        }
+
+        public ReviewGenerated withVerdicts(List<FindingVerdict> replacement) {
+            return new ReviewGenerated(reviewId, prId, commit, result, replacement, reconcileUsage, run);
         }
     }
 
@@ -343,15 +371,11 @@ public sealed interface IntegrationEvent {
      * is keyed to it, and only that run posts the answer.
      */
     record FindingsVerified(String reviewId, long prId, String commit, int run, ReviewResult result,
-                            List<FindingVerdict> verdicts, ModelUsage verifyUsage) implements IntegrationEvent {
+                            List<FindingVerdict> verdicts, ModelUsage verifyUsage)
+            implements IntegrationEvent, ChargedReview {
 
         public FindingsVerified {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
-        }
-
-        /** The {@code ReviewGenerated} the post that follows reads: the same review, its calls already charged. */
-        public ReviewGenerated asGenerated() {
-            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
         }
     }
 
@@ -426,16 +450,12 @@ public sealed interface IntegrationEvent {
      * the worker could not read is not among them and is a failed agent on the result. Empty means nothing finished.
      */
     record FindingsMerged(String reviewId, long prId, String commit, int run, ReviewResult result,
-                          List<FindingVerdict> verdicts, List<String> answered) implements IntegrationEvent {
+                          List<FindingVerdict> verdicts, List<String> answered)
+            implements IntegrationEvent, ChargedReview {
 
         public FindingsMerged {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
             answered = answered == null ? List.of() : List.copyOf(answered);
-        }
-
-        /** The {@code ReviewGenerated} the verify step reads: every call already charged, the reconcile on the plan. */
-        public ReviewGenerated asGenerated() {
-            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
         }
     }
 
@@ -454,15 +474,28 @@ public sealed interface IntegrationEvent {
     /**
      * @param credentialRejected the provider refused the credential (not a transient fault), so the orchestrator can
      *                           flag it for the operator instead of leaving a dead token inferred from repeated failures
+     * @param llmKeyId           the pool id of the API key a failed {@code generate} was sent with, not a secret, so
+     *                           that key is checked and not the one the round uses by now; null for any other phase and
+     *                           from an older worker
      */
     record ReviewFailed(String reviewId, String commit, String phase, String error,
-                        boolean retryable, int attempt, boolean credentialRejected)
+                        boolean retryable, int attempt, boolean credentialRejected, String llmKeyId)
             implements IntegrationEvent {
+
+        /** Every failure that is not about an API key. */
+        public ReviewFailed(String reviewId, String commit, String phase, String error,
+                            boolean retryable, int attempt, boolean credentialRejected) {
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null);
+        }
 
         /** Call sites and in-flight records from before the credential signal existed. */
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt) {
             this(reviewId, commit, phase, error, retryable, attempt, false);
+        }
+
+        public ReviewFailed withLlmKeyId(String keyId) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId);
         }
     }
 
@@ -706,12 +739,9 @@ public sealed interface IntegrationEvent {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
         }
 
-        /**
-         * The API path's event, applied the same way. Its {@code reconcileUsage} is null on purpose: the run was
-         * charged once, by {@code ReviewRunCharges}, so nothing here may charge it again.
-         */
+        /** The API path's event, applied the same way. No {@code reconcileUsage}: {@code ReviewRunCharges} charged the run. */
         public ReviewGenerated toReviewGenerated() {
-            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
+            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null, round);
         }
 
         @Override

@@ -13,8 +13,8 @@ import java.sql.SQLException;
 /**
  * The run worker's only idempotency mechanism.
  *
- * <p>The command channel acks on RECEIPT, because an hour-long run cannot ride an
- * ordered-blocking channel — that pairing once stalled a consumer which then re-stalled on every
+ * <p>The command channel acks on RECEIPT, because an hour-long run cannot ride a
+ * blocking channel that acks on completion — that pairing once stalled a consumer which then re-stalled on every
  * restart and needed a manual offset seek. So a redelivery is not stopped by Kafka; it is stopped
  * here, and the write order matters: claim FIRST, then ack.
  */

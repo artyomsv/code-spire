@@ -1,6 +1,7 @@
 package dev.codespire.publisher;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
@@ -20,13 +21,20 @@ import java.util.Map;
  * <p>{@code emptyAllowed} is set only for a held plan step ({@code SPIRE_EMPTY_ALLOWED=1}, M4 slice 3, decision 14): an
  * agent that committed nothing is reported as an empty checkpoint at the base. Every other held build keeps today's
  * missing checkpoint, which fails the run.
+ *
+ * <p>{@code forStore} is set for a held build that a build store was selected for ({@code SPIRE_STORE_WANTED=1}): the gate
+ * then also proves which bundle may go there ({@link StoreBundle}).
  */
 record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expiresAt, Clock clock,
-                         String expectedRemoteHead, String mergedBaseTip, String startHead, boolean emptyAllowed) {
+                         String expectedRemoteHead, String mergedBaseTip, String startHead, boolean emptyAllowed,
+                         boolean forStore) {
     enum Mode { AUTOMATIC, HELD, PERMITTED, READ_ONLY }
 
+    private static final Duration LONGEST_RESERVE = Duration.ofSeconds(45);
+
     static PublicationPolicy automatic() {
-        return new PublicationPolicy(Mode.AUTOMATIC, null, null, null, Clock.systemUTC(), null, null, null, false);
+        return new PublicationPolicy(Mode.AUTOMATIC, null, null, null, Clock.systemUTC(), null, null, null, false,
+                false);
     }
 
     /**
@@ -34,7 +42,8 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
      * so even a wrong code path here has no secret to push with.
      */
     static PublicationPolicy readOnly() {
-        return new PublicationPolicy(Mode.READ_ONLY, null, null, null, Clock.systemUTC(), null, null, null, false);
+        return new PublicationPolicy(Mode.READ_ONLY, null, null, null, Clock.systemUTC(), null, null, null, false,
+                false);
     }
 
     static PublicationPolicy held() {
@@ -52,7 +61,7 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
             throw new IllegalStateException("SPIRE_START_HEAD must be a full sha");
         }
         return new PublicationPolicy(Mode.HELD, null, null, null, Clock.systemUTC(), null,
-                fullShaOrNull(mergedBaseTip), startHead, false);
+                fullShaOrNull(mergedBaseTip), startHead, false, false);
     }
 
     /** The same held policy for a plan step, which may finish with no commit (decision 14). */
@@ -60,7 +69,17 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
         if (mode != Mode.HELD) {
             throw new IllegalStateException("Only a held build reports an empty checkpoint");
         }
-        return new PublicationPolicy(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead, mergedBaseTip, startHead, true);
+        return new PublicationPolicy(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead, mergedBaseTip, startHead, true,
+                forStore);
+    }
+
+    /** The same held policy for a build that may go to a build store. */
+    PublicationPolicy forAStore() {
+        if (mode != Mode.HELD) {
+            throw new IllegalStateException("Only a held build is kept, so only it goes to a build store");
+        }
+        return new PublicationPolicy(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead, mergedBaseTip, startHead,
+                emptyAllowed, true);
     }
 
     private static String fullShaOrNull(String mergedBaseTip) {
@@ -78,7 +97,7 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
             throw new IllegalStateException("The publication permit needs a positive validity window");
         }
         return new PublicationPolicy(Mode.PERMITTED, head, issuedAt, expiresAt,
-                java.util.Objects.requireNonNull(clock), null, null, null, false);
+                java.util.Objects.requireNonNull(clock), null, null, null, false, false);
     }
 
     /** The same permitted policy, pushing to an existing branch expected at {@code expectedRemoteHead}. */
@@ -90,7 +109,7 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
             throw new IllegalStateException("SPIRE_EXPECTED_REMOTE_HEAD must be a full sha");
         }
         return new PublicationPolicy(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead,
-                fullShaOrNull(mergedBaseTip), null, false);
+                fullShaOrNull(mergedBaseTip), null, false, false);
     }
 
     static PublicationPolicy fromEnv(Mode mode, Map<String, String> env) {
@@ -99,7 +118,8 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
             case READ_ONLY -> readOnly();
             case HELD -> {
                 PublicationPolicy held = held(optional(env, "SPIRE_MERGED_BASE_TIP"), optional(env, "SPIRE_START_HEAD"));
-                yield "1".equals(optional(env, "SPIRE_EMPTY_ALLOWED")) ? held.allowingEmpty() : held;
+                PublicationPolicy step = "1".equals(optional(env, "SPIRE_EMPTY_ALLOWED")) ? held.allowingEmpty() : held;
+                yield "1".equals(optional(env, "SPIRE_STORE_WANTED")) ? step.forAStore() : step;
             }
             case PERMITTED -> {
                 try {
@@ -122,6 +142,15 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
     private static String optional(Map<String, String> env, String name) {
         String value = env.get(name);
         return value == null || value.isBlank() ? null : value;
+    }
+
+    /** When a permitted publication must have read its build: what is left after it is for the clone and the push. */
+    Instant endOfReading() {
+        if (mode != Mode.PERMITTED) {
+            throw new IllegalStateException("Only a permit has an end");
+        }
+        Duration quarter = Duration.between(issuedAt, expiresAt).dividedBy(4);
+        return expiresAt.minus(quarter.compareTo(LONGEST_RESERVE) < 0 ? quarter : LONGEST_RESERVE);
     }
 
     boolean selects(String candidate) {

@@ -545,7 +545,7 @@ class PublishRepoTest {
         // routing through fetchBundle would pass with the open still following links and prove
         // nothing about the race this closes.
         assertThrows(IOException.class, () -> {
-            try (SeekableByteChannel ignored = PublishRepo.openWithoutFollowing(swapped)) {
+            try (SeekableByteChannel ignored = BundleCopy.openWithoutFollowing(swapped)) {
                 throw new IllegalStateException("the symlink was opened");
             }
         });

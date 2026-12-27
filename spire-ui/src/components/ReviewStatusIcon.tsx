@@ -40,6 +40,7 @@ interface StatusRow {
   answering?: boolean;
   degraded?: boolean;
   checks?: ReviewSummary['checks'];
+  waitsOnConflict?: boolean;
 }
 
 /**

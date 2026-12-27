@@ -6,6 +6,7 @@ import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.scm.PullRequestRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkLimitStop;
 import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -27,8 +28,6 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class WorkLandFixes {
-    static final String MERGE_BASE = "refs/spire-base/";
-
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
     @Inject WorkReviewFixes reviewFixes;
@@ -76,6 +75,26 @@ public class WorkLandFixes {
         }
     }
 
+    /**
+     * The base commits that the land fixes of this approved head were told to merge. A fix that a limit stopped before it
+     * could run merged none. Caller holds the item lock, or only looks.
+     */
+    Set<String> mergedBases(Connection c, WorkItemEvent item, String head) throws SQLException {
+        Set<String> bases = new HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT effect_id,fix_payload FROM work_land_effect WHERE work_item_id=?"
+                + " AND generation=? AND approved_head=? AND fix_payload IS NOT NULL AND NOT COALESCE(note,'') = ANY(?)")) {
+            WorkReviewFixHeads.bind(ps, item, head);
+            ps.setArray(4, c.createArrayOf("text", WorkLimitStop.FIX_STOPS.toArray()));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Payload payload = decode(rs.getObject(1, UUID.class), rs.getBytes(2));
+                    if (payload.baseTip() != null) bases.add(payload.baseTip());
+                }
+            }
+        }
+        return bases;
+    }
+
     private static int lastRequest(List<WorkItemEvent> facts) {
         for (int index = facts.size() - 1; index >= 0; index--) if ("LAND_FIX_REQUESTED".equals(facts.get(index).milestone())) return index;
         throw new IllegalStateException("A land fix in progress has no request");
@@ -85,8 +104,10 @@ public class WorkLandFixes {
     public static String promptSection(Fix fix) {
         // A review fix's payload is its whole section: the targets, how to leave one, and the summary it must write.
         if (WorkReviewFixes.REASON.equals(fix.reason())) return fix.payload();
+        String checkout = fix.baseTip() == null ? "which is checked out at the head that was approved."
+                : "which is checked out at a merge the build made: its first parent is the head that was approved, its second the base.";
         return "\n\nThe forge refused to merge this task's pull request. This build fixes it on the pull request's own branch, "
-                + "which is checked out at the head that was approved.\n" + fix.payload();
+                + checkout + "\n" + fix.payload();
     }
 
     /** The fix for one refusal: the failed checks to make pass, or the base to merge in. */
@@ -94,10 +115,10 @@ public class WorkLandFixes {
         String base = pr.baseBranch();
         return switch (reason) {
             case "land_checks_failed" -> new Payload(base, null, failedChecks(pr.checks()));
-            case "land_conflict" -> new Payload(base, pr.baseSha(), "The pull request conflicts with its base branch " + base + ". Merge `"
-                    + MERGE_BASE + base + "` into this branch and resolve the conflicts; commit the merge.\n");
-            case "land_branch_behind" -> new Payload(base, pr.baseSha(), "The pull request is behind its base branch " + base + ". Merge `"
-                    + MERGE_BASE + base + "` into this branch; there are no conflicts to resolve. Commit the merge.\n");
+            case "land_conflict" -> new Payload(base, pr.baseSha(), "The pull request conflicts with its base branch " + base + ".\n"
+                    + MergedBasePrompt.of(pr.headSha(), pr.baseSha()));
+            case "land_branch_behind" -> new Payload(base, pr.baseSha(), "The pull request is behind its base branch " + base + ".\n"
+                    + MergedBasePrompt.of(pr.headSha(), pr.baseSha()));
             default -> throw new IllegalArgumentException("Not a land fix reason " + reason);
         };
     }

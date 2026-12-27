@@ -80,24 +80,29 @@ public class AttentionQueries {
     @Inject
     ForgeApiLimitAttentionRows forgeApiLimitRows;
 
+    /** A repository whose /fix is switched on and would be refused. */
+    @Inject
+    dev.codespire.orchestrator.factory.FixAttentionRows fixRows;
+
     /** In {@link AttentionOrder}: blockers, then review problems, then newest first, then code and subject. */
     public List<AttentionView> collect() {
         List<AttentionView> rows = new ArrayList<>();
         try (Connection c = dataSource.getConnection()) {
             llmRows.defaultRows(c, rows);
-            scmProviderRows(c, rows);
-            accountScopeRows(c, rows);
-            contextMigrationRows(c, rows);
+            AccountAttentionRows.collect(c, rows);
             dev.codespire.orchestrator.repository.RepositoryAttentionRows.collect(c, rows);
             dev.codespire.orchestrator.work.WorkAttentionRows.collect(c, rows);
             buildDefaultsPricingRows(c, rows);
+            fixRows.collect(c, rows);
             llmRows.repositoryRows(c, rows);
+            ProviderKeyAttentionRows.collect(c, rows);
             reviewRows.collect(c, rows);
             HarnessRefusalAttentionRows.collect(c, rows);
             LabelFailureAttentionRows.collect(c, rows);
             ChecksUnreadableAttentionRows.collect(c, rows);
             runRows.collect(c, rows);
             credentialRows(c, rows);
+            RefusedKeyAttentionRows.collect(c, rows);
             costRows(c, rows);
             catalogAttention.staleRow(rows);
             diffLimitAttention.collect(rows);
@@ -144,71 +149,13 @@ public class AttentionQueries {
                             + ", which has no price for "
                             + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(", "))
                             + ". A build is refused before it starts until each type has a rate, or is marked"
-                            + " as one this vendor does not bill, in Settings → LLM → Models."), "/settings/llm"));
-        }
-    }
-
-    private void accountScopeRows(Connection c, List<AttentionView> rows) throws SQLException {
-        try (var ps = c.prepareStatement("SELECT id, name, type, role, reported_scopes, scopes_checked_at FROM scm_provider "
-                + "WHERE enabled = TRUE AND reported_scopes IS NOT NULL"); var rs = ps.executeQuery()) {
-            while (rs.next()) {
-                if (dev.codespire.orchestrator.provider.ProviderClients.scopesNeedAttention(rs.getString("type"),
-                        dev.codespire.orchestrator.provider.ProviderRole.valueOf(rs.getString("role")), rs.getString("reported_scopes"))) {
-                    rows.add(new AttentionView("ACCOUNT_SCOPE_ADVICE", Severity.WARNING, rs.getString("name"),
-                            "The token's reported scopes do not include the expected "
-                                    + ("FACTORY".equals(rs.getString("role")) ? "write" : "read")
-                                    + " scope. Check the account's permissions; reported scopes alone cannot establish access.",
-                            editLink("/settings/accounts", rs.getObject("id", UUID.class)))
-                            .withSince(StoredTime.of(rs, "scopes_checked_at")));
-                }
-            }
-        }
-    }
-
-    private void contextMigrationRows(Connection c, List<AttentionView> rows) throws SQLException {
-        // Disabled sources also need recovery before a later release removes the legacy columns.
-        try (var ps = c.prepareStatement("SELECT id, name FROM context_provider WHERE account_id IS NULL");
-             var rs = ps.executeQuery()) {
-            while (rs.next()) {
-                rows.add(new AttentionView("CONTEXT_ACCOUNT_MIGRATION_REQUIRED", Severity.WARNING, rs.getString("name"),
-                        "This source still holds a legacy credential and cannot resolve. Select a compatible account to restore it.",
-                        editLink("/settings/context", rs.getObject("id", UUID.class))));
-            }
-        }
-    }
-
-    private void scmProviderRows(Connection c, List<AttentionView> rows) throws SQLException {
-        // role = 'REVIEWER' on both queries: since V44 a workspace may also hold a FACTORY row, which
-        // reviews nothing. Counting it here said "source control is configured" for a deployment
-        // that could review no pull request, and warned about a push identity that holds no
-        // conversation.
-        if (count(c, "SELECT COUNT(*) FROM scm_provider WHERE enabled = TRUE AND role = 'REVIEWER'") == 0) {
-            rows.add(new AttentionView("SCM_PROVIDER_MISSING", Severity.BLOCKING, null,
-                    "No enabled source-control provider is configured, so no pull request can be reviewed.",
-                    "/settings/accounts"));
-        }
-        // bot_account_id is NOT NULL DEFAULT '' while bot_username is a nullable TEXT, so both
-        // blank forms have to be tested. Either field alone is enough to identify the bot.
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT id, name FROM scm_provider
-                 WHERE enabled = TRUE
-                   AND role = 'REVIEWER'
-                   AND (bot_account_id IS NULL OR bot_account_id = '')
-                   AND (bot_username   IS NULL OR bot_username   = '')
-                 ORDER BY name
-                """);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                rows.add(new AttentionView("BOT_IDENTITY_UNRESOLVED", Severity.WARNING, rs.getString("name"),
-                        "The bot's own identity could not be resolved, so it cannot recognise its own "
-                                + "comments and will not hold a conversation.",
-                        editLink("/settings/accounts", rs.getObject("id", UUID.class))));
-            }
+                            + " as one this vendor does not bill, in Settings → AI providers → Models."),
+                    "/settings/ai-providers?tab=models"));
         }
     }
 
     /**
-     * A credential the provider refused, across all three registries. Only an explicit FALSE
+     * A credential the provider refused, across both registries that check one. Only an explicit FALSE
      * qualifies: NULL means never checked, which is not a problem and would otherwise nag for
      * every provider whose Check button was never pressed. Disabled providers are excluded —
      * they cannot break a review.
@@ -226,16 +173,16 @@ public class AttentionQueries {
             while (rs.next()) {
                 String detail = rs.getString("last_check_error");
                 rows.add(new AttentionView("CREDENTIAL_REJECTED", Severity.WARNING, rs.getString("name"),
-                        "The " + registry.kind + "'s credential was rejected"
+                        "The " + registry.credential + " was rejected"
                                 + (detail == null || detail.isBlank() ? "." : ": " + detail),
-                        editLink(registry.settingsPath, rs.getObject("id", UUID.class)))
+                        registry.link(rs.getObject("id", UUID.class)))
                         .withSince(StoredTime.of(rs, "last_check_at")));
             }
         }
     }
 
     /**
-     * The three registries that hold a credential, each carrying the whole query that reads it.
+     * The registries whose own row holds a credential, each carrying the whole query that reads it.
      *
      * <p>One query per registry rather than one query with the table name concatenated in. A table
      * name cannot be a bind parameter — {@link PreparedStatement} binds values, not identifiers — so
@@ -250,28 +197,26 @@ public class AttentionQueries {
                 SELECT id, name, last_check_error, last_check_at FROM scm_provider
                  WHERE enabled = TRUE AND last_check_ok = FALSE
                  ORDER BY name""",
-                "/settings/accounts", "source-control provider"),
-
-        LLM("""
-                SELECT id, name, last_check_error, last_check_at FROM llm_provider
-                 WHERE enabled = TRUE AND last_check_ok = FALSE
-                 ORDER BY name""",
-                "/settings/llm", "LLM provider"),
+                "/settings/accounts", "source-control provider's credential"),
 
         CONTEXT("""
                 SELECT id, name, last_check_error, last_check_at FROM context_provider
                  WHERE enabled = TRUE AND last_check_ok = FALSE
                  ORDER BY name""",
-                "/settings/context", "context provider");
+                "/settings/context", "context provider's credential");
 
         private final String rejectedCredentials;
         private final String settingsPath;
-        private final String kind;
+        private final String credential;
 
-        Registry(String rejectedCredentials, String settingsPath, String kind) {
+        Registry(String rejectedCredentials, String settingsPath, String credential) {
             this.rejectedCredentials = rejectedCredentials;
             this.settingsPath = settingsPath;
-            this.kind = kind;
+            this.credential = credential;
+        }
+
+        private String link(UUID id) {
+            return editLink(settingsPath, id);
         }
     }
 
@@ -371,21 +316,15 @@ public class AttentionQueries {
      * Aggregate rows (stuck reviews, dead-letter entries) keep a plain page link — they name no
      * single record to open.
      */
-    private static String editLink(String page, UUID id) {
+    static String editLink(String page, UUID id) {
         return page + "?edit=" + id;
-    }
-
-    private static int count(Connection c, String sql) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
-            return rs.next() ? rs.getInt(1) : 0;
-        }
     }
 
     /** Unacknowledged calls and when the newest of them was priced (null when there are none). */
     private record Backlog(int calls, Instant newest) {
     }
 
-    /** As {@link #count}, for a query bounded by one acknowledgement watermark that also reads its newest time. */
+    /** Runs a query bounded by one acknowledgement watermark that reads a count and its newest time. */
     private static Backlog backlogSince(Connection c, String sql, Instant watermark) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.from(watermark));

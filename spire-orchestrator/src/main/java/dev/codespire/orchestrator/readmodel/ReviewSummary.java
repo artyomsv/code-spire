@@ -60,5 +60,7 @@ public record ReviewSummary(
         PayerModels payerModels,
         /** How far the head's checks are while the review waits for them, or what they were when it was skipped; null
          *  when unknown and for every other status. List only, like {@code seatCost}. */
-        CheckCounts checks) {
+        CheckCounts checks,
+        /** The review waits for checks that cannot start, because the pull request conflicts with its base. */
+        boolean waitsOnConflict) {
 }

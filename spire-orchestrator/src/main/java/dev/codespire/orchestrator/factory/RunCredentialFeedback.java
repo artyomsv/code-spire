@@ -27,9 +27,9 @@ import java.util.UUID;
  * {@code RunResultSagaTest} proves a review run's refusal reaches the pool member its {@code factory_run}
  * row names.
  *
- * <p>An unproxied unit (a factory build while {@code spire.run.credential-proxy.mode} is REVIEWS, or any
- * unit with the mode OFF or egress off) has no producer: there a provider refusing a key surfaces as the
- * harness's own failure ({@code HARNESS_EXIT_NONZERO}, or {@code PROVIDER_ERROR} →
+ * <p>An unproxied unit (a seat's only, where {@code spire.run.credential-proxy.mode} or egress leaves it
+ * without a model proxy; a run on an API key is refused there) has no producer: a provider refusing its
+ * credential surfaces as the harness's own failure ({@code HARNESS_EXIT_NONZERO}, or {@code PROVIDER_ERROR} →
  * {@code MODEL_UNAVAILABLE}), which marks nothing. See
  * {@code techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md}.
  *
@@ -103,7 +103,11 @@ public class RunCredentialFeedback {
                         + " be attributed to it, so nothing was marked", failed.runId());
                 return;
             }
-            pool.markRejected(member.orElseThrow());
+            if (!pool.markRejectedByRun(member.orElseThrow(), failed.runId())) {
+                LOG.infof("run %s reported that its credential %s was refused, and nothing was marked: the key was"
+                        + " refused already, this run marked it before, or its secret was replaced since", failed.runId(),
+                        member.orElseThrow());
+            }
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: its credential refusal could not be recorded against the pool (%s);"
                     + " the member stays in rotation and the next run will rediscover it",

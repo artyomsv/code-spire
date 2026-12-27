@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeType;
@@ -32,12 +33,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * records for the dispatcher and the launcher: the logic on each side is tested and the line
  * joining them is not.
  *
- * <p>Docker-free: constructing the runtime opens no socket, and this asserts what it was HANDED
- * rather than what it can reach.
+ * <p>Docker-free, but for the name of the host: constructing the runtime opens no socket, and this asserts what it was
+ * HANDED rather than what it can reach.
  */
 class WorkerRuntimesTest {
 
-    private static WorkerRuntimes with(Optional<RegistryCredential> registry) {
+    static WorkerRuntimes with(Optional<RegistryCredential> registry) {
         WorkerRuntimes runtimes = new WorkerRuntimes();
         runtimes.enterprise = RunLauncherTest.corporateFake(
                 dev.codespire.runtime.EnterpriseEnvironment.NONE, List.of(), registry);
@@ -51,6 +52,14 @@ class WorkerRuntimesTest {
         DockerRunRuntime runtime = (DockerRunRuntime) docker(with(Optional.empty()));
 
         assertEquals("TEST-egress-proxy:1", runtime.egressImage());
+    }
+
+    @Test
+    void theConfiguredTaskLimitReachesTheRuntime() {
+        WorkerRuntimes runtimes = with(Optional.empty());
+        runtimes.limits.maxTasks = 1000;
+
+        assertEquals(1000L, ((DockerRunRuntime) docker(runtimes)).agentTaskLimit());
     }
 
     @Test
@@ -88,7 +97,7 @@ class WorkerRuntimesTest {
     }
 
     /** A client that answers nothing: building the arm must not call the cluster. */
-    private static KubernetesClient unusedClient() {
+    static KubernetesClient unusedClient() {
         return (KubernetesClient) Proxy.newProxyInstance(WorkerRuntimesTest.class.getClassLoader(),
                 new Class<?>[] {KubernetesClient.class}, (proxy, method, arguments) -> {
                     throw new AssertionError("building the arm called the cluster: " + method.getName());
@@ -108,6 +117,16 @@ class WorkerRuntimesTest {
         assertEquals(RuntimeType.DOCKER, with(Optional.empty()).select(" Docker ", NO_CLIENT, NO_CONFIG).type());
     }
 
+    /** A build that a store has leaves nothing here, so its row and not a unit remembers what its publisher did. */
+    @Test
+    void dockerRemovesTheWholeUnitOfAStoredBuildAndTakesPermitsBack() {
+        PublicationRuntime runtime = (PublicationRuntime) docker(with(Optional.empty()));
+
+        assertTrue(runtime.dropsKeptWork());
+        assertTrue(runtime.takesBackPermits());
+        assertFalse(runtime.unitOutlivesItsWork());
+    }
+
     @Test
     void kubernetesIsSelectedByNameAndGetsItsConfig() {
         RunRuntime runtime = with(Optional.empty()).select("kubernetes", WorkerRuntimesTest::unusedClient,
@@ -115,6 +134,39 @@ class WorkerRuntimesTest {
 
         assertEquals(RuntimeType.KUBERNETES, runtime.type());
         assertEquals("TEST-runs", ((KubernetesRunRuntime) runtime).config().namespace());
+    }
+
+    /** Every worker on one run namespace sees the same units, and one on another namespace sees none of them. */
+    @Test
+    void theHostOfTheClusterArmIsItsRunNamespace() {
+        WorkerRuntimes runtimes = with(Optional.empty());
+        RunRuntime runtime = runtimes.select("kubernetes", WorkerRuntimesTest::unusedClient, () -> clusterConfig("TEST-runs"));
+
+        assertEquals(Optional.of("TEST-runs"), runtimes.hostId(runtime));
+    }
+
+    /** The one case here that asks a daemon: the other tests of this module need one too. */
+    @Test
+    void theHostOfTheDockerArmIsWhatItsDaemonSays() {
+        WorkerRuntimes runtimes = with(Optional.empty());
+        DockerRunRuntime runtime = (DockerRunRuntime) docker(runtimes);
+
+        Optional<String> host = runtimes.hostId(runtime);
+
+        assertTrue(host.isPresent());
+        assertEquals(runtime.daemonId(), host);
+    }
+
+    /** Its anchor stays and carries the mark, so nothing of a publication on Docker may change it. */
+    @Test
+    void kubernetesKeepsItsUnitAndItsTimesForAStoredBuild() {
+        PublicationRuntime runtime = (PublicationRuntime) with(Optional.empty()).select("kubernetes",
+                WorkerRuntimesTest::unusedClient, () -> clusterConfig("TEST-runs"));
+
+        assertTrue(runtime.unitOutlivesItsWork());
+        assertEquals(runtime.publishWindow(), runtime.storedPublishWindow());
+        assertEquals(runtime.unitHoldWindow(), runtime.fetchWindow());
+        assertEquals(Duration.ZERO, runtime.keepWindow());
     }
 
     @Test

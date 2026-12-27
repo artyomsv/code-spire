@@ -145,7 +145,7 @@ factory:
     "spire:assisted":  assisted
     "spire:auto":      autonomous
   caps:
-    maxRunsPerItem: 5
+    maxRunsPerItem: 5                     # builds of the plan; repairs of the pull request have 15 of their own
     maxStepsPerPlan: 20
     maxWallClock: 2h
     maxCostUsd: 20
@@ -185,6 +185,18 @@ This follows a distinction the project already draws: a per-repository **prompt*
 operator-owned change to the reviewer's instructions, while `.codespire` is contributor-owned
 **data** that can only add text into a fenced slot. Autonomy is instructions with authority attached.
 It belongs on the operator side.
+
+**A version of a profile never changes, and a repository never follows a new one by itself.** The ceiling and each
+label name one version. The administrator who creates a version can move the repositories that use the profile to it
+in the same step, or move them later to the newest version. Both are one transaction (`WorkProfileVersions`):
+
+- Only the repositories in the request move, each at the policy revision that the administrator saw. When one of them
+  changed since then, nothing is saved, the new version included.
+- Every older version of this profile moves, in the ceiling and in the labels. Other profiles stay. The policy revision
+  goes up by one.
+- Only the newest version can be a target. To go back, create a new version from the old one.
+- A move acts on running work as any policy change does: an open approval must be answered again, and a build that
+  waits to start can be refused. An admitted item never gains rights.
 
 ### Rule 2 — a label may only lower
 
@@ -230,6 +242,24 @@ hold. Five concrete bypasses, all closed by a registry read per phase:
 
 ADR-024 had to enforce retirement at **six** separate paths because no single choke point saw them
 all. The same is true here, and the read is cheap.
+
+**One exception, for numbers only: Raise limits** (artyomsv/code-spire#755, ADR-045; live-tried only for a stop at build). When an item
+stopped at a limit, an admin can choose **Raise limits** on its page and enter a note. The item then takes the current limits of
+its profile and the ceiling, or gets more builds or repairs for itself only, or both, and goes on where it stopped. The generation, the
+branch, the pull request and the completed plan steps stay.
+
+- More builds may go over the profile and the ceiling. They are added on top, so a ceiling that you lower later still lowers the
+  sum: 15 and 5 more becomes 10 and 5 more. A maximum of 0 still stops the item.
+- An item that waits for a repair gets more repairs, and any other gets more builds of its plan. The page shows the right field. Each item has 15 repairs
+  of its own (artyomsv/code-spire#767), and no profile and no ceiling changes that number.
+- Modes, gates and the protected paths pinned at admission do not change.
+- A higher limit in the profile alone still changes no admitted item.
+- The history of the item names the person, the note, and the old and the new numbers.
+- It is not offered while a decision is open or while the item's usage is unknown. At a verify decision, choose **Retry build**
+  first: at the limit it stops the item, and then Raise limits is there.
+- A finished build of an item that stopped at a limit is kept for the item's approval lifetime. After that a plan can still go on at
+  its next step while the kept checkpoint is there, but an item that stopped at verify or deliver needs a readmission. So does a plan whose
+  checkpoint is in a build store that an admin deleted.
 
 ### The rule these rules generalise
 
@@ -315,10 +345,81 @@ A human should never have to learn a new tool to unblock work:
 | Channel | Shape |
 |---|---|
 | **Dashboard** | Approve / reject with a note |
+<<<<<<< HEAD
 | **Tracker** | An allowlisted actor comments `/approve <gate-id> <generation> <artifact>` or `/reject <gate-id> <generation> <artifact>`. Use `-` when there is no artifact. |
+=======
+| **Tracker** | A command in a comment on the ticket, from an allowlisted actor ([what it needs](#comments-and-commands-on-the-ticket)) |
+>>>>>>> spire-base-19af91d72bf377028b555aa6f6023cdfcef6b89e
 | **Pull request** | Approving the review approves the `land` gate |
 
 All three write the same `GateResolved` event; the channel is recorded as an attribute.
+
+### Comments and commands on the ticket
+
+A person answers a decision on the ticket with a command that is the whole comment. The person must be on the source's
+list of allowed people.
+
+| Form | What it needs |
+|---|---|
+| `/approve <gate-id> <generation> <artifact>` or `/reject` with the same values | The values of the open decision. `-` stands for no artifact. The dashboard shows the command. The factory's comment with a specification, a plan or a preparation ends with both, when that text opens a decision |
+| `/approve` or `/reject` alone, in lower case | Exactly one open decision on the item, and a comment written more than 30 seconds after that decision opened. It answers the version and the artifact that are open when the factory reads the comment |
+
+On a decision about a failed or unproven check, `/approve` means **Retry build** and `/reject` means **Stop**.
+Ordinary words never answer a decision, and no comment on the ticket suspends the item (artyomsv/code-spire#614).
+
+| Item | Any other comment | Command of an allowed person | Command of another person |
+|---|---|---|---|
+| Never admitted (`not_eligible` at intake) | recorded | recorded, no reply | recorded, no reply |
+| At work, no open decision | recorded | refused with a reply | recorded, no reply |
+| `waiting_approval` | recorded | answers the decision, or refused with a reply | recorded, no reply |
+| `suspended`, `stopped`, `failed`, `completed` | recorded | refused with a reply; it does not resume the item | recorded, no reply |
+| `retired` | recorded | recorded, no reply | recorded, no reply |
+
+"Recorded" is a receipt of the delivery. The state, the generation, the open decision and the reservation do not change.
+A deleted or moved ticket is not a comment: it still retires the item in every state.
+
+**Which form to use.** The short form trusts two clocks, the tracker's and the factory's. The 30 seconds cover a normal difference.
+The complete command names the exact text, so it is the safe one when the decision has just changed.
+
+**The account that the factory writes with.** If a person writes as the account the source uses now, or as the one recorded with the item,
+only the complete command counts, and only when that account is on the list of allowed people. The short form is recorded as a comment of
+the factory, and a refused command from that account gets no reply. Give the factory its own account.
+
+**An edited comment on Jira** counts only when its author wrote the last text too. GitHub and GitLab report an edit as an edit, and the factory
+does not read it.
+
+**Jira Cloud** sends no signed comments, so the factory reads them itself, and only while an item is at work or waits. A comment on a
+completed, retired or idle `not_eligible` item is not read, and neither is one written before the item last became
+active. Such a comment gets no receipt and no reply. A comment on another Jira product is never read.
+
+**A refused command** gets one reply on the ticket with the reason and, while a decision that a ticket can answer is open,
+the right command to copy. Reasons are a command that is not complete, a decision that is answered, expired or not of this item, another
+generation or artifact, no open decision, more than one, a comment that is not more than 30 seconds newer than the decision or that has no
+time, a protected-path decision (dashboard only), a build store that gives no answer to Retry build, and `/fix`, `/review` or `/finding`, which work on the pull request. The
+reply never quotes the comment. The factory never replies to its own account, and never twice to one delivery.
+
+**A comment that only some people can read gets no reply** (artyomsv/code-spire#621). Everyone who can read the ticket can read a reply,
+and the reply names the command. So when the comment is restricted, or the factory cannot tell who may read it, its command does what it does
+in any comment, or is refused with its receipt, and the ticket says nothing. The person sees the state on the dashboard.
+A reply can wait, for example while the tracker is down. So the factory asks Jira and GitLab about the comment once more, just before it posts. When
+the comment is restricted or deleted by then, when its GitLab issue became confidential, or when the tracker refuses to show it, the reply is never sent. An outage only
+delays it. A comment that is restricted or deleted after the reply was posted keeps its reply; a person must delete that.
+
+**A command on the pull request** gets its reply on the ticket, so the ticket must have the same readers. That is so only when the ticket is an
+issue of the same GitHub repository. In every other case the command is refused with its receipt, does not suspend the item, and nothing is
+posted: a ticket in Jira or in another repository can have other readers, and on GitLab a guest of a private project reads its issues and not its
+merge requests.
+
+| Tracker | A restricted comment | What the factory does with its command |
+|---|---|---|
+| Jira Cloud | A comment for a role or a group, or an internal comment of a service project | reads it; no reply |
+| GitLab, ticket | An internal note, and every note on a confidential issue. GitLab sends both as **Confidential Note Hook** | does not read it, so the command has no effect |
+| GitLab, merge request | An internal note | reads it when the webhook sends confidential comments; no reply, as for every merge request note |
+| GitHub | There is none | replies as usual; for a pull request only when the ticket is in the same repository |
+| Bitbucket, pull request | There is none | reads it; no reply, because its tickets are in Jira |
+
+A comment that waits while its decision is answered, replaced or expired is sent without the commands. A tracker
+to which the factory cannot write comments gets no reply.
 
 ### Approval deadlines and protected-path refusals
 
@@ -338,16 +439,52 @@ a silent drop. Expiry windows are per-profile.
 
 ### Human takeover
 
-A person pushing to the branch or commenting on the pull request sets `human_takeover` and suspends
-automation for that work item until an operator resumes it.
+A person pushing to the work branch, editing or synchronizing the linked pull request, submitting
+a commented review, or leaving an inline or conversation comment suspends automation with
+`human_takeover`. The factory supersedes any open gate and releases the reservation. An operator
+must review the current head and explicitly resume the item. Publication already underway may finish.
 
-The reasoning is not politeness. An agent that races a human produces conflicting commits, duplicate
-review requests and a reviewer bot arguing with a maintainer in a public thread. The prior art is
-explicit that a repository's reputation is a safety control, not a growth throttle.
+Look beside **Recheck and resume** for the account and action that paused work. For example,
+the dashboard may say that a person left an inline comment. Later pull request comments and
+pushes during that suspension leave the first cause in place. If the login is unavailable,
+the dashboard shows the recorded actor ID or **Unknown actor**. Older suspensions retain their
+original note. The factory stores no comment text for attribution.
 
-Two things are not takeover (ADR-048). A person merging or closing the pull request on GitHub is a fact
-about the item: a merge completes it with that person as merger, a close stops it. And the factory's own
-pushes and merge, from the recorded or the current bot identity, belong to the land effect.
+Check the branch before continuing, even if the displayed cause has not changed. Enter a resume
+note and choose **Recheck and resume**. The factory checks the item revision and reads the
+live branch head. A later push or pull request branch update from a person or an external bot
+changes the item revision without replacing the original takeover cause.
+If resume reports that the item changed, review the new head before trying again. An upgrade leaves existing suspensions in place.
+
+For verified GitHub deliveries, the factory checks the acting sender. A Bot account does not
+trigger human takeover. Only when the account type is absent does the factory also
+recognize a login ending in `[bot]`. An explicit User takes precedence. Unknown senders receive no
+exemption. Recorded and current factory and reviewer identities still qualify by account ID.
+
+If an external bot pushes during active review and the live pull request confirms a different
+commit, the factory keeps the reviewed commit and hands the item to the operator at **Review**.
+Finish the pull request by hand or stop the item. A delayed push that leaves the reviewed commit
+in place does not interrupt review.
+
+The factory checks commands, approvals, merges and closes separately (ADR-048). A bot label
+grants no permission to run `/fix` or approve a gate. Approval requires a live human review on
+the bound head and the required permissions. A confirmed external merge completes the item with
+the recorded merger, and a close stops it. The factory handles its own merge through the land effect.
+
+External comments never become factory fix targets. The review loop continues to use the factory's
+findings and existing check reporting.
+
+**A command in a pull request comment is not a takeover.** `/fix`, `/review`, `/finding`, `/approve` and `/reject`
+from a person with push access leave the item as it is (artyomsv/code-spire#621). `/approve` and `/reject` there answer nothing: the
+factory says so on the ticket and gives the right command. If the forge does not answer when the factory asks for the
+person's access, the command is recorded and gets no authority, and work goes on. A person who is known to have no push
+access has no commands, so such a comment is a comment like any other.
+
+GitHub reports a comment in a review thread twice: as the comment and as a review without a text. The factory reads the
+comment and ignores the empty review, so the FACTORY webhook must send **Pull request review comments**. A command in the summary
+of a review does not pause work either, but the reviewer does not read summaries: write it as a comment.
+
+A comment on the **ticket** is never a takeover: see [Comments and commands on the ticket](#comments-and-commands-on-the-ticket).
 
 ## 5. The push gate
 
@@ -442,7 +579,8 @@ the blocking ones first, on the same pull request, verifies it, pushes it and le
 the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land. The severity ladder
 lowers what blocks from round to round, so the loop does not chase every nit for ever. The loop exists to save people
 work: no finding is left for a person on purpose.
-It has no round limit of its own: the item's limits (runs, wall time, cost, calls) end it, and an item limit hands the
+Each item has 15 repairs, separate from the builds of its plan (artyomsv/code-spire#767; built, not live-proven). A land fix and a Retry build inside a
+repair use them too. The item's wall time, cost and calls end the loop as well, and a `maxRunsPerItem` of 0 stops every build. Each of these limits hands the
 item over. A failed run, a stop and a blocking finding the fixer judged wrong hand it over too. A judged-wrong blocking finding
 pushes nothing (option A): a fix that skips one would only meet it again in the next review. A judged-wrong lesser
 finding is skipped and the rest is pushed. When the fix and
@@ -450,7 +588,26 @@ the review run on the same model, the batch records it and the work item page wa
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
 the item over, and their `/fix` is refused only while a batch is fixing. A `/fix` queued first is waited for; if it
 pushes, the item is handed over. An item handed over, or taken over, keeps its pull request open, so it cannot be
-re-admitted or resumed: the operator fixes the findings by hand, or stops it.
+re-admitted or resumed: the operator fixes the findings by hand, or stops it. An item handed over at one of its limits has
+one more way: an admin raises its limits ([Rule 4](#rule-4--policy-is-re-resolved-at-every-phase-transition)). The review is then
+read again, and a repair starts if it is still needed.
+
+**What starts by itself after a hand-off, and what waits for a person** (artyomsv/code-spire#754, ADR-047 and ADR-048; built, not live-proven).
+Every 2 minutes the factory looks at the pull requests of at most 20 items, so with more items one waits for a later pass. It goes on when a fact has changed, not after a time:
+
+| What changed | What the factory does |
+|---|---|
+| The pull request has a new conflict with its base branch | One repair: it merges the base, is verified, is pushed and is reviewed |
+| The review of the commit passed after the hand-off | It asks for the land approval, without a build |
+| A failed land fix, and nothing blocks the merge any more | It asks for a new land approval, without a build |
+
+- At most one repair starts by itself for one commit, also when the base branch moves again. It counts as one of the item's 15 repairs.
+- A person decides when a person stopped or cancelled the work, rejected a gate or let it expire, set the pull request back to draft, or pushed to the branch. The same holds for
+  a finding that the fixer left, protected files, and a land that was handed over without a fix.
+- The other ways stay: Recheck, Raise limits, Retry land and Stop. A Recheck also repairs a conflict that appeared after a repair of checks.
+- A merge always needs a new approval.
+- The page of the item says what the factory waits for, what it tried, and when a person must decide.
+- Not noticed: checks that are red in another way than before, and a run that failed for a cause that passed by itself, such as a rate limit. Use Recheck where it is offered.
 
 ## 8. The measurement loop
 

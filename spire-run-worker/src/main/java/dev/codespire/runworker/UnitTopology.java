@@ -21,9 +21,14 @@ enum UnitTopology {
         return publisherCommand;
     }
 
+    /** Whether the agent changes the code, rather than only reading it to answer. */
+    boolean writesCode() {
+        return this == CONTINUOUS || this == HELD;
+    }
+
     String prompt(String dispatched) {
-        return this == READ_ONLY || this == REVIEW ? AgentPrompts.withReadOnlyInstruction(dispatched)
-                : AgentPrompts.withCommitInstruction(dispatched);
+        return writesCode() ? AgentPrompts.withCommitInstruction(dispatched)
+                : AgentPrompts.withReadOnlyInstruction(dispatched);
     }
 
     HarnessInvocation.ProjectGuidance guidance() {

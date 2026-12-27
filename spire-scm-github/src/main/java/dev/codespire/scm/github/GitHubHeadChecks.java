@@ -5,8 +5,10 @@ import dev.codespire.contract.scm.RepoRef;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -26,6 +28,10 @@ final class GitHubHeadChecks {
     record Read(String head, JsonNode statuses, List<JsonNode> runs, boolean complete) {
     }
 
+    /** The check runs as GitHub listed them; {@code complete} is false when the last page asked for was full. */
+    private record Runs(List<JsonNode> rows, boolean complete) {
+    }
+
     private GitHubHeadChecks() {
     }
 
@@ -36,23 +42,41 @@ final class GitHubHeadChecks {
         JsonNode statuses = combined.path("statuses");
         if (!statuses.isArray()) throw new IllegalStateException("Commit statuses could not be read for " + headSha);
         boolean complete = combined.path("total_count").asInt(0) <= statuses.size();
+        Runs runs = runs(client, commit);
+        Map<Long, SupersededCancellations.WorkflowRun> workflows = SupersededCancellations.anyCancelled(runs.rows())
+                ? workflowsOf(client, repo, headSha) : Map.of();
+        return new Read(headSha, statuses, SupersededCancellations.drop(runs.rows(), workflows), complete && runs.complete());
+    }
+
+    /**
+     * Every page of the head's check runs. The pages are offsets, so a check that starts or ends between two of them
+     * moves the rows: one run comes twice, or one is never sent. Either fails the read, which its caller repeats; the
+     * lost run could be the red one.
+     */
+    private static Runs runs(GitHubClient client, String commit) {
         List<JsonNode> runs = new ArrayList<>();
-        boolean pagesComplete = false;
+        Set<Long> ids = new HashSet<>();
+        int reported = 0;
         for (int page = 1; page <= CHECK_RUN_PAGES; page++) {
             // The latest attempt of each check only: a job that failed and passed on a re-run counts once, as passed.
             // GitHub's default is the same today; naming it keeps a changed default from reading an old failure.
-            JsonNode rows = client.getIdentityJson(commit + "/check-runs?filter=latest&per_page=" + PAGE_SIZE
-                    + "&page=" + page).path("check_runs");
-            if (!rows.isArray()) throw new IllegalStateException("Check runs could not be read for " + headSha);
-            rows.forEach(runs::add);
+            JsonNode body = client.getIdentityJson(commit + "/check-runs?filter=latest&per_page=" + PAGE_SIZE
+                    + "&page=" + page);
+            JsonNode rows = body.path("check_runs");
+            if (!rows.isArray()) throw new IllegalStateException("Check runs could not be read at " + commit);
+            for (JsonNode run : rows) {
+                if (run.path("id").isIntegralNumber() && !ids.add(run.path("id").asLong()))
+                    throw new IllegalStateException("GitHub's check runs sent one run twice");
+                runs.add(run);
+            }
+            reported = Math.max(reported, body.path("total_count").asInt(0));
             if (rows.size() < PAGE_SIZE) {
-                pagesComplete = true;
-                break;
+                if (reported > runs.size())
+                    throw new IllegalStateException("GitHub reports " + reported + " check runs and sent " + runs.size());
+                return new Runs(runs, true);
             }
         }
-        Map<Long, SupersededCancellations.WorkflowRun> workflows = SupersededCancellations.anyCancelled(runs)
-                ? workflowsOf(client, repo, headSha) : Map.of();
-        return new Read(headSha, statuses, SupersededCancellations.drop(runs, workflows), complete && pagesComplete);
+        return new Runs(runs, false);
     }
 
     /**

@@ -196,6 +196,7 @@ Tags: **[M0]**–**[M6]** map to the build order in [ROADMAP.md](./ROADMAP.md).
 - **FR-F27 — Fix a finding [M2].** An existing review finding can be dispatched as a run without a
   tracker. The finding already carries repository, commit, file, line, message and suggestion, so it
   is a complete task specification. This is what makes M0–M2 a product rather than infrastructure.
+  Since 2026-12-24 it is on or off for each repository and runs on the repository's build setup (ADR-040, amended).
 
   **The target depends on where the finding lives, and this is not cosmetic.** Reconciliation is
   keyed per review, and a review id is derived from `workspace/slug#prId`. A fix delivered as a *new*
@@ -225,7 +226,10 @@ Tags: **[M0]**–**[M6]** map to the build order in [ROADMAP.md](./ROADMAP.md).
 - **FR-F30 — Policy is re-resolved per phase [M3].** Profile, ceiling and allowlist are re-read at
   **every phase transition**, not once at intake. The profile **version** is pinned at admission, so
   an edited definition does not retroactively change an in-flight item; moving it is an explicit
-  re-admission. A work item whose tracker issue is transferred to another repository — which changes
+  re-admission. One exception, for numbers only: when an item stopped at a limit, an admin may raise its
+  limits, or give it more builds or repairs, with a recorded decision, and it goes on in the same
+  generation (ADR-045, amended 2026-12-25 and 2026-12-26).
+  A work item whose tracker issue is transferred to another repository — which changes
   the identity it is derived from — is retired, not silently continued.
 - **FR-F31 — Step continuity [M4].** Each plan step's run ends by writing a structured summary —
   decisions taken, alternatives rejected, deviations from the plan — stored on the work item and

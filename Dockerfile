@@ -35,6 +35,7 @@ COPY spire-harness/build.gradle.kts spire-harness/
 COPY spire-harness-claude-code/build.gradle.kts spire-harness-claude-code/
 COPY spire-harness-codex/build.gradle.kts spire-harness-codex/
 COPY spire-http/build.gradle.kts spire-http/
+COPY spire-object-store/build.gradle.kts spire-object-store/
 COPY spire-llm/build.gradle.kts spire-llm/
 COPY spire-llm-catalog/build.gradle.kts spire-llm-catalog/
 COPY spire-model-proxy/build.gradle.kts spire-model-proxy/
@@ -139,6 +140,11 @@ COPY --from=build --chown=1001:1001 /workspace/spire-${SERVICE}/build/quarkus-ap
 # while each deployable carries the FSL-1.1-ALv2 text the OCI label above declares (ADR-021).
 COPY --from=build --chown=1001:1001 /workspace/spire-${SERVICE}/LICENSE ./LICENSE
 COPY --from=build --chown=1001:1001 /workspace/NOTICE /workspace/LICENSING.md ./
+
+# How an operator lets the run worker finish its work before a stop (deploy/README.md). It is in all four services, because
+# they share this file, and only the run worker answers it. From the context, not from the build stage, which is made on a
+# Windows checkout too: .gitattributes keeps the script's line ends, and .dockerignore lets this one file of deploy/ in.
+COPY --chmod=0755 deploy/run-worker/spire-drain.sh /usr/local/bin/spire-drain
 
 USER 1001
 EXPOSE 8080

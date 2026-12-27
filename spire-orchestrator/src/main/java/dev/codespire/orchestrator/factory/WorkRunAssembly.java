@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunIds;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.buildstore.SealedBuildStores;
 import dev.codespire.orchestrator.work.PromptPaths;
 import dev.codespire.orchestrator.work.WorkArtifacts;
 import dev.codespire.orchestrator.work.WorkStepAssembly;
@@ -20,7 +21,9 @@ public class WorkRunAssembly {
     @Inject RunCredentials credentials;
     @Inject dev.codespire.orchestrator.work.WorkVerifyHistory verifyHistory;
     @Inject dev.codespire.orchestrator.work.WorkStepAssembly steps;
-    public record Prepared(RunCommand.ExecuteWorkRun command,FactoryRunProjection.QueuedRun row) {}
+    @Inject SealedBuildStores stores;
+    /** @param store the build store that is selected, or null for disk. It is not on the command when its keys cannot be read. */
+    public record Prepared(RunCommand.ExecuteWorkRun command,FactoryRunProjection.QueuedRun row,SealedBuildStores.Selected store) {}
 
     /**
      * Refuses a preparation whose build prompt a dispatch would refuse. Pass {@link #composedTask}: the restrictions every
@@ -78,7 +81,9 @@ public class WorkRunAssembly {
         boolean subscription=dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(item.preparation().payWith());
         var account=funding.account(c,source.repositoryId());
         // The model, the image, the price list, the spend gate and the seat or key, asked as a draft run asks them (RunFunding).
-        RunFunding.Funded funded=funding.fund(new RunFunding.Choice(in.harness(),in.model(),item.preparation().effort(),subscription));
+        // Every build of the item, a plan step, a retry and a fix included, runs in the image its approval bound.
+        RunFunding.Funded funded=funding.fund(new RunFunding.Choice(in.harness(),in.model(),item.preparation().effort(),subscription,
+                item.preparation().toolchain()),item.workItemId());
         String id=RunIds.of(source.scm(),in.workspace(),in.slug(),subject,1),branch=fix==null?DispatchRequestParser.RUN_BRANCH_PREFIX+subject:fix.branch();
         String baseBranch=fix==null?in.baseBranch():fix.branch(),baseCommit=fix==null?in.baseCommit():fix.approvedHead();
         long wall=Math.min(config.wallClockSeconds(),Math.subtractExact(item.policy().limits().maxWallClockSeconds(),item.progress().wallSeconds()));
@@ -87,7 +92,7 @@ public class WorkRunAssembly {
         java.util.Optional<dev.codespire.orchestrator.work.WorkVerifyHistory.Previous> previous=verifyHistory.lastNotPassed(c,item.workItemId(),item.generation())
                 .filter(p->fix==null || fix.runs().contains(p.runId()));
         String prompt=step!=null?in.prompt():fix==null
-                ?in.prompt()+previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.promptSection(p.verification())).orElse("")
+                ?in.prompt()+previous.map(p->verifyHistory.promptSection(c,p)).orElse("")
                 :in.prompt()+dev.codespire.orchestrator.work.WorkLandFixes.promptSection(fix)
                         +previous.map(p->dev.codespire.orchestrator.work.WorkVerifyHistory.landFixPromptSection(p.verification())).orElse("");
         RunCommand.ExecuteRun command=new RunCommand.ExecuteRun(id,source.repository(),FactoryCloneUrls.cloneUrl(source.scm(),account.baseUrl(),source.repository()),
@@ -97,24 +102,30 @@ public class WorkRunAssembly {
                 credentials.packScm(id,account.botUsername(),account.secret()),credentials.packHarness(id,funded.handedOver()))
                 // The level the approved binding hashed, so the build runs at what was approved (M3.5 part M).
                 // The internet setting is the approved one too, not the repository's now.
-                .atEffort(item.preparation().effort()).withAgentInternet(item.preparation().agentInternet());
+                .atEffort(item.preparation().effort()).withAgentInternet(item.preparation().agentInternet())
+                .paidWith(funded.member().payer());
         if(subscription)command=command.paidBySignIn();
         if(fix!=null)command=command.onExistingBranch(fix.baseBranch());
-        var resumable=previous.filter(p->fix==null && step==null && dev.codespire.orchestrator.work.WorkVerifyHistory.checkpointReadable(p.verification()));
+        var resumable=previous.filter(p->fix==null && step==null && verifyHistory.canStartFrom(c,p));
         if(resumable.isPresent())command=command.fromCheckpoint(resumable.orElseThrow().runId(),resumable.orElseThrow().head());
         if(step!=null && step.start().fromRunId()!=null)command=command.fromCheckpoint(step.start().fromRunId(),step.start().fromHead());
         var held=new RunCommand.ExecuteWorkRun(command,new dev.codespire.contract.work.WorkRunBinding(
                 item.workItemId(),item.generation(),item.progress().attemptId(),item.preparation().binding()));
         // The base tip the land effect read, never the workspace's: the held gate excuses only what that base brought.
         if(fix!=null && fix.baseTip()!=null)held=held.withMergedBaseTip(fix.baseTip());
-        var row=new FactoryRunProjection.QueuedRun(id,in.harness(),in.model(),baseBranch,baseCommit,branch,account.botUsername(),funded.member().id());
+        var row=new FactoryRunProjection.QueuedRun(id,in.harness(),in.model(),baseBranch,baseCommit,branch,account.botUsername(),funded.member().id())
+                .withCredentialVersion(funded.member().secretVersion());
         if(step!=null) {
             // Every plan step may finish empty (decision 14); one after a step that holds a bundle never falls back to the base (A2).
             held=held.allowingEmpty();
             if(step.start().required())held=held.requiringCheckpoint();
             row=row.atStep(step.index());
         }
-        return new Prepared(held,subscription?row.paidBySubscription():row);
+        // Where the finished build is to go, and where the build it starts from is: that one may be in an earlier store.
+        SealedBuildStores.Selected store=stores.selected(c,id).orElse(null);
+        if(store!=null)held=held.withStore(store.sealed());
+        if(held.execution().startFromRunId()!=null)held=held.withStartStore(stores.holding(c,held.execution().startFromRunId(),id).orElse(null));
+        return new Prepared(held,subscription?row.paidBySubscription():row,store);
     }
 
 }

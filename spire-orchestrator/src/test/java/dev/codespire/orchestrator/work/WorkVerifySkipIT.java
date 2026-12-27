@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestSecurity(user = "TEST-skip-admin", roles = "spire-admin")
 class WorkVerifySkipIT extends WorkPreparedFixture {
     @Inject RunResultSaga saga;
+    @Inject FactoryQueue queue;
 
     /** The commands the next item binds. */
     private List<String> checks = List.of();
@@ -67,6 +68,33 @@ class WorkVerifySkipIT extends WorkPreparedFixture {
         mapping.put("TEST-verify-approve", new WorkPolicyRegistry.Pin(profile.id(), 1));
         policies.save(repository, new WorkPolicyRegistry.Input(policies.get(repository).revision(),
                 new WorkPolicyRegistry.Pin(profiles.get("autonomous").id(), 1), mapping));
+    }
+
+    /** There is nothing to run, so neither a slot nor a worker is needed. */
+    @Test
+    void aCheckWithNoCommandsIsAnsweredWithNoWorker() throws Exception {
+        String id = built("autonomous", 98);
+        workerWithSlots(0);
+        executeWith("UPDATE run_worker SET build_slots=0");
+        assertEquals(List.of(), queueKinds(), "it has no place in the order");
+
+        queue.pass();
+
+        assertEquals("deliver", store.load(id).phase());
+        assertEquals(0, verifies.size());
+    }
+
+    /** A row from before the queue says that it needs a slot; its claim knows better. */
+    @Test
+    void anOlderCheckWithNoCommandsIsAnsweredWithNoWorkerToo() throws Exception {
+        String id = built("autonomous", 99);
+        workerWithSlots(0);
+        executeWith("UPDATE run_worker SET build_slots=0");
+        executeWith("UPDATE work_verify_effect SET needs_slot=true WHERE work_item_id=?", id);
+
+        queue.pass();
+
+        assertEquals("deliver", store.load(id).phase());
     }
 
     @Test

@@ -6,7 +6,7 @@
 > **Visual board:** open [diagrams/architecture.html](diagrams/architecture.html) in a browser — a
 > swimlane-per-layer view of the deployable services, the Kafka/Redpanda bus, the shared-library SPI +
 > adapters (single row), the data stores (their own lane), and the external systems, with roadmap pieces
-> (the repository knowledge base, MinIO, OIDC, real webhooks) drawn dashed. Repo-rules context has since
+> (the repository knowledge base, an object store, OIDC, real webhooks) drawn dashed. Repo-rules context has since
 > shipped. The board scrolls
 > sideways.
 

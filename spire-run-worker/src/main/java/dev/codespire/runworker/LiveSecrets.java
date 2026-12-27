@@ -26,6 +26,9 @@ final class LiveSecrets {
 
     private static final Map<String, SecretScrub> HELD = new ConcurrentHashMap<>();
 
+    /** Keys a build's link and data key apart from its credentials, under the same run id. */
+    static final String STORE = ":store";
+
     private LiveSecrets() {
     }
 
@@ -44,6 +47,7 @@ final class LiveSecrets {
 
     static void forget(String key) {
         HELD.remove(key);
+        HELD.remove(key + STORE); // They end with the run they belong to.
     }
 
     static boolean isEmpty() {

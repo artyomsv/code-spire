@@ -60,7 +60,8 @@ class ContractSchemaSnapshotTest {
             List.of(IntegrationEvent.class, DomainEvent.class, ActionCommand.class,
                     RunCommand.class, RunResult.class, dev.codespire.contract.event.RunVerification.class,
                     dev.codespire.contract.event.HarnessSignInResult.class,
-                    dev.codespire.contract.command.HarnessSignInCommand.class);
+                    dev.codespire.contract.command.HarnessSignInCommand.class,
+                    dev.codespire.contract.store.BuildStoreNotice.class);
 
     /**
      * The roots that MUST carry {@code @JsonSubTypes}, named explicitly rather than discovered.
@@ -72,7 +73,8 @@ class ContractSchemaSnapshotTest {
             List.of(IntegrationEvent.class, ActionCommand.class,
                     RunCommand.class, RunResult.class, dev.codespire.contract.event.RunVerification.class,
                     dev.codespire.contract.event.HarnessSignInResult.class,
-                    dev.codespire.contract.command.HarnessSignInCommand.class);
+                    dev.codespire.contract.command.HarnessSignInCommand.class,
+                    dev.codespire.contract.store.BuildStoreNotice.class);
 
     @Test
     void wireShapeMatchesTheRecordedSnapshot() throws IOException {
@@ -162,16 +164,21 @@ class ContractSchemaSnapshotTest {
     }
 
     /** These nested types cross the bus too; the root renderer does not recurse. */
-    private static final List<Class<?>> NESTED = List.of(dev.codespire.contract.work.WorkRunBinding.class,
+    private static final List<Class<?>> NESTED = List.of(
+            dev.codespire.contract.event.ActivityAttribution.class, dev.codespire.contract.work.WorkRunBinding.class,
             dev.codespire.contract.work.WorkPublicationPermit.class, dev.codespire.contract.work.WorkProgress.class,
             dev.codespire.contract.work.WorkExecution.class, dev.codespire.contract.work.WorkAcceptance.class,
             dev.codespire.contract.scm.PullRequestRef.class,
-            dev.codespire.contract.work.WorkControl.class, dev.codespire.contract.work.WorkVerification.class,
+            dev.codespire.contract.work.WorkControl.class, dev.codespire.contract.work.WorkControl.Takeover.class,
+            dev.codespire.contract.work.WorkVerification.class,
             dev.codespire.contract.work.WorkVerification.CheckResult.class, dev.codespire.contract.work.WorkLanding.class,
             dev.codespire.contract.work.WorkDraftBinding.class, dev.codespire.contract.work.WorkItemEvent.class,
             dev.codespire.contract.work.WorkItemEvent.Authority.class,
             dev.codespire.contract.work.WorkDraft.class, dev.codespire.contract.work.StepSummary.class,
             dev.codespire.contract.work.WorkSteps.class, dev.codespire.contract.work.WorkSteps.StepResult.class,
+            // An admin's raise rides every later event of its item, with two sets of numbers.
+            dev.codespire.contract.work.WorkLimitRaise.class, dev.codespire.contract.work.WorkLimitRaise.ProfileRef.class,
+            dev.codespire.contract.work.WorkLimitRaise.Numbers.class,
             dev.codespire.contract.review.ReviewRunBinding.class,
             // The rule files ride inside ContextRequested and as a list on DiffFetched/GatherContext (4a).
             dev.codespire.contract.review.ContextRequest.class, dev.codespire.contract.review.RuleFile.class,
@@ -184,7 +191,12 @@ class ContractSchemaSnapshotTest {
             dev.codespire.contract.usage.ForgeApiUsageReported.class,
             dev.codespire.contract.usage.ForgeApiUsageReported.Count.class,
             dev.codespire.contract.usage.ForgeApiUsageReported.Limit.class,
-            dev.codespire.contract.usage.ForgeApiUsageReported.Refusal.class);
+            dev.codespire.contract.usage.ForgeApiUsageReported.Refusal.class,
+            // A run worker's size is its own message on cs.run-worker-status.
+            dev.codespire.contract.event.RunWorkerStatus.class,
+            // A store rides three commands and the list of stores; where a build is kept rides its ready.
+            dev.codespire.contract.store.SealedBuildStore.class, dev.codespire.contract.store.BuildStoreConnection.class,
+            dev.codespire.contract.store.HeldIn.class);
 
     /**
      * Component ORDER is preserved, not sorted: it is part of the record's canonical constructor, and

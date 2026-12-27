@@ -39,10 +39,12 @@ class RunUnitBuilderVerifyTest {
         builder.publisherImage = "TEST-publisher";
         builder.maxWallClockSeconds = 1800;
         builder.egressMode = dev.codespire.runtime.EgressPolicy.Mode.OFF;
+        builder.runtime = new RunLauncherTest.FakeRuntime();
         successors.credentials = builder.credentials;
         successors.enterprise = builder.enterprise;
         successors.publisherImage = builder.publisherImage;
         successors.maxWallClockSeconds = builder.maxWallClockSeconds;
+        successors.reads = new FakeStoredReads();
     }
 
     String scm(String id) throws Exception {

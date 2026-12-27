@@ -5,7 +5,10 @@ import dev.codespire.contract.attention.AttentionView.Severity;
 import dev.codespire.orchestrator.factory.BlockedChanges;
 import dev.codespire.orchestrator.factory.PoolHealth;
 import dev.codespire.orchestrator.factory.SeatSentences;
+import dev.codespire.orchestrator.work.BuildStoreAttentionRows;
+import dev.codespire.orchestrator.work.FactoryQueueAttentionRows;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -70,7 +73,15 @@ public class RunAttentionRows {
 
     static final String SEATS_CODE = "SEATS_RESTING";
 
+    @Inject
+    FactoryQueueAttentionRows queueRows;
+
+    @Inject
+    BuildStoreAttentionRows storeRows;
+
     void collect(Connection c, List<AttentionView> rows) throws SQLException {
+        queueRows.collect(c, rows);
+        storeRows.collect(c, rows);
         collectPushGateRefusals(c, rows);
         collectUncertainDispatches(c, rows);
         collectPoolExhaustion(c, rows);
@@ -99,6 +110,11 @@ public class RunAttentionRows {
      * nothing either: a deployment that never runs the factory should not be nagged about a feature
      * it does not use, and the dispatch refusal already names what to configure to whoever tried.
      *
+     * <p>A kind with a key over its budget, or with one that waits for a check at its provider's new address, has no row
+     * here: {@link ProviderKeyAttentionRows} names that key's provider, and one cause is one row. A kind
+     * whose keys a provider of reviews holds has none either, for the same reason.
+     * Their runs are refused all the same, so both still count when no factory run can start.
+     *
      * <p>The condition comes from {@link PoolHealth}, which is also what the selector's refusal
      * reads. It used to be a third copy of the same predicate here, and the copies had already
      * drifted: this row named the permanently-refused half of a mixed pool and the dispatch refusal
@@ -115,9 +131,21 @@ public class RunAttentionRows {
         }
         boolean nothingServes = spent.size() == kinds.size();
         for (SpentKind kind : spent) {
-            rows.add(new AttentionView(POOL_CODE, Severity.BLOCKING, kind.kind(),
-                    poolMessage(kind, nothingServes), "/"));
+            if (hasRow(c, kind)) {
+                rows.add(new AttentionView(POOL_CODE, Severity.BLOCKING, kind.kind(),
+                        poolMessage(kind, nothingServes), "/settings/ai-providers"));
+            }
         }
+    }
+
+    /** Whether this kind has a {@link #POOL_CODE} row, which then speaks for each refused key of the kind. */
+    static boolean hasPoolRow(Connection c, String kind) throws SQLException {
+        return hasRow(c, new SpentKind(kind, PoolHealth.read(c, Optional.of(kind))));
+    }
+
+    private static boolean hasRow(Connection c, SpentKind kind) throws SQLException {
+        return kind.health().exhausted() && kind.health().overBudget() == 0 && kind.health().waiting() == 0
+                && !ProviderKeyAttentionRows.reviewsUseKeysOf(c, kind.kind());
     }
 
     /**
@@ -180,7 +208,7 @@ public class RunAttentionRows {
                                 + ". That change was not pushed; checkpoints this run pushed earlier may "
                                 + "already be on its branch. Read the paths, then acknowledge this.",
                         "/",
-                        "/api/runs/" + runId + "/attention-ack")
+                        RunAttentionLinks.dismissRefusedPush(runId))
                         .withSince(StoredTime.of(rs, "ended_at")));
             }
         }

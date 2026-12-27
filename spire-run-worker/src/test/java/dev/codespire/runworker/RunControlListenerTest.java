@@ -31,9 +31,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * effect, and the run kept spending until its wall clock — the same failure shape as the silent turn
  * cap this project has already learned from, where a no-op is indistinguishable from a lost message.
  *
- * <p>The obstacle beyond wiring is the channel. {@code run-commands-in} is ordered and blocking, and
- * the launcher holds it for the run's whole duration, so a cancel delivered there would be read only
- * once the run it cancels had already finished. Control has its own topic and its own listener.
+ * <p>The obstacle beyond wiring is the channel. {@code run-commands-in} is blocking and has few slots, and
+ * a run holds one for its whole duration, so a cancel delivered there would wait for a free slot, which can
+ * be that of the run it cancels. Control has its own topic and its own listener.
  */
 class RunControlListenerTest {
     @Test void heldWorkControlReachesDurableRevocationInsteadOfM1Cancel() {
@@ -233,10 +233,9 @@ class RunControlListenerTest {
         listener.harnesses = new HarnessRegistry() {
             @Override
             public dev.codespire.harness.HarnessAdapter forName(String name) {
-                // HONOURS ITS ARGUMENT. The fake this replaces returned the harness for any name
-                // at all, null included, which made the real registry's null-rejection
-                // unreachable from this suite -- so the two-read race that produced that null
-                // passed all sixteen cases here while escaping the channel in production.
+                // HONOURS ITS ARGUMENT. The fake this replaces returned the harness for any name, null included, which
+                // made the real registry's null-rejection unreachable from this suite -- so the two-read race that
+                // produced that null passed all sixteen cases here while escaping the channel in production.
                 if (!HARNESS.equals(name)) {
                     throw new IllegalArgumentException("a run must name its harness: " + name);
                 }

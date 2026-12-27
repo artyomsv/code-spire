@@ -22,7 +22,8 @@ abstract class WorkSourceParityCases extends WorkFixture {
     @Override @BeforeEach void seedWork() {
         if (type() == WorkSourceType.GITHUB) {
             super.seedWork();
-            forge.stubFor(get(urlEqualTo("/repos/"+scope+"/issues?state=open&sort=created&direction=asc&per_page=100&page=1"))
+            // Any pass: a later one asks for the changed tickets only, with since.
+            forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/issues")).withQueryParam("page",equalTo("1"))
                     .willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())));
             return;
         }
@@ -124,6 +125,44 @@ abstract class WorkSourceParityCases extends WorkFixture {
         assertEquals("specification_required",item.reason());
         assertEquals(1,count("SELECT count(*) FROM work_item_outbox WHERE work_item_id=?",itemId));
     }
+    /** The first scan: the full read of the ticket brings the title, because its item has no row while the page is listed. */
+    @Test void aScanStoresTheTitleOfTheTicket() throws Exception {
+        assertTrue(scanner.scan(source));
+        String expected=jira()?ticket().path("fields").path("summary").asText():ticket().path("title").asText();
+        try(java.sql.Connection c=dataSource.getConnection()) {
+            assertEquals(Map.of(itemId,expected),titles.read(c,List.of(itemId)));
+        }
+    }
+    @Test void aScanStoresTheLabelNamesOfTheTicket() throws Exception {
+        assertTrue(scanner.scan(source));
+        try(java.sql.Connection c=dataSource.getConnection()) {assertEquals(Map.of(itemId,Set.of(LABEL)),titles.labels(c,List.of(itemId)));}
+    }
+    /** The scan does not read such a ticket (artyomsv/code-spire#638), so the list page is what has its labels. */
+    @Test void aListedTicketThatIsNotReadStillGivesItsLabelNames() throws Exception {
+        legacyIdle(issue);
+        ObjectNode unmapped=ticket();
+        (jira()?(ObjectNode)unmapped.get("fields"):unmapped).putArray("labels").add("TEST-unmapped");
+        listOnly(unmapped);
+        assertTrue(scanner.scan(source));
+        assertEquals(0,forge.findAll(getRequestedFor(urlPathEqualTo(path))).size());
+        try(java.sql.Connection c=dataSource.getConnection()) {assertEquals(Map.of(itemId,Set.of("TEST-unmapped")),titles.labels(c,List.of(itemId)));}
+    }
+    /** For example a GitLab issue made confidential: the project and its list still answer, and the ticket is refused. */
+    @Test void aTicketThatTheListLeavesOutAndTheTrackerRefusesLosesItsTitle() throws Exception {
+        assertTrue(scanner.scan(source));WorkItemEvent before=store.load(itemId);
+        emptyList();forge.stubFor(get(urlPathEqualTo(path)).willReturn(aResponse().withStatus(404)));
+        assertTrue(scanner.scan(source));
+        try(java.sql.Connection c=dataSource.getConnection()) {assertEquals(Map.of(),titles.read(c,List.of(itemId)));}
+        assertEquals(before,store.load(itemId));assertEquals("healthy",sources.get(source).orElseThrow().health());
+    }
+    private void emptyList() {
+        String list=switch(type()) {
+            case GITHUB->"/repos/"+scope+"/issues";
+            case GITLAB->"/api/v4/projects/10001/issues";
+            case JIRA->"/rest/api/2/search/jql";
+        };
+        forge.stubFor(get(urlPathEqualTo(list)).willReturn(okJson(jira()?"{\"isLast\":true,\"issues\":[]}":"[]")));
+    }
     @Test void aGenuinelyMissingActorSelectsNoProfile() throws Exception {
         audit(null);assertTrue(scanner.scan(source));WorkItemEvent item=store.load(itemId);assertNull(item.policy().selected());
         assertEquals("actor_id_missing",item.policy().ignored().getFirst().reason());noEffects();
@@ -131,6 +170,65 @@ abstract class WorkSourceParityCases extends WorkFixture {
     @Test void rescanningDoesNotDuplicateTheItemOrHistory() throws Exception {
         assertTrue(scanner.scan(source));assertTrue(scanner.scan(source));
         assertEquals(1,count("SELECT count(*) FROM work_item WHERE id=?",itemId));assertEquals(1,store.history(itemId).size());
+    }
+    @Test void aLaterPassAsksOnlyForWhatChanged() throws Exception {
+        assertTrue(scanner.scan(source));
+        forge.resetRequests();
+        assertTrue(scanner.scan(source));
+        assertEquals(1,changesAsked());
+        assertEquals(1,forge.findAll(getRequestedFor(urlEqualTo(projectUrl()))).size(),"one client for the page and its tickets");
+        expectFullPass();
+        assertTrue(scanner.scan(source));
+        assertEquals(1,changesAsked(),"a full pass names no time");
+    }
+    @Test void aTicketWithoutAFactoryLabelIsNotReadAndGetsNoItem() throws Exception {
+        ObjectNode unlabelled=ticket();
+        (jira()?(ObjectNode)unlabelled.get("fields"):unlabelled).putArray("labels").add("TEST-unmapped");
+        listOnly(unlabelled);
+        assertTrue(scanner.scan(source));
+        assertEquals(0,forge.findAll(getRequestedFor(urlPathEqualTo(path))).size());
+        assertEquals(0,count("SELECT count(*) FROM work_item WHERE source_id=?",source));
+        assertNull(store.load(itemId));
+    }
+    /** GitHub and GitLab: 429 with the wait; the whole scan waits and the ticket keeps its place. */
+    @Test void aRateLimitedReadWaitsAndIsNoFailure() throws Exception {
+        forge.stubFor(get(urlPathEqualTo(path)).willReturn(aResponse().withStatus(429).withHeader("Retry-After","600")));
+        assertFalse(scanner.scan(source));
+        assertEquals("tracker_rate_limited",sources.get(source).orElseThrow().health());
+        assertEquals(1,count("SELECT count(*) FROM work_source WHERE id=? AND scan_requested AND scan_resume_at BETWEEN now()+interval '9 minutes' AND now()+interval '11 minutes'",source));
+        assertEquals(1,count("SELECT count(*) FROM work_scan_candidate WHERE source_id=? AND failures=0",source));
+        forge.resetRequests();
+        assertFalse(scanner.scan(source));
+        assertEquals(0,forge.getAllServeEvents().size(),"nothing is asked before the reset");
+        forge.stubFor(get(urlPathEqualTo(path)).willReturn(okJson(ticket().toString())));
+        execute("UPDATE work_source SET scan_resume_at=now()-interval '1 second' WHERE id=?",source);
+        assertTrue(scanner.scan(source));
+        assertEquals(profile,store.load(itemId).policy().selected().id());
+    }
+    private String projectUrl() {
+        return switch(type()) {
+            case GITHUB->"/repos/"+scope; case GITLAB->"/api/v4/projects/TEST-work%2F"+scope.substring(scope.indexOf('/')+1);
+            default->"/rest/api/2/project/TEST";
+        };
+    }
+    /** Lists this ticket and nothing else, on every pass. */
+    private void listOnly(ObjectNode listed) {
+        switch(type()) {
+            case GITHUB->forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/issues")).willReturn(okJson(mapper.createArrayNode().add(listed).toString())));
+            case GITLAB->forge.stubFor(get(urlPathEqualTo("/api/v4/projects/10001/issues")).willReturn(okJson(mapper.createArrayNode().add(listed).toString()).withHeader("X-Next-Page","")));
+            default->{
+                ObjectNode page=mapper.createObjectNode().put("isLast",true);page.putArray("issues").add(listed);
+                forge.stubFor(get(urlPathEqualTo("/rest/api/2/search/jql")).willReturn(okJson(page.toString())));
+            }
+        }
+    }
+    /** The list requests of this pass that named a time. */
+    private int changesAsked() {
+        return forge.findAll(switch(type()) {
+            case GITHUB->getRequestedFor(urlPathEqualTo("/repos/"+scope+"/issues")).withQueryParam("since",matching("[0-9]{4}-.+Z"));
+            case GITLAB->getRequestedFor(urlPathEqualTo("/api/v4/projects/10001/issues")).withQueryParam("updated_after",matching("[0-9]{4}-.+Z"));
+            default->getRequestedFor(urlPathEqualTo("/rest/api/2/search/jql")).withQueryParam("jql",containing("updated >= "));
+        }).size();
     }
     void stubReference(ObjectNode ticket) {
         forge.stubFor(get(urlEqualTo(jira()?"/rest/api/2/issue/TEST-42?fields=project":path)).willReturn(okJson(ticket.toString())));

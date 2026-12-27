@@ -39,7 +39,7 @@ consumers/producers. Read models are built by projectors consuming Kafka.
 | Event store | **Postgres**, append-only log | `quarkus-reactive-pg-client` | Behind `EventStore` port. KurrentDB = optional adapter only (ADR-007). |
 | Schema migrations | **Flyway** | `quarkus-flyway` | Per-service schema; runs at startup. |
 | Read models | **Postgres** projection tables | (same PG client) | Owned by `spire-ui`; Redis only if hot-path fan-out ever needs it. |
-| Object store | **S3-compatible — MinIO** (self-host) | `quarkus-amazon-s3` | `BlobStore` port; **client-side Tink** encryption; transient assembled-context only, TTL auto-delete. Diffs never stored. |
+| Object store | **S3-compatible** — Garage or SeaweedFS (self-host), or a cloud store | `quarkus-amazon-s3` | `BlobStore` port; **client-side Tink** encryption; transient assembled-context only, TTL auto-delete. Diffs never stored. |
 | Domain formalism | **hand-rolled** `Decider`/`View`/`Saga` | (in `spire-contract`) | No fmodel dependency (ADR, minimal deps). |
 
 ## 3. Capabilities, LLM & RAG
