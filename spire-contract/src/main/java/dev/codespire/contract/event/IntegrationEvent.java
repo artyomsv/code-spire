@@ -136,8 +136,11 @@ public sealed interface IntegrationEvent {
         }
     }
 
-    /** Triggers the cancel saga (ADR-013). */
-    record PullRequestClosed(RepoRef repo, long prId, CloseReason reason) implements IntegrationEvent {
+    /** Triggers the cancel saga (ADR-013). {@code found} is null for a webhook's close, and in every older message. */
+    record PullRequestClosed(RepoRef repo, long prId, CloseReason reason, FoundClose found) implements IntegrationEvent {
+        public PullRequestClosed(RepoRef repo, long prId, CloseReason reason) {
+            this(repo, prId, reason, null);
+        }
     }
 
     /**

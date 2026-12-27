@@ -5679,3 +5679,25 @@ The checks found these faults worth remembering:
 - **A rule for a node must be checked as long as it holds.** Three reviews found a rule that nobody looked at again: a node left out, pods bound to the node of the disk, an ended search. One table now has all states (`NodeRule`), and a test walks through every one.
 - **Read the clock after the slow step.** The time for a new pair was read before the old pods were removed, and the removal can take a minute.
 - **Start a clock where the old code started it.** The time of the proxies began before their pods were made, so a slow API server took a part of it.
+
+## 2026-12-27 — A lost close webhook no longer keeps a review open (artyomsv/code-spire#777)
+
+GitHub does not send a failed webhook again. When the "closed" one was lost, the review stayed open for ever, and each automatic restart failed on a branch that was gone. Now the
+orchestrator reads the open pull requests of each GitHub repository. By default it does this once an hour. For a review whose pull request is merged or closed it sends the event that the webhook would have sent. A review that waits for checks sees it in the read
+that it makes anyway, and sends the same event. docs/CONTRACT.md, "A close that no webhook reported", has the rules, and docs/UNVERIFIED.md has what did not run live.
+
+The bell no longer shows a review of a merged or closed pull request that failed or gave no usable result: its Re-run is refused, so nobody could act on the row. The second one also came back after it was dismissed, because the close changed its time.
+
+Nothing to do at an update: V193 only adds `review_checks_wait.ended_read_at`, which can be null. `SPIRE_REVIEW_CLOSED_CHECK_INTERVAL` changes the interval, and `off` stops the check. Each pass reads at most 100 missing pull requests for each account, so many old reviews can end in the first passes after an update.
+While an old orchestrator still runs beside a new one, the old one reads the new event but not its guard against a late answer. A pull request that is opened again in that short time could then be closed. The next push opens it.
+The old one also does not look at the new column. Until it is gone, it can start a waiting round whose pull request ended, as before, and it does not clear the column for a new round. The next read that finds the pull request open clears it.
+
+Worth remembering:
+
+- **Send the event, do not copy its effect.** The first two versions ended the review from the read itself, beside the ordered line of the webhook events. Each repair (a lock, a transaction, a round check) left another gap between two writes. As an event in that line, a found close needs one comparison and no lock against the reports.
+- **A list of what is open is no proof of what is closed.** A pull request can move between two pages while they are read. The one that is missing is asked for alone.
+- **An answer is older than the act on it.** A pull request can be opened again between the question and the act. So the last report is noted before the question, and compared before the first step.
+- **"Done" and "half done" need a mark.** The history line is written last. With it, a repeat does nothing. Without it, a repeat does every step again.
+- **A read can know the answer and still fail.** GitHub said "merged", and then the read of the deleted base branch, or an error of the checks, took that answer with it.
+- **A mark in memory is a mark in one process.** That a waiting pull request had ended was first kept in the resolver. A second orchestrator, a restart or an older read that ended later went past it. Now it is on the row, and the statement that claims a start looks at it.
+- **One slow account must not hold the others.** Each account has its own place in the list and its own limit.

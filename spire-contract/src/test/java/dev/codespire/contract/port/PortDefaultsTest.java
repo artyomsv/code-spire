@@ -36,6 +36,23 @@ class PortDefaultsTest {
         assertEquals(java.util.List.of(PullRequestLander.BlockRule.values()), blocks.unread());
     }
 
+    /** artyomsv/code-spire#777: "cannot list" is its own answer, never an empty list that would end every review. */
+    @Test
+    void aLanderThatCannotListOpenPullRequestsSaysSo() {
+        PullRequestLander lander = new PullRequestLander() {};
+        assertEquals(PullRequestLander.OpenPullRequests.Answer.UNSUPPORTED, lander.openPullRequests(repo).answer());
+        assertThrows(UnsupportedOperationException.class, () -> lander.phaseOf(repo, 1L));
+    }
+
+    @Test
+    void onlyAMergeOrTheWordClosedEndsAPullRequest() {
+        assertEquals(PullRequestLander.PullRequestPhase.MERGED, PullRequestLander.PullRequestPhase.of("closed", true));
+        assertEquals(PullRequestLander.PullRequestPhase.CLOSED, PullRequestLander.PullRequestPhase.of("CLOSED", false));
+        assertEquals(PullRequestLander.PullRequestPhase.OPEN, PullRequestLander.PullRequestPhase.of("open", false));
+        assertEquals(PullRequestLander.PullRequestPhase.UNKNOWN, PullRequestLander.PullRequestPhase.of("", false));
+        assertEquals(PullRequestLander.PullRequestPhase.UNKNOWN, PullRequestLander.PullRequestPhase.of(null, false));
+    }
+
     @Test
     void commentSinkResolveDefaultsToUnsupportedAndUpdateThrows() {
         CommentSink sink = new CommentSink() {

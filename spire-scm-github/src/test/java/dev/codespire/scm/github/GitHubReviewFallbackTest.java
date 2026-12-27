@@ -97,6 +97,25 @@ class GitHubReviewFallbackTest {
         assertThrows(GitHubRequiredContexts.Unreadable.class, () -> read(CheckScope.ALL));
     }
 
+    /** A merged pull request says so although its branch is gone (artyomsv/code-spire#777). */
+    @Test
+    void aMergedPullRequestIsReadWithoutItsRequirements() {
+        api.stubFor(get(urlPathEqualTo(RequirementsJson.BRANCH + "main")).willReturn(aResponse().withStatus(404)));
+        api.stubFor(get(urlPathEqualTo(BASE + "/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"closed\","
+                + "\"merged\":true,\"head\":{\"sha\":\"" + RollupJson.HEAD + "\"},\"base\":{\"ref\":\"main\"}}")));
+        ReviewChecks read = read(CheckScope.REQUIRED);
+        assertEquals(true, read.pullRequest().merged());
+        assertEquals(Checks.NOT_CODE, read.pullRequest().checks().state());
+    }
+
+    /** Without "merged" a merge would look like a close, and an ended pull request like an open one. */
+    @Test
+    void anAnswerWithoutMergedFailsTheRead() {
+        api.stubFor(get(urlPathEqualTo(BASE + "/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"closed\","
+                + "\"head\":{\"sha\":\"" + RollupJson.HEAD + "\"},\"base\":{\"ref\":\"main\"}}")));
+        assertThrows(IllegalStateException.class, () -> read(CheckScope.REQUIRED));
+    }
+
     /** A failed lookup fails the fallback too; it never means "nothing required". */
     @Test
     void aFailedRequirementsLookupFailsTheRead() {

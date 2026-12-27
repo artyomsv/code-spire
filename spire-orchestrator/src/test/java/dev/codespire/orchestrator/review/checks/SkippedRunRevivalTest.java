@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
 import dev.codespire.orchestrator.repository.StartReview;
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import org.junit.jupiter.api.Test;
@@ -75,7 +76,7 @@ class SkippedRunRevivalTest extends SkippedRunFixture {
     @Test
     void aGreenReadOfAClosedPullRequestRevivesNothing() {
         skipped();
-        verdict = green().closed();
+        verdict = green().in(PullRequestPhase.CLOSED);
         wake(HEAD);
         assertTrue(revivals().isEmpty());
         assertEquals(ChecksWait.Stage.SKIPPED, stage());
