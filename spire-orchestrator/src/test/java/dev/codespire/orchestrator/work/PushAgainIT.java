@@ -23,6 +23,22 @@ class PushAgainIT extends WorkReviewFixFixture {
                 .post("/api/work-items/TEST-item/review-fixes/push-again").then().statusCode(403);
     }
 
+    @Test void aResumedRepairKeepsTheObservedLeaseAcrossParking() throws Exception {
+        String id = delivered(61);
+        resumeFix(id, MOVED, firstBatch(id));
+        var retry = dispatchedFix();
+        var attempt = built(id, retry, FIXED);
+        delivery.advance(attempt);
+        saga.on(new dev.codespire.contract.event.RunPublicationParked(retry.runId(), retry.work(), attempt, FIXED, MOVED, true));
+        assertEquals(HEAD, batchColumn(id, 1, "reviewed_head"));
+        var offer = fixResource.get(id).pushAgain();
+        assertNotNull(offer);
+        assertEquals(202, pushes.push(id, offer, "TEST-admin").status());
+        delivery.advance(store.load(id).progress().attemptId());
+        assertEquals(MOVED, publications.getLast().permit().expectedRemoteHead());
+        assertEquals(attempt, publications.getLast().permit().parkedAttemptId());
+    }
+
     @Test void aParkedRepairCanBeDeliveredOnlyOnceWithoutPayingForAnotherBuild() throws Exception {
         String id = delivered(61);
         var parked = exhausted(id);
@@ -30,6 +46,9 @@ class PushAgainIT extends WorkReviewFixFixture {
         var first = publications.getLast().permit();
         int builds = heldCommands.size(), sent = publications.size();
         saga.on(parked);
+        saveCeiling("autonomous");
+        observedAgain(id);
+        assertEquals("POLICY_OBSERVED", store.load(id).milestone());
         var paid = store.load(id).progress();
         var offer = fixResource.get(id).pushAgain();
         assertNotNull(offer);

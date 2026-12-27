@@ -96,7 +96,9 @@ class WorkPhaseProgression {
     }
 
     Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result,WorkItemEvent seen) {
-        boolean unchanged = !readmit && expected > 0 && WorkPublicationRecheck.unchanged(seen, observed, forge);
+        boolean unchanged = !readmit && expected > 0 && seen != null && "review_fix_stopped".equals(seen.reason())
+                && WorkPublicationRecheck.unchanged(WorkReviewRecheckHistory.last(
+                        WorkReviewRecheckHistory.handed(store.history(id))), observed, forge);
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!transitions.current(c,observed))return new Outcome(503,"authority_changed_during_read",transitions.require(id));
@@ -174,7 +176,7 @@ class WorkPhaseProgression {
                 }
                 if (seen != null && !readmit && expected > 0) {
                     var outcome = publicationRecheck.transition(c, new WorkPublicationRecheck.Transition(history, store, expected),
-                            new WorkPublicationRecheck.Evidence(facts(history), observed, next, unchanged));
+                            new WorkPublicationRecheck.Evidence(facts(WorkReviewRecheckHistory.handed(history)), observed, next, unchanged));
                     if (outcome != null) return outcome;
                 }
                 next=transitions.decide(c,new Decision(history,next,"transition:"+UUID.randomUUID()));

@@ -38,8 +38,7 @@ public class WorkPushAgain {
     }
 
     private static boolean waiting(WorkItemEvent item) {
-        return WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())
-                && "review_fix_forge_refused".equals(item.reason()) && WorkReviewFixLifecycle.handedOver(item)
+        return "review_fix_forge_refused".equals(item.reason()) && WorkReviewFixLifecycle.handedOver(item)
                 && item.gate() == null && item.control() != null && item.preparation() != null;
     }
 
@@ -62,7 +61,9 @@ public class WorkPushAgain {
     private Selection selection(List<WorkItemEvent> facts, WorkSourceRegistry.Source source) {
         var item = facts.getLast();
         var request = WorkReviewFixLifecycle.request(facts);
-        if (!waiting(item) || request == null || !source.repositoryId().equals(item.repositoryId())
+        var handoff = WorkReviewRecheckHistory.handoffFacts(facts).getLast();
+        if (!WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(handoff.milestone())
+                || !waiting(item) || request == null || !source.repositoryId().equals(item.repositoryId())
                 || !request.progress().execution().equals(item.progress().execution())) return null;
         var reviewed = item.progress().execution();
         var offer = new Opportunity(item.generation(), request.progress().attemptId(), item.progress().attemptId(), facts.size());
@@ -128,10 +129,11 @@ public class WorkPushAgain {
             if (!seen.equals(item) || expected.revision() != history.size() || !transitions.current(c, observed) || observed.evidence().failure() != null
                     || observed.artifacts().failure() != null || !Objects.equals(observed.preparation(), item.preparation())
                     || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source()))) return stale(item);
-            var candidate = locked(c, WorkItemTransitions.facts(history), observed.source());
+            var facts = WorkItemTransitions.facts(history);
+            var candidate = locked(c, facts, observed.source());
             if (candidate == null || !candidate.offer().equals(expected)) return stale(item);
             var spent = delivery.storedCommand(c, expected.parkedAttemptId());
-            if (!matches(spent, candidate, item)) return stale(item);
+            if (!matches(spent, candidate, facts)) return stale(item);
             var selection = transitions.select(observed, item);
             var resume = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                     selection, "deliver", "awaiting_input", item.reason(), item.milestone(), null,
@@ -150,12 +152,14 @@ public class WorkPushAgain {
     }
 
     private boolean matches(dev.codespire.contract.command.RunCommand.PublishWorkRun spent, Candidate candidate,
-                            WorkItemEvent item) {
+                            List<WorkItemEvent> facts) {
         var checkpoint = candidate.checkpoint();
+        var request = WorkReviewFixLifecycle.request(facts);
+        String lease = WorkLandFixes.lease(facts, request, request.progress().execution().head());
         return spent != null && spent.permit().reviewFix() && spent.runId().equals(checkpoint.runId())
                 && spent.permit().deliveryAttemptId().equals(candidate.offer().parkedAttemptId())
                 && spent.permit().head().equals(checkpoint.head()) && spent.permit().work().equals(checkpoint.build())
-                && spent.permit().expectedRemoteHead().equals(item.progress().execution().head());
+                && spent.permit().expectedRemoteHead().equals(lease);
     }
 
     private boolean consume(Connection c, Opportunity expected) throws SQLException {

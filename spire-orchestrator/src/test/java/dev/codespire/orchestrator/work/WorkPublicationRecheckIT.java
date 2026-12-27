@@ -15,6 +15,18 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkPublicationRecheckIT extends WorkReviewChecksFixture {
     @Inject WorkPushAgain pushes;
 
+    @Test void aFindingsGateRefusalAlsoFreesTheHeadOnRecheck() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        saga.on(new RunResult.RunFinished(fix.runId(), null, List.of("TEST-file"),
+                List.of(new RunResult.BlockedChange("TEST-file", "MODIFY")), Map.of("INPUT", 7L), false, List.of()));
+        freshObserver().advance(id);
+        handedAtReview(id, "review_fix_protected_paths", HEAD);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        freshObserver().advance(id);
+        assertHistory(id, "findings");
+    }
+
     @Test void conflictGateStatusAloneAllowsOneReplacement() throws Exception {
         conflictGate(GateEvidence.STATUS);
     }
@@ -84,6 +96,9 @@ class WorkPublicationRecheckIT extends WorkReviewChecksFixture {
         String id = delivered(61);
         firstBatch(id);
         var parked = park(id);
+        saveCeiling("autonomous");
+        observedAgain(id);
+        assertEquals("POLICY_OBSERVED", store.load(id).milestone());
         var offer = fixResource.get(id).pushAgain();
         int sent = publications.size();
         var paid = store.load(id).progress();

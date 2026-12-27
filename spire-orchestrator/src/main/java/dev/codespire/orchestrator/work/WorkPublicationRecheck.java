@@ -34,7 +34,7 @@ class WorkPublicationRecheck {
                     boolean unchanged) {}
     private record Batch(WorkItemEvent item, String review, UUID fix) {}
     private record Round(Batch batch, String run, boolean mergesBase) {}
-    private record Dispatch(WorkItemEvent item, WorkControl control, UUID fix) {}
+    private record Dispatch(WorkItemEvent item, WorkControl control, UUID fix, String lease) {}
 
     static boolean unchanged(WorkItemEvent seen, WorkItemTransitions.Observation observed, WorkLandReads forge) {
         return seen != null && legacy(seen) && observed.evidence().failure() == null
@@ -75,8 +75,7 @@ class WorkPublicationRecheck {
             if (limit && "policy_cap_reached".equals(next.reason())) return conflict(item, item.reason());
             return null;
         }
-        if (!mergesBase && (WorkReviewFixRefusal.PROTECTED_PATHS.equals(item.reason())
-                || WorkReviewFixRefusal.MERGE_MISSING.equals(item.reason()))) return null;
+        if (!mergesBase && WorkReviewFixRefusal.MERGE_MISSING.equals(item.reason())) return null;
         String run = limit ? null : eligibleRun(c, facts, request);
         if (!limit && run == null) return null;
         if (legacy(item) && !evidence.unchanged()) return conflict(item, "publication_unavailable");
@@ -96,7 +95,8 @@ class WorkPublicationRecheck {
                 || !dispatch.progress().attemptId().equals(dispatch.control().build().buildAttemptId())) return null;
         if (legacy(item)) {
             if (!refusals.matches(c, new LegacyReviewRefusal.Evidence(span, request, dispatch.control()))) return null;
-        } else if (!unpublished(c, new Dispatch(item, dispatch.control(), fix))) return null;
+        } else if (!unpublished(c, new Dispatch(item, dispatch.control(), fix,
+                WorkLandFixes.lease(facts, request, request.progress().execution().head())))) return null;
         String run = dispatch.control().runId();
         for (var previous : claims.subList(1, claims.size())) {
             if (previous.control() == null || competing(c, previous.control().runId())) return null;
@@ -278,7 +278,7 @@ class WorkPublicationRecheck {
             var permit = retry.permit();
             if (!permit.reviewFix() || !attempt.equals(permit.deliveryAttemptId()) || permit.parkedAttemptId() == null
                     || !permit.work().equals(evidence.control().build())
-                    || !permit.expectedRemoteHead().equals(item.progress().execution().head())) return null;
+                    || !permit.expectedRemoteHead().equals(evidence.lease())) return null;
             var old = deliveries.storedCommand(c, permit.parkedAttemptId());
             return old != null && old.runId().equals(retry.runId()) && old.permit().reviewFix()
                     && old.permit().deliveryAttemptId().equals(permit.parkedAttemptId())

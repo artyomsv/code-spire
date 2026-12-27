@@ -824,11 +824,13 @@ For an administrator the review-fixes response can include a `pushAgain` object 
 A stale or unavailable offer returns 409. A 202 records the operator, consumes the offer and
 starts a new deliver attempt in the same transaction as the encrypted permit. Its
 `PHASE_STARTED` reason is `review_fix_push_again`. The original request remains the round identity.
+After Continue, the branch lease uses the head the operator observed. A policy save or limit
+raise that preserves the hand-off keeps the offer subject to the latest revision and limits.
 
-**Recheck.** An explicit resume with the current revision locks the item and review. V162 keeps
+**Recheck.** An explicit resume with the current revision locks the item and review. The migration keeps
 all earlier batches protected by default. Recheck can mark a handed batch `superseded` when
 its exact delivery was parked after observing the original head, or its linked terminal run
-records a gate refusal through either `push_gate_refused` or `GATE_REFUSED`. A push, an
+records a transport failure with an unchanged destination or a gate refusal through either `push_gate_refused` or `GATE_REFUSED`. A push, an
 unresolved delivery or conflicting evidence prevents replacement. Recheck also supersedes
 a limit hand-off so the current limits can be checked again. The rounds response retains
 each ID, reason and run and exposes `superseded`. Only current rows participate in head uniqueness.

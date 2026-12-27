@@ -30,9 +30,10 @@ record ParkedDelivery(WorkDelivery delivery, WorkItemTransitions transitions) {
             var execution = item.progress().execution();
             var request = WorkReviewFixLifecycle.request(facts);
             UUID fix = request.progress().attemptId();
+            String original = request.progress().execution().head();
             if (!notice.work().equals(execution.build()) || !notice.head().equals(execution.head())
                     || !notice.runId().equals(execution.runId())
-                    || !notice.reviewedHead().equals(request.progress().execution().head())) return null;
+                    || !notice.reviewedHead().equals(WorkLandFixes.lease(facts, request, original))) return null;
             try (var ps = c.prepareStatement("""
                     SELECT review_id FROM work_review_fix
                     WHERE fix_id=? AND work_item_id=? AND generation=? AND reviewed_head=? AND state='fixing'
@@ -40,7 +41,7 @@ record ParkedDelivery(WorkDelivery delivery, WorkItemTransitions transitions) {
                 ps.setObject(1, fix);
                 ps.setString(2, effect.item());
                 ps.setLong(3, effect.generation());
-                ps.setString(4, notice.reviewedHead());
+                ps.setString(4, original);
                 try (var rows = ps.executeQuery()) {
                     if (!rows.next()) return null;
                     WorkReviewFixRows.lock(c, rows.getString(1));

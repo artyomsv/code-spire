@@ -75,6 +75,9 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
     @Test void upgradedHandOffRechecksOnceWithoutTheOldBuild() throws Exception {
         incident();
         upgrade();
+        saveCeiling("autonomous");
+        observedAgain(id);
+        assertEquals("POLICY_OBSERVED", store.load(id).milestone());
         // Restart the readers with only durable evidence. No worker or held unit participates.
         var reader = new LegacyReviewRefusal();
         reader.encryption = encryption;

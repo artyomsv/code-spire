@@ -45,6 +45,12 @@ final class WorkReviewRecheckHistory {
         return history.subList(0, size);
     }
 
+    static List<WorkItemEvent> handoffFacts(List<WorkItemEvent> facts) {
+        int size = facts.size();
+        while (size > 1 && keepsPlace(facts.get(size - 2), facts.get(size - 1))) size--;
+        return facts.subList(0, size);
+    }
+
     private static boolean keepsPlace(WorkItemEvent before, WorkItemEvent event) {
         return KEEPS_HAND_OFF.contains(event.milestone()) && before.generation() == event.generation()
                 && before.phase().equals(event.phase()) && before.workflowStatus().equals(event.workflowStatus())
