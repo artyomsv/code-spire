@@ -5701,3 +5701,28 @@ Worth remembering:
 - **A read can know the answer and still fail.** GitHub said "merged", and then the read of the deleted base branch, or an error of the checks, took that answer with it.
 - **A mark in memory is a mark in one process.** That a waiting pull request had ended was first kept in the resolver. A second orchestrator, a restart or an older read that ended later went past it. Now it is on the row, and the statement that claims a start looks at it.
 - **One slow account must not hold the others.** Each account has its own place in the list and its own limit.
+
+## 2026-12-27 — Resume keeps its promises at review, verify and land (artyomsv/code-spire#774)
+
+The review of artyomsv/code-spire#720 left a list of open faults in Resume. Two of them (a restart that dropped the builds and repairs an administrator had granted, and Start over with no build left) were
+repaired and tested in that pull request already. These were real, and are repaired:
+
+- A commit of a person that Continue took over at review could be merged in a repository without checks, and a land after a takeover counted a skipped check as a success. One rule
+  now decides both: the factory verified the commit, or a check of the forge succeeded on it. It is asked at the approval and again at the merge.
+- When the forge refused to request the reviewer, the item waited for a review for ever and said nothing. It now names the refusal, and the factory asks again every 10 minutes.
+- A review that was approved long after Continue started at the head that was saved then, also when the branch had moved. Now the branch is read again, and a moved one goes to the operator.
+- `/approve` alone on the ticket could approve a merge after a takeover. It now needs the complete command.
+- An item with a generated plan that was taken over while its build was checked had no choice in Resume. It can now go back to the plan or start over.
+
+One point was not real: a takeover right after an empty step does not drop the checkpoint. A test now shows it. docs/CONTRACT.md, "Suspended work preview" and "Land", has the rules, and
+docs/UNVERIFIED.md has what did not run live.
+
+At an update there is nothing to do: no migration and no setting. A refusal that an older version stored is asked again too. A repository without checks can no longer land a person's commit through the
+factory: merge it by hand, and the factory notices it.
+
+Worth remembering:
+
+- **"Passed" is not "succeeded".** GitHub lets a skipped check through, and an empty list of checks has no failure. Both are fine for a commit that was verified elsewhere, and neither says anything about one that was not.
+- **A refusal is an answer of today.** A person can repair its cause, so store its time with it and ask again.
+- **A value that waits for a person gets old.** Read it again when the person has answered, not only when the question was made.
+- **A restart keeps the id of the attempt it ended.** A result that came later looked current and was thrown away with its time. Ask for the state of the attempt, not only for its id.

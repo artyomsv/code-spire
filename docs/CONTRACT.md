@@ -542,8 +542,11 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
   null when unknown. `builds.shortfall` compares a known minimum to remaining plan runs or, for a pull request fix, remaining repairs.
 - `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
-  or land fix builds. Landed items and uncertain merges still block recovery.
-- Both restarts support ordinary builds before publication and delivered review or land. An
+  or land fix builds. Landed items and uncertain merges still block recovery. An item in `verify` cannot
+  continue, because the takeover released the build under check.
+- Both restarts support ordinary builds and their checks (`verify`) before publication, and delivered review or
+  land. In `deliver` both are refused, because the forge can already have the branch or the pull request. A check
+  that ends after a restart adds its time to the item and changes nothing else (`LATE_VERIFY_RESULT`). An
   unconfirmed delivery or merge, a competing repair or an interrupted delivered fix blocks
   restart. Without a pull request there is no close. A previous generation's delivery must
   have an applied closure before another unpublished restart.
@@ -581,10 +584,10 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   current authority. Pending merge observations or uncertain merge effects block it. The generation
   and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.
   A changed head clears review, verification and acceptance and enters fresh review before that gate.
-  The answer must name this gate on the dashboard or tracker. A forge review cannot identify it.
+  The answer must name this gate on the dashboard or tracker. A forge review cannot identify it, and neither can
+  `/approve` alone on the ticket: it is refused `land_command_must_name`. `/reject` alone works.
   Approval and merge dispatch recheck the open pull request, head, policy, posted review and blocking
-  findings. All reported checks must pass. Without retained verification for the head, at least one
-  forge check must have completed successfully. The merge request pins the approved commit.
+  findings. All reported checks must pass, and the head must be proven ("Land", below). The merge request pins the approved commit.
 - For a fix build, `retry` is null. The work branch tip is the checkout and publication lease.
   The command rechecks the original request and targets under the item and review locks. It reopens
   only the batch handed over by takeover or keeps the fixing land effect. V190 records a resumed
@@ -606,6 +609,15 @@ subject to the current review approval mode. The new attempt gets its own review
 A registered review gets a forced round on the verified branch head, even on the same commit.
 The attempt records a minimum round and requires completion on that head. A moved head loses
 the old verification and acceptance. Spending, approved drafts and the completed step chain survive.
+Before its first round the attempt reads the work branch again, because a review approval can come long after
+Continue. Another head starts no round: the item becomes `review / awaiting_input / review_fix_head_moved`. A branch
+that cannot be read leaves `review_request_pending`, and the next pass reads it again.
+
+**The request for the reviewer.** The factory asks the forge for the reviewer bot once per review attempt and pull
+request. Only an accepted request ends the asking. A refusal is stored with its time and asked again when it is 10
+minutes old (`WorkReviewerRequests`). While no review of this head is known, the item waits with the refusal as its
+reason: `reviewer_not_collaborator`, `reviewer_request_unprocessable`, `request_reviewers_unsupported`,
+`reviewer_login_unknown` or `factory_account_unavailable`. A fault of the forge is not a refusal: the next pass asks again.
 
 ## Land (M4 slice 2, ADR-048)
 
@@ -636,6 +648,13 @@ request's head is not the verified head). A closed or merged pull request refuse
 `retry_land_unavailable`. Some land fixes that failed go on by themselves, always to a new gate or a repair and never to a
 merge ("Automatic try", below). `POST /api/work-items/{id}/retry-land` and `…/stop-land` take
 `{expectedRevision, note}` from a verified operator.
+
+**A head that the factory did not verify** (`WorkLandReads.proven`). A person's commit that Continue took over has no
+verify result. Such a head merges only when no check of the forge failed on it and at least one succeeded. No checks at all, and checks that
+ended only as skipped or neutral (`CheckSummary.inconclusive`), prove nothing. The rule is asked twice. The approval
+is refused `land_checks_required` when every check has ended and none succeeded. The merge waits as
+`waiting_checks`, up to the 6 hours below. An approval can come while checks run or after one failed: the sweep then
+waits or starts a land fix, as for every head. A verified head needs no forge check.
 
 Wire changes, each through a wither or an enumerating constructor next to its record:
 

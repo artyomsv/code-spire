@@ -4022,6 +4022,17 @@ success. Check that a failed close blocks competing work. The close APIs have no
 condition. A push between the final inspection and the write can leave the old request closed at
 a different head. Verify that the restart stays blocked and the human commit remains on the branch.
 
+The follow-ups of artyomsv/code-spire#774 are proven against a simulated forge only:
+
+- **A person's commit at land.** Continue at review on a commit of a person, in a repository where every check is
+  skipped. Check that the approval is refused, that nothing merges, and that one successful check lets it through.
+- **A refused reviewer request.** Take the access of the reviewer account away, and check the reason on the item. Give
+  it back, and check that the next request comes within about 10 minutes and that the review starts. Nobody measured whether GitHub limits
+  such repeated requests.
+- **A branch that moves while a review decision waits** after Continue.
+- **A restart from a running check.** Check that the run worker ends the check and that its time is added once.
+- **`/approve` alone** on a real ticket for a merge after a takeover, and the reply with the complete command.
+
 ## Work-item subscription prices
 
 After upgrading the orchestrator through V164, compare both work-item GETs for an existing seat-paid
