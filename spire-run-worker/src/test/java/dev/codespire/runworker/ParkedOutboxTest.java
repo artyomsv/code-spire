@@ -46,12 +46,12 @@ class ParkedOutboxTest extends WorkStoreFixture {
         restarted.encryption = encryption;
         restarted.host = host;
         restarted.leases = leases;
-        restarted.leases = leases;
         var afterRestart = new WorkPublicationClaims();
         afterRestart.dataSource = dataSource;
         afterRestart.store = restarted;
         afterRestart.leases = leases;
         afterRestart.users = users;
+        afterRestart.host = host;
         assertTrue(afterRestart.claim(retry));
         store.inspect(held, row -> fail("Stale cleanup reached the new writer"));
         assertFalse(publications.expireUnclaimed(new RunCommand.PublishWorkRun(id, expired, "TEST")));
@@ -88,7 +88,8 @@ class ParkedOutboxTest extends WorkStoreFixture {
         restarted.dataSource = dataSource;
         restarted.mapper = mapper;
         restarted.encryption = encryption;
-        restarted.runtime = runtime;
+        restarted.host = host;
+        restarted.leases = leases;
         var parked = restarted.find(id).orElseThrow();
         assertEquals("parked", parked.state());
         assertEquals(ready, parked.ready());

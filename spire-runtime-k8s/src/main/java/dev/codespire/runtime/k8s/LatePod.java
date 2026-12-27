@@ -81,14 +81,7 @@ final class LatePod {
         }
         String namespace = config.namespace();
         Target target = new Target(unit.runId(), kind);
-        if (kind == LatePublisher.OBSERVE) try {
-            client.network().v1().networkPolicies().inNamespace(namespace)
-                    .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
-        } catch (KubernetesClientException exists) {
-            if (exists.getCode() != java.net.HttpURLConnection.HTTP_CONFLICT) {
-                throw exists;
-            }
-        }
+        if (kind == LatePublisher.OBSERVE) openNetwork(unit, kind);
         if (kind == LatePublisher.PERMITTED || kind == LatePublisher.OBSERVE) {
             teardown.deleteSecret(target.secretName());
         }

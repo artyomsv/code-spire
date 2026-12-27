@@ -275,6 +275,11 @@ final class HeldPublication {
                     ? unseen(held) : givenBack(held, NOT_MADE,
                             permit -> worker.declined.giveBack(permit, cause));
         }
+        String reportedCause = outcome.failureCause().orElse("");
+        if ("PUSH_REJECTED".equals(reportedCause) || end.salvaged() && ("PUSH_FAILED".equals(reportedCause)
+                || "PUSH_TRANSPORT_FAILED".equals(reportedCause) || "NON_FAST_FORWARD".equals(reportedCause))) {
+            return Optional.of(PushFacts.of(failure(held, reportedCause, outcome.failureDetail()), outcome.pushed()));
+        }
         if (!end.salvaged()) {
             // A restarted publisher may already have written remotely. Keep its claim
             // recoverable until the actual log/exit is observed, even if cancel raced it.
@@ -331,7 +336,7 @@ final class HeldPublication {
                     spec, log::accept, guarded));
         }
         WorkerStopped.check(() -> worker.registry.isAbandoned(id));
-        if (!recovery && end.salvaged() && log.outcome().failureCause()
+        if (end.salvaged() && log.outcome().failureCause()
                 .filter(cause -> STORE_UNAVAILABLE.equals(cause) || NOT_READY.equals(cause)).isPresent()) {
             endedWithoutAPush(held, log.outcome());
             return;
@@ -349,7 +354,6 @@ final class HeldPublication {
     private Optional<RunResult> interpret(Observation observation, Finalization end, boolean recovery) {
         var held = observation.held();
         var permit = held.permit();
-        boolean repair = permit.permit().reviewFix();
         var outcome = observation.log().outcome();
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));
@@ -360,11 +364,11 @@ final class HeldPublication {
         if (outcome.failureCause().filter("PUBLICATION_CANCELLED"::equals).isPresent()) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
-        String cause = repair ? observation.log().cause() : outcome.failureCause().orElse("PUBLISHER_FAILED");
-        if (repair && (!outcome.publicationReported() || switch (cause) {
+        String cause = observation.log().cause();
+        if (!outcome.publicationReported() || switch (cause) {
             case "PUBLISHER_FAILED", "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
             default -> false;
-        })) {
+        }) {
             // Never start another writer, even if the runtime lost the original instance.
             if (!recovery || !end.salvaged()) return Optional.empty();
             // Without an end report a stalled creator could still start under this permit.
@@ -373,12 +377,13 @@ final class HeldPublication {
             }
             return reconcile(observation);
         }
-        if (!end.salvaged() && (repair || !"PUSH_REJECTED".equals(cause))) {
+        if (!end.salvaged()) {
             // A restarted publisher may already have written remotely. Keep its claim
             // recoverable until the actual log/exit is observed, even if cancel raced it.
             return Optional.empty();
         }
-        return Optional.of(failure(held, cause, outcome.failureDetail()));
+        return Optional.of(PushFacts.of(failure(held, cause, outcome.failureDetail()),
+                outcome.unchanged() ? Boolean.FALSE : outcome.pushed()));
     }
 
     private RunUnitSpec observation(RunUnitSpec spec) {
@@ -413,7 +418,7 @@ final class HeldPublication {
         };
     }
 
-    private RunResult failure(WorkRunStore.Held held, String cause, String detail) {
+    private RunResult.RunFailed failure(WorkRunStore.Held held, String cause, String detail) {
         if ("HANDOFF_LOST".equals(cause)) cause = "CHECKPOINT_MISSING";
         String mapped = switch (RunFailureCause.of(cause)) {
             case CHECKPOINT_MISSING, CLONE_FAILED, PUSH_REJECTED, NON_FAST_FORWARD, PUSH_TRANSPORT_FAILED, GATE_REFUSED -> RunFailureCause.of(cause).name();

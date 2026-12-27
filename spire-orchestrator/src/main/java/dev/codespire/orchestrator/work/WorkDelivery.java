@@ -297,6 +297,12 @@ public class WorkDelivery {
                     "draft_pr".equals(item.policy().effective().get(WorkPolicy.Phase.DELIVER)));
             if(request!=null && request.draft() && !sink.supportsDrafts()){stopLocked(c,history,item,effect,"draft_pr_unsupported");return null;}
             if("pending".equals(effect.state())) {
+                // A returned permit can be issued again for this delivery. Keep the spent predecessor.
+                if (parked == null && WorkReviewFixLifecycle.PUSH_AGAIN.equals(item.reason())) {
+                    var returned = storedCommand(c, effect.attempt());
+                    if (returned == null || returned.permit().parkedAttemptId() == null) return null;
+                    parked = returned.permit().parkedAttemptId();
+                }
                 return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix,
                         WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history)),parked)),null,null);
             }

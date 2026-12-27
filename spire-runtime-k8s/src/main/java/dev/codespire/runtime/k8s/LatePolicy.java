@@ -59,7 +59,7 @@ final class LatePolicy {
             client.network().v1().networkPolicies().inNamespace(namespace)
                     .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
         } catch (KubernetesClientException refused) {
-            if (kind != LatePublisher.GATE || !isConflict(refused)) {
+            if ((kind != LatePublisher.GATE && kind != LatePublisher.OBSERVE) || !isConflict(refused)) {
                 throw refused;
             }
         }

@@ -109,7 +109,7 @@ final class LatePublish {
         try {
             ended = publisher.get();
         } catch (RuntimeException e) {
-            ended = PublishEnd.unread(e.getClass().getSimpleName() + ": " + e.getMessage());
+            ended = PublishEnd.unread("The publisher could not be observed");
         }
         WorkerStopped.check(observer::isAbandoned); // The wait for this publisher may have been interrupted.
         boolean isAnswered = held ? said.gateAnswered() : said.publicationReported();

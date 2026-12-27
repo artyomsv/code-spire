@@ -73,7 +73,9 @@ final class UnfinishedWork {
         try {
             if ("parked".equals(held.state())) {
                 if (worker.cancelled(id) || worker.store.revoked(held.execution())) {
-                    worker.store.dropParked(held, worker.cancelledResult(held.execution(), held.ready()));
+                    worker.store.dropParked(held, worker.failures.of(held.execution().execution(), "CANCELLED",
+                            "The parked build was cancelled and queued for release").withUsage(held.ready().tokenUsage())
+                            .withPayer(held.execution().execution().payer()));
                 } else {
                     new ParkedPublication(worker).check(held, publication);
                 }

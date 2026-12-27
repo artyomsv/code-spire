@@ -10,7 +10,7 @@ record ParkedPublication(WorkRunWorker worker) {
     void check(WorkRunStore.Held held, PublicationRuntime publication) {
         worker.store.inspect(held, current -> {
             var binding = new PublicationKey(current.execution().work().publicationKey());
-            var retained = worker.localUnit(current.execution().runId())
+            var retained = worker.units().local(current.execution().runId())
                     .filter(handle -> publication.publicationRetained(handle, binding));
             if (retained.isEmpty()) {
                 return switch (worker.stored.ask(current.execution().runId())) {
@@ -41,7 +41,7 @@ record ParkedPublication(WorkRunWorker worker) {
     private boolean stillHeld(dev.codespire.contract.event.RunPublicationParked parked) {
         try {
             var binding = new PublicationKey(parked.work().publicationKey());
-            return worker.runtime instanceof PublicationRuntime publication && worker.localUnit(parked.runId())
+            return worker.runtime instanceof PublicationRuntime publication && worker.units().local(parked.runId())
                     .filter(handle -> publication.publicationRetained(handle, binding)).isPresent()
                     || worker.stored.ask(parked.runId()) == StoreAnswer.THERE;
         } catch (RuntimeException failure) {

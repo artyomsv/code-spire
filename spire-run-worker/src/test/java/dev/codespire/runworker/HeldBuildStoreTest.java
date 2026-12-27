@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.work.WorkPublicationPermit;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.encryption.EncryptionService;

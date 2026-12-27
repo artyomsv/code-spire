@@ -268,10 +268,6 @@ public class WorkRunWorker {
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}
 
-    Optional<RunHandle> localUnit(String id) {
-        return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
-    }
-
     HeldUnits units() {return new HeldUnits(runtime,stored);}
 
     boolean cancelled(String id) {return registry.wasCancelled(id) || claims.taken(id,RunDispatcher.CANCEL_SLOT);}

@@ -148,10 +148,10 @@ it('names no later round while a set-aside round has none', async () => {
 
 it('says in words why a repair stopped', async () => {
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
-    round({ state: 'handed', reason: 'review_fix_stopped', note: 'publication_failed' }),
+    round({ state: 'handed', reason: 'review_fix_stopped', note: 'gate_rejected' }),
   ));
   show(item([requested]));
-  expect(await screen.findByRole('list', { name: 'Review fix rounds' })).toHaveTextContent('The push did not succeed. The repair stopped.');
+  expect(await screen.findByRole('list', { name: 'Review fix rounds' })).toHaveTextContent('The verify gate was rejected. The repair stopped.');
 });
 
 it.each([
