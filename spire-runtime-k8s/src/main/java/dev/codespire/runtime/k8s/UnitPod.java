@@ -93,7 +93,7 @@ final class UnitPod {
      * The agent speaks plain HTTP to the model proxy (the prompts quote the reviewed source and diff) and to the fetch
      * proxy, so the unit pod is required on its own proxy pod's node: that traffic never crosses the cluster network.
      * An affinity, not a nodeName, so the scheduler still checks the node's resources; a node with no room leaves the
-     * pod Unschedulable, and the bounded start wait fails the unit naming that condition. The control-plane
+     * pod Unschedulable, and {@link PairStart} then makes the unit's pods again on another node. The control-plane
      * preference is the proxy pod's too; the required term decides, so it only agrees with the proxy pod's choice.
      */
     static Affinity onTheProxyPodsNode(String runId) {

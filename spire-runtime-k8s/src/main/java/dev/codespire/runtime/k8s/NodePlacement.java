@@ -4,8 +4,14 @@ import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.EnvVarBuilder;
 import io.fabric8.kubernetes.api.model.NodeAffinity;
 import io.fabric8.kubernetes.api.model.NodeAffinityBuilder;
+import io.fabric8.kubernetes.api.model.NodeSelector;
+import io.fabric8.kubernetes.api.model.NodeSelectorBuilder;
+import io.fabric8.kubernetes.api.model.NodeSelectorRequirement;
+import io.fabric8.kubernetes.api.model.NodeSelectorRequirementBuilder;
+import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodAntiAffinity;
 import io.fabric8.kubernetes.api.model.PodAntiAffinityBuilder;
+import io.fabric8.kubernetes.api.model.PodBuilder;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +28,8 @@ final class NodePlacement {
     static final String HOST_IP_FIELD = "status.hostIP";
     static final String DOES_NOT_EXIST = "DoesNotExist";
     static final int PREFERENCE_WEIGHT = 100;
+    static final String NODE_NAME_FIELD = "metadata.name";
+    static final String NOT_IN = "NotIn";
 
     private NodePlacement() {
     }
@@ -81,5 +89,23 @@ final class NodePlacement {
                 .endPreference()
                 .endPreferredDuringSchedulingIgnoredDuringExecution()
                 .build();
+    }
+
+    /**
+     * The proxy pod, kept off the nodes that had no room for its unit. By the node's own name, which is what
+     * {@code spec.nodeName} holds: the hostname label may have another value, and the worker may not read nodes.
+     */
+    static Pod awayFrom(Pod proxy, List<String> fullNodes) {
+        if (fullNodes.isEmpty()) {
+            return proxy;
+        }
+        // One requirement for each node, all in one term: the API server takes one value in a field requirement.
+        List<NodeSelectorRequirement> others = fullNodes.stream().map(node -> new NodeSelectorRequirementBuilder()
+                .withKey(NODE_NAME_FIELD).withOperator(NOT_IN).withValues(node).build()).toList();
+        NodeSelector elsewhere = new NodeSelectorBuilder()
+                .addNewNodeSelectorTerm().withMatchFields(others).endNodeSelectorTerm().build();
+        return new PodBuilder(proxy).editSpec().editAffinity().editNodeAffinity()
+                .withRequiredDuringSchedulingIgnoredDuringExecution(elsewhere)
+                .endNodeAffinity().endAffinity().endSpec().build();
     }
 }

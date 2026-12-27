@@ -1,0 +1,64 @@
+package dev.codespire.runtime.k8s;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.PodBuilder;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** How long a unit waits for room before it moves, with the start timeout of an installation. Nothing sleeps. */
+class NodeSearchTest {
+
+    private final NodeSearch search = new NodeSearch(Duration.ofSeconds(300));
+
+    /** The seconds without a node after which this wait gives up, or -1 for never. */
+    private static long secondsOf(FullNodeWait wait) {
+        Pod full = new PodBuilder().withNewSpec().endSpec().withNewStatus()
+                .addNewCondition().withType("PodScheduled").withStatus("False").withReason("Unschedulable")
+                .withMessage(MovingUnit.FULL).endCondition().endStatus().build();
+        for (long second = 0; second <= 1_000; second++) {
+            if (wait.over(full, Duration.ofSeconds(second).toNanos()).isPresent()) {
+                return second;
+            }
+        }
+        return -1;
+    }
+
+    private static long endIn(long seconds) {
+        return System.nanoTime() + Duration.ofSeconds(seconds).toNanos();
+    }
+
+    @Test
+    void aUnitMovesAfterAMinuteWithoutRoom() {
+        search.at(MovingUnit.NODE_A);
+
+        assertEquals(60, secondsOf(search.roomBesideIt(endIn(600))));
+    }
+
+    /** The new pair could not start in what is left, and its own failure would hide why the unit has no node. */
+    @Test
+    void aUnitDoesNotMoveWhenTheTimeIsNearlyOver() {
+        search.at(MovingUnit.NODE_A);
+
+        assertEquals(-1, secondsOf(search.roomBesideIt(endIn(110))));
+    }
+
+    @Test
+    void aNodeThatIsNotKnownCannotBeLeft() {
+        assertEquals(-1, secondsOf(search.roomBesideIt(endIn(600))));
+    }
+
+    /** A proxy pod that may go to every node waits, as it always did. */
+    @Test
+    void onlyAProxyPodThatMayNotGoEverywhereIsTakenAway() {
+        assertEquals(-1, secondsOf(search.roomForTheProxy()));
+        search.at(MovingUnit.NODE_A);
+        assertTrue(search.leave());
+
+        assertEquals(20, secondsOf(search.roomForTheProxy()));
+        assertEquals(List.of(MovingUnit.NODE_A), search.full());
+    }
+}

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.NodeAffinity;
 import io.fabric8.kubernetes.api.model.NodeSelectorRequirement;
+import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PreferredSchedulingTerm;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -44,5 +45,17 @@ class NodePlacementTest {
         assertEquals("node-role.kubernetes.io/control-plane", notControlPlane.getKey());
         assertEquals("DoesNotExist", notControlPlane.getOperator());
         assertEquals(1, term.getPreference().getMatchExpressions().size());
+    }
+
+    /** The nodes to stay away from are the only change: the preferences still spread the units. */
+    @Test
+    void aProxyPodThatStaysAwayFromFullNodesKeepsEverythingElse() {
+        Pod proxy = PodFixtures.proxyPod();
+
+        Pod away = NodePlacement.awayFrom(proxy, List.of("test-node-a", "test-node-b"));
+
+        assertEquals(List.of("test-node-a", "test-node-b"), MovingUnit.avoided(away));
+        away.getSpec().getAffinity().getNodeAffinity().setRequiredDuringSchedulingIgnoredDuringExecution(null);
+        assertEquals(proxy, away);
     }
 }
