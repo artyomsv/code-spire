@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithQuery } from '../../test/queryWrapper';
-import { effects, reviewPreview } from '../../test/resumeTestData';
+import { effects, remove, reviewPreview } from '../../test/resumeTestData';
 import * as auth from '../../auth';
 import ResumeDialog from './ResumeDialog';
 
@@ -21,7 +21,8 @@ it.each([1, 2])('shows the exact delivery at selection and confirmation for rest
   option.available = true;
   option.refusals = [];
   option.builds.shortfall = false;
-  option.effects = effects('TEST-plan fact', 'TEST-steps fact', 'TEST-close fact', 'TEST-next fact');
+  option.effects = effects({ plan: remove('TEST-plan fact'), steps: remove('TEST-steps fact'),
+    pull: remove('TEST-close fact'), next: 'TEST-next fact' });
   const { fetch, done } = open(1, preview);
   const radio = await screen.findByRole('radio', { name: option.label });
   function checkDelivery() {
@@ -62,6 +63,23 @@ it('explains manual reconciliation and keeps all competing choices disabled', as
   expect(dialog).toHaveTextContent('without deleting the branch');
   expect(dialog).toHaveTextContent('will not send another close');
   for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
+  expect(dialog).toHaveTextContent('No option is available now');
+  expect(dialog).not.toHaveTextContent('Select an option');
+});
+
+it('says before and at the confirmation that a confirmed closure sends no other close', async () => {
+  const preview = reviewPreview();
+  preview.reservedRestart = 'START_OVER';
+  preview.closeState = 'closed';
+  preview.choices[2].available = true;
+  preview.choices[2].refusals = [];
+  open(1, preview);
+  fireEvent.click(await screen.findByRole('radio', { name: 'Start over' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('finish without another close');
+  fireEvent.change(screen.getByLabelText('Why are you resuming it?'), { target: { value: 'TEST-closed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+  expect(screen.getByText('Confirm restart')).toBeEnabled();
+  expect(screen.getByRole('dialog')).toHaveTextContent('finish without another close');
 });
 
 it('withholds manual close instructions when the reserved target cannot be verified', async () => {

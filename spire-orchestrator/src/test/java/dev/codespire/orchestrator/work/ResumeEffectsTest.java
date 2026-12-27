@@ -4,6 +4,7 @@ import dev.codespire.orchestrator.work.ResumeEffects.Aspect;
 import dev.codespire.orchestrator.work.ResumeEffects.Effect;
 import dev.codespire.orchestrator.work.ResumeEffects.Kind;
 import dev.codespire.orchestrator.work.ResumeEffects.PullRequest;
+import dev.codespire.orchestrator.work.ResumeEffects.Start;
 import dev.codespire.orchestrator.work.ResumeOptions.Choice;
 import java.util.Arrays;
 import java.util.List;
@@ -18,20 +19,36 @@ class ResumeEffectsTest {
     }
 
     @Test
-    void continueRemovesNothing() {
-        for (List<Effect> effects : List.of(ResumeEffects.continued(true, "TEST-next"),
-                ResumeEffects.continued(false, "TEST-next"), ResumeEffects.fixed("review"))) {
-            assertEquals(Kind.NEXT, of(effects, Aspect.NEXT).kind());
+    void continueRemovesNothingAndKeepsCheckpoints() {
+        for (PullRequest state : PullRequest.values()) {
+            List<Effect> effects = ResumeEffects.continued(state, Start.REVIEW);
             assertTrue(effects.stream().noneMatch(effect -> effect.kind() == Kind.REMOVE));
+            assertTrue(of(effects, Aspect.STEPS).text().contains("checkpoints are kept"));
         }
-        assertTrue(of(ResumeEffects.continued(false, "TEST-next"), Aspect.PULL_REQUEST).text().contains("None yet"));
-        assertTrue(of(ResumeEffects.fixed("land"), Aspect.NEXT).text().startsWith("The land fix"));
     }
 
     @Test
-    void onlyStartOverDiscardsThePlan() {
-        assertEquals(Kind.KEEP, of(ResumeEffects.restarted(Choice.BACK_TO_PLAN, PullRequest.OPEN), Aspect.PLAN).kind());
-        assertEquals(Kind.REMOVE, of(ResumeEffects.restarted(Choice.START_OVER, PullRequest.OPEN), Aspect.PLAN).kind());
+    void continueSaysThatThePullRequestIsOpenOnlyWhenItIs() {
+        for (PullRequest state : PullRequest.values())
+            assertEquals(state == PullRequest.OPEN,
+                    of(ResumeEffects.continued(state, Start.REVIEW), Aspect.PULL_REQUEST).text().contains("Stays open"));
+        assertEquals("Already closed", of(ResumeEffects.fixed("review", PullRequest.CLOSED), Aspect.PULL_REQUEST).text());
+    }
+
+    @Test
+    void aFixNamesItsKindAndItsOriginalTargets() {
+        String next = of(ResumeEffects.fixed("land", PullRequest.OPEN), Aspect.NEXT).text();
+        assertTrue(next.startsWith("The land fix") && next.contains("original targets"), next);
+    }
+
+    @Test
+    void onlyStartOverDiscardsThePlanAndBothRestartsOpenANewPullRequest() {
+        List<Effect> back = ResumeEffects.restarted(Choice.BACK_TO_PLAN, PullRequest.OPEN);
+        List<Effect> over = ResumeEffects.restarted(Choice.START_OVER, PullRequest.OPEN);
+        assertEquals(Kind.KEEP, of(back, Aspect.PLAN).kind());
+        assertEquals(Kind.REMOVE, of(over, Aspect.PLAN).kind());
+        for (List<Effect> effects : List.of(back, over))
+            assertTrue(of(effects, Aspect.NEXT).text().contains("opens a new pull request"));
     }
 
     @Test
@@ -45,12 +62,9 @@ class ResumeEffectsTest {
 
     @Test
     void landAlwaysNeedsANewDecision() {
-        for (boolean needsReview : List.of(true, false)) {
-            String next = ResumeEffects.next("land", false, needsReview);
+        for (Start start : List.of(Start.REVIEW_THEN_LAND, Start.LAND_DECISION)) {
+            String next = of(ResumeEffects.continued(PullRequest.OPEN, start), Aspect.NEXT).text();
             assertTrue(next.contains("new land decision") && next.contains("does not merge"), next);
-            assertEquals(needsReview, next.startsWith("A new review first"));
         }
-        assertTrue(ResumeEffects.next("review", true, false).startsWith("You decide"));
-        assertEquals("A new review of the current head", ResumeEffects.next("review", false, false));
     }
 }

@@ -90,9 +90,22 @@ public final class ResumeOptions {
     }
 
     private List<ResumeEffects.Effect> continuationEffects() {
-        if (evidence.fix() != null) return ResumeEffects.fixed(fixKind());
-        return ResumeEffects.continued(evidence.targets().pullRequest() != null,
-                ResumeEffects.next(item.phase(), decidesReview(), "land".equals(item.phase()) && needsReview()));
+        if (evidence.fix() != null) return ResumeEffects.fixed(fixKind(), pullRequestState());
+        return ResumeEffects.continued(pullRequestState(), switch (item.phase()) {
+            case "review" -> decidesReview() ? ResumeEffects.Start.REVIEW_DECISION : ResumeEffects.Start.REVIEW;
+            case "land" -> needsReview() ? ResumeEffects.Start.REVIEW_THEN_LAND : ResumeEffects.Start.LAND_DECISION;
+            case "build" -> ResumeEffects.Start.BUILD;
+            default -> ResumeEffects.Start.NOTHING;
+        });
+    }
+
+    /** What the forge said. A state that could not be read counts as open, so that a restart still announces its close. */
+    private ResumeEffects.PullRequest pullRequestState() {
+        Targets targets = evidence.targets();
+        if (targets.pullRequest() == null) return ResumeEffects.PullRequest.NONE;
+        boolean isEnded = evidence.closure().confirmed() || "closed".equals(targets.pullRequestState())
+                || "merged".equals(targets.pullRequestState());
+        return isEnded ? ResumeEffects.PullRequest.CLOSED : ResumeEffects.PullRequest.OPEN;
     }
 
     private String fixKind() {
@@ -167,7 +180,7 @@ public final class ResumeOptions {
             requirePhase(reasons, "plan");
             return new Option(choice, "Start over", item.generation() + 1, consequences
                     + " Discard the old specification, plan and approvals. Draft both again from the current ticket under normal approval policy."
-                    + " Drafting uses no builds. The new plan must fit the remaining runs.", head, budget.unknown(), List.copyOf(reasons), restartEffects(choice));
+                    + " Drafting uses no builds. The new plan must fit the remaining runs.", head, budget.unknown(), List.copyOf(reasons), ResumeEffects.restarted(choice, pullRequestState()));
         }
         requireArtifacts(reasons);
         requireMode(reasons, "plan");
@@ -177,13 +190,7 @@ public final class ResumeOptions {
         add(reasons, cost.refusal());
         return new Option(choice, "Go back to the plan decision", item.generation() + 1, consequences
                 + " Reuse the approved specification and plan without redrafting. The old approval expires. Start step one only after fresh plan approval.",
-                head, cost, List.copyOf(reasons), restartEffects(choice));
-    }
-
-    private List<ResumeEffects.Effect> restartEffects(Choice choice) {
-        ResumeEffects.PullRequest state = evidence.targets().pullRequest() == null ? ResumeEffects.PullRequest.NONE
-                : evidence.closure().confirmed() ? ResumeEffects.PullRequest.CLOSED : ResumeEffects.PullRequest.OPEN;
-        return ResumeEffects.restarted(choice, state);
+                head, cost, List.copyOf(reasons), ResumeEffects.restarted(choice, pullRequestState()));
     }
 
     private String restartDescription() {

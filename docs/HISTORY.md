@@ -5750,3 +5750,18 @@ Worth remembering:
 - **An item's control names the last run, not the one that is delivered.** The dispatch of a fix replaces it, and a failed fix leaves it there. A check of the ownership then refused every later merge.
 - **A value that waits for a person gets old.** Read it again when the person has answered, not only when the question was made.
 - **A restart keeps the id of the attempt it ended.** A result that came later looked current and was thrown away with its time. Ask for the state of the attempt, not only for its id.
+
+## 2026-12-27 — The resume dialog compares its options (artyomsv/code-spire#785)
+
+**Recheck and resume** showed every fact as the same line of text in a narrow box. From 900 px it now shows the three options side by side: specification and plan, finished steps, pull request, what comes
+next, and builds needed. Below that it shows a list whose selected option opens, and on a phone it fills the screen. The preview gives each option four short facts (`effects`) and the repair count
+(`repairs`), so the dashboard does not take the long sentence apart. What each option does, and when it is available, did not change. docs/CONTRACT.md, "Suspended work preview", has the fields.
+
+At an update there is no migration and no setting. A dialog that is open during the update asks for one refresh, because the facts are part of what its binding covers. A new dashboard with an old
+orchestrator shows the list with the old sentence.
+
+Worth remembering:
+
+- **A summary can lose a warning.** The first version dropped that a fix keeps its original targets, that a restart opens a new pull request, and that a fix is a build. Compare each short text with the long one it replaces.
+- **A recorded pull request is not an open one.** Say "stays open" only when the forge said so.
+- **A radio that is disabled cannot open its card.** What a blocked option would do needs its own way in.

@@ -76,7 +76,7 @@ it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head 
     fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
     const dialog = screen.getByRole('dialog');
-    for (const text of ['Pull request #901', 'It uses 1 repair', retry.effects![3].text, head.repeat(40)])
+    for (const text of ['Pull request #901', '1 build that uses 1 repair', retry.effects![3].text, head.repeat(40)])
       expect(dialog).toHaveTextContent(text);
     expect(dialog).not.toHaveTextContent('retries step');
     fireEvent.change(screen.getByLabelText('Why are you resuming it?'), { target: { value: 'TEST-retry' } });

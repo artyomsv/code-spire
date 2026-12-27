@@ -1,9 +1,12 @@
 import type { ResumeEffect, ResumePreview } from '../components/work-items/resumeApi';
 
+type Fact = Pick<ResumeEffect, 'kind' | 'text'>;
+export function keep(text: string): Fact { return { kind: 'KEEP', text }; }
+export function remove(text: string): Fact { return { kind: 'REMOVE', text }; }
+
 /** The four facts of one option, in the server's order. */
-export function effects(plan: string, steps: string, pull: string, next: string, kind: ResumeEffect['kind'] = 'REMOVE'): ResumeEffect[] {
-  return [{ aspect: 'PLAN', kind, text: plan }, { aspect: 'STEPS', kind, text: steps },
-    { aspect: 'PULL_REQUEST', kind, text: pull }, { aspect: 'NEXT', kind: 'NEXT', text: next }];
+export function effects({ plan, steps, pull, next }: { plan: Fact; steps: Fact; pull: Fact; next: string }): ResumeEffect[] {
+  return [{ aspect: 'PLAN', ...plan }, { aspect: 'STEPS', ...steps }, { aspect: 'PULL_REQUEST', ...pull }, { aspect: 'NEXT', kind: 'NEXT', text: next }];
 }
 
 export function reviewPreview(revision = 1): ResumePreview {
@@ -22,15 +25,15 @@ export function reviewPreview(revision = 1): ResumePreview {
     choices: [
       { choice: 'CONTINUE', label: 'Continue', generation: 1, startHead: head,
         consequence: 'Keep drafts, completed steps and the open pull request. Request fresh review.',
-        effects: effects('Stay approved', 'Stay finished', 'Stays open', 'A new review', 'KEEP'),
+        effects: effects({ plan: keep('Stay approved'), steps: keep('Stay finished'), pull: keep('Stays open'), next: 'A new review' }),
         builds: { immediate: 0, minimum: 0, shortfall: false }, available: true, refusals: [] },
       { choice: 'BACK_TO_PLAN', label: 'Go back to the plan decision', generation: 2, startHead: base,
         consequence: 'Clear checkpoints. Close the old pull request and keep the branch.',
-        effects: effects('Approve again', 'Cleared', 'Closed, branch stays', 'Step 1 on a new branch'),
+        effects: effects({ plan: keep('Approve again'), steps: remove('Cleared'), pull: remove('Closed, branch stays'), next: 'Step 1 on a new branch' }),
         builds: { immediate: 0, minimum: 4, shortfall: true }, available: false, refusals: ['maxRunsPerItem'] },
       { choice: 'START_OVER', label: 'Start over', generation: 2, startHead: base,
         consequence: 'Discard approvals and redraft from the ticket.',
-        effects: effects('Discarded', 'Cleared', 'Closed, branch stays', 'A new specification'),
+        effects: effects({ plan: remove('Discarded'), steps: remove('Cleared'), pull: remove('Closed, branch stays'), next: 'A new specification' }),
         builds: { immediate: 0, minimum: null, shortfall: false }, available: false, refusals: ['resume_choice_not_supported'] },
     ],
   };

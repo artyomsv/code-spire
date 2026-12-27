@@ -113,7 +113,7 @@ it('identifies the parked run and counts only the retry and unfinished steps', a
   const dialog = screen.getByRole('dialog');
   expect(dialog).not.toHaveTextContent('null');
   for (const text of ['Continue retries step 2 of 4', 'CheckpointTEST-first', '1'.repeat(40),
-    'Prepared basemain', '2 of 5', 'Builds needed: At least 3']) {
+    'Prepared basemain', '2 of 5', 'Builds needed: 1 now, at least 3 in total']) {
     expect(dialog).toHaveTextContent(text);
   }
 });

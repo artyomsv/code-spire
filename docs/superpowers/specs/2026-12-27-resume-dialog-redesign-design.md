@@ -32,7 +32,7 @@ Must not happen: a fact that the dialog shows today is lost, or a preselected op
 ## Design
 
 **One dialog, two layouts.** The layout changes at a window width of 900 px. From 900 px the dialog is up to 980 px
-wide and shows the table. Below 900 px it shows the list, and at 560 px or less it fills the screen, with the buttons
+wide and shows the table, when every option has the short facts. Otherwise it shows the list, and at 560 px or less it fills the screen, with the buttons
 fixed at the bottom and space for the iPhone safe areas. Only one layout is in the page at a time, so a screen
 reader finds each option once. The selected option and the note live above both layouts, so they stay when a person
 turns or resizes the window.
@@ -44,7 +44,7 @@ repairs used, and a close button.
 needed. The option names stay as the server sends them ("Go back to the plan decision"), because other screens and the
 docs use them. A green check means it stays, a red cross means it goes away, an arrow means it comes next. The icons have
 words beside them, so color is never the only sign. Nothing is selected at the start, as today. A blocked option
-cannot be selected, and all of its reasons are always visible.
+cannot be selected, and all of its reasons are always visible. In the list, "What it would do" opens its facts.
 
 **Note.** Label "Why are you resuming it?", an example as placeholder, the normal field style. It stays required. On the
 list layout it is inside the open option. The font is 16 px on a phone, or iOS zooms the page.

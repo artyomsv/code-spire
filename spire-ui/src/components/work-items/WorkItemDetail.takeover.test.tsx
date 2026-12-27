@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
@@ -7,6 +7,8 @@ import { item } from '../../test/decisionPanelFixture';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
 import { SIGNED_IN } from '../../test/workItemsList';
+import { reviewPreview } from '../../test/resumeTestData';
+import * as recovery from './resumeApi';
 import WorkItemDetail from './WorkItemDetail';
 
 const suspended = { ...item, gate: null, workflowStatus: 'suspended', reason: 'human_takeover' };
@@ -60,11 +62,14 @@ it('drops the cause on live resume and retains the operator note in history', as
   expect((await screen.findByText('900123')).closest('p')).toHaveTextContent('900123 submitted a review');
   FakeSocket.open();
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  vi.spyOn(recovery, 'resumePreview').mockResolvedValue(reviewPreview(suspended.revision));
+  fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
   read.mockResolvedValue({ ...item, control: { ...control, operator: 'TEST-admin', note: 'TEST-reviewed head' } });
   FakeSocket.push({ changed: [item.id] });
   expect(await screen.findByText(/TEST-reviewed head/)).toHaveTextContent('TEST-admin');
   expect(screen.queryByText(/submitted a review/)).toBeNull();
-  expect(screen.queryByLabelText('Why are you resuming it?')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it.each([['active', 'human_takeover'], ['suspended', 'TEST-other']])(

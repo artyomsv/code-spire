@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { open, buildPreview } from './resumeDialogFixture';
-import { effects } from '../../test/resumeTestData';
+import { effects, keep, remove } from '../../test/resumeTestData';
 
 afterEach(cleanup);
 
@@ -12,7 +12,7 @@ async function choosePlan() {
   plan.available = true;
   plan.refusals = [];
   plan.builds.shortfall = false;
-  plan.effects = effects('TEST-plan fact', 'TEST-steps fact', 'None to close', 'TEST-next fact');
+  plan.effects = effects({ plan: keep('TEST-plan fact'), steps: remove('TEST-steps fact'), pull: keep('None to close'), next: 'TEST-next fact' });
   const actions = open(1, preview);
   fireEvent.click(await screen.findByRole('radio', { name: plan.label }));
   expect(screen.getByRole('button', { name: plan.label })).toBeDisabled();
@@ -31,8 +31,8 @@ it('repeats the exact plan disposition and cost and lets the operator back out',
   const { cancel, fetch, plan } = await choosePlan();
   fireEvent.click(screen.getByRole('button', { name: plan.label }));
   const dialog = screen.getByRole('dialog');
-  for (const text of [plan.label, ...plan.effects!.map(e => e.text), 'Generation 2', '2 of 6',
-    'Builds needed: At least 4', 'Configured basemain', 'c'.repeat(40), 'TEST-rebuild']) {
+  for (const text of [plan.label, ...plan.effects!.map(e => e.text), 'NowGeneration 1', 'Generation 2', '2 of 6',
+    'Builds needed: None now, at least 4 in total', 'Configured basemain', 'c'.repeat(40), 'TEST-rebuild']) {
     expect(dialog).toHaveTextContent(text);
   }
   fireEvent.click(screen.getByText('Cancel'));
@@ -75,7 +75,7 @@ it('confirms discarding drafts with an unknown total and submits Start over only
   const option = preview.choices[2];
   option.available = true;
   option.refusals = [];
-  option.effects = effects('TEST-discard fact', 'TEST-steps fact', 'None to close', 'TEST-redraft fact');
+  option.effects = effects({ plan: remove('TEST-discard fact'), steps: remove('TEST-steps fact'), pull: keep('None to close'), next: 'TEST-redraft fact' });
   const { fetch, done } = open(1, preview);
   fireEvent.click(await screen.findByRole('radio', { name: 'Start over' }));
   expect(screen.getByRole('button', { name: 'Start over' })).toBeDisabled();
@@ -83,7 +83,7 @@ it('confirms discarding drafts with an unknown total and submits Start over only
   fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
   const dialog = screen.getByRole('dialog');
   for (const text of [...option.effects!.map(e => e.text), 'Generation 2', '2 of 5', 'Configured basemain',
-    'Known after planning. The plan must fit the 3 left.', 'TEST-new requirements']) {
+    'None now. The total is known after planning and must fit the 3 left.', 'TEST-new requirements']) {
     expect(dialog).toHaveTextContent(text);
   }
   fireEvent.click(screen.getByText('Cancel'));

@@ -26,14 +26,15 @@ export function Effects({ option, preview }: { option: ResumeOption; preview: Re
   </div>;
 }
 
-/** The cost in words. A fix of a pull request spends repairs, which have a limit of their own. */
+/** The cost in words. A fix of a pull request is a build too, but it is charged to the repairs, which have a limit of their own. */
 export function buildsText(option: ResumeOption, preview: ResumePreview): string {
   const { immediate, minimum, shortfall } = option.builds;
   if (option.choice === 'CONTINUE' && preview.phase === 'build' && preview.targets.pullRequest)
-    return shortfall ? '1 repair, and none is left' : 'None. It uses 1 repair.';
-  if (minimum == null) return `Known after planning. The plan must fit the ${preview.runs.remaining} left.`;
+    return shortfall ? '1 build that uses 1 repair, but no repair is left' : '1 build that uses 1 repair';
+  if (minimum == null) return option.choice === 'START_OVER'
+    ? `None now. The total is known after planning and must fit the ${preview.runs.remaining} left.` : 'Not known';
   if (minimum === 0) return 'None';
-  const total = immediate === minimum ? `${minimum}` : `At least ${minimum}`;
+  const total = immediate === minimum ? `${minimum} now` : `${immediate || 'None'} now, at least ${minimum} in total`;
   return shortfall ? `${total}, but only ${preview.runs.remaining} left` : total;
 }
 
@@ -62,12 +63,17 @@ function closeText(state: ResumePreview['closeState']) {
   return 'The original target or merge state could not be verified. Leave the request untouched and investigate before retrying.';
 }
 
+/** A restart that already asked the forge to close the pull request. It says whether another close can follow. */
+export function ReservedNotice({ preview }: { preview: ResumePreview }) {
+  const reserved = preview.choices.find(o => o.choice === preview.reservedRestart);
+  return reserved ? <ResumeNotice tone="warn"><strong>Reserved restart: {reserved.label}.</strong> {closeText(preview.closeState)}</ResumeNotice> : null;
+}
+
 /** The states that change what a person must do before or after the choice. */
 export function ResumeNotices({ preview }: { preview: ResumePreview }) {
-  const reserved = preview.choices.find(o => o.choice === preview.reservedRestart);
   const retry = preview.retry && preview.retry.step <= preview.retry.total ? preview.retry : null;
   return <>
-    {reserved && <ResumeNotice tone="warn"><strong>Reserved restart: {reserved.label}.</strong> {closeText(preview.closeState)}</ResumeNotice>}
+    <ReservedNotice preview={preview} />
     {preview.phase === 'land' && <ResumeNotice tone="info">
       <strong>If you continue, you must approve the merge again,</strong> on the dashboard or with the tracker command, even
       under automatic policy. Review and checks must pass on the current head. A human push needs a fresh review and
@@ -83,7 +89,7 @@ export function ResumeNotices({ preview }: { preview: ResumePreview }) {
 /** The exact evidence, for a person who wants to check it. */
 export function ResumeDetails({ preview, option }: { preview: ResumePreview; option?: ResumeOption }) {
   const { workBranch, configuredBase, preparedBase, preparedCommit, recordedHead, pullRequest } = preview.targets;
-  const rows: [string, string][] = [];
+  const rows: [string, string][] = [['Now', `Generation ${preview.generation}`]];
   if (pullRequest) rows.push(['Pull request', pullRequest.url]);
   if (preview.retry) {
     rows.push(['Prepared base', `${preparedBase.name} at ${preparedCommit}`], ['Its current tip', preparedBase.head ?? 'unavailable']);

@@ -61,6 +61,7 @@ class WorkResumeResourceTest extends WorkStepsFixture {
     private void assertChoices(JsonNode choices) {
         assertEquals(3, choices.size());
         for (JsonNode choice : choices) assertEquals(4, choice.path("effects").size(), choice.toString());
+        assertTrue(choices.at("/0/effects/3/text").asText().startsWith("Only the interrupted build runs again"));
         assertEquals("KEEP", choices.at("/1/effects/0/kind").asText());
         assertEquals("PLAN", choices.at("/2/effects/0/aspect").asText());
         assertEquals("REMOVE", choices.at("/2/effects/0/kind").asText());

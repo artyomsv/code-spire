@@ -969,11 +969,14 @@
   .resume-card.is-picked { border-color: var(--iris); }
   .resume-card > .resume-head { padding: 13px 15px; }
   .resume-reason { padding: 0 15px 13px 44px; font-size: 13px; color: var(--text-2); }
+  .resume-reason summary { cursor: pointer; padding: 8px 0 4px; }
   .resume-open { display: flex; flex-direction: column; gap: 16px; padding: 2px 15px 15px; }
 
-  .resume-notice { display: flex; gap: 10px; padding: 11px 13px; border-radius: 8px; font-size: 13.5px; background: var(--iris-soft); }
-  .resume-notice > svg { flex: none; margin-top: 2px; color: var(--iris); }
+  .resume-notice { display: flex; gap: 10px; padding: 11px 13px; border-radius: 8px; font-size: 13.5px; }
+  .resume-notice > svg { flex: none; margin-top: 2px; }
   .resume-notice p + p { margin-top: 6px; }
+  .resume-tone-info { background: var(--iris-soft); }
+  .resume-tone-info > svg { color: var(--iris); }
   .resume-tone-warn, .resume-tone-locked { background: var(--warn-soft); }
   .resume-tone-warn > svg, .resume-tone-locked > svg { color: var(--warn); }
   .resume-tone-error { background: var(--crit-soft); }

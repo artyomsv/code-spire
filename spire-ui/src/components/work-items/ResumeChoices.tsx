@@ -52,30 +52,34 @@ function Head({ option, name, busy, choice, select }: Omit<Props, 'preview'> & {
   </label>;
 }
 
+function picked(option: ResumeOption, choice: ResumeChoice | null) {
+  return option.choice === choice ? 'is-picked' : undefined;
+}
+
+function Row({ preview, choice, label, fact }: Props & { label: string; fact: (option: ResumeOption) => ReactNode }) {
+  return <tr>
+    <th scope="row">{label}</th>
+    {preview.choices.map(option => <td key={option.choice} className={picked(option, choice)}>{fact(option)}</td>)}
+  </tr>;
+}
+
 /** The wide layout: the options side by side, so that a person can compare them. */
 export function ResumeTable(props: Props) {
   const { preview, choice } = props;
-  const cell = (option: ResumeOption) => option.choice === choice ? 'is-picked' : undefined;
   const blocked = preview.choices.filter(option => !option.available);
   return <>
     <div role="radiogroup" aria-label="How to resume">
       <table className="resume-table">
         <thead><tr>
           <td />
-          {preview.choices.map(option => <th key={option.choice} scope="col" className={cell(option)}><Head {...props} option={option} /></th>)}
+          {preview.choices.map(option => <th key={option.choice} scope="col" className={picked(option, choice)}><Head {...props} option={option} /></th>)}
         </tr></thead>
         <tbody>
-          {ROWS.map(row => <tr key={row.aspect}>
-            <th scope="row">{row.label}</th>
-            {preview.choices.map(option => {
-              const effect = option.effects?.find(e => e.aspect === row.aspect);
-              return <td key={option.choice} className={cell(option)}>{effect ? <Effect effect={effect} /> : '—'}</td>;
-            })}
-          </tr>)}
-          <tr>
-            <th scope="row">Builds needed</th>
-            {preview.choices.map(option => <td key={option.choice} className={cell(option)}>{buildsText(option, preview)}</td>)}
-          </tr>
+          {ROWS.map(row => <Row key={row.aspect} {...props} label={row.label} fact={option => {
+            const effect = option.effects?.find(e => e.aspect === row.aspect);
+            return effect ? <Effect effect={effect} /> : '—';
+          }} />)}
+          <Row {...props} label="Builds needed" fact={option => buildsText(option, preview)} />
         </tbody>
       </table>
     </div>
@@ -91,7 +95,10 @@ export function ResumeList({ children, ...props }: Props & { children: ReactNode
   return <div role="radiogroup" aria-label="How to resume" className="resume-list">
     {preview.choices.map(option => <div key={option.choice} className={option.choice === choice ? 'resume-card is-picked' : 'resume-card'}>
       <Head {...props} option={option} />
-      {!option.available && <p className="resume-reason">{refusals(option)}</p>}
+      {!option.available && <div className="resume-reason">
+        <p>{refusals(option)}</p>
+        <details><summary>What it would do</summary><Effects option={option} preview={preview} /></details>
+      </div>}
       {option.choice === choice && <div className="resume-open"><Effects option={option} preview={preview} />{children}</div>}
     </div>)}
   </div>;

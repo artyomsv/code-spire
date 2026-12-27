@@ -83,6 +83,22 @@ These cases await live verification.
 
 ---
 
+## The resume dialog on a wide screen and a phone (2026-12-27, artyomsv/code-spire#785)
+
+**The claim.** The dialog of a suspended work item shows a table from 900 px and a list below it, fits an iPhone in portrait mode, and its facts match what the selected option does.
+
+**What tests show.** The dashboard tests render both layouts in jsdom, which has no layout. `ResumeEffectsTest` checks the texts, and the preview tests read them for a build, a review fix and a merged
+pull request. The real component was looked at in desktop Chrome with test data, at 1300, 800, 700 and 393 px.
+
+**What is open.**
+- **A real suspended item.** Nobody resumed one with this dialog.
+- **A real iPhone.** Safari's address bar, the keyboard over the note field and the safe areas were not seen.
+- **The land notice, a reserved restart and a retried step** with real data.
+
+**What would settle it.** Suspend an item at review, open the dialog in a wide window and on an iPhone, write a note there, and select Continue.
+
+---
+
 ## A unit whose node is full (2026-12-27, artyomsv/code-spire#763)
 
 **The claim.** When the unit pod gets no node for 60 seconds because its proxy pod's node is full, the run worker makes the pods again on another node. The run then starts after about two minutes. When no node has room, the run fails after the same time as before, and the message says it.
