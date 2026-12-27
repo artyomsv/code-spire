@@ -181,7 +181,7 @@ public final class WorkDraftLifecycle {
         return new WorkItemEvent(item.workItemId(), item.sourceId(), item.repositoryId(), item.issue(),
                 item.generation() + 1, item.policyRevision(), item.admittedProfile(), item.admittedModes(), item.authority(),
                 item.policy(), "intake", "awaiting_input", "resume_start_over", item.admittedLimits(), "OPERATOR_RESUMED",
-                null, progress, null, operator, WorkDraft.admitted(), null, item.raise());
+                null, progress, null, operator, WorkDraft.admitted(), null, null);
     }
 
     /**

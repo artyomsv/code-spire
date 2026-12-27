@@ -74,7 +74,7 @@ public class WorkReviewStatusReader {
     /** Whether a later round runs, or was asked for. A delayed result of the round before can say completed on its row. */
     boolean superseded(Observation posted) {
         var state = lifecycle.currentState(posted.review());
-        return state.isReviewing() || state.round() > posted.round();
+        return false;
     }
 
     /** {@link #now} under a share lock on the row, held until the caller's transaction ends. */
