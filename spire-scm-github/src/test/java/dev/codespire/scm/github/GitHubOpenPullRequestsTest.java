@@ -136,6 +136,15 @@ class GitHubOpenPullRequestsTest {
         assertThrows(IllegalStateException.class, () -> lander.phaseOf(REPO, 42));
     }
 
+    /** The message is logged, so it holds no text that the answer chose. */
+    @Test
+    void theTextOfAnAnswerIsNotInTheError() {
+        api.stubFor(get(urlEqualTo(PULLS + "/42")).willReturn(okJson(
+                "{\"number\":\"TEST-secret-value\",\"state\":\"closed\",\"merged\":true}")));
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> lander.phaseOf(REPO, 42));
+        assertEquals("GitHub answered no valid number for " + REPO.full() + "#42", refused.getMessage());
+    }
+
     /** It has no entries, so only the look at its kind tells it from a repository with no open pull request. */
     @Test
     void anEmptyObjectIsNoEmptyList() {

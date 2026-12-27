@@ -56,10 +56,12 @@ final class GitHubOnePullRequest {
         return number.isIntegralNumber() && number.canConvertToLong() ? Math.max(0, number.asLong()) : 0;
     }
 
+    /** The message has no text of the answer: callers log it. */
     private static JsonNode numbered(JsonNode pull, RepoRef repo, long asked) {
-        if (numberOf(pull) != asked) {
-            throw new IllegalStateException("GitHub answered pull request " + pull.path("number").asText()
-                    + " for " + repo.full() + "#" + asked);
+        long answered = numberOf(pull);
+        if (answered != asked) {
+            throw new IllegalStateException("GitHub answered " + (answered == 0 ? "no valid number"
+                    : "pull request " + answered) + " for " + repo.full() + "#" + asked);
         }
         return pull;
     }
