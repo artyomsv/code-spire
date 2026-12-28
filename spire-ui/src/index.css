@@ -2189,6 +2189,9 @@
   .fold-end { margin-left: auto; font-size: 13px; color: var(--muted); text-align: right; }
   .fold-body { display: flex; flex-direction: column; gap: 14px; padding: 4px 16px 16px; }
   .fold-body.flush { gap: 0; padding: 0; }
+  .fold-body > .work-btn { align-self: flex-start; }
+  .fold-body > .factory-note > .lucide { margin-right: 6px; vertical-align: -2px; }
+  .fold-body > .factory-note > .lucide-triangle-alert { color: var(--warn); }
   .step-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .step-table :is(th, td) { padding: 9px 12px; text-align: left; vertical-align: middle; }
   .step-table .purpose { min-width: 200px; }
