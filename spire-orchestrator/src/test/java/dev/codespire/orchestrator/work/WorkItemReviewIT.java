@@ -89,7 +89,7 @@ class WorkItemReviewIT extends WorkItemReviewFixture {
         PullRequestFindings.Summary shown = summary(id);
 
         assertEquals(List.of(
-                new Line(State.NEW, "critical", "TEST-file:9", "TEST blocker", true, PULL + "#discussion_r9002", null),
+                new Line(State.NEW, "critical", "TEST-file:9", BLOCKER_TEXT, true, PULL + "#discussion_r9002", null),
                 new Line(State.NEW, "suggestion", "TEST-file:3", "TEST lesser", false, PULL + "#discussion_r9001", null)),
                 shown.findings());
         assertEquals("changes_requested", shown.verdict());
@@ -182,7 +182,7 @@ class WorkItemReviewIT extends WorkItemReviewFixture {
             PullRequestFindings.Summary shown = summary(id);
 
             assertEquals(review, shown.id());
-            assertEquals(List.of("TEST blocker", "TEST lesser"), shown.findings().stream().map(Line::message).toList());
+            assertEquals(List.of(BLOCKER_TEXT, "TEST lesser"), shown.findings().stream().map(Line::message).toList());
         } finally {
             execute("DELETE FROM review_status WHERE review_id=?", otherReview);
             execute("DELETE FROM repository WHERE id=?", other);
