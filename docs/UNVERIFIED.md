@@ -33,6 +33,13 @@ evidence would settle it**.
 
 ---
 
+## The order of database migrations (2026-12-28)
+
+The check in `fast tests` runs on every pull request (artyomsv/code-spire#732). `migration-order.yml` has not run on GitHub yet: its
+first run is the first push to master that has it. That a red status beside a green check of one required name stops a merge is
+GitHub's documented rule, not seen here. To settle both: find the status on a pull request with a late migration and read its merge
+box. That an agent follows the new rule in the prompt of a conflict repair is not measured.
+
 ## Large reviews and refused posts (2026-12-28)
 
 Built, not live-proven (artyomsv/code-spire#721). Fakes prove the limit of 50 comments, that the others follow one by one with a
