@@ -40,7 +40,7 @@ class WorkPullRequestStates {
                 checks_failed = EXCLUDED.checks_failed, checks_inconclusive = EXCLUDED.checks_inconclusive,
                 additions = EXCLUDED.additions, deletions = EXCLUDED.deletions, changed_files = EXCLUDED.changed_files,
                 commits = EXCLUDED.commits, opened_at = EXCLUDED.opened_at, read_at = EXCLUDED.read_at
-            WHERE stored.read_at IS NOT NULL
+            WHERE stored.read_at <= EXCLUDED.read_at
             """;
 
     @Inject
@@ -77,6 +77,7 @@ class WorkPullRequestStates {
 
     /** Keeps the read unless a newer one is kept. It never throws: what the page shows must not stop the watch. */
     void record(String workItemId, Read read) {
+        if (read.began() == null) return;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(UPSERT)) {
             ps.setString(1, workItemId);
             bindState(ps, read);
@@ -86,7 +87,7 @@ class WorkPullRequestStates {
             ps.executeUpdate();
         } catch (SQLException failure) {
             // The database quotes the whole row, and a branch name is a person's text.
-            LOG.warnf(failure, "Work item %s: the state of pull request %d was not kept for its page", workItemId, read.number());
+            LOG.warnf(WithoutText.of(failure), "Work item %s: the state of pull request %d was not kept for its page", workItemId, read.number());
         }
     }
 
@@ -110,7 +111,7 @@ class WorkPullRequestStates {
 
     private static void bindChecks(PreparedStatement ps, CheckSummary checks) throws SQLException {
         int marks = checks == null ? 0 : (int) checks.failed().stream().filter(check -> HISTORY_INCOMPLETE.equals(check.conclusion())).count();
-        ps.setString(10, checks == null ? null : checks.state().name());
+        ps.setString(10, checks == null ? null : marks > 0 ? INCOMPLETE : checks.state().name());
         ps.setInt(11, checks == null ? 0 : checks.done());
         ps.setInt(12, checks == null ? 0 : checks.total());
         ps.setInt(13, checks == null ? 0 : checks.failed().size() - marks);

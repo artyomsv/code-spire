@@ -24,7 +24,7 @@ export function standingOf(item: StepItem): Standing | null {
   const landing = item.progress?.execution?.landing;
   if (read?.merged || (landing && landing.pullRequest.number === deliveredPullRequest(item)?.number)) return MERGED;
   // The event and not the reason: a stop keeps its own reason when the close is found later.
-  const isClosed = item.events.some(event => event.type === 'PULL_REQUEST_CLOSED');
+  const isClosed = item.events.some(event => event.type === 'PULL_REQUEST_CLOSED' && event.generation === item.generation);
   if (isClosed || read?.state === 'closed') return CLOSED;
   if (!read) return null;
   if (read.draft === null) return { label: 'Open', pill: 'observed', isOpen: true };
@@ -33,7 +33,7 @@ export function standingOf(item: StepItem): Standing | null {
 
 /** The checks of the head in numbers that add up to the total. */
 export function checksWords({ state, done, total, failed, inconclusive }: NonNullable<PullRequestState['checks']>): string {
-  if (state === 'TEST') return `Not all checks could be read${failed > 0 ? `, ${failed} or more failed` : ''}`;
+  if (state === 'INCOMPLETE') return `Not all checks could be read${failed > 0 ? `, ${failed} or more failed` : ''}`;
   if (failed >= MOST_FAILED) return `${failed} or more of ${total} checks failed`;
   const running = total - done;
   const rest = [[failed, 'failed'], [inconclusive, 'inconclusive'], [running, 'running']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`);

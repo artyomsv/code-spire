@@ -34,5 +34,5 @@ CREATE TABLE work_pull_request_state (
 CREATE TRIGGER work_item_changed_work_pull_request_state AFTER INSERT OR DELETE ON work_pull_request_state
     FOR EACH ROW EXECUTE FUNCTION notify_work_item_changed('work_item_id');
 CREATE TRIGGER work_item_changed_work_pull_request_state_update AFTER UPDATE ON work_pull_request_state FOR EACH ROW
-    WHEN (to_jsonb(OLD) IS DISTINCT FROM to_jsonb(NEW))
+    WHEN (to_jsonb(OLD) - '{read_at}'::text[] IS DISTINCT FROM to_jsonb(NEW) - '{read_at}'::text[])
     EXECUTE FUNCTION notify_work_item_changed('work_item_id');

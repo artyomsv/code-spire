@@ -25,7 +25,7 @@ function whatOf(push: DeliveredPush, own: ReviewFixView | undefined): string {
 /** The round that repaired this head: the one that still counts, else the newest that was set aside. */
 function roundAfter(head: string, rounds: ReviewFixView[]): ReviewFixView | undefined {
   const ofHead = rounds.filter(round => round.reviewedHead === head);
-  return ofHead.find(round => round.round > 0) ?? ofHead[ofHead.length - 1];
+  return ofHead.find(round => !round.superseded) ?? ofHead[ofHead.length - 1];
 }
 
 /** The pushes that the server names, with the number and the outcome that the repair rounds give them. */
@@ -34,7 +34,7 @@ export function pushesOf(delivered: DeliveredPush[], rounds: ReviewFixView[]): P
     const own = push.request === null ? undefined : rounds.find(round => round.id === push.request);
     const next = roundAfter(push.head, rounds);
     return { head: push.head, what: whatOf(push, own), at: push.at,
-      result: (push.landFix && OF_LAND_FIX['']) ||
+      result: (push.landFix && OF_LAND_FIX[push.landFix]) ||
         ((own && OF_STATE[own.state]) ?? (next && OF_TARGET[next.targetKind]) ?? null) };
   });
 }

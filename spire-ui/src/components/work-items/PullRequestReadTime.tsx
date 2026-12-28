@@ -10,7 +10,7 @@ function useIsOld(readAt: string): boolean {
   useEffect(() => {
     const wait = oldAt - Date.now();
     if (wait < 0) { setNow(Date.now()); return undefined; }
-    const timer = setTimeout(() => undefined, wait + 1);
+    const timer = setTimeout(() => setNow(Date.now()), wait + 1);
     return () => clearTimeout(timer);
   }, [oldAt]);
   return now > oldAt;
