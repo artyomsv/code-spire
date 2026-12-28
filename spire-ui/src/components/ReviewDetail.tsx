@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { invalidateLive } from '../liveCache';
 import { POSTED_LABEL } from '../postedVerdict';
 import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type ReviewDetail as ReviewDetailData } from '../api';
@@ -10,6 +10,7 @@ import ReviewHeaderStatus from './ReviewHeaderStatus';
 import EventStream from './EventStream';
 import ContextCard from './ContextCard';
 import ReviewActions from './ReviewActions';
+import ReviewsBackLink from './ReviewsBackLink';
 import ReviewCostCard from './ReviewCostCard';
 import { PrStateIcon } from './ReviewIcons';
 import HarnessRunLink from './HarnessRunLink';
@@ -65,9 +66,7 @@ export default function ReviewDetail() {
   if (error && !detail) {
     return (
       <section className="content" id="view-detail">
-        <Link className="back" to="/reviews">
-          ← All reviews
-        </Link>
+        <ReviewsBackLink />
         <div style={{ color: 'var(--crit)', fontSize: 13 }}>{error}</div>
       </section>
     );
@@ -76,9 +75,7 @@ export default function ReviewDetail() {
   if (!detail) {
     return (
       <section className="content" id="view-detail">
-        <Link className="back" to="/reviews">
-          ← All reviews
-        </Link>
+        <ReviewsBackLink />
         <div style={{ color: 'var(--text-3)', fontSize: 13 }}>Loading…</div>
       </section>
     );
@@ -88,9 +85,7 @@ export default function ReviewDetail() {
 
   return (
     <section className="content" id="view-detail">
-      <Link className="back" to="/reviews">
-        ← All reviews
-      </Link>
+      <ReviewsBackLink />
       {/* A failed re-read keeps the last detail on screen and says why it may be out of date. */}
       {error && (
         <div role="alert" style={{ color: 'var(--crit)', fontSize: 13, marginBottom: 12 }}>

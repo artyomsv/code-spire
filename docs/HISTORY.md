@@ -5771,3 +5771,14 @@ Worth remembering:
 - **A summary can lose a warning.** The first version dropped that a fix keeps its original targets, that a restart opens a new pull request, and that a fix is a build. Compare each short text with the long one it replaces.
 - **A recorded pull request is not an open one.** Say "stays open" only when the forge said so.
 - **A radio that is disabled cannot open its card.** What a blocked option would do needs its own way in.
+
+## 2026-12-27 — Reviews opens on open pull requests (artyomsv/code-spire#786)
+
+The Reviews page held every pull request, so the ones that need work were hard to find. It now holds live reviews of open pull requests, drafts included, until "Show merged and closed" is ticked.
+An archived review follows "Show archived" alone, whatever the state of its pull request. `GET /api/reviews` takes `openOnly`, false when absent, so other callers get every state as before. No migration.
+The back link of a review page returns to the list with its filters, the search boxes have a clear button, and the "Closed" filter is named "Stopped". Not tried in a running stack (docs/UNVERIFIED.md).
+
+Worth remembering:
+
+- **"No result" is a degraded review's outcome.** It was the first new name of that filter, and such a review counts under Needs attention. Look for the words on the other screens before you name a filter.
+- **Rows on screen can be of the query before.** While the next page is read, a link made from the address leads to a list that does not hold the row.

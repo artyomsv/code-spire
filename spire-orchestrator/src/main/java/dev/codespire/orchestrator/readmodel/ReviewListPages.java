@@ -24,6 +24,8 @@ import java.util.function.Function;
 final class ReviewListPages {
 
     private static final String LIVE = "rs.archived_at IS NULL";
+    /** An archived row stays in: whether it is listed is the archive choice's to say. */
+    private static final String OPEN_OR_ARCHIVED = "(rs.pr_state = 'OPEN' OR rs.archived_at IS NOT NULL)";
     private static final String CHIP = ReviewChip.SQL + " = ?";
     /** The fields the list showed a match on before the server cut pages; {@code repo} is the slug. */
     private static final List<String> SEARCHED = List.of("rs.slug", "rs.pr_id::text", "rs.author", "rs.commit_sha",
@@ -131,10 +133,13 @@ final class ReviewListPages {
             return new Filter(query.includeArchived() ? List.of() : List.of(LIVE), List.of());
         }
 
-        /** What the list is about: the archive choice and the repository. */
+        /** What the list is about: the archive choice, the pull requests' state and the repository. */
         static Filter scope(ReviewListQuery query) {
             List<String> conditions = new ArrayList<>(archiveChoice(query).conditions());
             List<String> values = new ArrayList<>();
+            if (query.pullRequests() == ReviewListQuery.PullRequests.OPEN) {
+                conditions.add(OPEN_OR_ARCHIVED);
+            }
             if (query.repository() != null) {
                 conditions.add(REPOSITORY_KEY + " = ?");
                 values.add(query.repository());
