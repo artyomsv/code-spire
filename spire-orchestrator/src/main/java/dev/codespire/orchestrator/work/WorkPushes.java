@@ -18,7 +18,7 @@ import java.util.UUID;
 final class WorkPushes {
     private static final String LAND_FIX_REQUESTED = "LAND_FIX_REQUESTED";
     /** A delivery that was only observed, after a stop or a takeover. */
-    private static final Set<String> OBSERVED = Set.of("PUBLICATION_LINKED", "PUBLICATION_OBSERVED");
+    private static final Set<String> OBSERVED = Set.of("PUBLICATION_LINKED");
 
     enum Kind { BUILD, REVIEW_FIX, LAND_FIX }
 
@@ -48,7 +48,7 @@ final class WorkPushes {
         WorkPushes found = new WorkPushes();
         for (EventEnvelope event : events) {
             WorkItemEvent fact = (WorkItemEvent) event.payload();
-            if (fact.generation() == generation && fact.progress().execution() != null) found.read(fact, event.occurredAt());
+            if (generation > 0 && fact.progress().execution() != null) found.read(fact, event.occurredAt());
         }
         return List.copyOf(found.pushes);
     }
@@ -59,7 +59,6 @@ final class WorkPushes {
             pushes.replaceAll(push -> push.head().equals(execution.head()) ? push.needed(fact.reason()) : push);
         if (LAND_FIX_REQUESTED.equals(fact.milestone()) || WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED.equals(fact.milestone())) {
             request = fact;
-            delivering = null;
         }
         if ("deliver".equals(fact.phase())) delivering = execution;
         if (execution.pullRequest() != null && arrived(fact) && pushes.stream().noneMatch(push -> push.head().equals(execution.head())))
@@ -70,8 +69,7 @@ final class WorkPushes {
         if ("deliver".equals(fact.phase()) && "PHASE_COMPLETED".equals(fact.milestone()) || OBSERVED.contains(fact.milestone())) return true;
         // A hand-off keeps the repair's own execution only when its push was confirmed. What it keeps else, the reviewed head
         // or a person's commit, never went to delivery in this repair.
-        return WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(fact.milestone()) && delivering != null
-                && delivering.head().equals(fact.progress().execution().head());
+        return WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(fact.milestone()) && delivering != null;
     }
 
     private Push push(WorkExecution execution, Instant at) {

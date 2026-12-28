@@ -23,7 +23,7 @@ function Rows({ pushes, item }: { pushes: Push[]; item: StepItem }) {
   const newestFirst = [...pushes].reverse();
   const hidden = isWhole ? 0 : Math.max(0, pushes.length - SHOWN);
   const read = standingOf(item)?.isOpen ? item.pullRequestState : null;
-  const live = read?.checks && newestFirst[0].head === read.headSha ? checksWords(read.checks) : null;
+  const live = read?.checks ? checksWords(read.checks) : null;
   return <>
     <div className="prov-scroll"><table className="prov-table" aria-label="Pushes">
       <thead><tr><th>Push</th><th>Commit</th><th>Pushed</th><th>Result</th></tr></thead>
