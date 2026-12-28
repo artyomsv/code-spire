@@ -33,6 +33,11 @@ class WorkPushesTest {
     private static final WorkIssueLocation ISSUE = new WorkIssueLocation(new WorkIssueRef(WorkSourceType.GITHUB,
             "https://tracker.example.test", "TEST-project", "TEST-issue"), "TEST-42", URI.create("https://tracker.example.test/TEST-42"));
 
+    private static final String BUILT = "a".repeat(40);
+    private static final String REPAIRED = "b".repeat(40);
+    private static final String REFUSED = "c".repeat(40);
+    private static final String OF_A_PERSON = "d".repeat(40);
+
     /** What happened, and in which phase. */
     private record Step(String phase, String milestone) {
     }
@@ -45,10 +50,10 @@ class WorkPushesTest {
     private static final Step DELIVERED = new Step("deliver", "PHASE_COMPLETED");
     private static final Step REPAIR_ASKED = new Step("build", "REVIEW_FIX_REQUESTED");
     private static final Step HANDED = new Step("review", "REVIEW_FIX_HANDED");
-    private static final Held BUILD = new Held("TEST-build", "TEST-head-a", PR);
-    private static final Held REPAIR = new Held("TEST-repair", "TEST-head-b", PR);
+    private static final Held BUILD = new Held("TEST-build", BUILT, PR);
+    private static final Held REPAIR = new Held("TEST-repair", REPAIRED, PR);
     /** Continue at review keeps the run and takes the commit of the person. */
-    private static final Held PERSONS_COMMIT = new Held("TEST-repair", "TEST-head-person", PR);
+    private static final Held PERSONS_COMMIT = new Held("TEST-repair", OF_A_PERSON, PR);
 
     private static WorkItemEvent fact(long generation, Step step, Held held) {
         WorkPolicyLimits limits = new WorkPolicyLimits(60, 5, 20, 7200, 2_000_000, 40, Set.of());
@@ -69,25 +74,25 @@ class WorkPushesTest {
     @ParameterizedTest
     @ValueSource(strings = {"PUBLICATION_LINKED", "PUBLICATION_OBSERVED"})
     void anObservedDeliveryIsAPush(String milestone) {
-        assertEquals(List.of("TEST-head-a"), headsOf(fact(1, new Step("deliver", milestone), BUILD)));
+        assertEquals(List.of(BUILT), headsOf(fact(1, new Step("deliver", milestone), BUILD)));
     }
 
     @Test
     void aPushThatIsToldTwiceIsListedOnce() {
-        assertEquals(List.of("TEST-head-a"), headsOf(fact(1, new Step("deliver", "PUBLICATION_LINKED"), BUILD),
+        assertEquals(List.of(BUILT), headsOf(fact(1, new Step("deliver", "PUBLICATION_LINKED"), BUILD),
                 fact(1, new Step("deliver", "PUBLICATION_OBSERVED"), BUILD)));
     }
 
     @Test
     void aHandOffThatKeptTheDeliveredRepairIsAPush() {
-        assertEquals(List.of("TEST-head-a", "TEST-head-b"), headsOf(fact(1, DELIVERED, BUILD), fact(1, REPAIR_ASKED, BUILD),
+        assertEquals(List.of(BUILT, REPAIRED), headsOf(fact(1, DELIVERED, BUILD), fact(1, REPAIR_ASKED, BUILD),
                 fact(1, DELIVERY_STARTED, REPAIR), fact(1, HANDED, REPAIR)));
     }
 
     @Test
     void aHandOffOnAReviewedCommitIsNoPush() {
         assertEquals(List.of(), headsOf(fact(1, REPAIR_ASKED, PERSONS_COMMIT), fact(1, HANDED, PERSONS_COMMIT)), "nothing went to delivery");
-        assertEquals(List.of(), headsOf(fact(1, REPAIR_ASKED, PERSONS_COMMIT), fact(1, DELIVERY_STARTED, new Held("TEST-second", "TEST-head-c", PR)),
+        assertEquals(List.of(), headsOf(fact(1, REPAIR_ASKED, PERSONS_COMMIT), fact(1, DELIVERY_STARTED, new Held("TEST-second", REFUSED, PR)),
                 fact(1, HANDED, PERSONS_COMMIT)), "the push of the repair was refused");
         assertEquals(List.of(), headsOf(fact(1, DELIVERY_STARTED, BUILD), fact(1, REPAIR_ASKED, BUILD), fact(1, HANDED, BUILD)),
                 "that delivery was before the repair");
@@ -95,13 +100,13 @@ class WorkPushesTest {
 
     @Test
     void aPersonsCommitAfterARepairIsNoPush() {
-        assertEquals(List.of("TEST-head-a", "TEST-head-b"), headsOf(fact(1, DELIVERED, BUILD), fact(1, REPAIR_ASKED, BUILD), fact(1, DELIVERED, REPAIR),
+        assertEquals(List.of(BUILT, REPAIRED), headsOf(fact(1, DELIVERED, BUILD), fact(1, REPAIR_ASKED, BUILD), fact(1, DELIVERED, REPAIR),
                 fact(1, new Step("review", "OPERATOR_RESUMED"), PERSONS_COMMIT), fact(1, HANDED, PERSONS_COMMIT)));
     }
 
     @Test
     void anEarlierAttemptIsNotListed() {
-        assertEquals(List.of("TEST-head-b"), headsOf(fact(1, DELIVERED, BUILD), fact(2, DELIVERED, REPAIR)));
+        assertEquals(List.of(REPAIRED), headsOf(fact(1, DELIVERED, BUILD), fact(2, DELIVERED, REPAIR)));
     }
 
     @ParameterizedTest
