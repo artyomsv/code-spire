@@ -5474,9 +5474,9 @@ item revision, generation, round and spent permit. It issues a new delivery on t
 and resumes review on success. The dashboard follows availability through work-item changes.
 
 Explicit Recheck can now replace a parked review repair or one refused by the push gate.
-V162 preserves the old rounds and charges while allowing one current round per reviewed head. V194 and V195 store the
-kept build and notify the screens. V196 requires that a replaced round was handed over with nothing pushed. V15 of the run
-worker adds the state `parked`.
+V162 preserves the old rounds and charges while allowing one current round per reviewed head. V194 and V195 record
+whether a kept repair is available and notify the screens. V196 requires that a replaced round was handed over with nothing
+pushed. V15 of the run worker adds the state `parked`. The build itself stays with the runtime or in the build store.
 The new attempt can repair a newly detected conflict even if the earlier run targeted findings.
 
 Recheck recognizes both the reported `fatal error in commit_refs_rules` and the internal-error
