@@ -24,7 +24,7 @@ jobs:
   mark:
     name: mark pull requests with a late migration
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60 # a few seconds for each open pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check every open pull request against this master

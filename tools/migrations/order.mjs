@@ -18,14 +18,14 @@ export const JOB = 'fast tests';
 const DESCRIPTION_LIMIT = 140; // GitHub refuses a longer one
 
 // Flyway reads the folders below db/migration too.
-const FILE = /^(.+\/src\/main\/resources\/db\/migration)\/(?:.+\/)?(V[^/]*)$/;
+const FILE = /^(.+?\/src\/main\/resources\/db\/migration)\/(?:.+\/)?(V[^/]*)$/s;
 const NAME = /^V(\d{1,9})__[^/]+\.sql$/;
 
 function migration(path) {
   const found = FILE.exec(path);
   if (!found) return null;
   const name = NAME.exec(found[2]);
-  return { path, service: found[1], name: found[2], number: name ? Number(name[1]) : null };
+  return { path, service: found[1], number: name ? Number(name[1]) : null };
 }
 
 /** The highest number of each service. */
@@ -39,7 +39,8 @@ function highest(paths) {
 
 /**
  * What is wrong with the migrations that `head` has and `base` has not; empty when all is well. The numbers go up from
- * the base's highest in the order of the files, so a later file moves too when an earlier one takes its number.
+ * the base's highest in the order of the files, so a later file moves too when an earlier one takes its number. A reason
+ * holds no file name: it becomes the text of a status, which a repair of a failed check gives to an agent.
  */
 export function problems(basePaths, headPaths) {
   const onBase = new Set(basePaths);
@@ -50,7 +51,7 @@ export function problems(basePaths, headPaths) {
   const found = [];
   for (const m of added) {
     if (m.number == null) {
-      found.push({ path: m.path, reason: `${m.name}: the name must be V<number>__<text>.sql` });
+      found.push({ path: m.path, reason: 'The name must be V<number>__<text>.sql, with at most 9 digits.' });
       continue;
     }
     const free = next.get(m.service) ?? 0;
@@ -82,7 +83,7 @@ export function github(repo, runUrl) {
     },
     isMarked: (sha) => run('gh', ['api', `repos/${repo}/commits/${sha}/status?per_page=100`,
       '--jq', `[.statuses[] | select(.context == "${JOB}" and .state == "failure")] | length`]).trim() !== '0',
-    mark: (sha, description) => run('gh', ['api', '--method', 'POST', `repos/${repo}/statuses/${sha}`, '-f', 'state=failure',
+    mark: (sha, state, description) => run('gh', ['api', '--method', 'POST', `repos/${repo}/statuses/${sha}`, '-f', `state=${state}`,
       '-f', `context=${JOB}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : [])]),
   };
 }
@@ -94,9 +95,13 @@ export function markAll(api, basePaths, log = console.log) {
     try {
       const head = api.head(number);
       const found = problems(basePaths, head.paths);
-      if (found.length === 0) continue;
+      if (found.length === 0) {
+        // A master that took its migration back makes a marked head right again.
+        if (api.isMarked(head.sha)) api.mark(head.sha, 'success', 'Every new migration is above the highest one on master.');
+        continue;
+      }
       log(`pull request ${number} at ${head.sha}:\n${listed(found)}`);
-      if (!api.isMarked(head.sha)) api.mark(head.sha, found[0].reason.slice(0, DESCRIPTION_LIMIT));
+      if (!api.isMarked(head.sha)) api.mark(head.sha, 'failure', found[0].reason.slice(0, DESCRIPTION_LIMIT));
     } catch (failure) {
       complete = false;
       log(`pull request ${number} was not checked: ${failure.message}`);
@@ -105,7 +110,10 @@ export function markAll(api, basePaths, log = console.log) {
   return complete;
 }
 
-const listed = (found) => found.map((each) => `  ${each.path}: ${each.reason}`).join('\n');
+// Somebody else chose the path. As a JSON string it has no line break, and without "#[" it is no command of the runner.
+const shown = (path) => JSON.stringify(path).replaceAll('#[', '# [');
+
+const listed = (found) => found.map((each) => `  ${shown(each.path)}: ${each.reason}`).join('\n');
 
 function option(args, name) {
   const at = args.indexOf(name);

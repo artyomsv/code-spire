@@ -431,8 +431,8 @@ new files of a pull request with the base branch as it is at that moment, for ea
 
 GitHub runs no pull request workflow when the base moves. `migration-order.yml` runs on each push to master, looks at every open
 pull request to master, and puts a red commit status with the name `fast tests` on each head that the check would refuse now. For
-a required name GitHub wants the check and the status to pass both, so the merge stops. The status stays on that commit; the
-commit that renames the file has none. A merge in the seconds before this workflow has ended is not stopped. A pull request that
+a required name GitHub wants the check and the status to pass both, so the merge stops. The commit that
+renames the file has no such status, and a later push to master that makes the head right again turns the status green. A merge in the seconds before this workflow has ended is not stopped. A pull request that
 could not be read is named in the log and makes the workflow red. What is not proven is in docs/UNVERIFIED.md.
 
 ## References

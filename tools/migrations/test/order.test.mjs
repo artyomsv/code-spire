@@ -35,6 +35,8 @@ test('each service is counted alone', () => {
 test('a folder below db/migration counts, on both sides', () => {
   assert.match(reasons(orchestrator('old/V8__late.sql'))[0], /V8 is not above V10/);
   assert.equal(problems([orchestrator('old/V12__test.sql')], [orchestrator('V11__late.sql')]).length, 1);
+  assert.match(reasons(orchestrator(`old/${orchestrator('V8__late.sql')}`))[0], /V8 is not above V10/);
+  assert.match(reasons(orchestrator('o\nld/V8__late.sql'))[0], /V8 is not above V10/);
 });
 
 test('the new numbers keep the order of the files, and a later file moves only when it must', () => {
@@ -62,15 +64,29 @@ test('only a refused head is marked, once, and one failure does not stop the oth
     2: () => ({ sha: 'TEST-2', paths: [orchestrator('V8__a.sql'), orchestrator('V7__a.sql')] }),
     3: () => ({ sha: 'TEST-3', paths: [orchestrator('V11__a.sql')] }),
     4: () => ({ sha: 'TEST-4', paths: [orchestrator('V8__a.sql')] }),
+    5: () => ({ sha: 'TEST-5', paths: [orchestrator('V11__a.sql')] }),
   };
   const marks = [];
   const said = [];
-  const api = { openPullRequests: () => [1, 2, 3, 4], head: (number) => heads[number](), isMarked: (sha) => sha === 'TEST-4',
-    mark: (sha, description) => marks.push([sha, description]) };
+  const api = { openPullRequests: () => [1, 2, 3, 4, 5], head: (number) => heads[number](), isMarked: (sha) => ['TEST-4', 'TEST-5'].includes(sha),
+    mark: (...mark) => marks.push(mark) };
   assert.equal(markAll(api, base, (line) => said.push(line)), false);
-  assert.deepEqual(marks, [['TEST-2', 'V7 is not above V10, the highest on the base branch. The next free number is V11.']]);
+  assert.deepEqual(marks, [
+    ['TEST-2', 'failure', 'V7 is not above V10, the highest on the base branch. The next free number is V11.'],
+    ['TEST-5', 'success', 'Every new migration is above the highest one on master.']]);
   assert.match(said[0], /pull request 1 was not checked: TEST no such ref/);
   assert.equal(markAll({ ...api, openPullRequests: () => [3] }, base, () => {}), true);
+});
+
+test('a file name of somebody else is no command in the log, and no part of the reason', () => {
+  const said = [];
+  const marks = [];
+  const path = orchestrator('Vbad\n::error::TEST ##[error]TEST.sql');
+  markAll({ openPullRequests: () => [1], head: () => ({ sha: 'TEST-1', paths: [path] }), isMarked: () => false,
+    mark: (...mark) => marks.push(mark) }, base, (line) => said.push(line));
+  assert.equal(said[0].split('\n').length, 2);
+  assert.ok(!said[0].includes('##['), said[0]);
+  assert.equal(marks[0][2], 'The name must be V<number>__<text>.sql, with at most 9 digits.');
 });
 
 test('the command passes a right branch, refuses a wrong one and names a missing option', () => {
@@ -94,7 +110,7 @@ test('the command passes a right branch, refuses a wrong one and names a missing
     assert.equal(tool('check', '--base', from, '--head', right).status, 0);
     const refused = tool('check', '--base', from, '--head', wrong);
     assert.equal(refused.status, 1);
-    assert.match(refused.stderr, /V8__late\.sql: V8 is not above V10/);
+    assert.match(refused.stderr, /V8__late\.sql": V8 is not above V10/);
     assert.match(tool('check', '--head', right).stderr, /--base is missing/);
     assert.match(tool('check', '--base', '--head', right).stderr, /--base is missing/);
     assert.equal(tool('other').status, 2);
