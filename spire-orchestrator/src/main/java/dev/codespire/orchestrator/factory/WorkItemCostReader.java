@@ -29,7 +29,7 @@ public class WorkItemCostReader {
     // has no call_ref and must count neither as an API call nor as an unpriced line.
     private static final String SQL = """
             SELECT r.work_item_id, r.run_id, r.kind, r.status, r.failure_cause, r.paid_by,
-                   a.generation, r.step_index, r.started_at, r.ended_at,
+                   r.work_item_generation AS generation, r.step_index, r.started_at, r.ended_at,
                    COUNT(c.id) = 0 AS absent,
                    COUNT(DISTINCT c.call_ref) FILTER (WHERE c.paid_by = 'SUBSCRIPTION') AS seats,
                    COUNT(DISTINCT c.call_ref) FILTER (WHERE c.paid_by IS NULL) AS api,
@@ -107,7 +107,7 @@ public class WorkItemCostReader {
             long listPrice = row.getLong("listed");
             long real = row.getLong("spent");
             runs.add(run(row, row.getBoolean("unknown") ? RunCost.unknown() : RunCost.of(real),
-                    RunSpendReader.listCost(seatCalls, missing, listPrice), absent || !row.getBoolean("absent")));
+                    RunSpendReader.listCost(seatCalls, missing, listPrice), true));
             seats = Math.addExact(seats, seatCalls);
             api = Math.addExact(api, Math.addExact(row.getInt("api"), missingApi));
             unlisted = Math.addExact(unlisted, missing);

@@ -22,7 +22,7 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
   const { hasRounds, data, error } = useReviewFixes(item);
   if (!hasRounds) return null;
   const problem = error ? <p className="prov-error" role="alert">Review fix rounds unavailable: {String(error)}</p> : null;
-  if (!data) return problem ?? <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
+  if (error || !data) return problem ?? <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
   return <>
     {problem}
     {data.logNotice && <CheckLogWarning notice={data.logNotice} />}
