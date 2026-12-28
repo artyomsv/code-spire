@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { costsOf, firstRepairAt, groupRuns, runState, totalTime } from './runGroups';
+import { costsOf, firstRepairAt, groupRuns, totalTime } from './runGroups';
 import type { WorkItemRun } from './workItemTypes';
 import type { ReviewFixView, StepRow } from './workPreparationApi';
 
@@ -18,15 +18,15 @@ it('puts every run in exactly one group, by what it was for', () => {
   const runs = [run('TEST-spec', { kind: 'SPEC' }), run('TEST-plan', { kind: 'PLAN' }), run('TEST-1', { stepIndex: 0 }), run('TEST-1-again', { stepIndex: 0 }),
     run('TEST-2', { stepIndex: 1 }), run('TEST-round'), run('TEST-land-fix'), run('TEST-fix', { kind: 'FIX' }), run('TEST-old', { generation: 1, stepIndex: 4 })];
   expect(shape(runs, [round('TEST-round')])).toEqual([
-    ['Plan steps', [['TEST-1', 'Build', '1. TEST-step-1'], ['TEST-1-again', 'Build', '1. TEST-step-1'], ['TEST-2', 'Build', 'Step 2']]],
-    ['Repairs after the build', [['TEST-round', 'Fix findings', 'Round 3'], ['TEST-land-fix', 'Fix', ''], ['TEST-fix', 'Fix', '']]],
+    ['Plan steps', [['TEST-1', 'Build step', '1. TEST-step-1'], ['TEST-1-again', 'Build step', '1. TEST-step-1'], ['TEST-2', 'Build step', 'Step 2']]],
+    ['Repairs after review', [['TEST-round', 'Fix findings', 'Round 3'], ['TEST-land-fix', 'Fix', ''], ['TEST-fix', 'Fix', '']]],
     ['Specification and plan', [['TEST-spec', 'Specification', ''], ['TEST-plan', 'Plan', '']]],
     ['Earlier attempts', [['TEST-old', 'Build', 'Attempt 1, step 5']]],
   ]);
 });
 
 it.each([['checks', 'Fix checks'], ['conflict', 'Fix conflict']] as const)('names a round that repaired %s', (targetKind, words) => {
-  expect(shape([run('TEST-round')], [round('TEST-round', { targetKind })])).toEqual([['Repairs after the build', [['TEST-round', words, 'Round 3']]]]);
+  expect(shape([run('TEST-round')], [round('TEST-round', { targetKind })])).toEqual([['Repairs after review', [['TEST-round', words, 'Round 3']]]]);
 });
 
 it('keeps an earlier attempt apart also when a round names its run', () => {
@@ -53,24 +53,29 @@ it('gives no sum when an older server sends no parts', () => {
 
 it('keeps every run of a retried repair with its round, and the last one of an older server', () => {
   const runs = [run('TEST-first'), run('TEST-again')];
-  const placed = [['Repairs after the build', [['TEST-first', 'Fix findings', 'Round 3'], ['TEST-again', 'Fix findings', 'Round 3']]]];
+  const placed = [['Repairs after review', [['TEST-first', 'Fix findings', 'Round 3'], ['TEST-again', 'Fix findings', 'Round 3']]]];
   expect(shape(runs, [round('TEST-again', { runIds: ['TEST-first', 'TEST-again'] })])).toEqual(placed);
-  expect(shape(runs, [round('TEST-again')])).toEqual([['Builds', [['TEST-first', 'Build', '']]], ['Repairs after the build', [['TEST-again', 'Fix findings', 'Round 3']]]]);
+  expect(shape(runs, [round('TEST-again')])).toEqual([['Builds', [['TEST-first', 'Build', '']]], ['Repairs after review', [['TEST-again', 'Fix findings', 'Round 3']]]]);
 });
 
 it('adds up the working time, and gives none while a run has not ended', () => {
   const twelve = { startedAt: '1970-01-01T00:00:00Z', endedAt: '1970-01-01T00:12:03Z' };
   const later = { startedAt: '1970-01-02T00:00:00Z', endedAt: '1970-01-02T00:01:00Z' };
-  expect(totalTime([run('a', twelve), run('b', later)])).toBe('13m 3s');
+  expect(totalTime([run('a', twelve), run('b', later)])).toBe('13 min');
   expect(totalTime([run('a', twelve), run('b', { ...later, endedAt: null })])).toBe('—');
   expect(totalTime([])).toBe('—');
 });
 
-it('says Built for a build that waits for its delivery, and names a status it does not know', () => {
-  expect(runState('awaiting_delivery')).toEqual({ label: 'Built', pill: 'completed' });
-  expect(runState('failed')?.label).toBe('Failed');
-  expect(runState('TEST-new')?.label).toBe('Unknown (TEST-new)');
-  expect(runState(undefined)).toBeNull();
+it('says Passed for the last run of a passed step only', () => {
+  const held = { stepIndex: 0, status: 'awaiting_delivery' };
+  const [steps] = groupRuns(facts([run('TEST-first', held), run('TEST-again', held), run('TEST-other', { ...held, stepIndex: 1 })]));
+  expect(steps.rows.map(row => row.outcome?.label)).toEqual(['Built', 'Passed', 'Built']);
+});
+
+it('says what a round had to fix', () => {
+  const target = (number: number, key: string) => ({ number, key, severity: 'BLOCKER', location: 'TEST', message: 'TEST', threadRef: null, blocking: true });
+  expect(shape([run('TEST-round')], [round('TEST-round', { targetKind: 'checks', targets: [target(1, 'check:1'), target(2, 'check:2'), target(3, 'conflict')] })]))
+    .toEqual([['Repairs after review', [['TEST-round', 'Fix checks', 'Round 3: 2 failed checks, 1 conflict']]]]);
 });
 
 it('takes only a request for a repair of this attempt as the start of the repairs', () => {

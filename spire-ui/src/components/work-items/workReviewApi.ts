@@ -41,6 +41,8 @@ export interface ItemReview {
   findings: ReviewFindingLine[];
 }
 
+export const isOpenFinding = ({ state }: ReviewFindingLine) => state === 'new' || state === 'still_open';
+
 /** The dashboard's page of a review. */
 export const reviewPage = (workspace: string, slug: string, pr: number) =>
   `/r/${encodeURIComponent(workspace)}/${encodeURIComponent(slug)}/${pr}`;

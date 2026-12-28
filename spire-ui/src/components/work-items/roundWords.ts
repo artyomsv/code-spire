@@ -1,9 +1,22 @@
 import { LIMITS, landNote } from './workJourney';
 import { roundReason, workReason } from './workReasons';
+import type { PillTone } from './SoftPill';
+import type { DeliveredPush } from './workItemDetailTypes';
 import type { ReviewFixTarget, ReviewFixView } from './workPreparationApi';
 
-const STATE_WORDS: Record<ReviewFixView['state'], string> = { fixing: 'fixing', done: 'pushed and reviewed again', handed: 'handed to you',
-  ended: 'ended with the item', ci_failed: 'CI failed on the push', conflicted: 'pushed, then the pull request conflicted again' };
+export interface RoundResult {
+  label: string;
+  tone: PillTone;
+}
+
+const RESULTS: Record<ReviewFixView['state'], RoundResult> = {
+  fixing: { label: 'Fixing', tone: 'iris' },
+  done: { label: 'Reviewed again', tone: 'good' },
+  handed: { label: 'Handed to you', tone: 'warn' },
+  ended: { label: 'Ended with the item', tone: 'muted' },
+  ci_failed: { label: 'Pushed, CI failed', tone: 'crit' },
+  conflicted: { label: 'Pushed, then conflicted', tone: 'warn' },
+};
 
 export const isConflict = (target: ReviewFixTarget) => target.key === 'conflict';
 
@@ -21,8 +34,29 @@ export function nounOf({ targetKind, targets }: ReviewFixView): string {
 
 export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
-/** How the round ended, in the words of its state. */
-export const resultOf = (round: ReviewFixView) => round.superseded ? 'superseded by Recheck' : STATE_WORDS[round.state] ?? round.state;
+/** What a round had to fix, counted: "4 failed checks", "1 failed check, 1 conflict". Empty when it names no target. */
+export function targetsOf({ targetKind, targets }: ReviewFixView): string {
+  const conflicts = targets.filter(target => targetKind === 'conflict' || isConflict(target)).length;
+  const others = targets.length - conflicts;
+  return [others > 0 && plural(others, targetKind === 'findings' ? 'finding' : 'failed check'), conflicts > 0 && plural(conflicts, 'conflict')].filter(Boolean).join(', ');
+}
+
+/** The push of this round, by the item's history. The round itself names its commit only once it ended, and a handed one never does. */
+export const pushOf = ({ id }: ReviewFixView, pushes: DeliveredPush[] | null | undefined): DeliveredPush | undefined => pushes?.find(push => push.request === id);
+
+/** How the round ended. A round that pushed waits for the checks and the next review. */
+export function resultOf(round: ReviewFixView, push?: DeliveredPush): RoundResult {
+  if (round.superseded) return { label: 'Superseded by Recheck', tone: 'muted' };
+  if (round.state === 'fixing' && (round.fixedHead || push)) return { label: 'Pushed, waits for the review', tone: 'iris' };
+  return RESULTS[round.state] ?? { label: round.state, tone: 'warn' };
+}
+
+/** The targets that the fixer left, by number; null when it left none. */
+export function notFixed({ left, targets, targetKind }: ReviewFixView): string | null {
+  if (left.length === 0) return null;
+  const noun = targetKind === 'findings' ? 'findings' : targetKind === 'conflict' ? 'conflicts' : targets.some(isConflict) ? 'problems' : 'checks';
+  return `${left.length} of ${targets.length} ${targets.length === 1 ? noun.slice(0, -1) : noun} not fixed: ${left.map(({ number }) => `T${number}`).join(', ')}`;
+}
 
 /** A Recheck also sets a round aside when nothing starts after it, so only a later round of the same commit replaced it. */
 export const isReplaced = (round: ReviewFixView, later: ReviewFixView[]) => round.superseded === true && later.some(next => next.reviewedHead === round.reviewedHead);

@@ -1,5 +1,6 @@
+import { Link } from 'react-router';
 import type { WorkItemDetail } from '../../api';
-import { formatEventTime } from '../../format';
+import { formatEventTime, formatShortTime } from '../../format';
 import { actorLabel } from '../actorsApi';
 import { landNote, landProgress, type JourneyPhase } from './workJourney';
 import { personName } from './personName';
@@ -11,29 +12,35 @@ import DraftArtifact from './DraftArtifact';
 import ReviewFindings from './ReviewFindings';
 import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
+import { planApprovalOf } from './approvalOf';
+import { useDraft } from './useDraft';
+import { useItemReview } from './useItemReview';
 import { STEPS_BINDING } from './workPreparationApi';
 
 export type StepItem = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'>;
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'
+  | 'issueKey' | 'trackerUrl' | 'repositoryId' | 'maxRepairs'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: StepItem, generation: number | undefined) => generation !== undefined && generation === item.generation;
 
 function Intake({ item }: { item: StepItem }) {
   return <>
-    {item.profile ? <p className="factory-note">Profile <b>{item.profile.name} v{item.profile.version}</b></p> : <p className="factory-note">No profile selected</p>}
-    {item.appliedLabels.map(label => {
+    <p>{item.appliedLabels.map(label => {
       const person = item.people?.find(candidate => candidate.providerUserId === label.actorId);
-      return <p key={label.label} className="factory-note"><span className="mono">{label.label}</span> added by {person ? actorLabel(person) : 'an unknown person'}
-        {' '}<span className="prov-sub">{label.actorId}, {label.origin.toLowerCase().split('_').join(' ')}; profile version {label.profileVersion}</span></p>;
+      const source = `${label.actorId}, ${label.origin.toLowerCase().split('_').join(' ')}; profile version ${label.profileVersion}`;
+      return <span key={label.label}>Label <code>{label.label}</code> added by <span title={source}>{person ? actorLabel(person) : 'an unknown person'}</span>. </span>;
     })}
-    {item.ignoredLabels.map(label => <p key={label.label} className="factory-note"><span className="mono">{label.label}</span> ignored: {workReason(label.reason)}</p>)}
+    <span>{item.profile ? <>Profile <b>{item.profile.name} v{item.profile.version}</b>.</> : 'No profile selected.'}</span></p>
+    {item.ignoredLabels.map(label => <p key={label.label} className="factory-note"><code>{label.label}</code> ignored: {workReason(label.reason)}</p>)}
   </>;
 }
 
+/** What was registered, by name. The text itself, when the page shows it, says all of this. */
 function Prepared({ item, part }: { item: StepItem; part: 'specification' | 'plan' }) {
   const artifact = item.preparation?.[part];
-  if (!artifact) return null;
+  const shown = useDraft(item).view?.[part];
+  if (!artifact || shown?.sha256 === artifact.sha256) return null;
   const name = part === 'plan' ? 'Plan' : 'Specification';
   // A composed artifact is a snapshot this deployment keeps, not a second ticket somebody wrote: the
   // link is where the text came from, and editing that ticket does not change what was approved.
@@ -48,9 +55,9 @@ function Prepared({ item, part }: { item: StepItem; part: 'specification' | 'pla
 const When = ({ at }: { at: string }) => <time dateTime={at}>{formatEventTime(at)}</time>;
 const latestFirst = (left: { sequence: number }, right: { sequence: number }) => right.sequence - left.sequence;
 
-/** Each decision of this attempt, latest first, with who, when and, at land, the head it approved (issue #62). */
-function Decisions({ item, phase }: { item: StepItem; phase: string }) {
-  const resolved = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && current(item, event.generation)).sort(latestFirst);
+/** Each decision of this attempt, latest first, with who, when and, at land, the head it approved (issue #62). `named` is said elsewhere. */
+function Decisions({ item, phase, named = null }: { item: StepItem; phase: string; named?: ReturnType<typeof planApprovalOf> }) {
+  const resolved = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && current(item, event.generation) && event !== named).sort(latestFirst);
   const earlier = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && !current(item, event.generation)).length;
   const open = item.gate?.state === 'OPEN' && item.gate.phase === phase;
   return <>
@@ -63,9 +70,18 @@ function Decisions({ item, phase }: { item: StepItem; phase: string }) {
   </>;
 }
 
+/** The plan's own line names its approval. Apart from {@link Decisions}, so that Land does not read the draft. */
+function PlanDecisions({ item }: { item: StepItem }) {
+  const plan = useDraft(item).view?.plan;
+  return <Decisions item={item} phase="plan" named={plan ? planApprovalOf(item, plan.sha256) : null} />;
+}
+
 function Verification({ item }: { item: StepItem }) {
   const execution = item.progress?.execution;
   if (!execution || !current(item, execution.build.generation)) return null;
+  // The line of the skipped checks says this result in full.
+  const isSkipped = item.events.some(event => event.type === 'VERIFY_SKIPPED' && current(item, event.generation));
+  if (isSkipped && execution.verification?.reason === 'no_checks_declared') return null;
   // The outcome decides the look: a recorded attempt is not a pass (M4).
   return execution.verification
     ? <VerifyResult verification={execution.verification} reason={resultReason(item)} />
@@ -75,16 +91,21 @@ function Verification({ item }: { item: StepItem }) {
 /** Whether the review that let this build go on is recorded; {@link ReviewFindings} links the review itself. */
 function ReviewRecorded({ item }: { item: StepItem }) {
   const execution = item.progress?.execution;
-  if (!execution?.reviewId || !current(item, execution.build.generation)) return null;
+  const { own } = useItemReview(item);
+  if (own || !execution?.reviewId || !current(item, execution.build.generation)) return null;
   return <p className="factory-note">Review recorded for this build.</p>;
 }
 
 /** Every build of a repository with no check commands skips them, so the lines would only repeat: one says how often. */
-function SkippedChecks({ events }: { events: StepItem['events'] }) {
+function SkippedChecks({ events, repositoryId }: { events: StepItem['events']; repositoryId: string }) {
   const [latest] = events;
   if (!latest) return null;
-  if (events.length > 1) return <p className="factory-note">Skipped {events.length} times: no check commands are set · last <When at={latest.occurredAt} /></p>;
-  return <p className="factory-note">Skipped: no check commands are set · <When at={latest.occurredAt} />{latest.note && <>: <q>{latest.note}</q></>}</p>;
+  const last = formatShortTime(latest.occurredAt);
+  return <>
+    <p>No check commands were set for this item, so nothing was checked. The factory skipped this step{' '}
+      {events.length > 1 ? `${events.length} times, last on ${last}` : `on ${last}`}.{events.length === 1 && latest.note && <> <q>{latest.note}</q></>}</p>
+    <p><Link className="work-btn" to={`/settings/repositories?build=${encodeURIComponent(repositoryId)}`}>Set check commands</Link></p>
+  </>;
 }
 
 /** Each build of this attempt that went on although its checks did not run, latest first: who accepted it, or that nobody was asked. */
@@ -95,7 +116,7 @@ function AcceptedUnverified({ item }: { item: StepItem }) {
       Accepted unverified by {personName(item, event.resolver)} · <When at={event.occurredAt} />
       {event.note && <>: <q>{event.note}</q></>}
     </p>)}
-    <SkippedChecks events={ofType('VERIFY_SKIPPED')} />
+    <SkippedChecks events={ofType('VERIFY_SKIPPED')} repositoryId={item.repositoryId} />
   </>;
 }
 
@@ -129,7 +150,7 @@ export default function StepEvidence({ item, phase }: { item: StepItem; phase: J
   switch (phase) {
     case 'intake': return <Intake item={item} />;
     case 'spec': return <><Prepared item={item} part="specification" /><DraftArtifact item={item} part="spec" /></>;
-    case 'plan': return <><Prepared item={item} part="plan" /><DraftArtifact item={item} part="plan" /><Decisions item={item} phase="plan" /></>;
+    case 'plan': return <><Prepared item={item} part="plan" /><DraftArtifact item={item} part="plan" /><PlanDecisions item={item} /></>;
     case 'build': return <BuildEvidence item={item} />;
     case 'land': return <><Land item={item} /><LandCommands item={item} /><Decisions item={item} phase="land" /></>;
     case 'verify': return <><Verification item={item} /><AcceptedUnverified item={item} /></>;

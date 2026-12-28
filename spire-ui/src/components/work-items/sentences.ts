@@ -25,3 +25,20 @@ export function sentences(text: string): string[] {
   }
   return part ? [...parts, part] : parts;
 }
+
+/** A list, a heading, a table, a quote, a fenced block or a second paragraph: the writer gave the text a form of its own. */
+const HAS_FORM = /^\s*(?:[-*+>|]\s|\d+[.)]\s|#{1,6}\s|`{3}|~{3}|\|)|\n[ \t]*\r?\n/m;
+/** Emphasis, a link or a list inside the line can hold the end of a sentence, and a cut there would break it. */
+const HAS_MARKS = /\*|__|~~|\]\(|(?:^|\s)_|(?:^|\s)\d+[.)]\s/;
+const BOLD = /\*\*(?=[^\s*])[^*]*[^\s*]\*\*/g;
+const CODE_SPAN = /(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g;
+
+/** Whether nothing but whole bold words is marked: a cut inside bold words leaves a mark behind. */
+const isPlain = (text: string) => !HAS_MARKS.test(text.replace(CODE_SPAN, '').replace(BOLD, ''));
+
+/** The sentences of one long paragraph; empty when the text has a form of its own that a cut would break. */
+export function pointsOf(text: string): string[] {
+  if (HAS_FORM.test(text.trim()) || !isPlain(text)) return [];
+  const parts = sentences(text);
+  return parts.every(isPlain) ? parts : [];
+}

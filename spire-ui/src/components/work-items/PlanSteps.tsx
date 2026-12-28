@@ -1,7 +1,9 @@
+import { Check } from 'lucide-react';
 import { useId, useState, type KeyboardEvent } from 'react';
 import type { PlanStep } from './workDraftApi';
 import type { StepRow } from './workPreparationApi';
 import StepSummaryView, { recordedNothing } from './StepSummaryView';
+import SoftPill from './SoftPill';
 import StepText from './StepText';
 import { shownState } from './StepRows';
 
@@ -26,7 +28,8 @@ function BuildResult({ row, state, isKnown }: ResultProps) {
   }
   const isMissing = row.summaryState === 'summary_missing' || (row.summary !== null && recordedNothing(row.summary));
   return <>
-    <p className="factory-note">{state}{row.head && <> · commit <code>{row.head.slice(0, 7)}</code></>}</p>
+    <p className="result-line">{state === 'passed' ? <SoftPill tone="good" icon={<Check size={12} aria-hidden="true" />}>Passed</SoftPill> : state}
+      {row.head && <code>{row.head.slice(0, 7)}</code>}</p>
     {isMissing && <p className="factory-note">No decisions recorded</p>}
     {!isMissing && row.summary && <StepSummaryView summary={row.summary} />}
   </>;
@@ -71,10 +74,10 @@ function StepDetail({ step, number, row, state, isKnown, keep }: DetailProps) {
     keep();
   }
   return <section className="plan-detail" aria-label={`Plan step ${number}`}>
-    <h4>{number}. {step.title}</h4>
+    <h4>{step.title}</h4>
     <StepTabs id={id} tab={tab} choose={choose} />
     <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} onClickCapture={keep}>
-      {tab === 'done' && <StepText text={step.doneWhen} label={`Step ${number} done when`} />}
+      {tab === 'done' && <StepText text={step.doneWhen} label={`Step ${number} done when`} proof={state === 'passed' ? 'passed' : 'open'} />}
       {tab === 'instructions' && <StepText text={step.instruction} label={`Step ${number} instructions`} />}
       {tab === 'result' && <BuildResult row={row} state={state} isKnown={isKnown} />}
     </div>
@@ -91,8 +94,8 @@ interface PickProps {
 
 function StepPick({ number, title, state, isOpen, pick }: PickProps) {
   return <li><button type="button" className="plan-pick" aria-current={isOpen ? 'true' : undefined} onClick={pick}>
-    <span className="plan-n">{number}</span><span className="plan-title">{title}</span>
-    {state && <span className={`step-state ${state}`}>{state}</span>}
+    <span className={state === 'passed' ? 'plan-n passed' : 'plan-n'}>{number}</span><span className="plan-title">{title}</span>
+    {state && <span className={state === 'passed' ? 'sr-only' : `step-state ${state}`}>{state}</span>}
   </button></li>;
 }
 

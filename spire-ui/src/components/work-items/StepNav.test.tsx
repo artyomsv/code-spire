@@ -19,14 +19,23 @@ it('names each step with its state, and marks the open one', () => {
 
 it('says who decides a later step', () => {
   render(<StepNav item={{ ...item, effectiveModes: { REVIEW: 'auto', DELIVER: 'off', LAND: 'approve' } }} open="plan" choose={vi.fn()} />);
-  expect(screen.getByRole('button', { name: 'Step 6: Deliver, not started, off' })).toHaveTextContent('Deliveroff');
-  expect(screen.getByRole('button', { name: 'Step 7: Review, not started, runs by itself' })).toHaveTextContent('Reviewauto');
-  expect(screen.getByRole('button', { name: 'Step 8: Land, not started, asks a person' })).toHaveTextContent('Landasks');
+  expect(screen.getByRole('button', { name: 'Step 6: Deliver, not started, off' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Step 7: Review, not started, runs by itself' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Step 8: Land, not started, asks a person' })).toBeInTheDocument();
 });
 
 it('says that nothing runs while the item waits for a slot', () => {
   render(<StepNav item={{ ...item, phase: 'build', workflowStatus: 'active', queue: { position: 1, waiting: 1, reason: 'waiting_for_slot' } }} open="build" choose={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Step 4: Build, waiting to start, active' })).toBeInTheDocument();
+});
+
+it('gives no tick to a Verify step that nothing checked', () => {
+  const skipped = { sequence: 5, type: 'VERIFY_SKIPPED', reason: 'verify_skipped_no_checks', occurredAt: '1970-01-01T00:00:00Z', generation: 1 };
+  const { rerender } = render(<StepNav item={{ ...item, phase: 'review', generation: 1, events: [skipped] }} open="review" choose={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Step 5: Verify, done without checks' })).toHaveClass('skipped');
+  // Another attempt skipped its checks, and this one did not.
+  rerender(<StepNav item={{ ...item, phase: 'review', generation: 2, events: [skipped] }} open="review" choose={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Step 5: Verify, done' })).toHaveClass('done');
 });
 
 it('has no active step after the last one', () => {

@@ -1,5 +1,7 @@
 import type { RunListEntry, SeatCost } from '../../api';
-import { runDuration, runKindLabel, runStatusLabel, runStatusPill } from '../Runs';
+import { runKindLabel, shortRunId } from '../Runs';
+import { runOutcome, type RunOutcome } from './runOutcome';
+import { targetsOf } from './roundWords';
 import type { WorkItemCosts, WorkItemRun } from './workItemTypes';
 import type { ReviewFixView, StepRow } from './workPreparationApi';
 
@@ -8,6 +10,8 @@ export interface RunRow {
   type: string;
   /** What it was for: a plan step or a repair round; empty when nothing says so. */
   purpose: string;
+  /** How it ended; null when an older server does not say it. */
+  outcome: RunOutcome | null;
 }
 
 export interface RunGroup {
@@ -26,7 +30,7 @@ export interface RunFacts {
 }
 
 const GROUPS: { id: RunGroup['id']; title: string }[] = [
-  { id: 'steps', title: 'Plan steps' }, { id: 'repairs', title: 'Repairs after the build' },
+  { id: 'steps', title: 'Plan steps' }, { id: 'repairs', title: 'Repairs after review' },
   { id: 'drafts', title: 'Specification and plan' }, { id: 'earlier', title: 'Earlier attempts' },
 ];
 
@@ -49,7 +53,7 @@ export const firstRepairAt = (events: { type: string; occurredAt: string; genera
 /** Every run of a round, the oldest first; an older server names the last one only. */
 export const runIdsOf = ({ runIds, runId }: ReviewFixView): string[] => runIds ?? (runId ? [runId] : []);
 
-function placeOf(run: WorkItemRun, { runs, generation, steps, rounds, repairsFrom }: RunFacts): { id: RunGroup['id'] } & Omit<RunRow, 'run'> {
+function placeOf(run: WorkItemRun, { runs, generation, steps, rounds, repairsFrom }: RunFacts): { id: RunGroup['id'] } & Omit<RunRow, 'run' | 'outcome'> {
   const step = run.stepIndex ?? null;
   // An older server names no attempt, so its runs count as this one's.
   if (run.generation != null && run.generation !== generation) {
@@ -57,8 +61,8 @@ function placeOf(run: WorkItemRun, { runs, generation, steps, rounds, repairsFro
   }
   if (run.kind === 'SPEC' || run.kind === 'PLAN') return { id: 'drafts', type: kindWords(run.kind), purpose: '' };
   const round = rounds.find(candidate => runIdsOf(candidate).includes(run.runId));
-  if (round) return { id: 'repairs', type: ROUND_WORDS[round.targetKind] ?? 'Fix', purpose: `Round ${round.round}` };
-  if (step !== null) return { id: 'steps', type: 'Build', purpose: stepWords(step, steps) };
+  if (round) return { id: 'repairs', type: ROUND_WORDS[round.targetKind] ?? 'Fix', purpose: [`Round ${round.round}`, targetsOf(round)].filter(Boolean).join(': ') };
+  if (step !== null) return { id: 'steps', type: 'Build step', purpose: stepWords(step, steps) };
   // A build after the first request for a repair is a repair. So is one without a step where the plan's own runs name theirs.
   const isAfterRequest = repairsFrom !== null && Date.parse(run.startedAt ?? '') >= Date.parse(repairsFrom);
   const isRepair = run.kind !== 'BUILD' || isAfterRequest || runs.some(other => other.generation === run.generation && other.stepIndex != null);
@@ -66,12 +70,19 @@ function placeOf(run: WorkItemRun, { runs, generation, steps, rounds, repairsFro
     : { id: 'steps', type: 'Build', purpose: '' };
 }
 
+/** Only the last run of a step can have passed it: the one before it was built again. */
+function outcomeOf(run: WorkItemRun, { runs, generation, steps, rounds }: RunFacts): RunOutcome | null {
+  const ofStep = runs.filter(other => other.stepIndex != null && other.stepIndex === run.stepIndex && other.generation === generation);
+  const isStepPassed = ofStep[ofStep.length - 1] === run && steps.some(step => step.index === run.stepIndex && step.state === 'passed');
+  return runOutcome(run, { isStepPassed, round: rounds.find(round => runIdsOf(round).includes(run.runId)) });
+}
+
 /** Every run of an item in exactly one group, in the order the runs started. A group without a run is left out. */
 export function groupRuns(facts: RunFacts): RunGroup[] {
-  const placed = facts.runs.map(run => ({ run, ...placeOf(run, facts) }));
+  const placed = facts.runs.map(run => ({ run, ...placeOf(run, facts), outcome: outcomeOf(run, facts) }));
   const isStepped = placed.some(({ id, run }) => id === 'steps' && run.stepIndex != null);
   return GROUPS.map(({ id, title }) => ({ id, title: id === 'steps' && !isStepped ? 'Builds' : title,
-    rows: placed.filter(entry => entry.id === id).map(({ run, type, purpose }) => ({ run, type, purpose })) }))
+    rows: placed.filter(entry => entry.id === id).map(({ run, type, purpose, outcome }) => ({ run, type, purpose, outcome })) }))
     .filter(group => group.rows.length > 0);
 }
 
@@ -85,24 +96,21 @@ export function costsOf(runs: WorkItemRun[]): WorkItemCosts | undefined {
     unlistedSeatCalls: sum('unlistedSeatCalls'), unpricedApiCalls: sum('unpricedApiCalls') } };
 }
 
-export interface RunState {
-  label: string;
-  pill: string;
-}
-
-/** The words of the Runs page, but a finished build says "Built": a step's run keeps that status after the delivery too. */
-export function runState(status: string | null | undefined): RunState | null {
-  if (!status) return null;
-  return status === 'awaiting_delivery' ? { label: 'Built', pill: 'completed' } : { label: runStatusLabel(status), pill: runStatusPill(status) };
-}
-
 /** What the time of a run is made from; an older server sends neither end. */
 export const timesOf = ({ startedAt, endedAt }: WorkItemRun): Pick<RunListEntry, 'startedAt' | 'endedAt'> =>
   ({ startedAt: startedAt ?? null, endedAt: endedAt ?? null });
 
-/** The working time of some runs together, the waits between them left out; a dash while one has not ended. */
+/** The working time of some runs together in minutes, the waits between them left out; a dash while one has not ended. */
 export function totalTime(runs: WorkItemRun[]): string {
   const spans = runs.map(({ startedAt, endedAt }) => Date.parse(endedAt ?? '') - Date.parse(startedAt ?? ''));
   const whole = spans.reduce((total, span) => total + span, 0);
-  return runs.length === 0 || Number.isNaN(whole) ? '—' : runDuration({ startedAt: new Date(0).toISOString(), endedAt: new Date(whole).toISOString() });
+  if (runs.length === 0 || Number.isNaN(whole) || spans.some(span => span < 0)) return '—';
+  return whole < 60_000 ? 'under 1 min' : `${Math.round(whole / 60_000)} min`;
+}
+
+/** The first part of a run's own ID, and its try after the first; the end of the ID when it has another form. */
+export function runName(runId: string): string {
+  const own = /:(?:[a-z]+-)?([0-9a-f]{8})-[0-9a-f-]{27}:(\d+)$/.exec(runId);
+  if (!own) return shortRunId(runId);
+  return own[2] === '1' ? own[1] : `${own[1]}:${own[2]}`;
 }

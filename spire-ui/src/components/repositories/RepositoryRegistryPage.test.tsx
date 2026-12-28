@@ -8,6 +8,7 @@ import { MemoryRouter, Link } from 'react-router';
 import { queryWrapper } from '../../test/queryWrapper';
 import * as sources from '../work-items/workSourcesApi';
 import * as build from './factory/buildDefaultsApi';
+import { stubFactoryApis } from './factory/factoryTestSetup';
 import { buildSetup } from './factory/factoryFixtures';
 
 const provider = (id: string, role: accounts.ProviderRole, baseUrl = 'https://forge.example.test/api/v4'): accounts.ProviderView => ({
@@ -64,6 +65,16 @@ describe('Repository registry', () => {
     // The id is carried in its own `mono` element, so the sentence spans two nodes.
     expect(screen.getByText('TEST-registration')).toHaveClass('mono');
     expect(screen.getByText(/Incoming registration:/)).toHaveTextContent('Incoming registration: TEST-registration');
+  });
+  it('opens the build setup of the repository that a link names, and no form after that', async () => {
+    stubFactoryApis();
+    render(<MemoryRouter initialEntries={[`/settings/repositories?build=${repo.id}`]}><RepositoryRegistryPage /></MemoryRouter>, { wrapper: queryWrapper() });
+    expect(await screen.findByRole('tab', { name: 'Factory' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('group', { name: 'Set up the build' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Factory' }));
+    expect(await screen.findByRole('button', { name: 'Set up the build' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Set up the build' })).toBeNull();
   });
   it('keeps repository registration available through a gateway outage and retries hooks', async () => {
     vi.mocked(accounts.fetchWebhookRepos).mockRejectedValueOnce(new Error('TEST-gateway down')).mockResolvedValue([]);

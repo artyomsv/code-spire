@@ -89,7 +89,7 @@ it('says who decides a step that has not started', async () => {
   await show({ ...building(), effectiveModes: { LAND: 'approve' } }, '?step=land');
   const land = screen.getByRole('region', { name: 'Step 8: Land' });
   expect(land).toHaveTextContent('Not started');
-  expect(land).toHaveTextContent('asks a person');
+  expect(land).toHaveTextContent('You approve this step');
 });
 
 it('opens the last step of a finished item and still offers its actions', async () => {
@@ -101,7 +101,7 @@ it('opens the last step of a finished item and still offers its actions', async 
 
 it('counts the repairs only when both numbers are known', async () => {
   const read = await show({ ...building(), progress: { repairs: 3 }, maxRepairs: 15 });
-  expect(screen.getByText('3 of 15 repairs used')).toBeInTheDocument();
+  expect(screen.getByText('3 of 15')).toBeInTheDocument();
   await moveTo(read, { ...building(), phase: 'review', revision: 2, progress: { repairs: 3 }, maxRepairs: null });
   expect(screen.queryByText(/repairs used/)).toBeNull();
   cleanup();

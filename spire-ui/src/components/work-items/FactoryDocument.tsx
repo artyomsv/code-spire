@@ -75,15 +75,19 @@ interface SourceProps {
   label: string;
   /** The text is being approved, so the stored text comes first: Markdown takes characters such as * _ \ for marks. */
   isDecision?: boolean;
+  /** Said in the line of the button, for a reader: before it and after it. */
+  foot?: { start: ReactNode; end: ReactNode };
   children: ReactNode;
 }
 
 /** The text as drawn by `children`, or exactly as it is stored: an approval binds the digest of the stored text. */
-export function SourceToggle({ text, label, isDecision = false, children }: SourceProps) {
+export function SourceToggle({ text, label, isDecision = false, foot, children }: SourceProps) {
   const [isSource, setIsSource] = useState(isDecision);
+  const toggle = <button type="button" className={isDecision ? 'btn-ghost sm' : 'text-btn'} onClick={() => setIsSource(!isSource)}>{isSource ? 'Show formatted' : 'Show source'}</button>;
   return <div className="doc-frame">
-    <button type="button" className="btn-ghost sm" onClick={() => setIsSource(!isSource)}>{isSource ? 'Show formatted' : 'Show source'}</button>
+    {isDecision && toggle}
     {isDecision && !isSource && <p className="prov-note">The formatted text can leave out marks such as * _ and \. Choose Show source to see the stored text.</p>}
     {isSource ? <pre className="doc-source" aria-label={label}>{text}</pre> : <div role="group" aria-label={label}>{children}</div>}
+    {!isDecision && <div className="doc-foot">{foot?.start}{toggle}{foot?.end}</div>}
   </div>;
 }

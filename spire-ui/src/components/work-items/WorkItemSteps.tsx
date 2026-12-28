@@ -1,5 +1,6 @@
-import { STEP_NAMES, modeWords, stepState } from './stepWords';
+import { STEP_NAMES, laterSummary, stepState } from './stepWords';
 import StepEvidence, { type StepItem } from './StepEvidence';
+import StepSummary from './StepSummary';
 import { JOURNEY, journeyCells, landProgress, type JourneyPhase } from './workJourney';
 import { deliveredPullRequest } from './workReviewApi';
 
@@ -17,15 +18,12 @@ function hasEarlyEvidence(item: StepItem, phase: JourneyPhase): boolean {
 export default function WorkItemSteps({ item, open }: { item: StepItem; open: JourneyPhase }) {
   const index = JOURNEY.indexOf(open);
   const cell = journeyCells(item)[index];
-  const mode = modeWords(item.effectiveModes?.[open.toUpperCase()]);
   const isEmpty = cell.startsWith('later-') && !hasEarlyEvidence(item, open);
   return <section className={`open-step ${stepState(cell)}`} aria-label={`Step ${index + 1}: ${STEP_NAMES[open]}`}>
-    <div className="factory-top">
+    <div className="step-head">
       <h3>{STEP_NAMES[open]}</h3>
-      <span className="factory-k">{open} · {mode}</span>
+      <p className="step-sum">{isEmpty ? laterSummary(item.effectiveModes?.[open.toUpperCase()]) : <StepSummary item={item} phase={open} />}</p>
     </div>
-    <div className="factory-body">
-      {isEmpty ? <p className="factory-note">Not started</p> : <StepEvidence item={item} phase={open} />}
-    </div>
+    {isEmpty ? <p>Not started. This step comes after {STEP_NAMES[JOURNEY[index - 1]]}.</p> : <StepEvidence item={item} phase={open} />}
   </section>;
 }

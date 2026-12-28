@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail, type WorkItemMilestone } from '../../api';
-import { formatEventTime } from '../../format';
+import { formatEventTime, formatShortTime } from '../../format';
 import SidePanel from '../SidePanel';
 import AutomaticRetry from './AutomaticRetry';
 import RefusalEvidence from './RefusalEvidence';
@@ -87,13 +88,13 @@ function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) 
     <div className="work-head">
       <div className="grow">
         <h2>{titleOf(item, tracker) ?? item.issueKey}</h2>
-        <p className="prov-sub">{item.issueKey} · {item.repository}</p>
-        <p className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</p>
+        <p className="work-sub">{/^\d+$/.test(item.issueKey) && '#'}{item.issueKey} · {item.repository} · {item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'}
+          {' '}· updated {formatShortTime(item.updatedAt)}</p>
       </div>
       <div className="prov-actions">
-        <a className="btn-ghost sm" href={item.trackerUrl} target="_blank" rel="noreferrer">Open ticket in tracker</a>
-        {pullRequest && <a className="btn-ghost sm" href={pullRequest} target="_blank" rel="noreferrer">Open pull request</a>}
-        <button className="btn-ghost sm" type="button" onClick={() => { start(); reread(); }}>Refresh workflow</button>
+        <a className="work-btn" href={item.trackerUrl} target="_blank" rel="noreferrer">Ticket <ExternalLink size={15} aria-hidden="true" /></a>
+        {pullRequest && <a className="work-btn" href={pullRequest} target="_blank" rel="noreferrer">Pull request <ExternalLink size={15} aria-hidden="true" /></a>}
+        <button className="work-btn" type="button" aria-label="Refresh workflow" title="Refresh workflow" onClick={() => { start(); reread(); }}><RefreshCw size={15} aria-hidden="true" /></button>
         {!panel && feed.status === 'down' && <span className="chip warn">Live updates paused</span>}
       </div>
     </div>
@@ -202,7 +203,7 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
 export default function WorkItemDetail() {
   const view = useDetail();
   const { item, error, panel, panelItem, tracker, close, reread } = view;
-  return <section className="content"><div className="card work-detail">
+  return <section className="content"><div className="work-detail">
     <Link to="/work-items">← Work items</Link>
     {error && <p className="prov-error" role="alert">{error}</p>}
     {!item ? !error && <p className="prov-note" role="status" aria-busy="true">Loading work item…</p> : <>

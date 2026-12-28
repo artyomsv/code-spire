@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { documentSections } from './documentSections';
+import { documentSections, listParts } from './documentSections';
 
 const titles = (markdown: string) => documentSections(markdown).sections.map(section => section.title);
 
@@ -34,4 +34,8 @@ it.each([
   const { intro, sections } = documentSections(markdown);
   const joined = [intro, ...sections.flatMap(section => [section.title, section.body])].join('\n');
   for (const line of markdown.split('\n')) expect(joined).toContain(line.replace(/^#+ /, ''));
+});
+
+it('keeps an item that is indented with a tab inside its parent', () => {
+  expect(listParts('- TEST-parent\n\t- TEST-child\n\n\tTEST-more\n- TEST-next')?.items).toEqual(['TEST-parent\n- TEST-child\n\nTEST-more', 'TEST-next']);
 });

@@ -76,6 +76,9 @@ source goes back.
 **The runs, the findings and the repair rounds (2026-12-28).** Built, not live-proven: seen with a local stand-in server only. A repair that no
 round names is told from a build by its start, after the first request for a repair, so a wrong clock could put one in the other group. An older server sends no status or time, and the page shows a dash.
 
+**The look of the page (2026-12-28).** Compared with the mockups in a browser, with the saved answers of one real item and a local stand-in server, at 1920 and 480 pixels, most of it in the dark
+theme. An open decision, a stopped item and a failed item were seen with changed copies of those answers. No deployment has shown it.
+
 **The pull request and its pushes (2026-12-28).** Built, not live-proven: no real GitHub answer was stored yet. The list of pushes is made from the item's history. A push
 by a person is in no record, and neither is a push that was first seen after the pull request was merged or closed. GitLab and Bitbucket have no such read, so their page shows the number and
 the link only.

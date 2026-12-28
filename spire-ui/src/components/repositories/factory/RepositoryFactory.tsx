@@ -24,6 +24,8 @@ import { invalidateLive } from '../../../liveCache';
 interface Props {
   repository: Repository;
   accounts: ProviderView[];
+  /** The step whose form is open at first, for a link that asks for it. */
+  openAt?: string | null;
   webhooks: { hooks: WebhookRepoView[]; unavailable: boolean; changed: (hooks: WebhookRepoView[]) => void };
 }
 
@@ -34,10 +36,10 @@ interface Loaded { sources: sourcesApi.WorkSource[]; profiles: policyApi.Profile
  * used to be its own screen, and an operator could set all of them without seeing how they combine;
  * here the combination is stated first and every part is changed where it is shown.
  */
-export default function RepositoryFactory({ repository, accounts, webhooks }: Props) {
+export default function RepositoryFactory({ repository, accounts, openAt = null, webhooks }: Props) {
   const client = useQueryClient();
   const [notice, setNotice] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(openAt);
   // Keys shared with the repositories list, the profiles screen and the preparation form: a save here reaches them all.
   // Each is per repository except the sources, one list for every repository, filtered below. The /fix read is re-read
   // with the others, because what it lacks is mostly the build setup, saved three steps above it.

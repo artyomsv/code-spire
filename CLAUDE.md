@@ -637,7 +637,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **The work item page, one step at a time** (PRs artyomsv/code-spire#789, #790 and `feat/work-item-pull-request`, V198; built, not live-proven). The eight steps are a row and
   one is open (`?step=`). A specification is drawn by `FactoryDocument`, never as HTML and never with an image address opened: a decision opens on the stored text, because Markdown drops marks (`src/**/*.ts`): never open one on the drawing. Runs are placed by `groupRuns`
   and added up by `costsOf` from their `paid` parts: never add shown prices. `standingOf` is the one rule for the state of the pull request; `work_pull_request_state` is for the page only, so never
-  decide on it, and `read_at` must stay out of its notice. `WorkPushes` says what was pushed: an execution with a pull request alone is no push (docs/HISTORY.md, docs/UNVERIFIED.md, "The work item page, one step at a time").
+  decide on it, and `read_at` must stay out of its notice. `WorkPushes` says what was pushed: an execution with a pull request alone is no push. The look is that of the pictures in
+  `docs/superpowers/specs/work-item-page/`: put the page beside them before you merge a change of it (docs/HISTORY.md, docs/UNVERIFIED.md, "The work item page, one step at a time").
 
 - **The review on the work item page** (artyomsv/code-spire#624; built, not live-proven). "Open pull request" and the findings
   of the newest review, from `GET /api/work-items/{id}/review` (`PullRequestFindings`). What is open and what blocks comes from
