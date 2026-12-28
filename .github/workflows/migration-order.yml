@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 60 # a few seconds for each open pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master # not the pushed commit: a second run of an old push would turn a red status green
       - name: Check every open pull request against this master
         env:
           GH_TOKEN: ${{ github.token }}

@@ -25,8 +25,8 @@ final class MergedBasePrompt {
                 Resolve every listed file so that the changes of both sides keep working, remove all marks and commit.
                 Nothing is published while a mark is left. Then look for what the merge broke without a conflict, such as
                 two database migrations with one number. A database migration that this branch adds must have a number above
-                the highest one the base has in the same folder: rename yours to the next free numbers, in their order, and
-                never rename one of the base.
+                the highest one the base has for the same service, folders below its migration folder included: rename yours
+                to the next free numbers, in their order, and never rename one of the base.
                 The merge brought the base's own changes to protected files. Those are not your changes: keep every
                 protected file exactly as it is now, restore no older version of one, and do not report them as skipped.
                 """.formatted(head, baseTip);

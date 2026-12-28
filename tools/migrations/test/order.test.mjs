@@ -65,15 +65,19 @@ test('only a refused head is marked, once, and one failure does not stop the oth
     3: () => ({ sha: 'TEST-3', paths: [orchestrator('V11__a.sql')] }),
     4: () => ({ sha: 'TEST-4', paths: [orchestrator('V8__a.sql')] }),
     5: () => ({ sha: 'TEST-5', paths: [orchestrator('V11__a.sql')] }),
+    6: () => ({ sha: 'TEST-6', paths: [orchestrator('V11__a.sql')] }),
   };
+  const red = (description, context = JOB) => [{ context, state: 'failure', description }];
+  const statuses = { 'TEST-4': red('Migration order: TEST'), 'TEST-5': red('Migration order: TEST'), 'TEST-6': red('TEST other tool'),
+    'TEST-3': [...red('Migration order: TEST', 'TEST other name'), { context: JOB, state: 'success', description: 'Migration order: TEST' }] };
   const marks = [];
   const said = [];
-  const api = { openPullRequests: () => [1, 2, 3, 4, 5], head: (number) => heads[number](), isMarked: (sha) => ['TEST-4', 'TEST-5'].includes(sha),
+  const api = { openPullRequests: () => [1, 2, 3, 4, 5, 6], head: (number) => heads[number](), statuses: (sha) => statuses[sha] ?? [],
     mark: (...mark) => marks.push(mark) };
   assert.equal(markAll(api, base, (line) => said.push(line)), false);
   assert.deepEqual(marks, [
-    ['TEST-2', 'failure', 'V7 is not above V10, the highest on the base branch. The next free number is V11.'],
-    ['TEST-5', 'success', 'Every new migration is above the highest one on master.']]);
+    ['TEST-2', 'failure', 'Migration order: V7 is not above V10, the highest on the base branch. The next free number is V11.'],
+    ['TEST-5', 'success', 'Migration order: every new migration is above the highest one on master.']]);
   assert.match(said[0], /pull request 1 was not checked: TEST no such ref/);
   assert.equal(markAll({ ...api, openPullRequests: () => [3] }, base, () => {}), true);
 });
@@ -82,11 +86,11 @@ test('a file name of somebody else is no command in the log, and no part of the 
   const said = [];
   const marks = [];
   const path = orchestrator('Vbad\n::error::TEST ##[error]TEST.sql');
-  markAll({ openPullRequests: () => [1], head: () => ({ sha: 'TEST-1', paths: [path] }), isMarked: () => false,
+  markAll({ openPullRequests: () => [1], head: () => ({ sha: 'TEST-1', paths: [path] }), statuses: () => [],
     mark: (...mark) => marks.push(mark) }, base, (line) => said.push(line));
   assert.equal(said[0].split('\n').length, 2);
   assert.ok(!said[0].includes('##['), said[0]);
-  assert.equal(marks[0][2], 'The name must be V<number>__<text>.sql, with at most 9 digits.');
+  assert.equal(marks[0][2], 'Migration order: The name must be V<number>__<text>.sql, with at most 9 digits.');
 });
 
 test('the command passes a right branch, refuses a wrong one and names a missing option', () => {
@@ -117,6 +121,11 @@ test('the command passes a right branch, refuses a wrong one and names a missing
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a late second run of the workflow compares with the master of that moment', () => {
+  const workflow = readFileSync(new URL('../../../.github/workflows/migration-order.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /^ +ref: master\b/m);
 });
 
 test('the status has the name of the job of ci.yml that holds the check', () => {

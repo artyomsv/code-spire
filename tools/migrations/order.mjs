@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
  */
 export const JOB = 'fast tests';
 const DESCRIPTION_LIMIT = 140; // GitHub refuses a longer one
+/** How a status of this tool begins. Another tool can use the same name, and its red status is not ours to turn green. */
+const OURS = 'Migration order: ';
 
 // Flyway reads the folders below db/migration too.
 const FILE = /^(.+?\/src\/main\/resources\/db\/migration)\/(?:.+\/)?(V[^/]*)$/s;
@@ -81,12 +83,16 @@ export function github(repo, runUrl) {
       run('git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', `+refs/pull/${number}/head:${ref}`]);
       return { sha: run('git', ['rev-parse', ref]).trim(), paths: pathsOf(ref) };
     },
-    isMarked: (sha) => run('gh', ['api', `repos/${repo}/commits/${sha}/status?per_page=100`,
-      '--jq', `[.statuses[] | select(.context == "${JOB}" and .state == "failure")] | length`]).trim() !== '0',
+    statuses: (sha) => run('gh', ['api', '--paginate', `repos/${repo}/commits/${sha}/status?per_page=100`,
+      '--jq', '.statuses[] | {context, state, description}']).split('\n').filter(Boolean).map((line) => JSON.parse(line)),
     mark: (sha, state, description) => run('gh', ['api', '--method', 'POST', `repos/${repo}/statuses/${sha}`, '-f', `state=${state}`,
       '-f', `context=${JOB}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : [])]),
   };
 }
+
+/** Whether the newest status of this name is red and from this tool. GitHub gives the newest one of each name. */
+const isMarked = (api, sha) => api.statuses(sha).some((each) => each.context === JOB && each.state === 'failure'
+  && (each.description ?? '').startsWith(OURS));
 
 /** True when every pull request was looked at. One that fails does not keep the others from their answer. */
 export function markAll(api, basePaths, log = console.log) {
@@ -97,11 +103,11 @@ export function markAll(api, basePaths, log = console.log) {
       const found = problems(basePaths, head.paths);
       if (found.length === 0) {
         // A master that took its migration back makes a marked head right again.
-        if (api.isMarked(head.sha)) api.mark(head.sha, 'success', 'Every new migration is above the highest one on master.');
+        if (isMarked(api, head.sha)) api.mark(head.sha, 'success', `${OURS}every new migration is above the highest one on master.`);
         continue;
       }
       log(`pull request ${number} at ${head.sha}:\n${listed(found)}`);
-      if (!api.isMarked(head.sha)) api.mark(head.sha, 'failure', found[0].reason.slice(0, DESCRIPTION_LIMIT));
+      if (!isMarked(api, head.sha)) api.mark(head.sha, 'failure', `${OURS}${found[0].reason}`.slice(0, DESCRIPTION_LIMIT));
     } catch (failure) {
       complete = false;
       log(`pull request ${number} was not checked: ${failure.message}`);

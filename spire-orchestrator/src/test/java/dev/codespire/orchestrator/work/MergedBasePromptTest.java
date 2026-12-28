@@ -13,7 +13,7 @@ class MergedBasePromptTest {
     void aNewMigrationGoesAboveTheHighestOfTheBase() {
         String prompt = MergedBasePrompt.of("TEST-head", "TEST-base").replaceAll("\\s+", " ");
 
-        assertTrue(prompt.contains("must have a number above the highest one the base has in the same folder"), prompt);
+        assertTrue(prompt.contains("must have a number above the highest one the base has for the same service"), prompt);
         assertTrue(prompt.contains("never rename one of the base"), prompt);
     }
 
