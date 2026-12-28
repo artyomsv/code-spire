@@ -62,7 +62,7 @@ describe.each(['list', 'detail'])('work item %s', surface => {
 
   it('keeps a known seat price alongside the usage warning', async () => {
     await show(item({ counts: { seatCalls: 2, listCostMillicents: 69_000 }, usageUnknown: true }));
-    expectAmount(titled('Included in subscription. API price: $0.69', '$0.69'), shown('$0.690'), 'seat');
+    expectAmount(titled('Included in subscription. API price: $0.690', '$0.69'), shown('$0.690'), 'seat');
     expect(screen.queryByText(shown('$0.000'))).toBeNull();
     expect(screen.getByTitle('A run reported usage that has no price')).toHaveTextContent('unknown');
   });

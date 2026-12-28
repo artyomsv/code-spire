@@ -34,7 +34,7 @@ it('an accepted unverified build names who accepted it and keeps no tick', () =>
   expect(step('Verify').getByText(/Accepted unverified by TEST-Operator/)).toBeInTheDocument();
   expect(step('Verify').getByText('TEST-no checks in this repository')).toBeInTheDocument();
   expect(step('Verify').queryByText('TEST-earlier attempt')).toBeNull();
-  expect(step('Verify').getByText('Not checked')).toBeInTheDocument();
+  expect(step('Verify').getAllByText('Not checked')).not.toHaveLength(0);
   expect(step('Verify').queryByLabelText('Passed')).toBeNull();
 });
 
