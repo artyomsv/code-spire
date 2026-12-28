@@ -9,6 +9,7 @@ import * as draft from './workDraftApi';
 import DecisionPanel from './DecisionPanel';
 import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
+import { LOSSY_TEXTS } from '../../test/lossyTexts';
 
 // The texts in a decision: a person must see every word that they approve, and where each link goes.
 afterEach(cleanup);
@@ -30,7 +31,8 @@ function specGate(text: string) {
 it('a spec gate folds nothing and keeps the order of the text', async () => {
   specGate('## Context\nTEST-context\n## Outcome\nTEST-outcome\n## Acceptance criteria\n- TEST-criterion [TEST](https://example.test/a)');
   show();
-  const text = await screen.findByLabelText('Specification text');
+  fireEvent.click(await screen.findByRole('button', { name: 'Show formatted' }));
+  const text = screen.getByLabelText('Specification text');
   expect(text.querySelector('details')).toBeNull();
   expect([...text.querySelectorAll('h2')].map(heading => heading.textContent)).toEqual(['Context', 'Outcome', 'Acceptance criteria']);
   expect(text).toHaveTextContent('(https://example.test/a)');
@@ -40,7 +42,13 @@ it('a prepared ticket shows where its links go and its exact source', async () =
   const text = 'TEST [https://good.test](https://evil.test)  \nend';
   vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue({ ...evidence, specification: text });
   show();
-  expect(await screen.findByLabelText('Specification text')).toHaveTextContent('(https://evil.test)');
-  fireEvent.click(screen.getByRole('button', { name: 'Show source' }));
-  expect(screen.getByLabelText('Specification text').textContent).toBe(text);
+  expect((await screen.findByLabelText('Specification text')).textContent).toBe(text);
+  fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
+  expect(screen.getByLabelText('Specification text')).toHaveTextContent('(https://evil.test)');
+});
+
+it.each(LOSSY_TEXTS)('a prepared ticket opens on each character: %s', async text => {
+  vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue({ ...evidence, specification: text });
+  show();
+  expect((await screen.findByLabelText('Specification text')).textContent).toBe(text);
 });

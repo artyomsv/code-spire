@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it } from 'vitest';
 import PlanView from './PlanView';
 import type { WrittenPlan } from './workDraftApi';
+import { LOSSY_TEXTS } from '../../test/lossyTexts';
 
 const DIGEST = 'c'.repeat(64);
 const plan = (title: string): WrittenPlan => ({
@@ -44,9 +45,14 @@ it('folds nothing, and shows a long instruction in full', () => {
   const { container } = render(<PlanView plan={{ ...plan('TEST'), steps }} />);
   expect(container.querySelector('details')).toBeNull();
   expect(screen.queryByRole('tab')).toBeNull();
-  expect(screen.getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('TEST one.Then a. B two.');
-  fireEvent.click(screen.getByRole('button', { name: 'Show source' }));
   expect(screen.getByLabelText('Step TEST-s1 instruction').textContent).toBe(steps[0].instruction);
+  fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
+  expect(screen.getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('TEST one.Then a. B two.');
+});
+
+it.each(LOSSY_TEXTS)('opens on each character of an instruction: %s', instruction => {
+  render(<PlanView plan={{ ...plan('TEST'), steps: [{ id: 'TEST-s1', title: 'TEST-title', instruction, doneWhen: 'TEST-done' }] }} />);
+  expect(screen.getByLabelText('Step TEST-s1 instruction').textContent).toBe(instruction);
 });
 
 it('names what a person must do', () => {
@@ -93,5 +99,6 @@ it('says what happens to a build when the setup has no check commands', () => {
 it('writes out where a link in an instruction goes', () => {
   const steps = [{ id: 'TEST-s1', title: 'TEST-title', instruction: 'Read [the docs](https://example.test/a)', doneWhen: 'TEST-done' }];
   render(<PlanView plan={{ ...plan('TEST'), steps }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
   expect(screen.getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('Read the docs (https://example.test/a)');
 });

@@ -1,7 +1,8 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import SpecificationView from './SpecificationView';
 import type { WrittenArtifact } from './workDraftApi';
+import { LOSSY_TEXTS } from '../../test/lossyTexts';
 
 const DIGEST = 'a'.repeat(64);
 const TICKET = 'https://tracker.example.test/TEST-owner/TEST-repo/issues/42';
@@ -43,8 +44,24 @@ it('leaves a text without an outcome whole and open', () => {
 
 it('folds nothing in a decision and keeps the order of the text', () => {
   const { container } = render(<SpecificationView specification={whole(SECTIONS)} ticketLink={TICKET} isDecision />);
+  expect(screen.getByLabelText('Specification text').textContent).toBe(SECTIONS);
+  fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
   expect(container.querySelector('details')).toBeNull();
   expect(screen.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Context', 'outcome', 'Open questions', 'Acceptance criteria']);
+});
+
+it.each(LOSSY_TEXTS)('opens a decision on each character of the text: %s', text => {
+  render(<SpecificationView specification={whole(text)} ticketLink={TICKET} isDecision />);
+  expect(screen.getByLabelText('Specification text').textContent).toBe(text);
+});
+
+it('says in a decision that the formatted text can leave marks out', () => {
+  const { rerender } = render(<SpecificationView specification={whole('TEST')} ticketLink={TICKET} isDecision />);
+  expect(screen.queryByText(/can leave out marks/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show formatted' }));
+  expect(screen.getByText(/can leave out marks/)).toBeInTheDocument();
+  rerender(<SpecificationView specification={whole('TEST')} ticketLink={TICKET} />);
+  expect(screen.queryByText(/can leave out marks/)).toBeNull();
 });
 
 it('shows the digest and the comment link, or the ticket link while the comment is pending', () => {
