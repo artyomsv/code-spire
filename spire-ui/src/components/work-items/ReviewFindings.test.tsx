@@ -66,11 +66,16 @@ it('gives the two numbers first, then a group for each', async () => {
 });
 
 it('opens a finding to its comment, and links the review and the review page', async () => {
-  answer(review());
+  const whole = 'TEST blocker\n\nTEST second paragraph';
+  answer(review({ findings: [line({ message: whole }), line({ sev: 'suggestion', loc: 'TEST-file:3', message: 'TEST lesser', blocking: false, url: null })] }));
   show();
   const blocking = within(await screen.findByRole('list', { name: 'Blocks approval' })).getByRole('listitem');
   expect(blocking).toHaveTextContent('TEST blocker');
   expect(blocking).toHaveTextContent('TEST-file:9');
+  expect(within(blocking).getByText('Open comment')).not.toBeVisible();
+  fireEvent.click(blocking.querySelector('summary')!);
+  expect(within(blocking).getByText('Open comment')).toBeVisible();
+  expect(blocking.querySelector('.finding-text')!.textContent).toBe(whole);
   expect(within(blocking).getByRole('link', { name: 'Open comment' })).toHaveAttribute('href', `${PULL}#discussion_r9002`);
   const lesser = within(screen.getByRole('list', { name: 'Suggestions' })).getByRole('listitem');
   expect(lesser).toHaveTextContent('TEST lesser');

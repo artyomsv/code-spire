@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WorkItemDetail } from '../../api';
@@ -32,4 +32,31 @@ it('does not show the step results of the attempt before', async () => {
   rerender(page({ ...built, generation: 2 }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   expect(screen.queryByText(/TEST-built before/)).toBeNull();
+});
+
+it('keeps the reason of a dispatch whose run is in the table, and calls none without a run pending unless it is', () => {
+  const build = (attemptId: string, state: string, overrides = {}) => ({ generation: 1, attemptId, runId: null, state, reason: null, ...overrides });
+  render(page({ ...item, phase: 'build', generation: 1, costs, builds: [build('TEST-a', 'uncertain', { runId: 'TEST-spec-run', reason: 'dispatch_uncertain' }),
+    build('TEST-b', 'refused'), build('TEST-c', 'pending')] }), { wrapper: queryWrapper() });
+  const [uncertain, refused, pending] = within(screen.getByRole('list', { name: 'Build dispatches' })).getAllByRole('listitem');
+  expect(uncertain).toHaveTextContent('Build dispatch was not acknowledged');
+  expect(refused).toHaveTextContent(/^Build dispatch without a run · refused$/);
+  expect(pending).toHaveTextContent(/^Build dispatch pending · pending$/);
+});
+
+it('says that a repair can stand among the builds when the rounds cannot be read', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockRejectedValue(new Error('TEST-failed read'));
+  const requested = { sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_fix_requested', occurredAt: '1970-01-01T00:00:00Z', generation: 1 };
+  render(page({ ...item, phase: 'build', generation: 1, costs, events: [requested] }), { wrapper: queryWrapper() });
+  expect(await screen.findByRole('alert')).toHaveTextContent('a repair can stand among the builds: TEST-failed read');
+});
+
+it('shows no step result that the server gives for another attempt', async () => {
+  const row: StepRow = { index: 0, title: 'TEST-built later', state: 'passed', head: 'a'.repeat(40), summaryState: null, summary: null };
+  vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [row], generation: 2 });
+  const artifact = { sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST', issueId: '1' }, issueKey: '1', link: 'https://TEST.example/1' } };
+  render(page({ ...item, phase: 'build', generation: 1, costs, preparation: { specification: artifact, plan: artifact, baseBranch: 'main', baseCommit: 'd'.repeat(40),
+    harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'system:draft@1', bindingVersion: 6 } }), { wrapper: queryWrapper() });
+  expect(await screen.findByText(/The item was started again/)).toBeInTheDocument();
+  expect(screen.queryByText(/TEST-built later/)).toBeNull();
 });

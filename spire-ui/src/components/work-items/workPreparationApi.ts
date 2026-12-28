@@ -136,7 +136,8 @@ export interface StepRow {
   summaryState: string | null;
   summary: StepSummary | null;
 }
-export interface WorkStepsView { rows: StepRow[] }
+/** `generation` is the attempt that the rows are of; absent from an older server. */
+export interface WorkStepsView { rows: StepRow[]; generation?: number }
 export const workSteps = (id: string) => read<WorkStepsView>(`/api/work-items/${encodeURIComponent(id)}/steps`);
 
 /**
@@ -163,7 +164,10 @@ export interface ReviewFixView {
   stillOpen: number | null;
   sameModel: boolean;
   createdAt: string;
+  /** The last run of the round. */
   runId: string | null;
+  /** Every run of the round, a retried one included; absent from an older server. */
+  runIds?: string[];
   verification: string | null;
   /** Set aside, so another round may take its commit; absent from an older server. */
   superseded?: boolean;
@@ -175,6 +179,8 @@ export const pushAgain = (id: string, offer: PushOpportunity) =>
 
 /** The item's review fix state and rounds. `stoppable`: Stop (`/stop-land`) ends the item; readmit and resume are refused meanwhile. */
 export interface ReviewFixesView { publishedReview?: boolean; inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
+  /** The attempt that the rounds are of; absent from an older server. */
+  generation?: number;
   pushAgain?: PushOpportunity | null;
   /** Set when the latest failed checks had logs longer than the CI log limit. */
   logNotice?: CheckLogNotice | null }

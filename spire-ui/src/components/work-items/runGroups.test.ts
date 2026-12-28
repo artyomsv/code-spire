@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { costsOf, groupRuns, runState } from './runGroups';
+import { costsOf, groupRuns, runState, totalTime } from './runGroups';
 import type { WorkItemRun } from './workItemTypes';
 import type { ReviewFixView, StepRow } from './workPreparationApi';
 
@@ -38,23 +38,32 @@ it('calls the runs of an item without a plan builds, also from a server that nam
   expect(shape([run('TEST-build'), old])).toEqual([['Builds', [['TEST-build', 'Build', ''], ['TEST-old-server', 'Build', '']]]]);
 });
 
-it('adds up what each payer paid and counts a price that is not known', () => {
-  const seat = (amount: number | null) => ({ cost: { millicents: 0 }, listCost: { millicents: amount } });
-  expect(costsOf([run('a'), run('b', { cost: { millicents: null } }), run('c', seat(700)), run('d', seat(null))])).toMatchObject({ costMillicents: 100,
-    seatCost: { apiCalls: 2, unpricedApiCalls: 1, seatCalls: 2, unlistedSeatCalls: 1, listCostMillicents: 700 } });
+const nothing = { apiCalls: 0, seatCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0 };
+const paid = (costMillicents: number, seatCost: Partial<typeof nothing>) => ({ paid: { costMillicents, seatCost: { ...nothing, ...seatCost } } });
+
+it('adds up the known part of each cost and counts the calls without a price', () => {
+  expect(costsOf([run('a', paid(100, { apiCalls: 2, unpricedApiCalls: 1 })), run('b', paid(0, { seatCalls: 1, listCostMillicents: 700, unlistedSeatCalls: 1 })), run('c', paid(0, {})),
+    run('d', paid(5, { apiCalls: 1 }))])).toMatchObject({ costMillicents: 105,
+    seatCost: { apiCalls: 3, unpricedApiCalls: 1, seatCalls: 1, unlistedSeatCalls: 1, listCostMillicents: 700 } });
 });
 
-it('gives a run of unknown cost beside seats alone to the seat, and does not count work that still runs', () => {
-  const seat = run('a', { cost: { millicents: 0 }, listCost: { millicents: 700 } });
-  const unknown = run('b', { status: 'failed', cost: { millicents: null } });
-  const running = run('c', { status: 'running', cost: { millicents: null } });
-  expect(costsOf([seat, unknown, running]).seatCost).toEqual({ apiCalls: 0, unpricedApiCalls: 0, seatCalls: 2, unlistedSeatCalls: 1, listCostMillicents: 700 });
+it('gives no sum when an older server sends no parts', () => {
+  expect(costsOf([run('a', paid(100, { apiCalls: 1 })), run('b')])).toBeUndefined();
 });
 
-it('counts no missing price for a run that ended before it could call a model', () => {
-  const early = run('b', { status: 'failed', cost: { millicents: null }, charged: false });
-  expect(costsOf([run('a'), early]).seatCost).toMatchObject({ apiCalls: 1, unpricedApiCalls: 0 });
-  expect(costsOf([run('a'), { ...early, charged: true }]).seatCost).toMatchObject({ apiCalls: 2, unpricedApiCalls: 1 });
+it('keeps every run of a retried repair with its round, and the last one of an older server', () => {
+  const runs = [run('TEST-first'), run('TEST-again')];
+  const placed = [['Repairs after the build', [['TEST-first', 'Fix findings', 'Round 3'], ['TEST-again', 'Fix findings', 'Round 3']]]];
+  expect(shape(runs, [round('TEST-again', { runIds: ['TEST-first', 'TEST-again'] })])).toEqual(placed);
+  expect(shape(runs, [round('TEST-again')])).toEqual([['Builds', [['TEST-first', 'Build', '']]], ['Repairs after the build', [['TEST-again', 'Fix findings', 'Round 3']]]]);
+});
+
+it('adds up the working time, and gives none while a run has not ended', () => {
+  const twelve = { startedAt: '1970-01-01T00:00:00Z', endedAt: '1970-01-01T00:12:03Z' };
+  const later = { startedAt: '1970-01-02T00:00:00Z', endedAt: '1970-01-02T00:01:00Z' };
+  expect(totalTime([run('a', twelve), run('b', later)])).toBe('13m 3s');
+  expect(totalTime([run('a', twelve), run('b', { ...later, endedAt: null })])).toBe('—');
+  expect(totalTime([])).toBe('—');
 });
 
 it('says Built for a build that waits for its delivery, and names a status it does not know', () => {

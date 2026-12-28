@@ -36,9 +36,6 @@ public class PullRequestFindings {
 
     private static final Logger LOG = Logger.getLogger(PullRequestFindings.class);
 
-    /** The longest text of a finding shown here, in code points; the review page has the whole message. */
-    static final int MAX_LINE = 240;
-
     @Inject
     ReviewProjection reviews;
 
@@ -74,7 +71,7 @@ public class PullRequestFindings {
      *
      * @param sev      the dashboard's severity slug
      * @param loc      {@code path:line}, or a path alone
-     * @param message  the first line of the finding's text, cut at {@link #MAX_LINE}
+     * @param message  the whole text of the finding, without the blank space around it; the page cuts a closed row by its style
      * @param blocking an open finding that the repository's rule blocks on
      * @param url      its comment on the forge; null when it has none, or the forge's threads have no address
      * @param round    the round that did not post it; null for every other state
@@ -145,13 +142,13 @@ public class PullRequestFindings {
     }
 
     private static Line closedLine(ReviewProjection.ReconciliationEntry entry, Links links) {
-        return new Line(closedState(entry), entry.sev(), entry.loc(), firstLine(entry.msg()), false,
+        return new Line(closedState(entry), entry.sev(), entry.loc(), textOf(entry.msg()), false,
                 links.of(entry.threadRef()), null);
     }
 
     private static Line deferredLine(DeferredFindings.DeferredFinding finding) {
         return new Line(State.NOT_POSTED, ReviewProjection.severitySlug(finding.severity()),
-                finding.path() + ":" + finding.line(), firstLine(finding.message()), false, null, finding.round());
+                finding.path() + ":" + finding.line(), textOf(finding.message()), false, null, finding.round());
     }
 
     private static String reviewOf(Connection c, UUID repositoryId, long number) throws SQLException {
@@ -175,7 +172,7 @@ public class PullRequestFindings {
             OpenFindingCounts.Located source = finding.source();
             State state = ranked.size() < newlyRaised ? State.NEW : State.STILL_OPEN;
             ranked.add(new Ranked(finding.severity(), new Line(state, ReviewProjection.severitySlug(finding.severity()),
-                    source.loc(), firstLine(source.msg()), rule.blocks(finding.path(), finding.severity()),
+                    source.loc(), textOf(source.msg()), rule.blocks(finding.path(), finding.severity()),
                     links.of(source.threadRef() != null ? source.threadRef() : links.at(source.loc())),
                     null)));
         }
@@ -207,12 +204,8 @@ public class PullRequestFindings {
         return FindingVerdict.Status.SUPERSEDED.name().equals(entry.status()) ? State.SUPERSEDED : null;
     }
 
-    /** The first line with text, cut at {@link #MAX_LINE} code points. */
-    static String firstLine(String message) {
-        String line = message == null ? "" : message.lines().map(String::strip).filter(text -> !text.isEmpty())
-                .findFirst().orElse("");
-        return line.codePointCount(0, line.length()) <= MAX_LINE ? line
-                : line.substring(0, line.offsetByCodePoints(0, MAX_LINE)) + "…";
+    private static String textOf(String message) {
+        return message == null ? "" : message.strip();
     }
 
     /**

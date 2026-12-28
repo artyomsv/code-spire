@@ -1,11 +1,10 @@
 import { useId, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { runCost } from '../../costDisplay';
 import { formatEventTime } from '../../format';
-import CostText from '../CostText';
-import { runDuration } from '../Runs';
 import { RunLink } from './BuildRuns';
-import { timesOf } from './runGroups';
+import { CostAmounts } from './WorkItemCost';
+import { costsOf, runIdsOf, totalTime } from './runGroups';
+import { useOpenRows } from './useOpenRows';
 import type { WorkItemRun } from './workItemTypes';
 import type { ReviewFixView } from './workPreparationApi';
 import { isConflict, isReplaced, nounOf, plural, remainingOf, resultOf, whyEnded } from './roundWords';
@@ -38,26 +37,32 @@ function RoundDetail({ round, isLaterRound }: { round: ReviewFixView; isLaterRou
 
 interface RowProps {
   round: ReviewFixView;
-  run: WorkItemRun | undefined;
+  /** The item's runs; those of the round are found by their IDs. */
+  runs: WorkItemRun[];
   isLaterRound: boolean;
+  isOpen: boolean;
+  toggle: () => void;
 }
 
-function RoundRow({ round, run, isLaterRound }: RowProps) {
-  const [isOpen, setOpen] = useState(false);
+function RoundRow({ round, runs, isLaterRound, isOpen, toggle }: RowProps) {
   const id = useId();
   const Chevron = isOpen ? ChevronDown : ChevronRight;
   const remaining = remainingOf(round);
+  const ids = runIdsOf(round);
+  const own = runs.filter(run => ids.includes(run.runId));
+  // A run that the page does not know yet would make the sum too small.
+  const isKnown = own.length > 0 && own.length === ids.length;
   return <>
     <tr>
-      <th scope="row"><button type="button" className="row-toggle" aria-expanded={isOpen} aria-controls={id} onClick={() => setOpen(!isOpen)}>
+      <th scope="row"><button type="button" className="row-toggle" aria-expanded={isOpen} aria-controls={id} onClick={toggle}>
         <Chevron size={14} aria-hidden="true" /> Round {round.round}</button></th>
       <td className="nowrap">{plural(round.targets.length, nounOf(round))}</td>
       <td>{resultOf(round)}{remaining && <div className="prov-sub">{remaining}</div>}</td>
       <td>{round.fixedHead ? <code>{short(round.fixedHead)}</code> : '—'}</td>
       <td className="nowrap">{formatEventTime(round.createdAt)}</td>
-      <td className="nowrap">{run ? runDuration(timesOf(run)) : '—'}</td>
-      <td>{run ? <CostText cost={runCost(run.cost, run.listCost)} /> : '—'}</td>
-      <td className="nowrap">{round.runId ? <RunLink runId={round.runId} /> : '—'}</td>
+      <td className="nowrap">{isKnown ? totalTime(own) : '—'}</td>
+      <td>{isKnown ? <CostAmounts costs={costsOf(own)} /> : '—'}</td>
+      <td className="nowrap">{ids.length === 0 ? '—' : ids.map(runId => <div key={runId}><RunLink runId={runId} /></div>)}</td>
     </tr>
     <tr id={id} hidden={!isOpen}><td colSpan={COLUMNS.length}><RoundDetail round={round} isLaterRound={isLaterRound} /></td></tr>
   </>;
@@ -67,13 +72,14 @@ function RoundRow({ round, run, isLaterRound }: RowProps) {
 export default function RoundRows({ rounds, runs }: { rounds: ReviewFixView[]; runs: WorkItemRun[] }) {
   const [isWhole, setWhole] = useState(false);
   const newestFirst = rounds.map((round, index) => ({ round, isLaterRound: isReplaced(round, rounds.slice(index + 1)) })).reverse();
-  const shown = isWhole ? newestFirst : newestFirst.slice(0, SHOWN);
+  const { open, setRow, reach } = useOpenRows(SHOWN);
+  const shown = isWhole ? newestFirst : newestFirst.slice(0, reach(newestFirst.map(({ round }) => round.id)));
   const hidden = rounds.length - shown.length;
   return <>
     <div className="prov-scroll"><table className="prov-table run-table" aria-label="Review fix rounds">
       <thead><tr>{COLUMNS.map(name => <th key={name}>{name}</th>)}</tr></thead>
-      <tbody>{shown.map(({ round, isLaterRound }) => <RoundRow key={round.id} round={round} isLaterRound={isLaterRound}
-        run={runs.find(run => run.runId === round.runId)} />)}</tbody>
+      <tbody>{shown.map(({ round, isLaterRound }) => <RoundRow key={round.id} round={round} isLaterRound={isLaterRound} runs={runs}
+        isOpen={open.has(round.id)} toggle={() => setRow(round.id, !open.has(round.id))} />)}</tbody>
     </table></div>
     {hidden > 0 && <button type="button" className="btn-ghost sm" onClick={() => setWhole(true)}>Show {hidden} earlier {hidden === 1 ? 'round' : 'rounds'}</button>}
   </>;

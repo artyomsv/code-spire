@@ -5,6 +5,7 @@ import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.orchestrator.factory.RunCost;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
+import dev.codespire.orchestrator.factory.WorkItemCostReader.Paid;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Run;
 import dev.codespire.orchestrator.readmodel.SeatCost;
 import dev.codespire.worksource.WorkIssueLocation;
@@ -93,28 +94,44 @@ class WorkItemCostsTest extends WorkCostFixture {
         String running = finished(itemId, "BUILD", 2);
         executeWith("UPDATE factory_run SET status='running', ended_at=NULL WHERE run_id=?", running);
         inGeneration(running, 2);
-        String early = finished(itemId, "BUILD", 3);
-        executeWith("UPDATE factory_run SET status='failed', failure_cause='CLONE_FAILED' WHERE run_id=?", early);
 
         List<Run> runs = bothReads().runs();
         Run first = runs.getFirst();
-        assertEquals("failed", first.status());
-        assertEquals(1L, first.generation());
-        assertEquals(2, first.stepIndex());
+        assertEquals(List.of("failed", 1L, 2), List.of(first.status(), first.generation(), first.stepIndex()));
         assertTrue(first.startedAt().isBefore(first.endedAt()));
         assertEquals(RunFailureCause.describe("AGENT_FAILED"), first.failure());
-        assertTrue(first.charged());
-        Run second = runs.get(1);
-        assertEquals("running", second.status());
-        assertEquals(2L, second.generation());
+        Run second = runs.getLast();
+        assertEquals(List.of("running", 2L), List.of(second.status(), second.generation()));
         assertNull(second.stepIndex());
         assertNotNull(second.startedAt());
         assertNull(second.endedAt());
         assertNull(second.failure());
-        assertFalse(second.charged());
-        Run last = runs.getLast();
-        assertNull(last.generation());
-        assertFalse(last.charged());
+    }
+
+    @Test
+    void aRunCarriesTheKnownPartOfItsCostAndTheCallsWithoutAPrice() throws Exception {
+        intake.accept(signed("900123"));
+        String early = finished(itemId, "BUILD", 1);
+        executeWith("UPDATE factory_run SET status='failed', failure_cause='CLONE_FAILED' WHERE run_id=?", early);
+        finished(itemId, "BUILD", 2);
+        String free = finished(itemId, "BUILD", 3);
+        api(free, new Dimension("free", "INPUT"), 0L);
+        String partial = finished(itemId, "BUILD", 4);
+        api(partial, new Dimension("api", "INPUT"), 100L);
+        api(partial, new Dimension("api", "OUTPUT"), null);
+        String seat = finished(itemId, "BUILD", 5);
+        seat(seat, new Dimension("seat", "INPUT"), 700L);
+        seat(seat, new Dimension("seat", "OUTPUT"), null);
+
+        Costs costs = bothReads();
+        assertEquals(List.of(paid(0, new SeatCost(0, 0, 0, 0, 0)), paid(0, new SeatCost(0, 1, 0, 0, 1)),
+                paid(0, new SeatCost(0, 1, 0, 0, 0)), paid(100, new SeatCost(0, 1, 0, 0, 1)),
+                paid(0, new SeatCost(1, 0, 700, 1, 0))), costs.runs().stream().map(Run::paid).toList());
+        assertEquals(paid(100, new SeatCost(1, 3, 700, 1, 2)), paid(costs.costMillicents(), costs.seatCost()));
+    }
+
+    private static Paid paid(long real, SeatCost seat) {
+        return new Paid(real, seat);
     }
 
     private void checkPageIsolation(String spec, String build) throws Exception {

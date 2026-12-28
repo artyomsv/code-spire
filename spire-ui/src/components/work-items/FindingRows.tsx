@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { safeHttpUrl } from '../../render';
+import { useOpenRows } from './useOpenRows';
 import type { ReviewFindingLine, ReviewFindingState } from './workReviewApi';
 
 const SHOWN = 8;
@@ -9,9 +10,9 @@ const STATE_WORDS: Record<ReviewFindingState, string> = { new: 'new', still_open
   acknowledged: 'acknowledged', superseded: 'superseded', not_posted: 'not posted' };
 
 /** One finding in one line. The style cuts the text while the row is closed, so a screen reader always gets all of it. */
-function Finding({ finding }: { finding: ReviewFindingLine }) {
+function Finding({ finding, onOpen }: { finding: ReviewFindingLine; onOpen: (isOpen: boolean) => void }) {
   const url = safeHttpUrl(finding.url ?? undefined);
-  return <details className={`finding-row ${finding.sev}`}>
+  return <details className={`finding-row ${finding.sev}`} onToggle={event => { event.stopPropagation(); onOpen(event.currentTarget.open); }}>
     <summary>
       <span className="sev">{finding.sev}</span>
       <span className="finding-text">{finding.message || 'No text recorded'}</span>
@@ -44,15 +45,16 @@ interface Props {
 /** A group of findings with its count: the first 8, then all of them on demand. An empty group is not shown. */
 export default function FindingRows({ label, findings, isOpen = false, note }: Props) {
   const [isWhole, setWhole] = useState(false);
+  const { setRow, reach } = useOpenRows(SHOWN);
   if (findings.length === 0) return null;
-  const shown = isWhole ? findings : findings.slice(0, SHOWN);
-  const keys = keysOf(shown);
+  const keys = keysOf(findings);
+  const shown = isWhole ? findings : findings.slice(0, reach(keys));
   const hidden = findings.length - shown.length;
   return <details className="finding-group" open={isOpen}>
     <summary>{label} <span className="count">{findings.length}</span></summary>
     {note && <p className="prov-sub">{note}</p>}
     <div role="list" aria-label={label}>
-      {shown.map((finding, index) => <div role="listitem" key={keys[index]}><Finding finding={finding} /></div>)}
+      {shown.map((finding, index) => <div role="listitem" key={keys[index]}><Finding finding={finding} onOpen={isRowOpen => setRow(keys[index], isRowOpen)} /></div>)}
     </div>
     {hidden > 0 && <button type="button" className="btn-ghost sm" onClick={() => setWhole(true)}>Show {hidden} more</button>}
   </details>;

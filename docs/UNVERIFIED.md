@@ -42,8 +42,7 @@ folded; Show source has the text as stored. `isDrawable` stops the known texts t
 text made for another slow path could still hold the page for some seconds.
 
 **The runs, the findings and the repair rounds (2026-12-28).** Built, not live-proven: seen with a local stand-in server only. A fix that no
-repair round names is told from a build only when the item has a plan with steps, so the first try of a retried repair of a one-step item stands under Builds. The server does
-not send who pays a run without a price: a group guesses it from its other runs. An older server sends no status or time, and the page shows a dash.
+repair round names is told from a build only when the item has a plan with steps. An older server sends no status or time, and the page shows a dash.
 
 ## Work item filters (2026-12-21)
 

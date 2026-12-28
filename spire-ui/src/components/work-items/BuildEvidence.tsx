@@ -13,7 +13,7 @@ type Dispatch = NonNullable<StepItem['builds']>[number];
 function Dispatches({ builds }: { builds: Dispatch[] }) {
   if (builds.length === 0) return null;
   return <ul className="factory-runs" aria-label="Build dispatches">{builds.map(build => <li key={build.attemptId}>
-    {build.runId ? <RunLink runId={build.runId} /> : 'Build dispatch pending'} · {build.state}
+    {build.runId ? <RunLink runId={build.runId} /> : build.state.toLowerCase() === 'pending' ? 'Build dispatch pending' : 'Build dispatch without a run'} · {build.state}
     {build.reason && <> · {workReason(build.reason)}</>}
   </li>)}</ul>;
 }
@@ -28,13 +28,14 @@ function BuiltCommit({ item }: { item: StepItem }) {
 /** The Build step: every run of the item, then what the agent decided at each step of the plan. */
 export default function BuildEvidence({ item }: { item: StepItem }) {
   const { rows, problem } = usePlanRows(item);
-  const { data } = useReviewFixes(item);
+  const { data, error } = useReviewFixes(item);
   const runs = item.costs?.runs ?? [];
   const groups = groupRuns({ runs, generation: item.generation, steps: rows, rounds: data?.rounds ?? [] });
   const dispatches = (item.builds ?? []).filter(build => build.generation === item.generation
     && (build.reason !== null || !runs.some(run => run.runId === build.runId)));
   return <>
     {groups.length === 0 && dispatches.length === 0 && <p className="factory-note">No run yet.</p>}
+    {error && <p className="prov-error" role="alert">The repair rounds could not be read, so a repair can stand among the builds: {error.message}</p>}
     <BuildRuns groups={groups} />
     <Dispatches builds={dispatches} />
     <BuiltCommit item={item} />

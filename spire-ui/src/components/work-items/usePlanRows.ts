@@ -18,8 +18,10 @@ export function usePlanRows(item: Pick<WorkItemDetail, 'id' | 'generation' | 'pr
   const steps = useQuery({ queryKey: workKeys.stepsOf(item.id, item.generation), queryFn: () => workSteps(item.id), enabled: isStepped });
   if (!isStepped) return { rows: [], problem: null };
   if (steps.isPending) return { rows: [], problem: 'Reading the build results…' };
-  const rows = steps.data?.rows ?? [];
-  if (!steps.error) return { rows, problem: null };
+  // The server answers for the item's newest attempt, which this page may not have read yet.
+  const isOther = steps.data?.generation !== undefined && steps.data.generation !== item.generation;
+  const rows = isOther ? [] : steps.data?.rows ?? [];
+  if (!steps.error) return { rows, problem: isOther ? 'The item was started again. Reading its new state…' : null };
   // The last good rows stay, or the plan would jump to another step; the words say that they can be old.
   const again = steps.data ? ' again, so they can be old' : '';
   return { rows, problem: `The build results could not be read${again}: ${steps.error.message}` };

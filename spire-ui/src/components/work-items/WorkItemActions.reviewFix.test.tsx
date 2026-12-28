@@ -81,12 +81,12 @@ it('sends only the current parked opportunity and follows its withdrawal in the 
     started={() => 4} changed={changed} /></QueryClientProvider>);
   expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Push again' })).toBeNull();
-  act(() => writeLive(client, workKeys.reviewFixes(handed.id), { ...view, pushAgain: offer }));
+  act(() => writeLive(client, workKeys.reviewFixesOf(handed.id, handed.generation), { ...view, pushAgain: offer }));
   expect(screen.getByRole('button', { name: 'Recheck and resume' })).toBeEnabled();
   fireEvent.click(await screen.findByRole('button', { name: 'Push again' }));
   await waitFor(() => expect(changed).toHaveBeenCalledWith(expect.any(String), 4));
   expect(request).toHaveBeenCalledExactlyOnceWith(handed.id, offer);
-  act(() => writeLive(client, workKeys.reviewFixes(handed.id), view));
+  act(() => writeLive(client, workKeys.reviewFixesOf(handed.id, handed.generation), view));
   expect(screen.queryByRole('button', { name: 'Push again' })).toBeNull();
 });
 

@@ -36,6 +36,10 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals("fixing", batchColumn(id, 1, "state"));
         RunCommand.ExecuteWorkRun retry = dispatchedFix();
         assertNotEquals(first.runId(), retry.runId());
+        WorkReviewFixResource.View journey = fixResource.get(id);
+        assertEquals(List.of(first.runId(), retry.runId()), journey.rounds().getFirst().runIds(), "a retried repair keeps both runs");
+        assertEquals(retry.runId(), journey.rounds().getFirst().runId());
+        assertEquals(store.load(id).generation(), journey.generation());
         assertEquals(first.execution().branch(), retry.execution().branch());
         assertEquals(head, retry.execution().baseCommit());
         assertNull(retry.execution().startFromRunId());

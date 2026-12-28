@@ -1,5 +1,5 @@
-import type { RunListEntry } from '../../api';
-import { runKindLabel, runStatusLabel, runStatusPill } from '../Runs';
+import type { RunListEntry, SeatCost } from '../../api';
+import { runDuration, runKindLabel, runStatusLabel, runStatusPill } from '../Runs';
 import type { WorkItemCosts, WorkItemRun } from './workItemTypes';
 import type { ReviewFixView, StepRow } from './workPreparationApi';
 
@@ -38,6 +38,9 @@ function stepWords(index: number, steps: StepRow[]): string {
   return step ? `${index + 1}. ${step.title}` : `Step ${index + 1}`;
 }
 
+/** Every run of a round, the oldest first; an older server names the last one only. */
+export const runIdsOf = ({ runIds, runId }: ReviewFixView): string[] => runIds ?? (runId ? [runId] : []);
+
 function placeOf(run: WorkItemRun, { runs, generation, steps, rounds }: RunFacts): { id: RunGroup['id'] } & Omit<RunRow, 'run'> {
   const step = run.stepIndex ?? null;
   // An older server names no attempt, so its runs count as this one's.
@@ -45,7 +48,7 @@ function placeOf(run: WorkItemRun, { runs, generation, steps, rounds }: RunFacts
     return { id: 'earlier', type: kindWords(run.kind), purpose: `Attempt ${run.generation}${step === null ? '' : `, step ${step + 1}`}` };
   }
   if (run.kind === 'SPEC' || run.kind === 'PLAN') return { id: 'drafts', type: kindWords(run.kind), purpose: '' };
-  const round = rounds.find(candidate => candidate.runId === run.runId);
+  const round = rounds.find(candidate => runIdsOf(candidate).includes(run.runId));
   if (round) return { id: 'repairs', type: ROUND_WORDS[round.targetKind] ?? 'Fix', purpose: `Round ${round.round}` };
   if (step !== null) return { id: 'steps', type: 'Build', purpose: stepWords(step, steps) };
   // Where the runs of plan steps name their step, a build that names none repaired what they built.
@@ -63,25 +66,14 @@ export function groupRuns(facts: RunFacts): RunGroup[] {
     .filter(group => group.rows.length > 0);
 }
 
-const isUncharged = ({ cost, listCost, charged, status }: WorkItemRun) =>
-  cost.millicents === null && !listCost && !(charged ?? (status !== 'queued' && status !== 'running'));
-
-/** The cost of some runs in the shape of the item's own, so both are shown by the same rules. A price that is not known stays unknown. */
-export function costsOf(all: WorkItemRun[]): WorkItemCosts {
-  // Work that still runs, or ended before the agent, has no charge. That is not a missing price.
-  const runs = all.filter(run => !isUncharged(run));
-  const onSeat = runs.filter(run => run.listCost);
-  const onKey = runs.filter(run => (!run.listCost && run.cost.millicents !== null) || (run.cost.millicents ?? 0) > 0);
-  const unknown = runs.filter(run => !run.listCost && run.cost.millicents === null).length;
-  // Nothing names the payer of a run without a price. Beside seats alone it was a seat's.
-  const isSeatOnly = onSeat.length > 0 && onKey.length === 0;
-  const sum = (amounts: (number | null | undefined)[]) => amounts.reduce<number>((total, amount) => total + (amount ?? 0), 0);
-  return { runs, costMillicents: sum(runs.map(run => run.cost.millicents)), seatCost: {
-    seatCalls: onSeat.length + (isSeatOnly ? unknown : 0), apiCalls: onKey.length + (isSeatOnly ? 0 : unknown),
-    listCostMillicents: sum(onSeat.map(run => run.listCost?.millicents)),
-    unlistedSeatCalls: onSeat.filter(run => run.listCost?.millicents == null).length + (isSeatOnly ? unknown : 0),
-    unpricedApiCalls: isSeatOnly ? 0 : unknown,
-  } };
+/** The cost of some runs by the rules of the item's own: the known parts added up, the calls without a price counted. Undefined when an older server sends no parts. */
+export function costsOf(runs: WorkItemRun[]): WorkItemCosts | undefined {
+  const parts = runs.flatMap(run => run.paid ?? []);
+  if (parts.length < runs.length) return undefined;
+  const sum = (key: keyof SeatCost) => parts.reduce((total, { seatCost }) => total + seatCost[key], 0);
+  return { runs, costMillicents: parts.reduce((total, part) => total + part.costMillicents, 0), seatCost: {
+    seatCalls: sum('seatCalls'), apiCalls: sum('apiCalls'), listCostMillicents: sum('listCostMillicents'),
+    unlistedSeatCalls: sum('unlistedSeatCalls'), unpricedApiCalls: sum('unpricedApiCalls') } };
 }
 
 export interface RunState {
@@ -98,3 +90,10 @@ export function runState(status: string | null | undefined): RunState | null {
 /** What the time of a run is made from; an older server sends neither end. */
 export const timesOf = ({ startedAt, endedAt }: WorkItemRun): Pick<RunListEntry, 'startedAt' | 'endedAt'> =>
   ({ startedAt: startedAt ?? null, endedAt: endedAt ?? null });
+
+/** The working time of some runs together, the waits between them left out; a dash while one has not ended. */
+export function totalTime(runs: WorkItemRun[]): string {
+  const spans = runs.map(({ startedAt, endedAt }) => Date.parse(endedAt ?? '') - Date.parse(startedAt ?? ''));
+  const whole = spans.reduce((total, span) => total + span, 0);
+  return runs.length === 0 || Number.isNaN(whole) ? '—' : runDuration({ startedAt: new Date(0).toISOString(), endedAt: new Date(whole).toISOString() });
+}
