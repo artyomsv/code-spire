@@ -3964,7 +3964,7 @@ same retained checkpoint, one charge, one hand-off and no new writer. Check stor
 separately on both runtimes, including cleanup after an in-flight write settles.
 
 Also pending live verification are delayed acknowledgements after renewal, a returned pre-upgrade permit,
-store-only recovery on Kubernetes, cancellation from another host and Recheck after a policy save.
+store-only recovery on Kubernetes with and without the bound anchor, cancellation from another host and Recheck after a policy save.
 
 Live proof of Push again is pending. After a permit returns unused and its publisher is removed,
 verify that a renewal can publish or expire once with the original lease. Also verify an unclaimed permit after expiry, a lost

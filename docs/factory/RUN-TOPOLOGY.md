@@ -216,8 +216,9 @@ encrypted execution, unit, ready result and permit, including the destination, c
 reviewed head, gate inputs and measured usage. No recovery sweep can claim this row for a push.
 
 The worker checks storage before sending the parked result and checks again at minute intervals.
-Docker needs the stopped build containers that hold the checkpoint. Kubernetes keeps the bound
-anchor, spent permit mark and handoff claim while dropping the finished publisher pod and credentials.
+Docker can recover a stored build without local containers. Kubernetes requires the anchor
+bound to the original build even when the store holds the checkpoint. It keeps the spent permit
+mark while dropping the finished publisher pod and credentials.
 A crash before cleanup leaves the check due. A crash before acknowledgement repeats the notification.
 Loss of storage withdraws availability. Revocation after parking queues removal durably, while
 a publisher with an uncertain write keeps its claim until observation settles the write.

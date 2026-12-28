@@ -61,6 +61,23 @@ class PublicationRecoveryTest extends WorkWorkerFixture {
         assertTrue(assertInstanceOf(dev.codespire.contract.event.RunPublicationParked.class, reported.getFirst()).available());
     }
 
+    @Test void storedObjectCannotReplaceALostAnchorAtSendOrInspection() throws Exception {
+        unresolvedRepair();
+        runtime.readable = false;
+        builds.answer = StoreAnswer.THERE;
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL","unchanged":true}""");
+        worker.publish(permit);
+        parkedNotices = List.of(reported.getFirst());
+        reported.clear();
+        present = false;
+        var parked = new ParkedPublication(worker);
+        parked.flush();
+        assertTrue(reported.isEmpty());
+        parked.check(store.find(command.runId()).orElseThrow(), runtime);
+        assertFalse(assertInstanceOf(dev.codespire.contract.event.RunPublicationParked.class, pending.getLast()).available());
+    }
+
     private void expireWriter() {
         var now = Instant.now();
         permit = new RunCommand.PublishWorkRun(command.runId(), new WorkPublicationPermit(command.work(),

@@ -39,6 +39,7 @@ abstract class WorkWorkerFixture {
     RunCommand.ExecuteWorkRun launched;
     List<String> publisherLines=List.of("{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST-held\"}");
     Finalization finalization=Finalization.salvaged(0,"TEST exited");
+    List<RunResult> parkedNotices = List.of();
     final WorkRunStore store=new WorkRunStore(){
         // These unit decisions supplement the durable-store and actual killed-JVM proof.
         @Override public boolean revoked(RunCommand.ExecuteWorkRun execution){return revoked;}
@@ -54,7 +55,7 @@ abstract class WorkWorkerFixture {
             events.add("park");
             return true;
         }
-        @Override List<RunResult> pendingParked() { return List.of(); }
+        @Override List<RunResult> pendingParked() { return parkedNotices; }
         @Override void inspect(Held row, Function<Held, ParkedOutbox.Storage> check) {
             boolean available = check.apply(row) == ParkedOutbox.Storage.RETAINED;
             if (events.contains("checked") && available) return;
@@ -102,6 +103,9 @@ abstract class WorkWorkerFixture {
         }
         boolean takesBack;
         boolean readable = true;
+        @Override public boolean publicationBound(RunHandle handle, PublicationKey binding) {
+            return publicationHeld(handle) && command.work().publicationKey().equals(binding.value());
+        }
         @Override public boolean takesBackPermits() { return takesBack; }
         @Override public boolean checkpointReadable(RunHandle handle) { return readable; }
         @Override public void park(RunHandle handle) { events.add("writer-retired"); }

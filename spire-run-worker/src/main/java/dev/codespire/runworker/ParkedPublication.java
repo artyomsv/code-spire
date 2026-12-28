@@ -11,16 +11,22 @@ record ParkedPublication(WorkRunWorker worker) {
         worker.store.inspect(held, current -> {
             var binding = new PublicationKey(current.execution().work().publicationKey());
             var local = worker.units().local(current.execution().runId());
-            if (local.filter(handle -> publication.publicationRetained(handle, binding)).isEmpty()) {
-                switch (worker.stored.ask(current.execution().runId())) {
-                    case THERE -> { }
-                    case NO_ANSWER -> throw new IllegalStateException("Storage check unavailable");
-                    default -> { return ParkedOutbox.Storage.LOST; }
-                }
-            }
+            if (!available(publication, current.execution().runId(), binding, local)) return ParkedOutbox.Storage.LOST;
             if (!current.parkedChecked()) local.ifPresent(handle -> publication.parkPublication(handle, binding));
             return ParkedOutbox.Storage.RETAINED;
         });
+    }
+
+    private boolean available(PublicationRuntime publication, String id, PublicationKey binding,
+                              java.util.Optional<RunHandle> local) {
+        if (local.filter(handle -> publication.publicationRetained(handle, binding)).isPresent()) return true;
+        if (publication.unitOutlivesItsWork()
+                && local.filter(handle -> publication.publicationBound(handle, binding)).isEmpty()) return false;
+        return switch (worker.stored.ask(id)) {
+            case THERE -> true;
+            case NO_ANSWER -> throw new IllegalStateException("Storage check unavailable");
+            default -> false;
+        };
     }
 
     void flush() {
@@ -40,9 +46,8 @@ record ParkedPublication(WorkRunWorker worker) {
     private boolean stillHeld(dev.codespire.contract.event.RunPublicationParked parked) {
         try {
             var binding = new PublicationKey(parked.work().publicationKey());
-            return worker.runtime instanceof PublicationRuntime publication && worker.units().local(parked.runId())
-                    .filter(handle -> publication.publicationRetained(handle, binding)).isPresent()
-                    || worker.stored.ask(parked.runId()) == StoreAnswer.THERE;
+            return worker.runtime instanceof PublicationRuntime publication
+                    && available(publication, parked.runId(), binding, worker.units().local(parked.runId()));
         } catch (RuntimeException failure) {
             LOG.warnf(SafeFailure.of(failure), "run %s: parked storage check deferred (%s)", parked.runId(), failure.getClass().getSimpleName());
             return false;

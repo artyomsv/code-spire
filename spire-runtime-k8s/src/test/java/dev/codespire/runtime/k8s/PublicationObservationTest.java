@@ -92,6 +92,8 @@ class PublicationObservationTest {
         assertNull(pod(), "the spent mark prevents a second writer");
         client.persistentVolumeClaims().inNamespace(NAMESPACE).withName(UnitNames.handoffClaim(RUN)).delete();
         assertFalse(units.runtime().publicationRetained(handle, HeldMocks.BINDING));
+        assertTrue(units.runtime().publicationBound(handle, HeldMocks.BINDING));
+        assertFalse(units.runtime().publicationBound(handle, new dev.codespire.runtime.PublicationKey("d".repeat(64))));
     }
 
     @Test void aFreshAttemptCanReplaceOnlyItsSpentMark() throws Exception {

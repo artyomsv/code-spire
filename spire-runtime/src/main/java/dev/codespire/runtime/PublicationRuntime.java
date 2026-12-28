@@ -188,6 +188,11 @@ public interface PublicationRuntime extends RunRuntime {
         park(handle);
     }
 
+    /** A store-only checkpoint on an arm that keeps its unit still needs the original binding. */
+    default boolean publicationBound(RunHandle handle, PublicationKey binding) {
+        return false;
+    }
+
     /** A hold can survive loss of the unit. Check the retained checkpoint before reporting availability. */
     default boolean publicationRetained(RunHandle handle, PublicationKey binding) {
         return publicationHeld(handle) && checkpointReadable(handle);
