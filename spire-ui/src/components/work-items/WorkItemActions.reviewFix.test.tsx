@@ -98,7 +98,7 @@ it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head 
     preview.targets.workBranch.head = head.repeat(40);
     const retry = preview.choices[0];
     retry.startHead = preview.targets.workBranch.head;
-    retry.consequence = `Retry the ${kind} fix with its original targets from the current branch tip.`;
+    retry.effects![3].text = `Retry the ${kind} fix with its original targets from the current branch tip.`;
     retry.builds = { immediate: 1, minimum: 1, shortfall: false };
     vi.spyOn(recovery, 'resumePreview').mockResolvedValue(preview);
     const post = vi.spyOn(recovery, 'resumeSuspended').mockResolvedValue({ reason: 'phase_started' });
@@ -110,11 +110,11 @@ it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head 
     fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
     const dialog = screen.getByRole('dialog');
-    for (const text of ['Pull request #901', 'Builds now 1', 'Minimum total 1', retry.consequence, head.repeat(40)])
+    for (const text of ['Pull request #901', '1 build that uses 1 repair', retry.effects![3].text, head.repeat(40)])
       expect(dialog).toHaveTextContent(text);
-    expect(dialog).not.toHaveTextContent('Retry step');
-    fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: 'TEST-retry' } });
-    fireEvent.click(screen.getByText('Resume work'));
+    expect(dialog).not.toHaveTextContent('retries step');
+    fireEvent.change(screen.getByLabelText('Why are you resuming it?'), { target: { value: 'TEST-retry' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(item.id, { choice: 'CONTINUE', expectedRevision: item.revision,
       binding: preview.binding, note: 'TEST-retry' }));
   });

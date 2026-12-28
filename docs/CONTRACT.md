@@ -557,8 +557,11 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
 - `runs` reports cumulative `spent`, effective `maxRunsPerItem` and `remaining` floored at zero.
   Each entry in `choices` has a choice code (`CONTINUE`, `BACK_TO_PLAN`, `START_OVER`), label,
   resulting generation, consequence, candidate start head, builds, availability and refusal codes.
+  `effects` summarizes the consequence in four short facts, one for each `aspect` (`PLAN`, `STEPS`, `PULL_REQUEST`,
+  `NEXT`, in this order), each with a `kind` (`KEEP`, `REMOVE`, `NEXT`) and a `text`. The dashboard shows these.
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
   null when unknown. `builds.shortfall` compares a known minimum to remaining plan runs or, for a pull request fix, remaining repairs.
+- `repairs` reports the item's repairs `spent` and its `maximum`, counted apart from `runs`.
 - `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
   or land fix builds. Landed items and uncertain merges still block recovery. An item in `verify` cannot
   continue, because the takeover released the build under check.

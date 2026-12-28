@@ -262,6 +262,8 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertFalse(reviewFixes.fixing(review),"once it cannot, the person who took the pull request over may /fix it");
         tip(id, FIXED);
         WorkResumePreview.Checked checked = previews.observe(id);
+        String next = checked.preview().choices().getFirst().effects().getLast().text();
+        assertTrue(next.startsWith("The review fix runs again with its original targets"), next);
         WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
                 checked.preview().revision(), checked.preview().binding(), "TEST-note");
         String manual = queueManualFix();
