@@ -1,0 +1,33 @@
+# A migration that reaches master can make a green pull request wrong: its own new migration may have a lower
+# number now, and Flyway refuses that at the next start (artyomsv/code-spire#732). GitHub runs no pull request
+# workflow when the base branch moves, so this one runs the job with the check again, on those pull requests only.
+#
+# It runs master's code, never a pull request's. What it reads from a pull request is file names, as data.
+name: migration order
+
+on:
+  push:
+    branches: [master]
+    paths: ['**/src/main/resources/db/migration/**']
+
+permissions:
+  actions: write # run a job again
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: migration-order
+  cancel-in-progress: true # the newest master decides
+
+jobs:
+  recheck:
+    name: check open pull requests again
+    runs-on: ubuntu-latest
+    timeout-minutes: 50 # a run in progress is waited for, 40 minutes at most
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run the check again where it fails now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: node tools/migrations/order.mjs recheck --repo "$REPO"

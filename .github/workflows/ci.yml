@@ -35,6 +35,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # In this job because it is a required one. It reads the base branch as it is now, not as the event
+      # names it: migration-order.yml runs this job again when master gets a migration.
+      - name: New database migrations come after those of the base branch
+        env:
+          BASE_REF: ${{ github.base_ref || 'master' }}
+        run: |
+          node --test tools/migrations/
+          git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF"
+          node tools/migrations/order.mjs check --base FETCH_HEAD --head HEAD
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

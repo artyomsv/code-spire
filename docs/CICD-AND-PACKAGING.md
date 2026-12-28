@@ -422,6 +422,21 @@ Expected: about 10 minutes from tag to release. The first real tag measures it.
 
 ---
 
+## 14. The order of database migrations (2026-12-28)
+
+Flyway refuses a migration with a lower number than one it has applied, and no setting here allows it. A test cannot see
+that: its database is empty (artyomsv/code-spire#732). The first step of the required job `fast tests` therefore compares the
+new files of a pull request with the base branch as it is at that moment, for each service alone
+(`tools/migrations/order.mjs`), and names the next free number.
+
+GitHub runs no pull request workflow when the base moves. `migration-order.yml` runs on each push to master that touches a
+migration and runs `fast tests` again on the open pull requests that the check would refuse now. A gap stays: between the
+merge of one pull request and the end of that second run, about four minutes, another one can still be merged. "Require
+branches to be up to date" in the ruleset closes it, at the price of an update of every pull request before its merge.
+
+Not proven: the second workflow has not run on GitHub yet. Its calls that read were tried by hand on 2026-12-28, the one that
+runs a job again was not.
+
 ## References
 
 - Prior art: `github.com/artyomsv/marauder` — `.github/workflows/`, `deploy/`
