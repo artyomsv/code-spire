@@ -19,7 +19,7 @@ const COMPONENTS: Components = {
     return <ExternalLink href={safe}>{children}</ExternalLink>;
   },
   // Never loaded: an address in the text could tell a stranger that somebody opened it.
-  h6({ src, alt }: any) {
+  img({ src, alt }) {
     const safe = typeof src === 'string' ? safeHttpUrl(src) : undefined;
     const name = `Image: ${alt || 'no description'}`;
     return safe ? <ExternalLink href={safe}>{name}</ExternalLink> : <>{name}</>;
