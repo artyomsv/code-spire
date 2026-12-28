@@ -62,6 +62,7 @@ function useDetail() {
   function show(name: 'decide' | 'prepare' | null) {
     setParams(current => {
       const next = new URLSearchParams(current);
+      next.delete('step');
       next.delete('decide');
       next.delete('prepare');
       if (name) next.set(name, '1');
