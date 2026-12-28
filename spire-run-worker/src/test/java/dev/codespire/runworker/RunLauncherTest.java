@@ -448,8 +448,7 @@ class RunLauncherTest {
                 assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
 
         assertEquals(RunFailureCause.PUSH_TRANSPORT_FAILED, RunFailureCause.of(failed.cause()));
-        assertTrue(failed.detail().contains("remote hung up"),
-                "the publisher's own detail survives; it names what actually refused");
+        assertEquals("The forge connection failed", failed.detail());
     }
 
     @Test

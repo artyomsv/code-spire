@@ -169,6 +169,20 @@ public class WorkLandReads {
             return null;
         }
     }
+    /** Reconcile an old review repair against its destination before locking the item. */
+    boolean reviewedHeadUnchanged(WorkItemEvent item, WorkSourceRegistry.Source source) {
+        var execution = item.progress().execution();
+        if (execution == null || execution.pullRequest() == null || item.control() == null
+                || item.control().branch() == null || !item.repositoryId().equals(source.repositoryId())) return false;
+        try {
+            var account = readingAccount(item.repositoryId()).orElseThrow();
+            return execution.head().equals(clients.diffSource(account).fetchBranchHead(source.repository(), item.control().branch()));
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+
     /** One of the two is null. */
     record Head(Outcome refused,String sha) {}
 

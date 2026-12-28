@@ -80,6 +80,8 @@ public final class WorkAutomaticRetry {
             Map.entry("review_fix_stopped", Rule.BOTH_AFTER_A_FAILED_PUSH),
             // The fixer called a blocking finding wrong, and a merge of the base does not answer that.
             Map.entry("review_fix_findings_left", Rule.CONTINUE_ONLY),
+            Map.entry("review_fix_forge_refused", Rule.NEVER),
+            Map.entry("review_fix_publication_failed", Rule.NEVER),
             Map.entry("review_fix_protected_paths", Rule.NEVER),
             Map.entry("review_fix_item_limit_reached", Rule.NEVER),
             Map.entry("review_fix_conflict_limit_reached", Rule.NEVER),

@@ -131,9 +131,20 @@ final class UnitAnchor {
 
     /** Written before the permit's publisher pod is made, so a pod that is gone later is known to have been. */
     void markPermit(String runId, UUID permitId) {
-        client.configMaps().inNamespace(namespace).withName(UnitNames.anchor(runId)).edit(current ->
-                new ConfigMapBuilder(current).editMetadata()
-                        .addToAnnotations(UnitNames.PERMIT_ANNOTATION, permitId.toString()).endMetadata().build());
+        markPermit(runId, permitId, ExpectedMark.unmarked());
+    }
+
+    record ExpectedMark(String id) {
+        static ExpectedMark unmarked() { return new ExpectedMark(null); }
+        static ExpectedMark spent(String id) { return new ExpectedMark(UUID.fromString(id).toString()); }
+    }
+
+    void markPermit(String runId, UUID permitId, ExpectedMark previous) {
+        client.configMaps().inNamespace(namespace).withName(UnitNames.anchor(runId)).edit(current -> {
+            if (!permitOf(current).equals(Optional.ofNullable(previous.id()))) throw new IllegalStateException(HeldPublication.ANOTHER_PERMIT);
+            return new ConfigMapBuilder(current).editMetadata()
+                    .addToAnnotations(UnitNames.PERMIT_ANNOTATION, permitId.toString()).endMetadata().build();
+        });
     }
 
     /** Only after a publisher pod that never started was deleted: the permit may then be tried again. */

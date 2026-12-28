@@ -50,6 +50,8 @@ class WorkRunWorkerTest {
         @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,null,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
         @Override public void buildResult(RunResult result){events.add("build-result");whenStored.run();pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
+        @Override List<RunResult> pendingParked(){return List.of();}
+        @Override List<Held> parkedDue(){return List.of();}
         @Override List<RunResult> pendingResults(UnsentRows chosen){return FakeDeclinedPermits.ofChosen(pending,chosen);}
         @Override boolean isUnsent(String id){return pending.stream().anyMatch(result->result.runId().equals(id));}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
@@ -276,8 +278,8 @@ class WorkRunWorkerTest {
     @Test void anExecutingRunIsNotRecoveredAsAnOrphan(){state="building";worker.registry.register(command.runId(),"TEST-harness",new RunHandle(command.runId(),"TEST-unit"),RunNotes.IGNORING);worker.recover();assertNull(terminal);assertTrue(runtime.cancelled.isEmpty());}
     @Test void publisherFailuresRedactTheRotatedCredentialBeforeReporting(){
         publicationFailureCredentials(false);worker.publish(permit);
-        var failure=assertInstanceOf(RunResult.RunFailed.class,terminal);assertEquals("PUBLISHER_FAILED",failure.cause());
-        assertFalse(failure.detail().contains("TEST-current-publisher-secret"));assertTrue(failure.detail().contains("TEST push failed"));
+        var failure=assertInstanceOf(RunResult.RunFailed.class,terminal);assertEquals("PUSH_TRANSPORT_FAILED",failure.cause());
+        assertFalse(failure.detail().contains("TEST-current-publisher-secret"));assertFalse(failure.detail().contains("TEST push failed"));
         assertEquals(ready.tokenUsage(),failure.tokenUsage());assertEquals(List.of(failure),reported);assertEquals(0,deletions);
     }
     @Test void unreadablePublicationCredentialsKeepTheErrorTextInsideRecovery(){

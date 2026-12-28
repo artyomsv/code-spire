@@ -104,6 +104,8 @@ final class HeldUnits {
         if (!handle.runId().equals(publish.publication().runId())) {
             throw new IllegalArgumentException(WRONG_RUN);
         }
+        if (publish.publication().publisher().environment().containsKey("SPIRE_OBSERVE_HEAD")
+                && anchors.read(handle.runId()).isEmpty()) return publication.replay(handle.runId(), publish.lines());
         ConfigMap anchor = requireHeld(handle, publish.binding());
         return publication.publish(new HeldPublication.Permit(anchor, publish.permitId(), publish.publication()),
                 publish.lines(), publish.start());
@@ -126,6 +128,15 @@ final class HeldUnits {
         } catch (KubernetesClientException refused) {
             throw ApiServerFault.failed("take-back of the permit of run " + handle.runId(), refused);
         }
+    }
+
+    void reconcile(dev.codespire.runtime.PublicationRuntime.Observation request, java.util.function.Consumer<String> lines) {
+        if (anchors.read(request.handle().runId()).isEmpty()) {
+            publication.standalone(request.spec(), lines);
+            return;
+        }
+        ConfigMap anchor = requireHeld(request.handle(), request.binding());
+        publication.reconcile(new HeldPublication.Permit(anchor, request.permitId(), request.spec()), lines);
     }
 
     /** The anchor goes, and the claim with it. */

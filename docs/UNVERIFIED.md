@@ -673,8 +673,7 @@ and a window that begins in the middle of a scan does not cost the round; hidden
   do not observe closed tickets, so those wait for their turn, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
   switched on, and items that never had one get it at the next scan.
-- **Migration order.** V165 to V168 are held by other open changes. A database that ran V172 first refuses to start when one of them
-  arrives (docs/HISTORY.md, "Merge order"). Nothing in CI catches that, because CI always starts from an empty database.
+- **Migration order.** Verify an upgrade from orchestrator V185 and worker V14. Parked publications use orchestrator V194 through V197 and worker V15.
 - **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
   not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.
 - **A busy item.** A row that another transaction holds is skipped, and the scan still goes on. The title comes at a later scan.
@@ -3956,6 +3955,54 @@ authorized label to one idle item and withhold delivery for another until the li
 scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
+
+## Review repair publication refusals (2026-12-23)
+
+Live verification is pending. The forge fault on artyomsv/code-spire#648 has not been reproduced.
+Leave the item for artyomsv/code-spire#641 untouched until deployment. An operator will then select
+Recheck and record the observed transition and round without manual cleanup or a forced push.
+
+The one- and two-second pauses, the lease race, and read-only recovery after a worker restart
+still need live verification on Docker and Kubernetes. Observe the permit deadline, push count,
+destination head and single return to review on a disposable repair. Also check explicit Stop
+during a pause and a failed branch read followed by recovery.
+
+Live verification is pending for an unread Kubernetes publisher log. Confirm that recovery waits
+for permit expiry, keeps the claim on an inconclusive read and records non-delivery only when
+the original head is observed. With more than 20 pending claims, verify that inconclusive reads
+on the first page leave later claims reachable on the next pass.
+
+Live proof of parking is pending. On a disposable repair, exhaust retries with the original head
+unchanged. Restart the worker before notification and again after acknowledgement. Verify the
+same retained checkpoint, one charge, one hand-off and no new writer. Check storage loss and Stop
+separately on both runtimes, including cleanup after an in-flight write settles.
+
+Also pending live verification are delayed acknowledgements after renewal, a returned pre-upgrade permit,
+store-only recovery on Kubernetes with and without the bound anchor, cancellation from another host and Recheck after a policy save.
+
+Live proof of Push again is pending. After a permit returns unused and its publisher is removed,
+verify that a renewal can publish or expire once with the original lease. Also verify an unclaimed permit after expiry, a lost
+acknowledgement and read-only recovery after the build storage disappears on each runtime.
+Confirm that a permanent refusal allows Recheck only with evidence of the unchanged branch.
+On a disposable repair, restart the worker, then have
+two administrators submit the same offer. Check for one accepted delivery, one original build
+charge and one review of the delivered commit. Repeat with a matching remote head, a changed
+path rule and a second exhaustion. Check the dashboard after storage loss and Stop. On
+Kubernetes confirm the previous writer pod is absent before the permit annotation changes.
+
+Live proof of same-head Recheck is pending. On disposable items, test both a parked repair
+and a conflict repair refused before publication. Race Recheck with Push again and Stop.
+Confirm a single decision, release of the old hold, retained usage and a fresh assessment of
+the current checks, findings and conflict. Verify the limit hand-off on an exhausted item.
+Leave artyomsv/code-spire#641 and artyomsv/code-spire#648 for operator verification after deployment.
+
+**0.3.6 upgrade proof pending, operator only.** After deployment, open the existing item for
+artyomsv/code-spire#641. Record its generation, usage and eight-target round at `379ecd36`.
+Choose **Recheck and resume** once. On artyomsv/code-spire#648 record the observed transition,
+current head, replacement round ID and repair kind. Verify that the old round is superseded,
+the generation and earlier charges remain intact and only one new repair starts. If blocked,
+record the reason and leave the proof pending. Do not readmit, delete rows or force the branch.
+Keep remote messages and credentials out of the evidence.
 
 ## Request use of a tracker scan (2026-12-24, artyomsv/code-spire#638)
 

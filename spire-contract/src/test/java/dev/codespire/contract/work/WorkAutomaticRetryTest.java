@@ -84,7 +84,7 @@ class WorkAutomaticRetryTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"review_fix_protected_paths", "review_fix_item_limit_reached", "review_fix_conflict_limit_reached",
-            "review_fix_head_moved", "review_fix_manual_fix_pushed"})
+            "review_fix_head_moved", "review_fix_manual_fix_pushed", "review_fix_forge_refused", "review_fix_publication_failed"})
     void aPersonDecidesTheseAtReview(String reason) {
         assertEquals(Set.of(), WorkAutomaticRetry.allowed(handedAtReview(reason), PUSH_FAILED));
     }

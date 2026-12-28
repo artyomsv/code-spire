@@ -42,7 +42,7 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
-            "WorkResumeResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
+            "WorkReviewFixResource", "WorkResumeResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource",
             "WorkItemReviewResource", "WorkLimitRaiseResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
@@ -53,7 +53,7 @@ class WorkItemChangeCoverageTest {
     /** The title on work_item (V172) is shown and its labels (V180) are searched, so a change of either sends a notice; the times beside them are bookkeeping, until one of them shows or hides the title. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
-            "work_check_log_notice", "work_restart_close", "factory_run", "llm_charge", "work_delivery_effect");
+            "work_check_log_notice", "work_restart_close", "work_delivery_effect", "factory_run", "review_status", "llm_charge");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
@@ -184,10 +184,10 @@ class WorkItemChangeCoverageTest {
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
-        exempt.put("review_status", REVIEW + "; " + RETRY_GUARD);
         exempt.put("review_thread", REVIEW + "; LandThreads reads it too, as a land gate opens and at land, and the"
                 + " screens show the list stored on work_item_gate and work_land_effect");
         exempt.put("review_deferred_finding", REVIEW);
+        exempt.put("run_egress", "FactoryRunProjection records it, but only RunSitesResource reads it for the run page");
         exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
         exempt.put("review_finding", "not a work-item read: FindingRows writes it, and DeferredFindings only binds values"
                 + " with that class");

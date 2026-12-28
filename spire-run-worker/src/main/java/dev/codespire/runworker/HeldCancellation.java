@@ -35,6 +35,8 @@ final class HeldCancellation {
             case RunResult.RunFinished finished -> finished.tokenUsage();
             case RunResult.RunFailed failed -> failed.tokenUsage();
             case RunResult.RunStarted ignored -> null;
+            case dev.codespire.contract.event.RunPublicationClaimed ignored -> null;
+            case dev.codespire.contract.event.RunPublicationParked ignored -> null;
             case RunCredentialObserved ignored -> null;
             case RunWorkStoreUnavailable ignored -> null;
             case RunWorkHeldElsewhere ignored -> null;

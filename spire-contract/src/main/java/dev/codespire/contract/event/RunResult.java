@@ -15,6 +15,8 @@ import java.util.Objects;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
         @JsonSubTypes.Type(value = RunResult.RunStarted.class, name = "RunStarted"),
+        @JsonSubTypes.Type(value = RunPublicationClaimed.class, name = "RunPublicationClaimed"),
+        @JsonSubTypes.Type(value = RunPublicationParked.class, name = "RunPublicationParked"),
         @JsonSubTypes.Type(value = RunResult.RunWorkReady.class, name = "RunWorkReady"),
         @JsonSubTypes.Type(value = RunWorkArtifact.class, name = "RunWorkArtifact"),
         @JsonSubTypes.Type(value = RunReviewArtifact.class, name = "RunReviewArtifact"),
@@ -24,7 +26,7 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable"),
         @JsonSubTypes.Type(value = RunWorkHeldElsewhere.class, name = "RunWorkHeldElsewhere")
 })
-public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
+public sealed interface RunResult permits RunResult.RunStarted, RunPublicationClaimed, RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
         RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable, RunWorkHeldElsewhere {
 
     String runId();
@@ -305,24 +307,28 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      */
     record RunFailed(String runId, String cause, String detail, boolean retryable,
                      Map<String, Long> tokenUsage, List<EgressAttempt> egress,
-                     HarnessPayer payer, StepSummary stepSummary, RunFailureFacts facts) implements RunResult {
+                     HarnessPayer payer, StepSummary stepSummary, RunFailureFacts facts, java.util.UUID unpublishedAttemptId) implements RunResult {
+
+        public RunFailed unpublished(java.util.UUID attempt) {
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, facts, attempt);
+        }
 
         /** A new failure that names no payer. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, null, null, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, null, null, null, null);
         }
 
         /** A failure as it was before {@code stepSummary}. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress, HarnessPayer payer) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null, null, null);
         }
 
         /** A failure as it was before {@code facts}. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress, HarnessPayer payer, StepSummary stepSummary) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, null, null);
         }
 
         public RunFailed {
@@ -330,6 +336,8 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
             egress = RunResultRules.egress(egress);
             tokenUsage = RunResultRules.usage(tokenUsage);
             RunResultRules.requireCause(cause);
+            detail = PushFailure.detail(cause, detail);
+            if (RunFailureCause.of(cause) == RunFailureCause.PUSH_REJECTED) retryable = false;
         }
 
         /** Whether the harness reported usage at all. Never infer this from a count. */
@@ -339,27 +347,27 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         /** Rebuild carrying measured usage, enumerating the components once. */
         public RunFailed withUsage(Map<String, Long> usage) {
-            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary, facts);
+            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary, facts, unpublishedAttemptId);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFailed withEgress(List<EgressAttempt> attempts) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary, facts);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary, facts, unpublishedAttemptId);
         }
 
         @Override
         public RunFailed withPayer(HarnessPayer member) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary, facts);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary, facts, unpublishedAttemptId);
         }
 
         /** Rebuild carrying what the agent said it left, enumerating the components once. */
         public RunFailed withStepSummary(StepSummary summary) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary, facts);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary, facts, unpublishedAttemptId);
         }
 
         /** Rebuild carrying what is known beside the cause, enumerating the components once. */
         public RunFailed withFacts(RunFailureFacts known) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, known);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, known, unpublishedAttemptId);
         }
     }
 }

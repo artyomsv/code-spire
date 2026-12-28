@@ -86,6 +86,26 @@ class WorkRunProtocolTest {
         for(String invalid:List.of("abc","E".repeat(40),"x".repeat(40)))assertThrows(IllegalArgumentException.class,()->permit().onExistingBranch("d".repeat(40),invalid),invalid);
         assertDoesNotThrow(()->permit().onExistingBranch("d".repeat(40),null));
     }
+    @Test void onlyAnExplicitReviewRepairHasRetryAuthority() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> permit().forReviewFix());
+        var land = permit().onExistingBranch("d".repeat(40), null);
+        assertFalse(land.reviewFix());
+        var repair = land.forReviewFix();
+        assertEquals(repair, mapper().readValue(mapper().writeValueAsString(repair), WorkPublicationPermit.class));
+    }
+    @Test void onlyASeparateRepairAttemptCanNameAParkedPredecessor() throws Exception {
+        var land = permit().onExistingBranch("d".repeat(40), "e".repeat(40));
+        var first = land.forReviewFix();
+        assertNull(first.parkedAttemptId());
+        assertThrows(IllegalArgumentException.class, () -> land.afterParking(UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () -> first.afterParking(first.deliveryAttemptId()));
+        var retry = first.afterParking(UUID.randomUUID());
+        assertEquals(retry, mapper().readValue(mapper().writeValueAsString(retry), WorkPublicationPermit.class));
+        var legacy = mapper().valueToTree(first);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) legacy).remove("parkedAttemptId");
+        assertEquals(first, mapper().treeToValue(legacy, WorkPublicationPermit.class));
+    }
+
     @Test void anExistingBranchPermitRoundTrips() throws Exception {
         RunCommand.PublishWorkRun command=new RunCommand.PublishWorkRun("TEST-run",permit().onExistingBranch("d".repeat(40),"e".repeat(40)),"TEST-rotated-scm-ciphertext");
         assertEquals(command,mapper().readValue(mapper().writeValueAsString(command),RunCommand.class));

@@ -5419,6 +5419,40 @@ not know the slot `REVIEW_FORM`, and when it takes over a half-finished post it 
 now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 780000 or less. Before, a `SPIRE_LLM_TIMEOUT_SECONDS` below 240
 allowed such a value.
 
+## 2026-12-23 — Review repair publication refusals
+
+The publisher classifies a refused push before discarding forge diagnostics. The reported internal
+error is a possible temporary fault. Its cause remains unconfirmed.
+Held publication preserves the cause and paid usage. Delivery hands a refused review repair to the
+operator on the reviewed execution. The item and round explain the refusal without recording a stop.
+
+Review-fix permits now identify the repair explicitly. The publisher can retry the same gated
+commit twice within that permit and checks the reviewed head again in the Git update. A refused
+write may already have landed. The worker keeps uncertain claims for read-only recovery, and
+delivery accepts confirmed pushes after expiry. Kubernetes distinguishes explicit revocation
+from the watchdog sweep that preserves a publisher for observation.
+
+A confirmed internal refusal now ends the review delivery attempt while keeping the paid build.
+The worker persists its notification with the parked state and rechecks storage on recovery.
+The orchestrator hands the item over once and keeps Stop available. Lost storage withdraws the
+publication opportunity even when an older notification arrives afterward.
+
+Administrators can now choose Push again for a retained review repair. The command binds the
+item revision, generation, round and spent permit. It issues a new delivery on the same run
+and resumes review on success. The dashboard follows availability through work-item changes.
+
+Explicit Recheck can now replace a parked review repair or one refused by the push gate.
+V162 preserves the old rounds and charges while allowing one current round per reviewed head.
+The new attempt can repair a newly detected conflict even if the earlier run targeted findings.
+
+Recheck recognizes both the reported `fatal error in commit_refs_rules` and the internal-error
+variant in stored 0.3.6 failures that left a repair marked
+as stopped. It checks the historical run, permit and rejection against the branch before
+superseding the round. The original item keeps its history and charges.
+The coordinator repeats a delivery until the worker confirms its claim. V197 records which
+attempt the worker proved unpublished, including a permit that expired before acceptance. Run details hide
+the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.
+
 ## 2026-12-23 — Resume suspended work or restart from the configured base
 
 Added an administrator read for suspended items after the four-step delivery of artyomsv/code-spire#645.

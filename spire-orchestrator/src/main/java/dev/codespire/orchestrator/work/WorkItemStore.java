@@ -256,7 +256,7 @@ public class WorkItemStore {
             // No delivery permit exists for a parked predecessor. Revoke the interrupted worker as usual.
             WorkRunHoldOutbox.holdExcept(c, item.workItemId(), steps.retry(c, item).checkpointRun());
         } else if ((prEnded || takenOver) && !WorkItemStop.byOperator(item)) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
-        else if (WorkRunHoldOutbox.dropsItsBuilds(item)) WorkRunHoldOutbox.holdRunsOf(c, item.workItemId());
+        else WorkRunHoldOutbox.afterDecision(c, item);
     }
 
     private static void refusePending(Connection c, WorkItemEvent item) throws SQLException {

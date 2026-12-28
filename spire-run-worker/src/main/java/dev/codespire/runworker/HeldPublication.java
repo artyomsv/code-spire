@@ -2,6 +2,8 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.runworker.RepairPublication.Operation;
+import dev.codespire.runworker.RepairPublication.Observation;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.HeldPublish;
@@ -34,6 +36,7 @@ final class HeldPublication {
     private final WorkRunWorker worker;
     private final PublicationRuntime publication;
     private final PublicationResults results;
+    private final RepairPublication repairs;
 
     /** The arm was about to start a publisher, or found one: from here on it may push. */
     private boolean isAsked;
@@ -42,6 +45,7 @@ final class HeldPublication {
         this.worker = worker;
         this.publication = publication;
         this.results = new PublicationResults(worker.failures);
+        this.repairs = new RepairPublication(worker, publication);
     }
 
     /** Whether there may be a publisher at work. When not, nothing of this call was started, and nothing keeps it here. */
@@ -105,12 +109,24 @@ final class HeldPublication {
 
     /** The caller has the run in hand, for a permit as for a recovery, until its answer is sent. */
     void publish(WorkRunStore.Held held, RunHandle handle) {
+        publish(held, handle, Operation.INITIAL);
+    }
+
+    void recover(WorkRunStore.Held held, RunHandle handle) {
+        publish(held, handle, Operation.RECOVERY);
+    }
+
+    private void publish(WorkRunStore.Held held, RunHandle handle, Operation operation) {
         String id = held.execution().runId();
         holdSecrets(held);
         // Register the retained handle before publisher creation so control can find this run again.
         worker.registry.register(id, held.execution().execution().harness(), handle, RunNotes.IGNORING);
         boolean isLeft = false;
         try {
+            if (held.permit().permit().reviewFix()) {
+                observeRepair(held, handle, operation);
+                return;
+            }
             Optional<RunResult> result = observed(held, handle);
             result.ifPresent(end -> worker.store.terminal(finalOf(held, end)));
         } catch (WorkerStopped stopped) {
@@ -244,13 +260,20 @@ final class HeldPublication {
             return givenBack(held, NOT_MADE, worker.declined::giveBackUnstarted);
         }
         // With no link the store is to blame. A publisher that is only read was there a moment ago, and needs no link.
-        String cause = earlier == Earlier.A_PUBLISHER ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
         Publisher publisher = earlier == Earlier.A_PUBLISHER ? onlyToRead(held) : publisherOf(held);
         PublisherOutcome outcome = new PublisherOutcome();
         HeldPublish publish = new HeldPublish(keyOf(held), held.permit().permit().deliveryAttemptId(), publisher.unit(),
                 outcome::accept, startOf(held, publisher, earlier));
         WorkerStopped.check(worker.registry::isStopping);
         Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle, publish));
+        return observedResult(held, new Report(handle, earlier, publisher, outcome, end));
+    }
+
+    private record Report(RunHandle handle, Earlier earlier, Publisher publisher, PublisherOutcome outcome, Finalization end) {}
+
+    private Optional<RunResult> observedResult(WorkRunStore.Held held, Report report) {
+        var outcome = report.outcome();
+        var end = report.end();
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(PublicationResults.finished(held, outcome.pushedRef().orElseThrow(), List.of()));
         }
@@ -258,13 +281,19 @@ final class HeldPublication {
             return Optional.of(PublicationResults.finished(held, null, outcome.blocked()));
         }
         if (outcome.failureCause().filter(NOT_STARTED::equals).isPresent()) {
-            if (publisher.mayStart() || !publication.takesBackPermits()) {
+            if (report.publisher().mayStart() || !publication.takesBackPermits()) {
                 return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
             }
             // It was here a moment ago. When it is gone now, nobody saw whether it had been started.
-            return earlier == Earlier.A_PUBLISHER && isPublisherGone(held, handle)
+            String cause = report.earlier() == Earlier.A_PUBLISHER ? RunWorkStoreUnavailable.PUBLISHER_NOT_READY : null;
+            return report.earlier() == Earlier.A_PUBLISHER && isPublisherGone(held, report.handle())
                     ? unseen(held) : givenBack(held, NOT_MADE,
                             permit -> worker.declined.giveBack(permit, cause));
+        }
+        String reportedCause = outcome.failureCause().orElse("");
+        if ("PUSH_REJECTED".equals(reportedCause) || end.salvaged() && ("PUSH_FAILED".equals(reportedCause)
+                || "PUSH_TRANSPORT_FAILED".equals(reportedCause) || "NON_FAST_FORWARD".equals(reportedCause))) {
+            return Optional.of(PushFacts.of(repairs.failure(held, reportedCause, outcome.failureDetail()), outcome.pushed()));
         }
         if (!end.salvaged()) {
             // A restarted publisher may already have written remotely. Keep its claim
@@ -296,5 +325,57 @@ final class HeldPublication {
 
     private static PublicationKey keyOf(WorkRunStore.Held held) {
         return new PublicationKey(held.execution().work().publicationKey());
+    }
+
+    private void observeRepair(WorkRunStore.Held held, RunHandle handle, Operation operation) {
+        String id = held.execution().runId();
+        var permit = held.permit();
+        var publisher = operation == Operation.RECOVERY ? onlyToRead(held) : publisherOf(held);
+        var spec = operation == Operation.RECOVERY ? repairs.observation(publisher.unit()) : publisher.unit();
+        var log = new RepairLog(new PublisherOutcome());
+        WorkerStopped.check(worker.registry::isStopping);
+        Finalization end;
+        if (operation == Operation.RECOVERY) {
+            // Recovery can read an earlier writer or the branch, but can never create a writer.
+            asks();
+            end = publication.publishHeld(handle, keyOf(held), permit.permit().deliveryAttemptId(), spec,
+                    log::accept, () -> worker.publicationAllowed(held.execution()));
+        } else {
+            var start = startOf(held, publisher, Earlier.NOTHING);
+            var guarded = new HeldStart(() -> start.allowed().getAsBoolean() && worker.store.find(id)
+                    .filter(row -> "publishing".equals(row.state()) && permit.equals(row.permit())).isPresent(),
+                    start.marked(), start.mayBeMade(), start.found());
+            end = publication.publishHeld(handle, new HeldPublish(keyOf(held), permit.permit().deliveryAttemptId(),
+                    spec, log::accept, guarded));
+        }
+        WorkerStopped.check(() -> worker.registry.isAbandoned(id));
+        var observation = new Observation(held, handle, spec, log);
+        if (operation == Operation.INITIAL && !publisher.mayStart() && publication.takesBackPermits()
+                && log.outcome().failureCause().filter(NOT_STARTED::equals).isPresent()) {
+            givenBack(held, NOT_MADE, request -> worker.declined.giveBack(request, null))
+                    .ifPresent(result -> worker.store.finish(finalOf(held, result), permit.permit().deliveryAttemptId()));
+            return;
+        }
+        settleRepair(observation, end, operation);
+    }
+
+    private void settleRepair(Observation observation, Finalization end, Operation operation) {
+        var held = observation.held();
+        var permit = held.permit();
+        var log = observation.log();
+        if (end.salvaged() && log.outcome().failureCause()
+                .filter(cause -> STORE_UNAVAILABLE.equals(cause) || NOT_READY.equals(cause)).isPresent()) {
+            endedWithoutAPush(held, log.outcome()).ifPresent(result ->
+                    worker.store.finish(finalOf(held, result), permit.permit().deliveryAttemptId()));
+            return;
+        }
+        repairs.interpret(observation, end, operation).ifPresent(result -> {
+            if (!isStopped(held) && result instanceof RunResult.RunFailed failed
+                    && "PUSH_REJECTED".equals(failed.cause()) && "INTERNAL".equals(failed.detail())) {
+                if (worker.store.park(held)) new ParkedPublication(worker).check(held, publication);
+            } else {
+                worker.store.finish(finalOf(held, result), permit.permit().deliveryAttemptId());
+            }
+        });
     }
 }

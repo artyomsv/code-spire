@@ -45,6 +45,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     private final UnitAnchor anchors;
     private final UnitCreate creating;
     private final UnitTeardown teardown;
+    private final UnitTeardown.Sessions sessions;
     private final Attachments attachments = new Attachments();
     private final UnitSalvage unitSalvage;
     private final ProxyRecords records;
@@ -63,6 +64,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         this.unitSalvage = new UnitSalvage(client, config, UnitSalvage.DRAIN_WINDOW);
         this.records = new ProxyRecords(client, config.namespace());
         this.publishing = new PublishStep(client, config, handoff);
+        this.sessions = new UnitTeardown.Sessions(publishing, attachments);
         this.held = new HeldUnits(client, config, handoff);
         this.verifying = new VerifyUnits(client, config, new VerifyPods(handoff));
     }
@@ -139,11 +141,12 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return config.publishWindow();
     }
 
-    /** Pods and Secrets go, the marked anchor stays, a permit's publisher pod is left ({@link UnitTeardown#cancel}). */
-    @Override
-    public void cancel(RunHandle handle) {
-        publishing.forget(handle.runId());
-        teardown.cancel(handle.runId(), () -> attachments.closeAll(handle.runId()));
+    @Override public void cancelRequested(RunHandle handle) {
+        teardown.cancel(handle.runId(), sessions, PermitSparing.Reason.EXPLICIT);
+    }
+
+    @Override public void cancel(RunHandle handle) {
+        teardown.cancel(handle.runId(), sessions, PermitSparing.Reason.WATCHDOG);
     }
 
     /** Its create reads the unit's cancel mark between its steps, so a cancel must set it for any unit. */
@@ -191,6 +194,15 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return held.isHeld(handle.runId());
     }
 
+    @Override public void parkPublication(RunHandle handle, PublicationKey binding) {
+        held.requireHeld(handle, binding);
+        park(handle);
+    }
+
+    @Override public boolean publicationBound(RunHandle handle, PublicationKey binding) {
+        return anchors.read(handle.runId()).flatMap(UnitAnchor::holdOf).filter(binding.value()::equals).isPresent();
+    }
+
     @Override
     public boolean hasLiveProcess(RunHandle handle) {
         return held.hasPodAtWork(handle.runId());
@@ -235,8 +247,11 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         held.takeBack(handle, binding, permitId);
     }
 
-    @Override
-    public void destroyHeld(RunHandle handle, PublicationKey binding) {
+    @Override public void reconcileHeld(Observation request, Consumer<String> lines) {
+        held.reconcile(request, lines);
+    }
+
+    @Override public void destroyHeld(RunHandle handle, PublicationKey binding) {
         held.release(handle, binding);
     }
 

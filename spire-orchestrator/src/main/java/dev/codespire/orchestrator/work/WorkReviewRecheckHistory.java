@@ -40,9 +40,13 @@ final class WorkReviewRecheckHistory {
 
     /** The history up to the hand-off the item still waits in, without the later events that only observed or raised its policy. */
     static List<EventEnvelope> handed(List<EventEnvelope> history) {
-        int size = history.size();
-        while (size > 1 && keepsPlace((WorkItemEvent) history.get(size - 2).payload(), (WorkItemEvent) history.get(size - 1).payload())) size--;
-        return history.subList(0, size);
+        return history.subList(0, handoffFacts(WorkItemTransitions.facts(history)).size());
+    }
+
+    static List<WorkItemEvent> handoffFacts(List<WorkItemEvent> facts) {
+        int size = facts.size();
+        while (size > 1 && keepsPlace(facts.get(size - 2), facts.get(size - 1))) size--;
+        return facts.subList(0, size);
     }
 
     private static boolean keepsPlace(WorkItemEvent before, WorkItemEvent event) {

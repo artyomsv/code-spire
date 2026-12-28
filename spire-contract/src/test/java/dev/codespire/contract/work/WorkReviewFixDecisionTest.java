@@ -40,6 +40,19 @@ class WorkReviewFixDecisionTest {
         return item.decision(1,item.authority(),item.policy(),phase,"waiting_approval","approval_required","GATE_OPENED",gate,item.progress());
     }
 
+    @Test void onlyExplicitDeliveryResumesTheOriginalRound() {
+        var request = WorkReviewFixLifecycle.requested(atReview("auto"));
+        var handed = WorkReviewFixLifecycle.handed(request, "review_fix_forge_refused", request.progress().execution());
+        assertFalse(WorkReviewFixLifecycle.inProgress(List.of(request, handed)));
+        var retry = handed.decision(1, handed.authority(), handed.policy(), "deliver", "active",
+                WorkReviewFixLifecycle.PUSH_AGAIN, "PHASE_STARTED", null,
+                handed.progress().start(UUID.randomUUID(), "deliver", Instant.EPOCH));
+        var facts = List.of(request, handed, retry);
+        assertTrue(WorkReviewFixLifecycle.inProgress(facts));
+        assertSame(request, WorkReviewFixLifecycle.request(facts));
+        assertEquals(WorkItemLifecycle.EntryMode.REVIEW_FIX, WorkStepLifecycle.entryMode(facts));
+    }
+
     @Test void aReviewFixRewindsToBuildKeepingThePullRequest(){
         WorkItemEvent item=atReview("auto");WorkItemEvent next=WorkReviewFixLifecycle.requested(item);
         assertEquals("build",next.phase());assertEquals("awaiting_input",next.workflowStatus());assertEquals("review_fix_requested",next.reason());

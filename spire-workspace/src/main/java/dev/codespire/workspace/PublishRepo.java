@@ -12,7 +12,6 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.WindowCacheConfig;
-import org.eclipse.jgit.transport.PushResult;
 import org.eclipse.jgit.transport.RefSpec;
 import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -72,13 +71,12 @@ public final class PublishRepo implements AutoCloseable {
     /** A BARE clone: no working tree exists, so none can be written into. */
     public static PublishRepo cloneBranch(String remoteUri, String branch, Path dir,
                                           GitCredential credential) throws GitAPIException, IOException {
-        Git git = Git.cloneRepository()
+        Git git = ForgeCall.run(Git.cloneRepository()
                 .setURI(remoteUri)
                 .setDirectory(dir.toFile())
                 .setBare(true)
                 .setBranch(branch)
-                .setCredentialsProvider(provider(credential))
-                .call();
+                .setCredentialsProvider(provider(credential)));
         return new PublishRepo(git, dir, Files.createTempDirectory("spire-publish-"));
     }
 
@@ -238,8 +236,18 @@ public final class PublishRepo implements AutoCloseable {
      */
     public Optional<String> remoteHead(String branch, GitCredential credential) throws GitAPIException {
         String ref = Constants.R_HEADS + branch;
-        for (Ref advertised : git.lsRemote().setRemote(ORIGIN).setHeads(true)
-                .setCredentialsProvider(provider(credential)).call()) {
+        return readHead(git.lsRemote().setRemote(ORIGIN), ref, credential);
+    }
+
+    /** Reconciliation needs no clone, bundle or surviving branch. */
+    public static Optional<String> advertisedHead(String uri, String branch, GitCredential credential) throws GitAPIException {
+        return readHead(Git.lsRemoteRepository().setRemote(uri), Constants.R_HEADS + branch, credential);
+    }
+
+    private static Optional<String> readHead(org.eclipse.jgit.api.LsRemoteCommand command, String ref,
+                                             GitCredential credential) throws GitAPIException {
+        for (Ref advertised : ForgeCall.run(command.setHeads(true)
+                .setCredentialsProvider(provider(credential)))) {
             if (advertised.getName().equals(ref) && advertised.getObjectId() != null) {
                 return Optional.of(advertised.getObjectId().name());
             }
@@ -319,37 +327,23 @@ public final class PublishRepo implements AutoCloseable {
      */
     public String pushRef(String sha, String branch, GitCredential credential)
             throws GitAPIException {
-        Iterable<PushResult> results = git.push()
-                .setRemote(ORIGIN)
-                .setRefSpecs(new RefSpec(sha + ":refs/heads/" + branch))
-                .setCredentialsProvider(provider(credential))
-                .call();
-
-        List<String> refused = new ArrayList<>();
-        boolean attempted = false;
-        boolean nonFastForward = false;
-        for (PushResult result : results) {
-            for (RemoteRefUpdate update : result.getRemoteUpdates()) {
-                attempted = true;
-                if (!accepted(update.getStatus())) {
-                    nonFastForward |= update.getStatus() == RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD;
-                    refused.add(update.getRemoteName() + ": " + update.getStatus()
-                            + (update.getMessage() == null ? "" : " (" + update.getMessage() + ")"));
-                }
-            }
-        }
-        if (!attempted) {
-            // An empty result is not a successful push; it is a push that never happened.
-            throw new PushRefusedException(List.of("no ref update was attempted"));
-        }
-        if (!refused.isEmpty()) {
-            throw nonFastForward ? PushRefusedException.branchMoved(refused) : PushRefusedException.refused(refused);
-        }
-        return "refs/heads/" + branch;
+        return pushRef(new LeasedUpdate(sha, branch, null), credential);
     }
 
-    private static boolean accepted(RemoteRefUpdate.Status status) {
-        return status == RemoteRefUpdate.Status.OK || status == RemoteRefUpdate.Status.UP_TO_DATE;
+    public record LeasedUpdate(String sha, String branch, String expected) {}
+
+    /** Compare the original head even if another fast-forward became possible after ls-remote. */
+    public String pushRef(LeasedUpdate update, GitCredential credential) throws GitAPIException {
+        String sha = update.sha(), branch = update.branch(), expected = update.expected();
+        String destination = Constants.R_HEADS + branch;
+        var push = git.push().setRemote(ORIGIN)
+                .setRefSpecs(new RefSpec(sha + ":" + destination))
+                .setCredentialsProvider(provider(credential));
+        if (expected != null) {
+            push.setRefLeaseSpecs(new org.eclipse.jgit.transport.RefLeaseSpec(destination, expected));
+        }
+        PushResponse.check(ForgeCall.run(push));
+        return "refs/heads/" + branch;
     }
 
     /**

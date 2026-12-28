@@ -38,6 +38,11 @@ final class RunFailureWireNames {
             // The agent left conflict marks of the init's base merge, so the gate published nothing.
             Map.entry("MERGE_UNRESOLVED", RunFailureCause.GATE_REFUSED),
             Map.entry("PUSH_FAILED", RunFailureCause.PUSH_TRANSPORT_FAILED),
+            Map.entry("REFUSAL_UNRESOLVED", RunFailureCause.PUSH_REJECTED),
+            Map.entry("MOVEMENT_UNRESOLVED", RunFailureCause.NON_FAST_FORWARD),
+            Map.entry("TRANSPORT_UNRESOLVED", RunFailureCause.PUSH_TRANSPORT_FAILED),
+            Map.entry("REMOTE_HEAD_UNCHANGED", RunFailureCause.WORKER_FAILED),
+            Map.entry("HANDOFF_LOST", RunFailureCause.CHECKPOINT_MISSING),
             Map.entry("PUBLISHER_FAILED", RunFailureCause.WORKER_FAILED),
             Map.entry("VERIFY_PREPARE_FAILED", RunFailureCause.CLONE_FAILED));
 

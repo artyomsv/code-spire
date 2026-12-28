@@ -81,7 +81,8 @@ final class LatePod {
         }
         String namespace = config.namespace();
         Target target = new Target(unit.runId(), kind);
-        if (kind == LatePublisher.PERMITTED) {
+        if (kind == LatePublisher.OBSERVE) openNetwork(unit, kind);
+        if (kind == LatePublisher.PERMITTED || kind == LatePublisher.OBSERVE) {
             teardown.deleteSecret(target.secretName());
         }
         client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit, store)).create();

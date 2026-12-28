@@ -73,11 +73,14 @@ public class WorkReviewFixRows {
      */
     private static final String OWNED = """
             SELECT 1 FROM work_review_fix f
-             WHERE f.review_id = ?
+             WHERE f.review_id = ? AND NOT f.superseded
                AND (f.state = 'fixing'
                     OR EXISTS (SELECT 1 FROM factory_run r
                                 WHERE r.work_item_id = f.work_item_id AND r.kind <> 'FIX' AND r.started_at >= f.created_at
-                                  AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')))
+                                  AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')
+                                  AND NOT EXISTS (SELECT 1 FROM work_delivery_effect d
+                                      JOIN work_review_fix retired ON retired.fix_id=d.parked_fix_id
+                                      WHERE d.run_id=r.run_id AND retired.superseded)))
              LIMIT 1""";
     /** What ends every fixing batch of an item when it is appended, beside a hand-off, which records its own reason. */
     private static final Map<String, String> ENDED_BY = Map.of("HUMAN_TAKEOVER", "handed", "WORK_ITEM_RETIRED", "handed");

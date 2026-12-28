@@ -138,9 +138,7 @@ record PublisherConfig(String remoteUri, String baseBranch, String baseCommit, S
         // false the moment the dispatch forgets one map entry, and a trunk called develop — which
         // the convention list below does not cover — is fast-forwarded.
         if (MODE_EXISTING.equals(mode) && (destination == null || destination.isBlank())) {
-            throw new IllegalStateException("SPIRE_PROTECTED_BRANCH is required in " + MODE_EXISTING
-                    + " mode; a fix pushes to a pull request's SOURCE branch, and every pull request "
-                    + "has a destination that must not be pushed to");
+            Env.required(env, "SPIRE_PROTECTED_BRANCH");
         }
         if (destination != null && !destination.isBlank() && branch.equals(destination.strip())) {
             throw new IllegalStateException("SPIRE_BRANCH names " + branch + ", which is the pull "

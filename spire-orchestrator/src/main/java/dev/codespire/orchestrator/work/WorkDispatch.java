@@ -81,8 +81,10 @@ class WorkDispatch {
     void recoverUnsent(Kind kind) {
         List<Coordinates> pending = new ArrayList<>();
         String key = kind == Kind.MERGE ? "effect_id" : "attempt_id";
+        // Push again already issued a specific permit. The delivery sweep consumes its token in place.
+        String recoverable = kind == Kind.PUSH ? " AND wait_reason IS DISTINCT FROM 'retry_dispatch_pending'" : "";
         String sql = "SELECT work_item_id,generation," + key + ",send_claim FROM " + kind.table
-                + " WHERE state=? AND reason='awaiting_send' ORDER BY created_at LIMIT 20";
+                + " WHERE state=? AND reason='awaiting_send'" + recoverable + " ORDER BY created_at LIMIT 20";
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, kind.state);
             try (ResultSet rs = ps.executeQuery()) {
