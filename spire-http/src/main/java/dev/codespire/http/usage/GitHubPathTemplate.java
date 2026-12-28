@@ -24,7 +24,7 @@ public final class GitHubPathTemplate {
             "repos", "user", "users", "orgs", "graphql", "rate_limit", "search", "installation", "repositories",
             "issues", "pulls", "comments", "reviews", "replies", "dismissals", "requested_reviewers", "timeline",
             "events", "reactions", "assignees", "milestones", "labels", "files", "merge", "commits", "compare",
-            "status", "statuses", "check-runs", "check-suites", "annotations", "actions", "runs", "jobs", "logs",
+            "status", "statuses", "check-runs", "check-suites", "annotations", "actions", "runs", "jobs", "logs", "rerun-failed-jobs",
             "contents", "git", "refs", "heads", "tags", "trees", "blobs", "branches", "protection", "rules",
             "rulesets", "collaborators", "permission", "code-scanning", "alerts", "hooks", "teams", "members");
 

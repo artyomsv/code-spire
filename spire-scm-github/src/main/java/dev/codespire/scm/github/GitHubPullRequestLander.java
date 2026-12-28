@@ -175,6 +175,16 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     @Override
+    public CheckRerun rerunOf(RepoRef repo, String head, List<FailedCheck> failed) {
+        return new GitHubCheckRerun(client, repo).of(head, failed);
+    }
+
+    @Override
+    public RerunAnswer rerunFailed(RepoRef repo, List<String> runs) {
+        return new GitHubCheckRerun(client, repo).start(runs);
+    }
+
+    @Override
     public AllowedMethods allowedMethods(RepoRef repo) {
         JsonNode repository = client.getIdentityJson(repoPath(repo));
         Map<String, MergeMethod> flags = Map.of("allow_merge_commit", MergeMethod.MERGE,

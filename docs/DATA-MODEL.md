@@ -126,6 +126,9 @@ recovered merge records what was sent; a merge the factory did not make records 
 
 ## Specification, plan and steps (M4 slice 3, orchestrator V96–V103)
 
+V199 adds `work_check_rerun`, one row for each time the factory asked the forge to run the failed checks of an item's head again
+(review attempt, try, head, `asked` / `started` / `refused`). It holds no text of a check.
+
 V198 adds `work_pull_request_state`, one row for each item and pull request: what `WorkPullRequestWatch` read of it last (state, `merged`,
 `draft`, head, branches, `conflict`, the counts of the checks, the size, `opened_at`). It holds no title and no text, and it goes with its item. It is
 for the item page only: nothing decides on it. NULL means that the read did not say. `read_at` is when the read began, by the database's

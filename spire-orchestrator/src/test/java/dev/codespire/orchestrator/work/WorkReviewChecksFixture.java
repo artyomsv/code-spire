@@ -294,6 +294,7 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         repairs.reviewFixes = original.reviewFixes;
         repairs.models = original.models;
         repairs.checks = checks;
+        repairs.reruns = original.reruns;
         repairs.rounds = original.rounds;
         repairs.lifecycle = original.lifecycle;
         repairs.gate = original.gate;

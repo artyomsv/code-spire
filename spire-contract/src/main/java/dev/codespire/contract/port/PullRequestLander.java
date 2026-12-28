@@ -276,6 +276,43 @@ public interface PullRequestLander {
         return MergeBlocks.unreadable();
     }
 
+    /** Whether the failed checks of a head can run again. */
+    enum RerunState {
+        /** Each of them belongs to a run that has ended and that the forge can start again. */
+        POSSIBLE,
+        /** One of their runs has other work in progress; the forge starts it again only after that. */
+        NOT_YET,
+        /** One of them is no job of the forge's own CI, or it did not end by a failure or a time limit. */
+        IMPOSSIBLE
+    }
+
+    /** @param runs the forge's ids of the runs to start again; empty unless {@code state} is {@code POSSIBLE} */
+    record CheckRerun(RerunState state, List<String> runs) {
+        public static final CheckRerun IMPOSSIBLE = new CheckRerun(RerunState.IMPOSSIBLE, List.of());
+
+        public CheckRerun {
+            runs = List.copyOf(runs);
+        }
+    }
+
+    enum RerunAnswer {
+        STARTED,
+        /** The forge refused, and a second request gets the same answer: the account may not, or the run is too old. */
+        REFUSED,
+        /** No answer, or one that can change. The run may have started. */
+        FAILED
+    }
+
+    /** Only reads. A read that fails throws, because it says nothing about the checks. */
+    default CheckRerun rerunOf(RepoRef repo, String head, List<FailedCheck> failed) {
+        return CheckRerun.IMPOSSIBLE;
+    }
+
+    /** Runs the failed jobs of {@code runs} again. STARTED when one of them did. */
+    default RerunAnswer rerunFailed(RepoRef repo, List<String> runs) {
+        return RerunAnswer.REFUSED;
+    }
+
     default AllowedMethods allowedMethods(RepoRef repo) {
         throw new UnsupportedOperationException("land unavailable");
     }

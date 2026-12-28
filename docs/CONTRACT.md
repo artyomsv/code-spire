@@ -851,7 +851,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 | Milestone | Item after it | When |
 |---|---|---|
 | `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch that uses up this head (below), and no item limit reached; or an automatic try (below). The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_rerun_refused` (as these two, and the forge refused to run the checks again), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it), `review_fix_head_moved` (a live check after an external bot push confirmed a different pull request head during review) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -1111,6 +1111,15 @@ read fresh evidence. With targets, the same cumulative limits apply as for findi
 handed round names the exhausted policy limit in `note`. Recheck preserves the limit
 hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
+**Checks run again first** (artyomsv/code-spire#788). When no failed check of a skip names a place, or one could not be read, and
+nothing conflicts, the factory runs them again before it hands the item over (`WorkCheckReruns`). `PullRequestLander.rerunOf` says
+whether it can: each failed check must be a job of the forge's own CI that failed or ran out of time, and its run must have ended. A
+run with jobs at work is waited for. The try is a row of `work_check_rerun`, written with `REVIEW_WAITING` / `review_checks_run_again`
+under the item lock; the request goes out after the commit, with the FACTORY account. At most 2 tries for each review attempt, and a
+lost answer counts. No look at the checks is made for 2 minutes after a try, because the forge can still show the old result. Green
+checks start the skipped review as they always do. A refusal hands over with `review_fix_checks_rerun_refused`: on GitHub the token
+needs **Actions: Read and write**. A Recheck starts a new review attempt and so new tries.
+
 Every check blocks publication. A check repair that ends without a step summary, or with
 `deviationsIncomplete` or an unclear `LEFT` (one that names no check of the batch) and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
 `review_fix_checks_unreported`. A deviation beginning with a valid `LEFT T<n>` counts even
@@ -1157,7 +1166,7 @@ A new conflict is asked first. Which change may continue an item depends on its 
 
 | Hand-off | Goes on by itself for |
 |---|---|
-| `review_fix_checks_left`, `_checks_unreported`, `_checks_insufficient`, `_checks_unlocated`, `_conflict_left`, `_merge_missing`, `_already_made`, `_conflict_already_tried` | a new conflict; a passed review |
+| `review_fix_checks_left`, `_checks_unreported`, `_checks_insufficient`, `_checks_unlocated`, `_checks_rerun_refused`, `_conflict_left`, `_merge_missing`, `_already_made`, `_conflict_already_tried` | a new conflict; a passed review |
 | `review_fix_run_failed`, `review_fix_conflict_run_failed`; `review_fix_stopped` with the note `publication_failed` | the same, unless a person cancelled the run |
 | `review_fix_findings_left` | a passed review only: a merge does not answer the finding |
 | `review / active / review_blockers_open` with Review `auto` (not a hand-off) | a new conflict |

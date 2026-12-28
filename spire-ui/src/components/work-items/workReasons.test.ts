@@ -137,6 +137,8 @@ describe('every land reason (M4 land)', () => {
     expect(contract.length).toBeGreaterThan(0);
     expect(workReason('review_fix_checks_insufficient')).toContain('could not read');
     expect(workReason('review_fix_checks_unlocated')).toContain('Access is not the problem');
+    expect(workReason('review_fix_checks_rerun_refused')).toContain('Actions: Read and write');
+    expect(workReason('review_checks_run_again')).toContain('again');
     expect(workReason('review_fix_checks_left')).toContain('Nothing was pushed');
     expect(workReason('review_fix_checks_unreported')).toContain('Nothing was pushed');
     expect([...REVIEW_FIX_HANDOFF_REASONS].sort()).toEqual([...contract].sort());

@@ -27,7 +27,7 @@ public final class WorkReviewFixLifecycle {
      */
     public static final Set<String> REVIEW_FIX_HANDOFF_REASONS = Set.of("review_fix_findings_left", "review_fix_run_failed",
             "review_fix_checks_left", "review_fix_checks_unreported", "review_fix_checks_insufficient", "review_fix_checks_unlocated",
-            "review_fix_already_made", "review_fix_stopped", "review_fix_item_limit_reached", "review_fix_manual_fix_pushed", "review_fix_head_moved",
+            "review_fix_checks_rerun_refused", "review_fix_already_made", "review_fix_stopped", "review_fix_item_limit_reached", "review_fix_manual_fix_pushed", "review_fix_head_moved",
             "review_fix_conflict_left", "review_fix_conflict_run_failed", "review_fix_conflict_already_tried",
             "review_fix_conflict_limit_reached", "review_fix_forge_refused", "review_fix_publication_failed",
             "review_fix_protected_paths", "review_fix_merge_missing");

@@ -12,6 +12,10 @@ final class WorkReviewRecheckHistory {
     /** What may stand after a hand-off while the item still waits in it: a policy save, and a raise of its limits. */
     private static final Set<String> KEEPS_HAND_OFF = Set.of("POLICY_OBSERVED", "POLICY_CLAMPED", "LIMITS_RAISED");
 
+    /** The hand-offs of failed checks that started no batch. */
+    private static final Set<String> WITHOUT_BATCH = Set.of("review_fix_checks_insufficient", "review_fix_checks_unlocated",
+            "review_fix_checks_rerun_refused");
+
     private WorkReviewRecheckHistory() {}
 
     static boolean left(WorkItemEvent item) {
@@ -25,7 +29,7 @@ final class WorkReviewRecheckHistory {
 
     static boolean candidate(WorkItemEvent item) {
         return left(item) || waitsInHandOff(item)
-                && ("review_fix_checks_insufficient".equals(item.reason()) || "review_fix_checks_unlocated".equals(item.reason()));
+                && WITHOUT_BATCH.contains(item.reason());
     }
 
     static boolean retry(WorkItemEvent item, WorkItemStore store) {

@@ -72,7 +72,7 @@ class WorkAutomaticRetryTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"review_fix_checks_left", "review_fix_checks_unreported", "review_fix_checks_insufficient",
-            "review_fix_checks_unlocated", "review_fix_conflict_left", "review_fix_conflict_run_failed", "review_fix_merge_missing",
+            "review_fix_checks_unlocated", "review_fix_checks_rerun_refused", "review_fix_conflict_left", "review_fix_conflict_run_failed", "review_fix_merge_missing",
             "review_fix_already_made", "review_fix_conflict_already_tried"})
     void aRepairThatDidNotAnswerMayBeTriedAgain(String reason) {
         assertEquals(BOTH, WorkAutomaticRetry.allowed(handedAtReview(reason), BY_ITSELF));
