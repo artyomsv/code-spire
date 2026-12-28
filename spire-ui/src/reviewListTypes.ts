@@ -24,3 +24,20 @@ export interface ReviewRepository {
   /** The forge's host, which tells two instances of one forge type apart. The reviews list does not send it. */
   forgeHost?: string;
 }
+
+/** The reviews list's chips. The server decides which chip a status falls under (`ReviewChip`). */
+export type ChipFilter = 'all' | 'reviewing' | 'completed' | 'failed' | 'closed';
+
+/** What a page of the reviews list is asked with. */
+export interface ReviewPageParams {
+  offset: number;
+  limit: number;
+  filter: ChipFilter;
+  /** The search, trimmed; empty means none. */
+  q: string;
+  includeArchived: boolean;
+  /** Leaves out live reviews of merged and closed pull requests; an included archived review keeps any state. */
+  openOnly: boolean;
+  /** The key of the one repository to show; empty means all. */
+  repo: string;
+}

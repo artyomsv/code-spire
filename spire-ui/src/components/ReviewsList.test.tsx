@@ -75,7 +75,7 @@ describe('ReviewsList — pages from the server', () => {
   });
 
   it('moves a page past the end back to the last page', async () => {
-    const read = await renderList([], '/?page=3', { total: 60, offset: 100 });
+    const read = await renderList([summary()], '/?page=3', { total: 60, offset: 100 });
 
     await waitFor(() => expect(where()).toBe('?page=2'));
     await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 })));

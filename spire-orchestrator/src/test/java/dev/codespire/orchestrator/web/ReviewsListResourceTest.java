@@ -38,6 +38,17 @@ class ReviewsListResourceTest {
                 .body("repositories.key", hasItem("github:TEST-WS/TEST-REPO"));
     }
 
+    /** A caller that does not ask for open ones only gets every state, as before the parameter existed. */
+    @Test
+    void leavesOutAMergedPullRequestOnlyWhenAsked() {
+        long pr = ReviewFixtures.newPr();
+        ReviewFixtures.seedFailedReview(projection, pr);
+        projection.setPrState(ReviewFixtures.reviewIdFor(pr), "MERGED");
+
+        when().get("/api/reviews?q=TESTSHA" + pr).then().statusCode(200).body("total", equalTo(1));
+        when().get("/api/reviews?openOnly=true&q=TESTSHA" + pr).then().statusCode(200).body("total", equalTo(0));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"filter=TEST-nope", "limit=201", "offset=-1", "limit=abc"})
     void refusesWhatItCannotAnswer(String query) {
