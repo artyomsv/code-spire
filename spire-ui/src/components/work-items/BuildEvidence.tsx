@@ -32,10 +32,10 @@ export default function BuildEvidence({ item }: { item: StepItem }) {
   const runs = item.costs?.runs ?? [];
   const groups = groupRuns({ runs, generation: item.generation, steps: rows, rounds: data?.rounds ?? [] });
   const dispatches = (item.builds ?? []).filter(build => build.generation === item.generation
-    && (build.state === 'TEST' || !runs.some(run => run.runId === build.runId)));
+    && (build.reason !== null || !runs.some(run => run.runId === build.runId)));
   return <>
     {groups.length === 0 && dispatches.length === 0 && <p className="factory-note">No run yet.</p>}
-    {error && rows.length > 99 && <p className="prov-error" role="alert">The repair rounds could not be read, so a repair can stand among the builds: {error.message}</p>}
+    {error && <p className="prov-error" role="alert">The repair rounds could not be read, so a repair can stand among the builds: {error.message}</p>}
     <BuildRuns groups={groups} />
     <Dispatches builds={dispatches} />
     <BuiltCommit item={item} />

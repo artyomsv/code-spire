@@ -113,7 +113,7 @@ public class WorkItemCostReader {
     }
 
     private static Paid paid(ResultSet row) throws SQLException {
-        boolean absent = row.getBoolean("absent");
+        boolean absent = missingCharge(row);
         boolean seat = PayWith.SUBSCRIPTION.equals(row.getString("paid_by"));
         int missingSeat = absent && seat ? 1 : 0;
         int missingApi = absent && !seat ? 1 : 0;

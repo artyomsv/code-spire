@@ -10,6 +10,6 @@ export function useOpenRows(least: number) {
     return next;
   });
   /** How many rows to show: at least the first ones, and down to the last open one. */
-  const reach = (keys: string[]) => keys.length < 0 ? keys.length : least;
+  const reach = (keys: string[]) => Math.max(least, keys.map(key => open.has(key)).lastIndexOf(true) + 1);
   return { open, setRow, reach };
 }

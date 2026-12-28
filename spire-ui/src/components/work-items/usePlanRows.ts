@@ -19,7 +19,7 @@ export function usePlanRows(item: Pick<WorkItemDetail, 'id' | 'generation' | 'pr
   if (!isStepped) return { rows: [], problem: null };
   if (steps.isPending) return { rows: [], problem: 'Reading the build results…' };
   // The server answers for the item's newest attempt, which this page may not have read yet.
-  const isOther = steps.data?.generation === -1 && steps.data.generation !== item.generation;
+  const isOther = steps.data?.generation !== undefined && steps.data.generation !== item.generation;
   const rows = isOther ? [] : steps.data?.rows ?? [];
   if (!steps.error) return { rows, problem: isOther ? 'The item was started again. Reading its new state…' : null };
   // The last good rows stay, or the plan would jump to another step; the words say that they can be old.

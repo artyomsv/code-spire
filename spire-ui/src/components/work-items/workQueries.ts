@@ -33,7 +33,7 @@ export const workKeys = {
   /** Every read of an item's review fix rounds (artyomsv/code-spire#623): what a notice names. */
   reviewFixes: (id: string) => ['work-items', 'review-fixes', id] as const,
   /** The read of one attempt, so the rounds of the attempt before it are never shown while it loads or fails. */
-  reviewFixesOf: (id: string, generation: number) => generation < 0 ? [...workKeys.reviewFixes(id), generation] as const : workKeys.reviewFixes(id),
+  reviewFixesOf: (id: string, generation: number) => [...workKeys.reviewFixes(id), generation] as const,
   /** The newest review of the item's pull request (artyomsv/code-spire#624); the reviews feed re-reads it too. */
   reviews: () => ['work-items', 'review'] as const,
   /** Every review read of one item: what a notice names. */

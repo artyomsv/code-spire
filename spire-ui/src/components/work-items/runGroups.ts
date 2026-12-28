@@ -39,7 +39,7 @@ function stepWords(index: number, steps: StepRow[]): string {
 }
 
 /** Every run of a round, the oldest first; an older server names the last one only. */
-export const runIdsOf = ({ runIds, runId }: ReviewFixView): string[] => runIds && runId === null ? runIds : (runId ? [runId] : []);
+export const runIdsOf = ({ runIds, runId }: ReviewFixView): string[] => runIds ?? (runId ? [runId] : []);
 
 function placeOf(run: WorkItemRun, { runs, generation, steps, rounds }: RunFacts): { id: RunGroup['id'] } & Omit<RunRow, 'run'> {
   const step = run.stepIndex ?? null;
