@@ -26,6 +26,10 @@ function DraftView({ item, view, part }: { item: DraftItem; view: WorkDraftView;
   return view.specification ? <SpecificationView specification={view.specification} ticketLink={view.ticketLink} /> : null;
 }
 
+const unreadable = (error: Error, name: string) => error.message.startsWith('403')
+  ? `Only an administrator can read the ${name}.`
+  : `The ${name} could not be read: ${error.message}`;
+
 /**
  * The specification or plan the factory wrote for a generated item (M4 slice 3, §6.10). Read only once this generation
  * wrote one, so an item that never had a draft asks the server nothing. A registered draft stays readable here.
@@ -38,6 +42,7 @@ function DraftView({ item, view, part }: { item: DraftItem; view: WorkDraftView;
 export default function DraftArtifact({ item, part }: { item: DraftItem; part: 'spec' | 'plan' }) {
   const version = draftVersion(item);
   const draft = useQuery({ queryKey: workKeys.draft(item.id, version ?? ''), queryFn: () => workDraft(item.id), enabled: version !== null });
-  if (version === null || !draft.data) return null;
+  if (version === null) return null;
+  if (!draft.data) return draft.error ? <p className="factory-note">{unreadable(draft.error, part === 'spec' ? 'specification' : 'plan')}</p> : null;
   return <DraftView item={item} view={draft.data} part={part} />;
 }

@@ -68,8 +68,11 @@ function Decisions({ item, phase }: { item: StepItem; phase: string }) {
 
 /** The plan's steps, one row each (M4 slice 3, §6.10). */
 function BuiltSteps({ item }: { item: StepItem }) {
-  const { rows } = usePlanRows(item);
-  return <StepRows rows={rows} isWaiting={queuePlace(item) !== null} />;
+  const { rows, problem } = usePlanRows(item);
+  return <>
+    {problem && <p className="factory-note">{problem}</p>}
+    <StepRows rows={rows} isWaiting={queuePlace(item) !== null} />
+  </>;
 }
 
 function Build({ item }: { item: StepItem }) {

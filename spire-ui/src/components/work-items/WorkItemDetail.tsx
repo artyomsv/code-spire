@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail, type WorkItemMilestone } from '../../api';
 import { formatEventTime } from '../../format';
 import SidePanel from '../SidePanel';
@@ -17,6 +17,7 @@ import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemRuns from './WorkItemRuns';
 import WorkItemSteps from './WorkItemSteps';
 import { personName } from './personName';
+import { useItemPanel } from './useItemPanel';
 import { useOpenStep } from './useOpenStep';
 import { stoppedByOperator } from './workCommandReasons';
 import { useStoppingWorkItem } from './StopWorkItem';
@@ -48,28 +49,16 @@ function useItemActions(id: string, panel: string | null) {
 
 function useDetail() {
   const { id = '' } = useParams();
-  const [params, setParams] = useSearchParams();
+  const { asked, open, close } = useItemPanel();
   // Each read is keyed on the item, so an older item's answer lands under its own key and never on this page.
   const itemQuery = useQuery({ queryKey: workKeys.item(id), queryFn: workRead(() => getWorkItem(id)) });
   const trackerQuery = useQuery({ queryKey: workKeys.tracker(id), queryFn: () => getWorkItemTracker(id) });
   const blocked = itemQuery.data?.id === id && (retiredSource(itemQuery.data) || stoppedByOperator(itemQuery.data));
-  const panel = params.get('decide') ? 'decide' : params.get('prepare') && !blocked ? 'prepare' : null;
+  const panel = asked === 'prepare' && blocked ? null : asked;
   const actions = useItemActions(id, panel);
   // Preparation edits need a stable snapshot. The decision panel checks both live reads and asks
   // the operator to open a replacement explicitly before it offers any answers.
   const feed = useWorkItemChanges({ enabled: panel !== 'prepare' });
-  /** Opens one panel or none, and leaves the open step as it is. */
-  function show(name: 'decide' | 'prepare' | null) {
-    setParams(current => {
-      const next = new URLSearchParams(current);
-      next.delete('decide');
-      next.delete('prepare');
-      if (name) next.set(name, '1');
-      return next;
-    });
-  }
-  const open = (name: 'decide' | 'prepare') => show(name);
-  const close = () => show(null);
   // The item on screen must be the one the address names; until its own read lands, show none. Each
   // read is keyed on the id, so this guard only matters if the server ever answered for another item.
   const item = itemQuery.data?.id === id ? itemQuery.data : null;

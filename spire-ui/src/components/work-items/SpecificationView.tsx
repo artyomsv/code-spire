@@ -1,5 +1,5 @@
 import FactoryDocument, { SourceToggle } from './FactoryDocument';
-import { documentSections, type DocumentSection } from './documentSections';
+import { countItems, documentSections, type DocumentSection } from './documentSections';
 import type { DraftComment, WrittenArtifact } from './workDraftApi';
 
 interface Props {
@@ -23,7 +23,6 @@ function CommentLine({ comment, ticketLink }: { comment: DraftComment | null; ti
 }
 
 const isNamed = (section: DocumentSection, name: string) => section.title.toLowerCase() === name;
-const countItems = (body: string) => body.match(/^(?:[-*+]|\d+[.)])[ \t]/gm)?.length ?? 0;
 
 function OpenSection({ section }: { section: DocumentSection }) {
   return <section><h4>{section.title}</h4><FactoryDocument text={section.body} /></section>;

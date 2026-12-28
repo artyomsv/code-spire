@@ -38,7 +38,8 @@ evidence would settle it**.
 Built, not live-proven. Seen in a browser on 2026-12-28 with the saved texts of one real item and a stand-in server, at 1920, 1100
 and 400 pixels and in both themes; no deployment has shown it. No specification with an image or a `mermaid` block was seen from
 the factory: it writes neither today. A link whose definition stands in another section is plain text while the sections are
-folded; Show source has the text as stored.
+folded; Show source has the text as stored. `isDrawable` stops the known texts that keep the Markdown parser busy (measured, 16 KiB); a
+text made for another slow path could still hold the page for some seconds.
 
 ## Work item filters (2026-12-21)
 

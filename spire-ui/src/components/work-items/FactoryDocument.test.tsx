@@ -90,10 +90,22 @@ it('never puts a link inside a link', () => {
   expect(screen.getAllByRole('link')).toHaveLength(2);
 });
 
-// Drawing it would end the browser's stack, and the decision with it.
-it.each(['> ', '- '])('shows the source of a text nested too deep: %j', mark => {
-  const text = mark.repeat(6000) + 'TEST-deep';
+// Each of these froze the page or ended its stack, and the decision with it.
+it.each([
+  ['quotes', '>'.repeat(12000)],
+  ['list items', '- '.repeat(8000)],
+  ['emphasis', '*a _b '.repeat(1400) + 'c_ c*'.repeat(1400)],
+  ['images', '![a '.repeat(1800) + '](b)'.repeat(1800)],
+  ['stars', '*'.repeat(8000)],
+])('shows the source of a text with too many %s', (_, marks) => {
+  const text = marks + 'TEST-end';
   render(<FactoryDocument text={text} isDecision />);
-  expect(screen.getByText(/nested too deep/)).toBeInTheDocument();
-  expect(screen.getByText(/TEST-deep$/).textContent).toBe(text);
+  expect(screen.getByText(/too complex to draw/)).toBeInTheDocument();
+  expect(screen.getByText(/TEST-end$/).textContent).toBe(text);
+});
+
+it('draws dividers and lists of an ordinary text', () => {
+  render(<FactoryDocument text={`${'-'.repeat(120)}\n\n- [ ] TEST-a\n  - > TEST-b\n\n${'* '.repeat(20)}`} />);
+  expect(screen.queryByText(/too complex/)).toBeNull();
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });

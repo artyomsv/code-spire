@@ -5756,3 +5756,15 @@ Worth remembering:
 - **An item's control names the last run, not the one that is delivered.** The dispatch of a fix replaces it, and a failed fix leaves it there. A check of the ownership then refused every later merge.
 - **A value that waits for a person gets old.** Read it again when the person has answered, not only when the question was made.
 - **A restart keeps the id of the attempt it ended.** A result that came later looked current and was thrown away with its time. Ask for the state of the attempt, not only for its id.
+
+## The work item page, one step at a time (2026-12-28)
+
+The first of three pull requests that rework the page after the operator could not follow a long item: every step was open at
+once, the specification was raw Markdown in a small scroll box and the plan was a wall of text. The operator chose each part
+from three mockups (docs/superpowers/specs/2026-12-28-work-item-page-design.md). The eight steps are a row and one is open, named by
+`?step=`. The reason, the cost and the workflow actions are outside the steps. Dashboard only.
+
+Drawing the texts as Markdown was the dangerous part, because a person approves them and Markdown hides words. What the reviews
+found: link definitions, unused footnotes and table cells past the header are never drawn; a link can name another address than it
+opens, also through a distant definition; two spaces in a code span become one; a text of thousands of `>` ends the browser's
+stack. `everyWord` and `FactoryDocument` hold the answers, each with a test. Not live-proven (docs/UNVERIFIED.md).

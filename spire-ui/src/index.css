@@ -2017,6 +2017,7 @@
   .step-tab.missing .step-mark { border-color: var(--warn); color: #fff; background: var(--warn); }
   .step-tab.failed .step-mark { border-color: var(--crit); color: #fff; background: var(--crit); }
   .step-tab.stopped .step-mark { border-color: var(--muted); color: #fff; background: var(--muted); }
+  .step-mode { margin-left: auto; font: 11px var(--font-mono); color: var(--text-3); }
   .status-box {
     display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 16px;
     border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 13px; color: var(--text-2);
@@ -2042,6 +2043,8 @@
   .doc p, .doc ul, .doc ol { margin-bottom: 12px; }
   .doc li { margin: 5px 0; }
   .doc code { font-size: .88em; }
+  /* Two spaces in a code span are two spaces for the agent. */
+  .doc :not(pre) > code { white-space: pre-wrap; }
   .doc :is(h1, h2) { font-size: 16px; margin: 20px 0 8px; }
   .doc :is(h3, h4) { font-size: 14px; margin: 16px 0 6px; }
   .doc figure { margin: 0 0 12px; }
@@ -2070,6 +2073,7 @@
   .plan-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .step-state.passed { color: var(--good); }
   .step-state:is(.failed, .refused) { color: var(--crit); }
+  .step-state:is(.waiting, .queued, .empty, .omitted) { color: var(--text-3); }
   .step-state:is(.building, .verifying) { color: var(--iris-ink); }
   .plan-detail { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .plan-detail .panel-tabs { padding: 0; }

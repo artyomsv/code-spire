@@ -17,8 +17,10 @@ export function usePlanRows(item: Pick<WorkItemDetail, 'id' | 'preparation'>): P
   const isStepped = item.preparation?.bindingVersion === STEPS_BINDING;
   const steps = useQuery({ queryKey: workKeys.steps(item.id), queryFn: () => workSteps(item.id), enabled: isStepped });
   if (!isStepped) return { rows: [], problem: null };
-  const isRefused = steps.error?.message.startsWith('403') ?? false;
-  const problem = steps.error && (isRefused ? 'Only an administrator can read this.' : `The build results could not be read: ${steps.error.message}`);
   if (steps.isPending) return { rows: [], problem: 'Reading the build results…' };
-  return { rows: steps.data?.rows ?? [], problem: problem || null };
+  const rows = steps.data?.rows ?? [];
+  if (!steps.error) return { rows, problem: null };
+  // The last good rows stay, or the plan would jump to another step; the words say that they can be old.
+  const again = steps.data ? ' again, so they can be old' : '';
+  return { rows, problem: `The build results could not be read${again}: ${steps.error.message}` };
 }

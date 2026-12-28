@@ -41,3 +41,13 @@ export function stateWords(cell: Cell): string {
     default: return 'not started';
   }
 }
+
+/** Who decides a step that has not started: one short word for the row, and the full words for a screen reader. */
+export function laterMode(cell: Cell): { short: string; long: string } | null {
+  switch (cell) {
+    case 'later-off': return { short: 'off', long: 'off' };
+    case 'later-ask': return { short: 'asks', long: 'asks a person' };
+    case 'later-auto': return { short: 'auto', long: 'runs by itself' };
+    default: return null;
+  }
+}

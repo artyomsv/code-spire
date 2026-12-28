@@ -12,9 +12,9 @@ interface Heading {
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/;
 
-/** The headings of a Markdown text; a `#` inside a fenced block is code, not a heading. */
-function headingsOf(lines: string[]): Heading[] {
-  const headings: Heading[] = [];
+/** The lines that are not in a fenced block: a `#` or a `-` in one is code, not a heading or a list item. */
+function linesOutsideFences(lines: string[]): { index: number; line: string }[] {
+  const outside: { index: number; line: string }[] = [];
   let fence: string | null = null;
   lines.forEach((line, index) => {
     const mark = FENCE.exec(line);
@@ -23,11 +23,24 @@ function headingsOf(lines: string[]): Heading[] {
     } else if (mark) {
       fence = mark[1];
     } else {
-      const heading = HEADING.exec(line);
-      if (heading) headings.push({ line: index, level: heading[1].length, title: (heading[2] ?? '').replace(/(^|[ \t])#+[ \t]*$/, '').trim() });
+      outside.push({ index, line });
     }
   });
-  return headings;
+  return outside;
+}
+
+function headingsOf(lines: string[]): Heading[] {
+  return linesOutsideFences(lines).flatMap(({ index, line }) => {
+    const heading = HEADING.exec(line);
+    return heading ? [{ line: index, level: heading[1].length, title: (heading[2] ?? '').replace(/(^|[ \t])#+[ \t]*$/, '').trim() }] : [];
+  });
+}
+
+/** How many items the lists of a text have, without the items inside other items. */
+export function countItems(markdown: string): number {
+  const indents = linesOutsideFences(markdown.split(/\r?\n/))
+    .flatMap(({ line }) => /^([ \t]*)(?:[-*+]|\d+[.)])[ \t]/.exec(line)?.[1].length ?? []);
+  return indents.filter(indent => indent < Math.min(...indents) + 2).length;
 }
 
 /**
