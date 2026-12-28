@@ -913,6 +913,15 @@ a review repair. Ordinary delivery has no predecessor. Upgrade workers before en
 command so every consumer understands the parked claim.
 
 
+**The pull request on the item page.** `GET /api/work-items/{id}` has `pullRequestState`, what the periodic read saw last of the item's `pullRequest`:
+`number`, `state` (`open`, `closed`), `merged`, `draft`, `headSha`, `headBranch`, `baseBranch`, `conflict`, `checks` (`state`, `done`, `total`, `failed`: at most 20,
+`inconclusive`), `size` (`additions`, `deletions`, `changedFiles`, `commits`, `openedAt`) and `readAt`. `draft`, `conflict`, `checks` and `size` are null when the read did
+not say. It is null before the first read and in the list. It is to show and never to decide on: the watch reads only an item that delivers, waits for its review or
+lands, and none whose land is at work, so it can be old. After a merge or a close the item's own record (`landing`, the reason `pr_closed_by_human`) is the newer fact.
+With the check state `INCOMPLETE` there are more checks than one read returns. `pushes` lists what the factory pushed in this attempt, the oldest first: `head`, `runId`, `kind` (`BUILD`,
+`REVIEW_FIX`, `LAND_FIX`), `request` (the `id` of its round in `/review-fixes`, else null), `at` and
+`landFix` (why that head needed a land fix later: `land_checks_failed`, `land_conflict` or `land_branch_behind`, else null). It is null when the history cannot be read. Only a delivery that completed or was observed is a push.
+
 **The review on the item page (artyomsv/code-spire#624).** The item view's `pullRequest` is the newest one this generation
 recorded; it stays while a later build runs. `GET /api/work-items/{id}/review` (viewer, admin) returns `{review}`, null before
 the item has a pull request or the reviewer has seen it, else the newest review of it: `status`, `degraded`, `verdict`, `round`

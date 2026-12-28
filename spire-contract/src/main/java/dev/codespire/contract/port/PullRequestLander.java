@@ -2,6 +2,7 @@ package dev.codespire.contract.port;
 
 import dev.codespire.contract.scm.RepoRef;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -75,19 +76,30 @@ public interface PullRequestLander {
      * {@code mergedBy} is the stable provider id of the account the forge names as the merger, never
      * the webhook sender. {@code mergeable} is null while the forge computes it, and
      * {@code mergeableState} is passed through verbatim ({@code unknown} included). {@code draft} is null when the
-     * read does not say.
+     * read does not say, and {@code size} when it does not say how big the pull request is.
      */
     record LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                      String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
-                     CheckSummary checks, Boolean draft) {
+                     CheckSummary checks, Boolean draft, Size size) {
+        /** A read that does not say how big the pull request is. */
+        public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
+                         String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
+                         CheckSummary checks, Boolean draft) {
+            this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
+                    checks, draft, null);
+        }
+
         /** A read that does not say whether the pull request is a draft. */
         public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                          String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
                          CheckSummary checks) {
             this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
-                    checks, null);
+                    checks, null, null);
         }
     }
+
+    /** How big a pull request is and when it was opened; {@code openedAt} is null when the forge did not say. */
+    record Size(int additions, int deletions, int changedFiles, int commits, Instant openedAt) {}
 
     /** {@code checked} is false when the repository did not report its merge settings. */
     record AllowedMethods(boolean checked, Set<MergeMethod> allowed) {

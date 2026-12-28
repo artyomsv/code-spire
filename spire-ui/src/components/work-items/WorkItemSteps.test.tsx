@@ -70,12 +70,11 @@ it('shows build evidence and the observed delivery state', () => {
   const delivered = { ...base, phase: 'land', workflowStatus: 'waiting_approval', progress: { execution: { ...execution, verificationAttempt: 'TEST-verification', pullRequest, reviewId: 'TEST-review' } } };
   rerender(<MemoryRouter><AllSteps item={delivered} /></MemoryRouter>);
   expect(step('Verify').getByText('Verification recorded without a result')).toBeInTheDocument();
-  expect(step('Deliver').getByText(/Draft pull request #901/)).toBeInTheDocument();
+  expect(step('Deliver').getByText('Pull request #901')).toBeInTheDocument();
+  expect(step('Deliver').queryByText('Draft')).toBeNull();
   expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   expect(step('Review').getByText(/Review recorded for this build/)).toBeInTheDocument();
   expect(step('Build').getByText(/Built commit/)).not.toHaveTextContent('held, not pushed');
-  rerender(<MemoryRouter><AllSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, pullRequest: { ...pullRequest, draft: null } } } }} /></MemoryRouter>);
-  expect(step('Deliver').getByText(/Pull request · draft state unknown #901/)).toBeInTheDocument();
 });
 it('links the pinned specification and plan', () => {
   const artifact = (key: string) => ({ sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });

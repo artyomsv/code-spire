@@ -2186,6 +2186,9 @@
   }
   .row-toggle:hover { background: var(--hover); }
   .sub-head { margin: 0; font-size: 14px; font-weight: 650; color: var(--text); }
+  .pr-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+  .pr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; color: var(--text); }
+  .pr-branches { overflow-wrap: anywhere; }
   .run-table td:nth-child(3) { min-width: 200px; }
   .run-table .run-group > * { background: var(--panel-2); }
   .run-table th[scope] { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }

@@ -1,8 +1,10 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WorkItemDetail } from '../../api';
 import { item } from '../../test/decisionPanelFixture';
+import { createQueryClient } from '../../queryClient';
 import { queryWrapper } from '../../test/queryWrapper';
 import * as preparationApi from './workPreparationApi';
 import type { StepRow } from './workPreparationApi';
@@ -56,6 +58,16 @@ it('keeps a repair out of the builds when the rounds cannot be read, and says wh
   render(page(repaired('REVIEW_FIX_REQUESTED')), { wrapper: queryWrapper() });
   expect(await screen.findByRole('alert')).toHaveTextContent('a repair does not name its round: TEST-failed read');
   expect(groups()).toEqual(['Builds 1', 'Repairs after the build 1']);
+});
+
+it('says that the rounds can be old when only the newer read failed', async () => {
+  const read = vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: false, stoppable: false, rounds: [], generation: 1 });
+  const client = createQueryClient();
+  render(<QueryClientProvider client={client}>{page(repaired('REVIEW_FIX_REQUESTED'))}</QueryClientProvider>);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  read.mockRejectedValue(new Error('TEST-failed read'));
+  await client.refetchQueries();
+  expect(await screen.findByRole('alert')).toHaveTextContent('could not be read again, so they can be old: TEST-failed read');
 });
 
 it('counts a land fix of a one-step item as a repair', () => {

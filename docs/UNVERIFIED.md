@@ -44,6 +44,10 @@ text made for another slow path could still hold the page for some seconds.
 **The runs, the findings and the repair rounds (2026-12-28).** Built, not live-proven: seen with a local stand-in server only. A repair that no
 round names is told from a build by its start, after the first request for a repair, so a wrong clock could put one in the other group. An older server sends no status or time, and the page shows a dash.
 
+**The pull request and its pushes (2026-12-28).** Built, not live-proven: no real GitHub answer was stored yet. The list of pushes is made from the item's history. A push
+by a person is in no record, and neither is a push that was first seen after the pull request was merged or closed. GitLab and Bitbucket have no such read, so their page shows the number and
+the link only.
+
 ## Work item filters (2026-12-21)
 
 Live verification is pending. On a deployment with mixed statuses, compare the All and Not eligible

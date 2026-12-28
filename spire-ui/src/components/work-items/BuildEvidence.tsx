@@ -36,7 +36,7 @@ export default function BuildEvidence({ item }: { item: StepItem }) {
     && (build.reason !== null || !runs.some(run => run.runId === build.runId)));
   return <>
     {groups.length === 0 && dispatches.length === 0 && <p className="factory-note">No run yet.</p>}
-    {error && <p className="prov-error" role="alert">The repair rounds could not be read, so a repair does not name its round: {error.message}</p>}
+    {error && <p className="prov-error" role="alert">The repair rounds could not be read{data ? ' again, so they can be old' : ', so a repair does not name its round'}: {error.message}</p>}
     <BuildRuns groups={groups} />
     <Dispatches builds={dispatches} />
     <BuiltCommit item={item} />
