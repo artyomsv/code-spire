@@ -61,6 +61,49 @@ class PublicationRecoveryTest extends WorkWorkerFixture {
         assertTrue(assertInstanceOf(dev.codespire.contract.event.RunPublicationParked.class, reported.getFirst()).available());
     }
 
+    private void expireWriter() {
+        var now = Instant.now();
+        permit = new RunCommand.PublishWorkRun(command.runId(), new WorkPublicationPermit(command.work(),
+                permit.permit().deliveryAttemptId(), ready.head(), now.minusSeconds(90), now.minusSeconds(30),
+                List.of()).onExistingBranch(stored.execution().baseCommit(), null).forReviewFix(), permit.scmCredential());
+    }
+
+    @Test void unreadPodWaitsForExpiryAndAConclusiveRead() throws Exception {
+        unresolvedRepair();
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUBLICATION_UNKNOWN","detail":"TEST-secret"}""");
+        finalization = Finalization.salvaged(1, "unknown");
+        worker.publish(permit);
+        worker.recover();
+        assertEquals("publishing", state);
+        assertEquals(0, probes);
+        expireWriter();
+        worker.recover();
+        assertNull(terminal);
+        assertEquals(1, probes);
+        observationLines = List.of("""
+                {"event":"pushed","ref":"refs/heads/spire/work-TEST"}""");
+        worker.recover();
+        assertInstanceOf(RunResult.RunFinished.class, terminal);
+        assertEquals(2, probes);
+        assertEquals(1, publicationClaims);
+    }
+
+    @Test void unchangedHeadAfterMissingWriterProvesNonDelivery() throws Exception {
+        unresolvedRepair();
+        publisherLines = List.of();
+        worker.publish(permit);
+        expireWriter();
+        observationLines = List.of("""
+                {"event":"failed","cause":"REMOTE_HEAD_UNCHANGED"}""");
+        worker.recover();
+        var failed = assertInstanceOf(RunResult.RunFailed.class, terminal);
+        assertEquals("PUBLISHER_FAILED", failed.cause());
+        assertEquals(permit.permit().deliveryAttemptId(), failed.unpublishedAttemptId());
+        assertEquals(false, failed.facts().pushed());
+        assertEquals(ready.tokenUsage(), failed.tokenUsage());
+    }
+
     @Test void transportNeedsAnExplicitUnchangedBranch() throws Exception {
         unresolvedRepair();
         publisherLines = List.of("""

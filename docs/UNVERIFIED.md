@@ -3954,6 +3954,10 @@ still need live verification on Docker and Kubernetes. Observe the permit deadli
 destination head and single return to review on a disposable repair. Also check explicit Stop
 during a pause and a failed branch read followed by recovery.
 
+Live verification is pending for an unread Kubernetes publisher log. Confirm that recovery waits
+for permit expiry, keeps the claim on an inconclusive read and records non-delivery only when
+the original head is observed.
+
 Live proof of parking is pending. On a disposable repair, exhaust retries with the original head
 unchanged. Restart the worker before notification and again after acknowledgement. Verify the
 same retained checkpoint, one charge, one hand-off and no new writer. Check storage loss and Stop

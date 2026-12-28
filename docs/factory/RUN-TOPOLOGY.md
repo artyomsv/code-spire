@@ -205,7 +205,9 @@ log and can launch a separate branch read with no permitted head or validity win
 existing forge credential and never runs the build or restarts the write budget. Delivery can still
 accept success after the permit expires. The observer uses the configured publisher image and
 needs no build mounts. Both runtimes check that the writer has ended or is absent before probing.
-A missing writer without a final report also requires waiting for permit expiry. A failed observation leaves the claim pending.
+For a missing writer or an unread Kubernetes publisher log (`PUBLICATION_UNKNOWN`), recovery waits
+for permit expiry before probing. If the original head is still present, the failure identifies the
+unpublished attempt and records that nothing was pushed. An inconclusive read leaves the claim pending.
 
 After a forge refusal, the publisher reports `unchanged=true` only after reading the original
 head back. A worker that sees an older report without that evidence must reconcile it. A confirmed

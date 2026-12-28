@@ -31,14 +31,16 @@ record RepairPublication(WorkRunWorker worker, PublicationRuntime publication) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
         String cause = observation.log().cause();
-        if (!outcome.publicationReported() || switch (cause) {
-            case "PUBLISHER_FAILED", "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
+        boolean missingReport = !outcome.publicationReported() || "PUBLISHER_FAILED".equals(cause)
+                || "PUBLICATION_UNKNOWN".equals(cause);
+        if (missingReport || switch (cause) {
+            case "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
             default -> false;
         }) {
             // Never start another writer, even if the runtime lost the original instance.
             if (operation != Operation.RECOVERY || !end.salvaged()) return Optional.empty();
             // Without an end report a stalled creator could still start under this permit.
-            if ("PUBLISHER_FAILED".equals(cause) && java.time.Instant.now().isBefore(permit.permit().expiresAt())) {
+            if (missingReport && java.time.Instant.now().isBefore(permit.permit().expiresAt())) {
                 return Optional.empty();
             }
             return reconcile(observation);
@@ -80,14 +82,18 @@ record RepairPublication(WorkRunWorker worker, PublicationRuntime publication) {
                 case "REFUSAL_UNRESOLVED" -> failure(held, "PUSH_REJECTED", original.outcome().failureDetail());
                 case "MOVEMENT_UNRESOLVED" -> failure(held, "NON_FAST_FORWARD", "The destination changed");
                 case "TRANSPORT_UNRESOLVED" -> transportOnOriginalHead(held);
-                default -> failure(held, "PUBLISHER_FAILED", "The publication was not observed");
+                default -> unpublished(held, "PUBLISHER_FAILED", "The publication was not observed");
             });
             default -> Optional.empty();
         };
     }
 
     private RunResult.RunFailed transportOnOriginalHead(WorkRunStore.Held held) {
-        var failed = failure(held, "PUSH_TRANSPORT_FAILED", "The forge connection failed");
+        return unpublished(held, "PUSH_TRANSPORT_FAILED", "The forge connection failed");
+    }
+
+    private RunResult.RunFailed unpublished(WorkRunStore.Held held, String cause, String detail) {
+        var failed = failure(held, cause, detail);
         return PushFacts.of(failed.unpublished(held.permit().permit().deliveryAttemptId()), false);
     }
 
