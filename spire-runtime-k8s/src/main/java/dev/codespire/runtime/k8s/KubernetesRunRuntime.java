@@ -203,10 +203,6 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return anchors.read(handle.runId()).flatMap(UnitAnchor::holdOf).filter(binding.value()::equals).isPresent();
     }
 
-    @Override public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
-        return publicationBound(handle, binding) && checkpointReadable(handle);
-    }
-
     @Override
     public boolean hasLiveProcess(RunHandle handle) {
         return held.hasPodAtWork(handle.runId());

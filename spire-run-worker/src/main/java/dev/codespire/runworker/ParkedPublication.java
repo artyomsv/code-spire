@@ -2,27 +2,34 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.*;
+import java.util.Optional;
 import org.jboss.logging.Logger;
 
 record ParkedPublication(WorkRunWorker worker) {
     private static final Logger LOG = Logger.getLogger(ParkedPublication.class);
 
+    private record Checkpoint(String id, PublicationKey binding, Optional<RunHandle> local) {}
+
+    private Checkpoint checkpoint(String id, String key) {
+        return new Checkpoint(id, new PublicationKey(key), worker.units().local(id));
+    }
+
     void check(WorkRunStore.Held held, PublicationRuntime publication) {
         worker.store.inspect(held, current -> {
-            var binding = new PublicationKey(current.execution().work().publicationKey());
-            var local = worker.units().local(current.execution().runId());
-            if (!available(publication, current.execution().runId(), binding, local)) return ParkedOutbox.Storage.LOST;
-            if (!current.parkedChecked()) local.ifPresent(handle -> publication.parkPublication(handle, binding));
+            Checkpoint build = checkpoint(current.execution().runId(), current.execution().work().publicationKey());
+            if (!available(publication, build)) return ParkedOutbox.Storage.LOST;
+            if (!current.parkedChecked()) {
+                build.local().ifPresent(handle -> publication.parkPublication(handle, build.binding()));
+            }
             return ParkedOutbox.Storage.RETAINED;
         });
     }
 
-    private boolean available(PublicationRuntime publication, String id, PublicationKey binding,
-                              java.util.Optional<RunHandle> local) {
-        if (local.filter(handle -> publication.publicationRetained(handle, binding)).isPresent()) return true;
+    private boolean available(PublicationRuntime publication, Checkpoint build) {
+        if (build.local().filter(handle -> publication.publicationRetained(handle, build.binding())).isPresent()) return true;
         if (publication.unitOutlivesItsWork()
-                && local.filter(handle -> publication.publicationBound(handle, binding)).isEmpty()) return false;
-        return switch (worker.stored.ask(id)) {
+                && build.local().filter(handle -> publication.publicationBound(handle, build.binding())).isEmpty()) return false;
+        return switch (worker.stored.ask(build.id())) {
             case THERE -> true;
             case NO_ANSWER -> throw new IllegalStateException("Storage check unavailable");
             default -> false;
@@ -45,9 +52,8 @@ record ParkedPublication(WorkRunWorker worker) {
      * Leave a missing unit for the owning arm's recovery to confirm and report. */
     private boolean stillHeld(dev.codespire.contract.event.RunPublicationParked parked) {
         try {
-            var binding = new PublicationKey(parked.work().publicationKey());
             return worker.runtime instanceof PublicationRuntime publication
-                    && available(publication, parked.runId(), binding, worker.units().local(parked.runId()));
+                    && available(publication, checkpoint(parked.runId(), parked.work().publicationKey()));
         } catch (RuntimeException failure) {
             LOG.warnf(SafeFailure.of(failure), "run %s: parked storage check deferred (%s)", parked.runId(), failure.getClass().getSimpleName());
             return false;

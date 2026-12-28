@@ -19,7 +19,6 @@ record RepairPublication(WorkRunWorker worker, PublicationRuntime publication) {
 
     Optional<RunResult> interpret(Observation observation, Finalization end, Operation operation) {
         var held = observation.held();
-        var permit = held.permit();
         var outcome = observation.log().outcome();
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));
@@ -31,18 +30,11 @@ record RepairPublication(WorkRunWorker worker, PublicationRuntime publication) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
         String cause = observation.log().cause();
-        boolean missingReport = !outcome.publicationReported() || "PUBLISHER_FAILED".equals(cause)
-                || "PUBLICATION_UNKNOWN".equals(cause);
-        if (missingReport || switch (cause) {
-            case "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
-            default -> false;
-        }) {
-            // Never start another writer, even if the runtime lost the original instance.
+        // Without an end report a stalled creator could still start under this permit.
+        boolean missing = missingReport(outcome, cause);
+        if (missing && java.time.Instant.now().isBefore(held.permit().permit().expiresAt())) return Optional.empty();
+        if (missing || unresolved(cause)) {
             if (operation != Operation.RECOVERY || !end.salvaged()) return Optional.empty();
-            // Without an end report a stalled creator could still start under this permit.
-            if (missingReport && java.time.Instant.now().isBefore(permit.permit().expiresAt())) {
-                return Optional.empty();
-            }
             return reconcile(observation);
         }
         if (!end.salvaged()) {
@@ -54,6 +46,17 @@ record RepairPublication(WorkRunWorker worker, PublicationRuntime publication) {
             return Optional.of(transportOnOriginalHead(held));
         return Optional.of(PushFacts.of(failure(held, cause, outcome.failureDetail()),
                 outcome.unchanged() && outcome.pushed() == null ? Boolean.FALSE : outcome.pushed()));
+    }
+
+    private static boolean missingReport(PublisherOutcome outcome, String cause) {
+        return !outcome.publicationReported() || "PUBLISHER_FAILED".equals(cause) || "PUBLICATION_UNKNOWN".equals(cause);
+    }
+
+    private static boolean unresolved(String cause) {
+        return switch (cause) {
+            case "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
+            default -> false;
+        };
     }
 
     RunUnitSpec observation(RunUnitSpec spec) {

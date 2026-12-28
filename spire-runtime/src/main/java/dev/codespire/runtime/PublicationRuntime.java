@@ -195,7 +195,7 @@ public interface PublicationRuntime extends RunRuntime {
 
     /** A hold can survive loss of the unit. Check the retained checkpoint before reporting availability. */
     default boolean publicationRetained(RunHandle handle, PublicationKey binding) {
-        return publicationHeld(handle) && checkpointReadable(handle);
+        return publicationBound(handle, binding) && checkpointReadable(handle);
     }
 
     /**
