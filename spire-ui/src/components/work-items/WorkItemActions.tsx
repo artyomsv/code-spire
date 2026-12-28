@@ -10,7 +10,7 @@ import SettingField from '../SettingField';
 import { composePreparation, pushAgain, workReviewFixes, type PushOpportunity } from './workPreparationApi';
 import { retiredSource } from './workJourney';
 import { workKeys } from './workQueries';
-import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
+import { REVIEW_FIX_EVENTS } from './useReviewFixes';
 import { workReason, workRefusal } from './workReasons';
 
 interface Props {

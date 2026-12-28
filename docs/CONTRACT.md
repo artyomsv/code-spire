@@ -235,6 +235,9 @@ switched off, and from the moment the tracker refuses that account the ticket or
 that names it, which began after the refusal. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
 reads 3 tickets again that its list left out, hidden ones too (`WorkTitleRecheck`); a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
 the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643).
+Both also have `costs.runs`, the runs of all attempts in the order they started, each with `runId`, `kind`, `cost`, `listCost`, `status`, `generation`, `stepIndex` (the plan step it was
+dispatched for, from 0; null for a run of no plan step), `startedAt`, `endedAt` (null while it has not ended, a finished build that waits for its delivery included) and `failure` (the cause in words, null
+without one).
 `POST /api/work-items/search` searches the whole list (artyomsv/code-spire#644) for the same roles and with the same answer as `GET /api/work-items`. Its JSON body is
 `{q, status, repo, offset, limit}`: the last four are those of the `GET`, in the same form. It changes nothing. It is a `POST` because the words can quote a
 ticket and web servers log the address of a request. It keeps the items whose `issueKey`, shown `title`, or one of whose

@@ -13,7 +13,7 @@ import { workRefusal } from './workReasons';
 import { isVerifyResultGate, noChecksOutcome, resultReason, retryCannotChangeResult } from './VerifyResult';
 import { STEPS_BINDING, workReviewFixes } from './workPreparationApi';
 import type { PreparationEvidence } from './workPreparationApi';
-import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
+import { REVIEW_FIX_EVENTS } from './useReviewFixes';
 import { workKeys } from './workQueries';
 
 interface Props {

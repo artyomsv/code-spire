@@ -305,7 +305,7 @@ export default function Runs() {
 }
 
 /** Total time from queue to end; an unfinished run has no final duration yet. */
-export function runDuration(run: RunListEntry): string {
+export function runDuration(run: Pick<RunListEntry, 'startedAt' | 'endedAt'>): string {
   if (!run.startedAt || !run.endedAt) return '—';
   const seconds = Math.floor((Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000);
   if (!Number.isFinite(seconds) || seconds < 0) return '—';

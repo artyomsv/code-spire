@@ -41,6 +41,10 @@ the factory: it writes neither today. A link whose definition stands in another 
 folded; Show source has the text as stored. `isDrawable` stops the known texts that keep the Markdown parser busy (measured, 16 KiB); a
 text made for another slow path could still hold the page for some seconds.
 
+**The runs, the findings and the repair rounds (2026-12-28).** Built, not live-proven: seen with a local stand-in server only. A fix that no
+repair round names is told from a build only when the item has a plan with steps. The cost of a group counts a run without a price as unknown, and the item's
+total leaves some of those out, so a group can carry a star that the total does not. An older server sends no status or time, and the page shows a dash.
+
 ## Work item filters (2026-12-21)
 
 Live verification is pending. On a deployment with mixed statuses, compare the All and Not eligible
@@ -4140,7 +4144,7 @@ subscription price and tooltip, with real spend above it on mixed items. For inc
 over each subtotal or dash and check the missing-call count. Confirm any unknown usage warning remains
 visible alongside the price.
 
-On the detail page, follow Run history links for specification, plan, build and retry runs across
+On the detail page, follow the links of the Build step's run table for specification, plan, build and retry runs across
 attempts. Compare each price and tooltip with Runs, including an unlisted subscription run. Check
 that pending dispatches have no price and held builds retain their links. When a missing price
 arrives, verify the row and the item total refresh together without a manual reload.

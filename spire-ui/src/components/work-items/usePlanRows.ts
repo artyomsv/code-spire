@@ -13,9 +13,9 @@ export interface PlanRows {
  * How each step of the plan was built (M4 slice 3, §6.10), read only for a plan built step by step, so a one-step item
  * asks the server nothing. Read again on the item's change notice: a step's summary is written without an item event.
  */
-export function usePlanRows(item: Pick<WorkItemDetail, 'id' | 'preparation'>): PlanRows {
+export function usePlanRows(item: Pick<WorkItemDetail, 'id' | 'generation' | 'preparation'>): PlanRows {
   const isStepped = item.preparation?.bindingVersion === STEPS_BINDING;
-  const steps = useQuery({ queryKey: workKeys.steps(item.id), queryFn: () => workSteps(item.id), enabled: isStepped });
+  const steps = useQuery({ queryKey: workKeys.stepsOf(item.id, item.generation), queryFn: () => workSteps(item.id), enabled: isStepped });
   if (!isStepped) return { rows: [], problem: null };
   if (steps.isPending) return { rows: [], problem: 'Reading the build results…' };
   const rows = steps.data?.rows ?? [];

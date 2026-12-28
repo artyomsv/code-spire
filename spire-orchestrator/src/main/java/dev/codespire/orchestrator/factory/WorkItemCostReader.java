@@ -5,12 +5,21 @@ import dev.codespire.contract.work.PayWith;
 import dev.codespire.orchestrator.readmodel.SeatCost;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.*;
+import java.time.Instant;
 import java.util.*;
 
 /** Display only. A page and a single item both read all generations in one ledger snapshot. */
 @ApplicationScoped
 public class WorkItemCostReader {
-    public record Run(String runId, String kind, RunCost cost, RunCost listCost) {}
+    /**
+     * @param generation the attempt of the item that the run belongs to
+     * @param stepIndex  the plan step it was dispatched for, each try of the step included; null for a run of no plan step
+     * @param endedAt    null while it has not ended, a finished build that waits for its delivery included
+     * @param failure    why it failed or was cancelled, in the words of {@link RunFailureCause#describe}; null without a cause
+     */
+    public record Run(String runId, String kind, RunCost cost, RunCost listCost, String status, Long generation,
+                      Integer stepIndex, Instant startedAt, Instant endedAt, String failure) {}
+
     public record Costs(long costMillicents, SeatCost seatCost, List<Run> runs) {
         public static final Costs EMPTY = new Costs(0, new SeatCost(0, 0, 0, 0, 0), List.of());
     }
@@ -19,6 +28,7 @@ public class WorkItemCostReader {
     // has no call_ref and must count neither as an API call nor as an unpriced line.
     private static final String SQL = """
             SELECT r.work_item_id, r.run_id, r.kind, r.status, r.failure_cause, r.paid_by,
+                   r.work_item_generation, r.step_index, r.started_at, r.ended_at,
                    COUNT(c.id) = 0 AS absent,
                    COUNT(DISTINCT c.call_ref) FILTER (WHERE c.paid_by = 'SUBSCRIPTION') AS seats,
                    COUNT(DISTINCT c.call_ref) FILTER (WHERE c.paid_by IS NULL) AS api,
@@ -70,6 +80,15 @@ public class WorkItemCostReader {
         };
     }
 
+    private static Run run(ResultSet row, RunCost cost, RunCost listCost) throws SQLException {
+        Timestamp ended = row.getTimestamp("ended_at");
+        String cause = row.getString("failure_cause");
+        return new Run(row.getString("run_id"), row.getString("kind"), cost, listCost, row.getString("status"),
+                row.getObject("work_item_generation", Long.class), row.getObject("step_index", Integer.class),
+                row.getTimestamp("started_at").toInstant(), ended == null ? null : ended.toInstant(),
+                cause == null ? null : RunFailureCause.describe(cause));
+    }
+
     private static final class Total {
         private final List<Run> runs = new ArrayList<>();
         private int seats, api, unlisted, unpriced;
@@ -85,8 +104,7 @@ public class WorkItemCostReader {
             // NULL sums contribute zero to subtotals only. The counts retain missing prices.
             long listPrice = row.getLong("listed");
             long real = row.getLong("spent");
-            runs.add(new Run(row.getString("run_id"), row.getString("kind"),
-                    row.getBoolean("unknown") ? RunCost.unknown() : RunCost.of(real),
+            runs.add(run(row, row.getBoolean("unknown") ? RunCost.unknown() : RunCost.of(real),
                     RunSpendReader.listCost(seatCalls, missing, listPrice)));
             seats = Math.addExact(seats, seatCalls);
             api = Math.addExact(api, Math.addExact(row.getInt("api"), missingApi));

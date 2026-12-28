@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api';
@@ -41,6 +41,11 @@ function expectAmount(title: string, text: string, tone: string) {
   const amount = screen.getByTitle(title);
   expect(amount.textContent).toBe(text);
   expect(amount).toHaveClass('cost', 'cost-' + tone);
+}
+
+/** Every group of the run table; only the first is open at first. */
+function openGroups() {
+  for (const closed of within(screen.getByRole('table', { name: 'Runs' })).getAllByRole('button', { expanded: false })) fireEvent.click(closed);
 }
 
 async function renderItem(surface: string, initial: api.WorkItemDetail, search = '') {
@@ -116,8 +121,8 @@ interface ExpectedRun {
 }
 
 function expectRun(id: string, { kind, amount, tone, title }: ExpectedRun) {
-  const history = within(screen.getByRole('table', { name: 'Run history' }));
-  const link = history.getByRole('link', { name: id });
+  const table = within(screen.getByRole('table', { name: 'Runs' }));
+  const link = table.getByRole('link', { name: id });
   expect(link).toHaveAttribute('href', '/runs/' + encodeURIComponent(id));
   const row = within(link.closest('tr')!);
   expect(row.getByText(kind)).toBeInTheDocument();
@@ -130,7 +135,7 @@ it('prices runs across attempts while keeping only current dispatches in the bui
   const detail = item({ costMillicents: 2_100_000, counts: { apiCalls: 2, seatCalls: 2, listCostMillicents: 69_000 }, runs: [
     { runId: 'TEST-spec', kind: 'SPEC', cost: { millicents: 0 }, listCost: { millicents: 20_000 } },
     { runId: 'TEST-plan', kind: 'PLAN', cost: { millicents: 0 }, listCost: null },
-    { runId: 'TEST-old', kind: 'BUILD', cost: { millicents: 2_100_000 }, listCost: null },
+    { runId: 'TEST-old', kind: 'BUILD', generation: 1, cost: { millicents: 2_100_000 }, listCost: null },
     { runId: 'TEST-retry', kind: 'BUILD', cost: { millicents: null }, listCost: null },
     { runId: 'TEST/build', kind: 'BUILD', cost: { millicents: 0 }, listCost: { millicents: 49_000 } },
   ] });
@@ -141,24 +146,19 @@ it('prices runs across attempts while keeping only current dispatches in the bui
     { generation: 2, attemptId: 'pending', runId: null, state: 'PENDING', reason: null },
   ];
   await renderItem('detail', detail, '?step=build');
+  openGroups();
   expectAmount('Included in subscription. API price: $0.690', '$0.690', 'seat');
-  expectRun('TEST-spec', { kind: 'SPEC', amount: '$0.200', tone: 'seat', title: 'Included in subscription. API price: $0.200' });
-  expectRun('TEST-plan', { kind: 'PLAN', amount: '$0.000', tone: 'plain', title: 'Run cost' });
-  expectRun('TEST-old', { kind: 'BUILD', amount: '$21.000', tone: 'orange', title: 'Run cost' });
-  expectRun('TEST-retry', { kind: 'BUILD', amount: '—', tone: 'plain', title: 'Cost not known' });
-  expectRun('TEST/build', { kind: 'BUILD', amount: '$0.490', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
-  const history = within(screen.getByRole('table', { name: 'Run history' }));
-  expect(history.getAllByRole('row')).toHaveLength(6);
-  expect(history.getAllByRole('link').map(link => link.textContent)).toEqual([
-    'TEST-spec', 'TEST-plan', 'TEST-old', 'TEST-retry', 'TEST/build',
-  ]);
-  const dispatches = within(screen.getByRole('list', { name: 'Build dispatches' }));
-  expect(dispatches.getByRole('link', { name: 'Open run' })).toHaveAttribute('href', '/runs/TEST%2Fbuild');
-  const rows = dispatches.getAllByRole('listitem');
-  expect(rows).toHaveLength(2);
-  expect(rows[0]).toHaveTextContent('HELD');
-  expect(rows[1]).toHaveTextContent(/^Build dispatch pending · PENDING$/);
-  expect(within(rows[1]).queryByRole('link')).toBeNull();
+  expectRun('TEST-spec', { kind: 'Specification', amount: '$0.200', tone: 'seat', title: 'Included in subscription. API price: $0.200' });
+  expectRun('TEST-plan', { kind: 'Plan', amount: '$0.000', tone: 'plain', title: 'Run cost' });
+  expectRun('TEST-old', { kind: 'Build', amount: '$21.000', tone: 'orange', title: 'Run cost' });
+  expectRun('TEST-retry', { kind: 'Build', amount: '—', tone: 'plain', title: 'Cost not known' });
+  expectRun('TEST/build', { kind: 'Build', amount: '$0.490', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
+  const table = within(screen.getByRole('table', { name: 'Runs' }));
+  expect(table.getAllByRole('link').map(link => link.textContent)).toEqual(['TEST-retry', 'TEST/build', 'TEST-spec', 'TEST-plan', 'TEST-old']);
+  // Only the build that the table cannot hold is listed beside it.
+  const dispatches = within(screen.getByRole('list', { name: 'Build dispatches' })).getAllByRole('listitem');
+  expect(dispatches).toHaveLength(1);
+  expect(dispatches[0]).toHaveTextContent(/^Build dispatch pending · PENDING$/);
 });
 
 it('refreshes an unlisted build and its item subtotal together on a work-item notice', async () => {
@@ -168,8 +168,8 @@ it('refreshes an unlisted build and its item subtotal together on a work-item no
       { runId: 'TEST-build', kind: 'BUILD', cost: { millicents: 0 }, listCost: { millicents: price } },
     ] });
   }
-  const { read, update } = await renderItem('detail', snapshot(null));
-  expectRun('TEST-build', { kind: 'BUILD', amount: '—', tone: 'plain', title: 'Included in subscription. API price not known' });
+  const { read, update } = await renderItem('detail', snapshot(null), '?step=build');
+  expectRun('TEST-build', { kind: 'Build', amount: '—', tone: 'plain', title: 'Included in subscription. API price not known' });
   expectAmount('Included in subscription. API price: $0.200; 1 call(s) could not be priced, so this is partial', '$0.200*', 'seat');
   FakeSocket.open();
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
@@ -177,6 +177,6 @@ it('refreshes an unlisted build and its item subtotal together on a work-item no
   FakeSocket.push({ changed: ['TEST-item'] });
   await screen.findByText('$0.690');
   expectAmount('Included in subscription. API price: $0.690', '$0.690', 'seat');
-  expectRun('TEST-build', { kind: 'BUILD', amount: '$0.490', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
+  expectRun('TEST-build', { kind: 'Build', amount: '$0.490', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
   expect(read).toHaveBeenCalledTimes(3);
 });

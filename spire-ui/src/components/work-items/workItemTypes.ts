@@ -6,6 +6,15 @@ export interface WorkItemRun {
   kind: string;
   cost: RunCost;
   listCost: RunCost | null;
+  /** Absent from an older server, like each fact below. */
+  status?: string | null;
+  generation?: number | null;
+  /** The plan step it was dispatched for, counted from 0; null for a run of no plan step. */
+  stepIndex?: number | null;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  /** Why it failed or was cancelled, in words. */
+  failure?: string | null;
 }
 
 export interface WorkItemCosts {
