@@ -80,7 +80,7 @@ describe('the pull request card', () => {
   });
 
   it.each([['Draft', { draft: true }], ['Open', { draft: null }], ['Merged', { state: 'closed', merged: true }], ['Closed', { state: 'closed' }]] as const)('says %s', (label, overrides) => {
-    expect(within(show(read(overrides))).getByText(label)).toBeInTheDocument();
+    expect(within(show(read(overrides))).getByText(label, { selector: '.soft-pill' })).toBeInTheDocument();
   });
 
   it('never says Draft, or anything else, before the first read', () => {
