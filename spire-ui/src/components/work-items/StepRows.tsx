@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import StepSummaryView, { recordedNothing } from './StepSummaryView';
 import type { StepRow } from './workPreparationApi';
 
@@ -15,17 +14,15 @@ export function shownState(state: StepRow['state'], isWaiting: boolean) {
 
 function Row({ row, isWaiting }: { row: StepRow; isWaiting: boolean }) {
   const state = shownState(row.state, isWaiting);
-  const [open, setOpen] = useState(false);
-  const missing = row.summaryState === 'summary_missing' || (row.summary !== null && recordedNothing(row.summary));
-  return <li className={`step-row ${state}`}>
-    <span>{row.index + 1}. {row.title}</span> · <span className="step-state">{state}</span>
-    {row.head && <> · <code>{row.head.slice(0, 7)}</code></>}
-    {missing && <p className="factory-note">No decisions recorded</p>}
-    {!missing && row.summary && <>
-      {' '}<button type="button" className="btn-ghost sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide summary' : 'Show summary'}</button>
-      {open && <StepSummaryView summary={row.summary} />}
-    </>}
-  </li>;
+  const summary = row.summary && !recordedNothing(row.summary) ? row.summary : null;
+  const isMissing = row.summaryState === 'summary_missing' || (row.summary !== null && summary === null);
+  const line = <>
+    <span className="step-row-title">{row.index + 1}. {row.title}</span>
+    {row.head && <code>{row.head.slice(0, 7)}</code>}
+    <span className={`step-state ${state}`}>{state}</span>
+  </>;
+  if (summary) return <li><details className="step-row"><summary>{line}</summary><StepSummaryView summary={summary} /></details></li>;
+  return <li><div className="step-row">{line}</div>{isMissing && <p className="factory-note">No decisions recorded</p>}</li>;
 }
 
 /**
@@ -34,7 +31,7 @@ function Row({ row, isWaiting }: { row: StepRow; isWaiting: boolean }) {
  */
 export default function StepRows({ rows, isWaiting = false }: Props) {
   if (rows.length === 0) return null;
-  return <ol className="factory-runs step-rows" aria-label="Plan steps">
+  return <ol className="step-rows" aria-label="Plan steps">
     {rows.map(row => <Row key={row.index} row={row} isWaiting={isWaiting} />)}
   </ol>;
 }

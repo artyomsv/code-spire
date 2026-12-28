@@ -14,7 +14,6 @@ import { raisedText } from './raiseLimitsText';
 import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
-import WorkItemRuns from './WorkItemRuns';
 import WorkItemSteps from './WorkItemSteps';
 import { personName } from './personName';
 import { useItemPanel } from './useItemPanel';
@@ -176,7 +175,6 @@ function historyText(item: Detail, event: WorkItemMilestone): string {
 
 function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
   return <>
-    <WorkItemRuns runs={item.costs?.runs} />
     <details className="work-more"><summary>Policy and limits</summary><WorkItemPolicy item={item} /></details>
     <details className="work-more" open={tracker.error !== null}><summary>Ticket</summary>
       {tracker.error ? <p className="prov-error" role="alert">Tracker unavailable: {tracker.error}. The workflow above remains available.</p> :

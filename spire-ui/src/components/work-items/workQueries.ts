@@ -26,9 +26,14 @@ export const workKeys = {
   resume: (id: string, revision: number) => ['work-items', 'resume-preview', id, revision] as const,
   drafts: (id: string) => ['work-items', 'draft', id] as const,
   draft: (id: string, version: string) => ['work-items', 'draft', id, version] as const,
+  /** Every read of an item's plan steps: what a notice names. */
   steps: (id: string) => ['work-items', 'steps', id] as const,
-  /** The review fix rounds of the item's current attempt (artyomsv/code-spire#623). */
+  /** The read of one attempt, so a readmitted item never shows the build results of the attempt before it. */
+  stepsOf: (id: string, generation: number) => [...workKeys.steps(id), generation] as const,
+  /** Every read of an item's review fix rounds (artyomsv/code-spire#623): what a notice names. */
   reviewFixes: (id: string) => ['work-items', 'review-fixes', id] as const,
+  /** The read of one attempt, so the rounds of the attempt before it are never shown while it loads or fails. */
+  reviewFixesOf: (id: string, generation: number) => [...workKeys.reviewFixes(id), generation] as const,
   /** The newest review of the item's pull request (artyomsv/code-spire#624); the reviews feed re-reads it too. */
   reviews: () => ['work-items', 'review'] as const,
   /** Every review read of one item: what a notice names. */

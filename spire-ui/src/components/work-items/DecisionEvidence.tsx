@@ -13,7 +13,7 @@ import { workRefusal } from './workReasons';
 import { isVerifyResultGate, noChecksOutcome, resultReason, retryCannotChangeResult } from './VerifyResult';
 import { STEPS_BINDING, workReviewFixes } from './workPreparationApi';
 import type { PreparationEvidence } from './workPreparationApi';
-import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
+import { REVIEW_FIX_EVENTS } from './useReviewFixes';
 import { workKeys } from './workQueries';
 
 interface Props {
@@ -72,7 +72,7 @@ function retryCopy(item: WorkItemDetail): string {
 function useIsRepair(item: WorkItemDetail): boolean | undefined {
   const fixedReview = isVerifyResultGate(item)
     && item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
-  const reviewFix = useQuery({ queryKey: workKeys.reviewFixes(item.id), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
+  const reviewFix = useQuery({ queryKey: workKeys.reviewFixesOf(item.id, item.generation), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
   if (item.land?.fixInProgress) return true;
   return fixedReview ? reviewFix.data?.inProgress : false;
 }

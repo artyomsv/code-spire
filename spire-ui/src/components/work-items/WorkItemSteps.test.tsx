@@ -36,7 +36,7 @@ it('says who decides a later step and shows nothing else there', () => {
   show(item());
   expect(screen.getByRole('region', { name: 'Step 6: Deliver' })).toHaveTextContent('deliver · opens a draft pull request');
   expect(screen.getByRole('region', { name: 'Step 8: Land' })).toHaveTextContent('land · asks a person');
-  expect(screen.getByRole('region', { name: 'Step 4: Build' })).not.toHaveTextContent('Runs recorded');
+  expect(screen.getByRole('region', { name: 'Step 4: Build' })).toHaveTextContent('Not started');
 });
 it('names the label applier by handle and keeps the id beside it', () => {
   show(item({ appliedLabels: [{ label: 'TEST-assisted', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
@@ -57,8 +57,7 @@ it('shows a recorded decision and the run it started', () => {
     events: [{ sequence: 5, type: 'GATE_RESOLVED', reason: 'approval_required', occurredAt: gate.openedAt, phase: 'plan', gateState: 'APPROVED', resolver: 'TEST-human', generation: 1 }] }));
   expect(step('Plan').getByText(/^plan decision: approved by TEST-human/)).toBeInTheDocument();
   expect(step('Plan').queryByText('Waiting for the plan decision.')).toBeNull();
-  expect(step('Build').getByText('Runs recorded: 1')).toBeInTheDocument();
-  expect(step('Build').getByRole('link', { name: 'Open run' })).toHaveAttribute('href', '/runs/TEST-assisted-run');
+  expect(step('Build').getByRole('link', { name: 'TEST-assisted-run' })).toHaveAttribute('href', '/runs/TEST-assisted-run');
 });
 it('shows build evidence and the observed delivery state', () => {
   const execution: WorkExecution = { runId: 'TEST-run', build: { workItemId: 'TEST-item', generation: 1, buildAttemptId: 'TEST-attempt', preparationBinding: 'a'.repeat(64) },
@@ -105,8 +104,8 @@ it('keeps an earlier attempt out of the current proof', () => {
     events: [{ sequence: 3, type: 'GATE_RESOLVED', reason: 'approval_required', occurredAt: gate.openedAt, phase: 'plan', gateState: 'APPROVED', resolver: 'TEST-human', generation: 1 }] }));
   expect(step('Plan').queryByText(/plan decision: approved/i)).toBeNull();
   expect(step('Plan').getByText('1 decision from another attempt, in the history below')).toBeInTheDocument();
-  expect(step('Build').getByText('Runs recorded: 0')).toBeInTheDocument();
-  expect(step('Build').getByText('1 dispatch from an earlier attempt')).toBeInTheDocument();
+  expect(step('Build').getByText('No run yet.')).toBeInTheDocument();
+  expect(step('Build').queryByRole('link')).toBeNull();
   expect(step('Build').queryByText(/Built commit/)).toBeNull();
 });
 

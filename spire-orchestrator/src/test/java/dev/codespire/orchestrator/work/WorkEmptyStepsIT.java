@@ -264,6 +264,7 @@ class WorkEmptyStepsIT extends WorkSpecRunFixture {
         assertEquals(List.of("TEST-step-1", "TEST-step-2", "TEST-step-3"), rows.stream().map(WorkStepsResource.Row::title).toList());
         assertEquals(List.of("passed", "empty", "building"), rows.stream().map(WorkStepsResource.Row::state).toList());
         assertEquals("1".repeat(40), rows.getFirst().head());
+        assertEquals(store.load(id).generation(), stepsView.read(id).generation());
         assertEquals(List.of("TEST-decision"), rows.getFirst().summary().decisions());
     }
 }

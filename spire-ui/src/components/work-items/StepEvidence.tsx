@@ -1,23 +1,20 @@
-import { Link } from 'react-router';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { actorLabel } from '../actorsApi';
 import { landNote, landProgress, type JourneyPhase } from './workJourney';
 import { personName } from './personName';
-import { queuePlace } from './workQueue';
 import { workReason } from './workReasons';
 import VerifyResult, { resultReason } from './VerifyResult';
+import BuildEvidence from './BuildEvidence';
 import DeliveryEvidence from './DeliveryEvidence';
 import DraftArtifact from './DraftArtifact';
-import StepRows from './StepRows';
 import ReviewFindings from './ReviewFindings';
 import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
 import { STEPS_BINDING } from './workPreparationApi';
-import { usePlanRows } from './usePlanRows';
 
 export type StepItem = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'limitStop' | 'pushObservedAfterStop'>;
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'limitStop' | 'pushObservedAfterStop' | 'costs'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: StepItem, generation: number | undefined) => generation !== undefined && generation === item.generation;
@@ -63,33 +60,6 @@ function Decisions({ item, phase }: { item: StepItem; phase: string }) {
       {phase === 'land' && event.gateArtifact && <> · head <code>{event.gateArtifact.slice(0, 7)}</code></>}
     </p>)}
     {earlier > 0 && <p className="prov-sub">{earlier === 1 ? '1 decision' : `${earlier} decisions`} from another attempt, in the history below</p>}
-  </>;
-}
-
-/** The plan's steps, one row each (M4 slice 3, §6.10). */
-function BuiltSteps({ item }: { item: StepItem }) {
-  const { rows, problem } = usePlanRows(item);
-  return <>
-    {problem && <p className="factory-note">{problem}</p>}
-    <StepRows rows={rows} isWaiting={queuePlace(item) !== null} />
-  </>;
-}
-
-function Build({ item }: { item: StepItem }) {
-  const all = item.builds ?? [];
-  const builds = all.filter(build => current(item, build.generation));
-  const earlier = all.length - builds.length;
-  const recorded = item.progress?.execution;
-  const execution = recorded && current(item, recorded.build.generation) ? recorded : null;
-  return <>
-    <p className="factory-note">Runs recorded: {builds.filter(build => build.runId !== null).length}</p>
-    {earlier > 0 && <p className="prov-sub">{earlier === 1 ? '1 dispatch' : `${earlier} dispatches`} from an earlier attempt</p>}
-    {builds.length > 0 && <ul className="factory-runs" aria-label="Build dispatches">{builds.map(build => <li key={build.attemptId}>
-      {build.runId ? <Link to={`/runs/${encodeURIComponent(build.runId)}`}>Open run</Link> : 'Build dispatch pending'} · {build.state}
-      {build.reason && <> · {workReason(build.reason)}</>}
-    </li>)}</ul>}
-    {execution && <p className="factory-note">Built commit <code>{execution.head}</code>{execution.pullRequest ? '' : item.pushObservedAfterStop ? ' · push confirmed after Stop' : ' · held, not pushed'}</p>}
-    <BuiltSteps item={item} />
   </>;
 }
 
@@ -160,7 +130,7 @@ export default function StepEvidence({ item, phase }: { item: StepItem; phase: J
     case 'intake': return <Intake item={item} />;
     case 'spec': return <><Prepared item={item} part="specification" /><DraftArtifact item={item} part="spec" /></>;
     case 'plan': return <><Prepared item={item} part="plan" /><DraftArtifact item={item} part="plan" /><Decisions item={item} phase="plan" /></>;
-    case 'build': return <Build item={item} />;
+    case 'build': return <BuildEvidence item={item} />;
     case 'land': return <><Land item={item} /><LandCommands item={item} /><Decisions item={item} phase="land" /></>;
     case 'verify': return <><Verification item={item} /><AcceptedUnverified item={item} /></>;
     case 'review': return <><ReviewRecorded item={item} /><ReviewFindings item={item} /><ReviewFixRounds item={item} /></>;

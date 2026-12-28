@@ -235,6 +235,9 @@ switched off, and from the moment the tracker refuses that account the ticket or
 that names it, which began after the refusal. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
 reads 3 tickets again that its list left out, hidden ones too (`WorkTitleRecheck`); a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
 the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643).
+Both also have `costs.runs`, the runs of all attempts in the order they started, each with `runId`, `kind`, `cost`, `listCost`, `paid` (`costMillicents` and `seatCost`: the known part of its cost, with the calls that have no price counted; the item's cost is their sum), `status`, `generation` (from the attempt the run is linked to), `stepIndex` (the plan step it was
+dispatched for, from 0; null for a run of no plan step), `startedAt`, `endedAt` (null while it has not ended, a finished build that waits for its delivery included) and `failure` (the cause in words, null
+without one).
 `POST /api/work-items/search` searches the whole list (artyomsv/code-spire#644) for the same roles and with the same answer as `GET /api/work-items`. Its JSON body is
 `{q, status, repo, offset, limit}`: the last four are those of the `GET`, in the same form. It changes nothing. It is a `POST` because the words can quote a
 ticket and web servers log the address of a request. It keeps the items whose `issueKey`, shown `title`, or one of whose
@@ -871,7 +874,8 @@ A batch holds its pull request (`WorkReviewFixLifecycle.holdsPullRequest`) from 
 takeover after it, until a later head's review clears it, land, a close, a merge, Stop or a readmission. Command refusal:
 `readmission_review_fix_pending` (readmission while held or resume outside the interrupted fix build); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
-current generation's batches with their run and verify outcome.
+current generation's batches with their runs (`runIds`, the retried ones included; `runId` is the last) and verify outcome. This answer and
+`GET /api/work-items/{id}/steps` name the `generation` they are of, and the page shows neither beside another attempt.
 
 When a review repair exhausts its retries after an internal refusal and confirms the original
 head, the item waits at review with `review_fix_forge_refused`. The round records `INTERNAL`.
@@ -913,8 +917,8 @@ command so every consumer understands the parked claim.
 recorded; it stays while a later build runs. `GET /api/work-items/{id}/review` (viewer, admin) returns `{review}`, null before
 the item has a pull request or the reviewer has seen it, else the newest review of it: `status`, `degraded`, `verdict`, `round`
 (null while none is posted), `url` (the posted review), `blockApprovalAt`, `blocking` and `findings`. A finding has `state` (`new`,
-`still_open`, `fixed`, `declined`, `acknowledged`, `superseded`, `not_posted`), `sev`, `loc`, `message` (its first line with
-text, cut to 240 code points plus an ellipsis when longer), `blocking`, `url` and, when it was not posted, `round`. Open findings and `blocking` come from the counts and the
+`still_open`, `fixed`, `declined`, `acknowledged`, `superseded`, `not_posted`), `sev`, `loc`, `message` (its whole text; the page
+cuts a closed row by its style only), `blocking`, `url` and, when it was not posted, `round`. Open findings and `blocking` come from the counts and the
 `BlockingRule` of the review page. When the stored findings are damaged, or missing on a completed review, `unreadable` is true,
 `blocking` is null and `findings` is empty: `ReviewEvidence` is the test behind `review_evidence_unreadable` too. One `ReadSnapshot`, no forge call, and nothing is copied into the item's events, because a finding may quote
 source. `url` is made from the pull request address the forge reported and a numeric comment id (`ProviderTypes.commentUrl`),

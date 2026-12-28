@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
@@ -46,21 +46,40 @@ it('asks the server nothing before the item has a pull request', () => {
   expect(container).toBeEmptyDOMElement();
 });
 
-it('lists the findings as the server sorted them, and links each comment, the review and the review page', async () => {
-  answer(review());
-  show();
-  const rows = within(await screen.findByRole('list', { name: 'Open findings' })).getAllByRole('listitem');
-  expect(rows).toHaveLength(2);
-  expect(rows[0]).toHaveTextContent('critical');
-  expect(rows[0]).toHaveTextContent('blocks approval');
-  expect(rows[0]).toHaveTextContent('TEST-file:9');
-  expect(within(rows[0]).getByRole('link', { name: 'TEST blocker' })).toHaveAttribute('href', `${PULL}#discussion_r9002`);
-  expect(rows[1]).toHaveTextContent('TEST lesser');
-  expect(rows[1]).not.toHaveTextContent('blocks approval');
-  expect(within(rows[1]).queryByRole('link')).toBeNull();
+const group = (name: string) => screen.getByRole('list', { name }).closest('details')!;
 
-  const newest = screen.getByRole('region', { name: 'Newest review' });
-  expect(newest).toHaveTextContent('Changes requested · round 1 · 2 open, 1 blocking (Major and above)');
+it('gives the two numbers first, then a group for each', async () => {
+  const many = (count: number, overrides: Partial<ReviewFindingLine>) => Array.from({ length: count }, (_, index) => line({ message: `TEST-${index}`, ...overrides }));
+  answer(review({ blocking: 22, findings: [...many(22, {}), ...many(5, { sev: 'warning', blocking: false }), ...many(30, { sev: 'suggestion', blocking: false }),
+    ...many(12, { sev: 'nit', blocking: false })] }));
+  show();
+  const newest = await screen.findByRole('region', { name: 'Newest review' });
+  expect(newest).toHaveTextContent('Changes requested · round 1');
+  expect(newest).toHaveTextContent('22 block approval (Major and above)');
+  expect(newest).toHaveTextContent('47 do not block');
+  expect(['Blocks approval', 'Does not block', 'Suggestions', 'Nits'].map(name => [group(name).querySelector('.count')?.textContent, group(name).open]))
+    .toEqual([['22', true], ['5', false], ['30', false], ['12', false]]);
+  const list = within(screen.getByRole('list', { name: 'Blocks approval' }));
+  expect(list.getAllByRole('listitem')).toHaveLength(8);
+  fireEvent.click(screen.getByRole('button', { name: 'Show 14 more' }));
+  expect(list.getAllByRole('listitem')).toHaveLength(22);
+});
+
+it('opens a finding to its comment, and links the review and the review page', async () => {
+  const whole = 'TEST blocker\n\nTEST second paragraph';
+  answer(review({ findings: [line({ message: whole }), line({ sev: 'suggestion', loc: 'TEST-file:3', message: 'TEST lesser', blocking: false, url: null })] }));
+  show();
+  const blocking = within(await screen.findByRole('list', { name: 'Blocks approval' })).getByRole('listitem');
+  expect(blocking).toHaveTextContent('TEST blocker');
+  expect(blocking).toHaveTextContent('TEST-file:9');
+  expect(within(blocking).getByText('Open comment')).not.toBeVisible();
+  fireEvent.click(blocking.querySelector('summary')!);
+  expect(within(blocking).getByText('Open comment')).toBeVisible();
+  expect(blocking.querySelector('.finding-text')!.textContent).toBe(whole);
+  expect(within(blocking).getByRole('link', { name: 'Open comment' })).toHaveAttribute('href', `${PULL}#discussion_r9002`);
+  const lesser = within(screen.getByRole('list', { name: 'Suggestions' })).getByRole('listitem');
+  expect(lesser).toHaveTextContent('TEST lesser');
+  expect(lesser.querySelector('a')).toBeNull();
   expect(screen.getByRole('link', { name: 'Open the review' })).toHaveAttribute('href', `${PULL}#TEST-review`);
   expect(screen.getByRole('link', { name: 'Review page' })).toHaveAttribute('href', '/r/TEST-group%2FTEST-sub/TEST-repo/901');
 });
@@ -73,20 +92,20 @@ it('tells fixed, still open, declined and not posted findings apart', async () =
     line({ state: 'not_posted', loc: 'TEST-file:7', message: 'TEST kept back', blocking: false, url: null, round: 2 }),
   ] }));
   show();
-  const open = await screen.findByRole('list', { name: 'Open findings' });
+  const open = await screen.findByRole('list', { name: 'Blocks approval' });
   expect(within(open).getAllByRole('listitem')).toHaveLength(1);
   expect(open).toHaveTextContent('still open');
-  expect(screen.getByText('Closed (2)')).toBeInTheDocument();
-  expect(screen.getByText('TEST repaired').closest('.finding')).toHaveTextContent('fixed');
-  expect(screen.getByText('TEST not wanted').closest('.finding')).toHaveTextContent('declined');
-  expect(screen.getByText('Not posted (1)')).toBeInTheDocument();
-  expect(screen.getByText('TEST kept back').closest('.finding')).toHaveTextContent('not posted in round 2');
+  expect(group('Closed').querySelector('.count')).toHaveTextContent('2');
+  expect(screen.getByText('TEST repaired').closest('details')).toHaveTextContent('fixed');
+  expect(screen.getByText('TEST not wanted').closest('details')).toHaveTextContent('declined');
+  expect(group('Not posted')).toHaveTextContent('These findings do not block and have no comment.');
+  expect(screen.getByText('TEST kept back').closest('details')).toHaveTextContent('not posted in round 2');
 });
 
 it('links only web addresses, and shows markup in a finding as text', async () => {
   answer(review({ url: 'javascript:alert(1)', findings: [line({ url: 'javascript:alert(1)', message: 'TEST <b>quoted</b>' })] }));
   show();
-  const open = await screen.findByRole('list', { name: 'Open findings' });
+  const open = await screen.findByRole('list', { name: 'Blocks approval' });
   expect(open).toHaveTextContent('TEST <b>quoted</b>');
   expect(open.querySelector('a, b')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Open the review' })).toBeNull();
@@ -132,7 +151,7 @@ it('never calls a review clean whose findings cannot be read', async () => {
   const newest = screen.getByRole('region', { name: 'Newest review' });
   expect(newest).toHaveTextContent('Changes requested · round 1');
   expect(newest).not.toHaveTextContent('No open findings');
-  expect(newest).not.toHaveTextContent('blocking');
+  expect(newest).not.toHaveTextContent('approval (');
 });
 
 // A readmitted item delivers another pull request: the first one's findings are not shown while the read is out, or after it failed.
@@ -178,14 +197,14 @@ function Followed() {
 it('follows a re-review without a reload', async () => {
   const read = answer(review());
   render(<MemoryRouter><Followed /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByRole('list', { name: 'Open findings' });
+  await screen.findByRole('list', { name: 'Blocks approval' });
 
   read.mockResolvedValue({ review: review({ verdict: 'approved', round: 2, blocking: 0, findings: [line({ state: 'fixed', blocking: false })] }) });
   FakeSocket.push({ changed: [REVIEW_ID] });
 
   expect(await screen.findByText('No open findings.')).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Newest review' })).toHaveTextContent('Approved · round 2');
-  expect(screen.getByText('Closed (1)')).toBeInTheDocument();
+  expect(group('Closed').querySelector('.count')).toHaveTextContent('1');
 });
 
 it('opens the pull request from the page heading once there is one', async () => {

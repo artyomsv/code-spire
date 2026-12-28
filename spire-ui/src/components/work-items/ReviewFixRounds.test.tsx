@@ -34,13 +34,13 @@ it('shows each round with its heads, run, verify and what is still blocking', as
     round({ id: 'TEST-fix-2', round: 2, reviewedHead: 'f'.repeat(40), runId: null, state: 'ended', reason: 'pr_closed_by_human' }),
   ));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('Round 1');
-  expect(rounds).toHaveTextContent('pushed and reviewed again · from bbbbbbb to fffffff');
+  expect(rounds).toHaveTextContent('from bbbbbbb to fffffff');
   expect(rounds).toHaveTextContent('verify passed');
   expect(rounds).toHaveTextContent('1 of 2 still open');
-  expect(rounds).toHaveTextContent('Round 2 · ended with the item');
-  expect(screen.getAllByRole('link', { name: 'Open run' })).toHaveLength(1);
+  expect(rounds).toHaveTextContent(/Round 2\s*2 findings\s*ended with the item/);
+  expect(screen.getAllByRole('link', { name: 'TEST-run-1' })).toHaveLength(1);
   expect(screen.getAllByText('TEST unresolved blocker', { exact: false })).toHaveLength(2);
   // Every open finding is fixed; the blocking one says so.
   expect(screen.getAllByText('TEST lesser finding', { exact: false })).toHaveLength(2);
@@ -56,10 +56,10 @@ it('tells a merge conflict from the failed checks repaired in the same run', asy
     round({ id: 'TEST-fix-2', round: 2, targetKind: 'checks', targets: [check, { ...conflict, number: 2 }] }),
   ));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('pushed, then the pull request conflicted again');
-  expect(rounds).toHaveTextContent('1 conflict to fix');
-  expect(rounds).toHaveTextContent('2 problems to fix');
+  expect(rounds).toHaveTextContent('1 conflict');
+  expect(rounds).toHaveTextContent('2 problems');
   expect(rounds).toHaveTextContent('T1 · failed check');
   expect(rounds).toHaveTextContent('T2 · merge conflict');
 });
@@ -68,27 +68,26 @@ it('names the hand-off, the findings the fixer left and a shared model', async (
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(round({ state: 'handed', reason: 'review_fix_findings_left', sameModel: true,
     left: [{ number: 1, reason: 'TEST <b>the reviewer misread the caller</b>' }] })));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('handed to you');
   expect(rounds).toHaveTextContent('The fixer judged a finding that blocks approval wrong');
   expect(rounds).toHaveTextContent('The fixer left one finding');
   // Agent-written text is text, never markup.
   expect(rounds).toHaveTextContent('T1: TEST <b>the reviewer misread the caller</b>');
   expect(rounds.querySelector('b')).toBeNull();
-  expect(rounds).toHaveTextContent('same model');
+  expect(screen.getByRole('region', { name: 'Repair rounds' })).toHaveTextContent('same model');
 });
 
 it('identifies the push that failed CI without claiming the findings were resolved', async () => {
-  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
-    round({ state: 'ci_failed', fixedHead: 'f'.repeat(40), verification: 'PASSED' }),
-  ));
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(round({ state: 'ci_failed', fixedHead: 'f'.repeat(40), verification: 'PASSED' })));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
-  expect(rounds).toHaveTextContent('CI failed on the push · from bbbbbbb to fffffff');
-  expect(rounds).toHaveTextContent('verify passed · review skipped · remaining count unknown');
-  expect(rounds).toHaveTextContent('2 findings to fix');
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('CI failed on the push');
+  expect(rounds).toHaveTextContent('from bbbbbbb to fffffff · verify passed');
+  expect(rounds).toHaveTextContent('review skipped · remaining count unknown');
+  expect(rounds).toHaveTextContent('2 findings');
   expect(rounds).not.toHaveTextContent('every target resolved');
-  expect(screen.getByRole('link', { name: 'Open run' })).toHaveAttribute('href', '/runs/TEST-run-1');
+  expect(screen.getByRole('link', { name: 'TEST-run-1' })).toHaveAttribute('href', '/runs/TEST-run-1');
 });
 
 it('names failed checks and leftovers without rendering job diagnostics as findings', async () => {
@@ -98,9 +97,9 @@ it('names failed checks and leftovers without rendering job diagnostics as findi
     round({ targetKind: 'checks', state: 'handed', targets: [target], left: [{ number: 1, reason: 'Check unresolved' }] }),
   ));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('handed to you');
-  expect(rounds).toHaveTextContent('1 check to fix');
+  expect(rounds).toHaveTextContent('1 check');
   expect(rounds).toHaveTextContent('T1 · failed check');
   expect(rounds).toHaveTextContent('The fixer left one check');
   expect(rounds).not.toHaveTextContent(/finding|TEST-private-log|blocks approval/);
@@ -111,7 +110,7 @@ it('does not claim that a reviewed check repair resolved every check', async () 
     round({ targetKind: 'checks', state: 'done', fixedHead: 'f'.repeat(40), stillOpen: null }),
   ));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('remaining check count unknown');
   expect(rounds).not.toHaveTextContent('every target resolved');
 });
@@ -121,7 +120,7 @@ it('says in words why the run of a round was refused', async () => {
     round({ state: 'handed', reason: 'review_fix_run_failed', note: 'key_budget_reached:2027-01-01', runId: null }),
   ));
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason: 'review_fix_run_failed' }]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('The first budget starts again on 2027-01-01 (UTC).');
   expect(rounds).not.toHaveTextContent('key_budget_reached');
 });
@@ -132,9 +131,11 @@ it('says which round a later one replaced', async () => {
     round({ id: 'TEST-fix-2', round: 2, targetKind: 'conflict', superseded: false }),
   ));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
-  expect(rounds.children[0]).toHaveTextContent('A later round replaced this one');
-  expect(rounds.children[1]).not.toHaveTextContent('A later round replaced this one');
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
+  // Newest first; a round is a row and its detail.
+  const [newest, oldest] = [1, 3].map(index => rounds.querySelectorAll('tbody tr')[index]);
+  expect(oldest).toHaveTextContent('A later round replaced this one');
+  expect(newest).not.toHaveTextContent('A later round replaced this one');
 });
 
 it('names no later round while a set-aside round has none', async () => {
@@ -143,7 +144,7 @@ it('names no later round while a set-aside round has none', async () => {
     round({ id: 'TEST-fix-2', round: 2, reviewedHead: 'f'.repeat(40), superseded: false }),
   ));
   show(item([requested]));
-  expect(await screen.findByRole('list', { name: 'Review fix rounds' })).not.toHaveTextContent('A later round replaced this one');
+  expect(await screen.findByRole('table', { name: 'Review fix rounds' })).not.toHaveTextContent('A later round replaced this one');
 });
 
 it('says in words why a repair stopped', async () => {
@@ -151,7 +152,7 @@ it('says in words why a repair stopped', async () => {
     round({ state: 'handed', reason: 'review_fix_stopped', note: 'gate_rejected' }),
   ));
   show(item([requested]));
-  expect(await screen.findByRole('list', { name: 'Review fix rounds' })).toHaveTextContent('The verify gate was rejected. The repair stopped.');
+  expect(await screen.findByRole('table', { name: 'Review fix rounds' })).toHaveTextContent('The verify gate was rejected. The repair stopped.');
 });
 
 it.each([
@@ -168,11 +169,11 @@ it.each([
     round({ targetKind: 'checks', state: 'handed', reason, note: limit ? 'maxRepairsPerItem' : null, runId: limit ? null : 'TEST-run' }),
   ));
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent(message);
   if (reason === 'review_fix_checks_left') expect(rounds).toHaveTextContent('Recheck and resume');
   expect(rounds).not.toHaveTextContent(/finding|maxRunsPerItem/);
-  if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
+  if (limit) expect(screen.queryByRole('link')).toBeNull();
 });
 
 it('warns about CI logs over the limit, also for a hand-off that made no round', async () => {
@@ -182,7 +183,7 @@ it('warns about CI logs over the limit, also for a hand-off that made no round',
   const warning = await screen.findByText(/longer than the CI log limit/);
   expect(warning).toHaveTextContent('1 of 7 CI job logs on bbbbbbb is longer than the CI log limit of 256 KiB. The largest is 1.8 MiB.');
   expect(warning).not.toHaveTextContent('not used at any limit');
-  expect(screen.queryByRole('list', { name: 'Review fix rounds' })).toBeNull();
+  expect(screen.queryByRole('table', { name: 'Review fix rounds' })).toBeNull();
 });
 
 it('says so when the real size is not known', async () => {
@@ -192,7 +193,7 @@ it('says so when the real size is not known', async () => {
   const warning = await screen.findByText(/longer than the CI log limit/);
   expect(warning).toHaveTextContent('over 16 MiB; its exact size is not known');
   expect(warning).toHaveTextContent('A log over 16 MiB is not used at any limit.');
-  expect(screen.getByRole('list', { name: 'Review fix rounds' })).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: 'Review fix rounds' })).toBeInTheDocument();
 });
 
 it.each([
@@ -218,7 +219,7 @@ it.each([
   const reason = 'review_fix_forge_refused';
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(round({ state: 'handed', reason, note })));
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('The forge refused the repair push');
   expect(rounds).toHaveTextContent(message);
   expect(rounds).not.toHaveTextContent(/TEST-secret|repair stopped|refs\/heads/);
@@ -230,7 +231,7 @@ it.each([false, true])('explains an old publication failure with superseded=%s',
     round({ state: 'handed', reason, note: 'publication_failed', superseded }),
   ));
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent(superseded ? 'The forge refused the repair push' : 'Publication failed. Recheck and resume');
   expect(rounds).not.toHaveTextContent(/repair stopped|publication_failed/);
   if (!superseded) expect(rounds).not.toHaveTextContent('The forge refused');
@@ -242,12 +243,11 @@ it('keeps both runs on the same head and marks only the superseded round', async
     round({ id: 'TEST-fix-2', round: 2, runId: 'TEST-run-2', superseded: false }),
   ));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
-  expect(rounds).toHaveTextContent('Round 1 · superseded by Recheck · from bbbbbbb');
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent(/Round 1\s*2 findings\s*superseded by Recheck/);
   expect(rounds).toHaveTextContent('Internal forge error');
-  expect(rounds).toHaveTextContent('Round 2 · fixing · from bbbbbbb');
-  expect(screen.getAllByRole('link', { name: 'Open run' }).map(link => link.getAttribute('href')))
-    .toEqual(['/runs/TEST-run-1', '/runs/TEST-run-2']);
+  expect(rounds).toHaveTextContent(/Round 2\s*2 findings\s*fixing/);
+  expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/runs/TEST-run-2', '/runs/TEST-run-1']);
 });
 
 it('keeps legacy publisher diagnostics out of a stopped round', async () => {
@@ -256,6 +256,6 @@ it('keeps legacy publisher diagnostics out of a stopped round', async () => {
     round({ state: 'handed', reason, note: 'PUSH_REJECTED: PushRefusedException: refs/heads/TEST-secret' }),
   ));
   show(item([requested]));
-  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).not.toHaveTextContent(/TEST-secret|refs\/heads|PushRefusedException/);
 });

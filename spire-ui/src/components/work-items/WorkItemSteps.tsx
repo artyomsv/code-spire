@@ -7,6 +7,8 @@ import { deliveredPullRequest } from './workReviewApi';
 function hasEarlyEvidence(item: StepItem, phase: JourneyPhase): boolean {
   // A land fix runs in the build, verify, deliver and review steps, but it is land's attempt, so the Land step says so.
   if (phase === 'land') return landProgress(item) !== null;
+  // The runs that wrote the specification and the plan, and those of an earlier attempt, are in the Build step's table.
+  if (phase === 'build') return (item.costs?.runs.length ?? 0) > 0;
   // A fix or a rebuild moves the item back before Deliver, and its pull request and review are still on the forge.
   return (phase === 'deliver' || phase === 'review') && deliveredPullRequest(item) !== null;
 }

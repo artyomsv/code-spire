@@ -41,6 +41,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-viewer", roles = "spire-viewer")
 class WorkItemReviewIT extends WorkItemReviewFixture {
+    /** Longer than one line of the page: the answer has all of it, and only the page's style cuts it. */
+    private static final String MORE = "\n\nTEST second paragraph " + "x".repeat(300);
+    private static final String NEW_BLOCKER = "TEST new blocker" + MORE;
+    private static final String KEPT_BACK = "TEST kept back" + MORE;
+    private static final String AS_IT_IS = "TEST as it is" + MORE;
+
 
     @Inject CountedReviewFeed feed;
 
@@ -83,7 +89,7 @@ class WorkItemReviewIT extends WorkItemReviewFixture {
         PullRequestFindings.Summary shown = summary(id);
 
         assertEquals(List.of(
-                new Line(State.NEW, "critical", "TEST-file:9", "TEST blocker", true, PULL + "#discussion_r9002", null),
+                new Line(State.NEW, "critical", "TEST-file:9", BLOCKER_TEXT, true, PULL + "#discussion_r9002", null),
                 new Line(State.NEW, "suggestion", "TEST-file:3", "TEST lesser", false, PULL + "#discussion_r9001", null)),
                 shown.findings());
         assertEquals("changes_requested", shown.verdict());
@@ -114,7 +120,7 @@ class WorkItemReviewIT extends WorkItemReviewFixture {
     @Test
     void aReReviewSaysWhatBecameOfEachFinding() throws Exception {
         String id = reviewedOnce();
-        reviewedAt(id, FIXED, at(20, Severity.BLOCKER, "TEST new blocker"));
+        reviewedAt(id, FIXED, at(20, Severity.BLOCKER, NEW_BLOCKER));
         reviews.recordReconciliation(review, List.of(
                 new FindingVerdict("9002", "TEST-file", 9, FindingVerdict.Status.RESOLVED, "TEST fixed"),
                 new FindingVerdict("9001", "TEST-file", 3, FindingVerdict.Status.STILL_OPEN, "TEST open"),
@@ -124,19 +130,19 @@ class WorkItemReviewIT extends WorkItemReviewFixture {
                 new PriorFinding("TEST-file", 9, Severity.BLOCKER, "TEST blocker", "9002"),
                 new PriorFinding("TEST-file", 3, Severity.MINOR, "TEST lesser", "9001"),
                 new PriorFinding("TEST-file", 5, Severity.MAJOR, "TEST not wanted", "9003"),
-                new PriorFinding("TEST-file", 6, Severity.NIT, "TEST as it is", "9004")));
-        deferred.replaceRound(new DeferredFindings.Round(review, 2, FIXED), List.of(at(30, Severity.MAJOR, "TEST kept back")));
+                new PriorFinding("TEST-file", 6, Severity.NIT, AS_IT_IS, "9004")));
+        deferred.replaceRound(new DeferredFindings.Round(review, 2, FIXED), List.of(at(30, Severity.MAJOR, KEPT_BACK)));
         postedRound(2);
 
         PullRequestFindings.Summary shown = summary(id);
 
         assertEquals(List.of(
-                new Line(State.NEW, "critical", "TEST-file:20", "TEST new blocker", true, null, null),
+                new Line(State.NEW, "critical", "TEST-file:20", NEW_BLOCKER, true, null, null),
                 new Line(State.STILL_OPEN, "suggestion", "TEST-file:3", "TEST lesser", false, PULL + "#discussion_r9001", null),
                 new Line(State.FIXED, "critical", "TEST-file:9", "TEST blocker", false, PULL + "#discussion_r9002", null),
                 new Line(State.DECLINED, "warning", "TEST-file:5", "TEST not wanted", false, PULL + "#discussion_r9003", null),
-                new Line(State.ACKNOWLEDGED, "nit", "TEST-file:6", "TEST as it is", false, PULL + "#discussion_r9004", null),
-                new Line(State.NOT_POSTED, "warning", "TEST-file:30", "TEST kept back", false, null, 2)),
+                new Line(State.ACKNOWLEDGED, "nit", "TEST-file:6", AS_IT_IS, false, PULL + "#discussion_r9004", null),
+                new Line(State.NOT_POSTED, "warning", "TEST-file:30", KEPT_BACK, false, null, 2)),
                 shown.findings());
         assertEquals(2, shown.round());
         assertEquals(1, shown.blocking(), "only an open finding blocks");
@@ -176,7 +182,7 @@ class WorkItemReviewIT extends WorkItemReviewFixture {
             PullRequestFindings.Summary shown = summary(id);
 
             assertEquals(review, shown.id());
-            assertEquals(List.of("TEST blocker", "TEST lesser"), shown.findings().stream().map(Line::message).toList());
+            assertEquals(List.of(BLOCKER_TEXT, "TEST lesser"), shown.findings().stream().map(Line::message).toList());
         } finally {
             execute("DELETE FROM review_status WHERE review_id=?", otherReview);
             execute("DELETE FROM repository WHERE id=?", other);
