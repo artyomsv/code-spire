@@ -41,6 +41,10 @@ proven apart, never in one run. That the number of comments was the cause is an 
 were taken. To settle it, a review with more than 50 findings must be posted on GitHub. `RefusedPostUpgrade` is proven over
 errors with GitHub's words as the client writes them; no failed review of a deployment was started again by it.
 
+Accepted limits: a comment that follows alone is posted twice when the worker dies between the post and its mark, as on the older
+paths that post one by one. Comments that do not fit into the four minutes are named in the body, which is cut at GitHub's size.
+A failure event that Kafka delivers twice counts as two tries. A pull request with more than 2,000 reviews is not searched whole.
+
 ## The work item page, one step at a time (2026-12-28)
 
 Built, not live-proven. Seen in a browser on 2026-12-28 with the saved texts of one real item and a stand-in server, at 1920, 1100
