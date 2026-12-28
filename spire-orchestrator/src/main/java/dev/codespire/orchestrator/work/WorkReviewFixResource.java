@@ -123,6 +123,6 @@ public class WorkReviewFixResource {
                     && event.progress().execution().verification() != null)
                 verification = event.progress().execution().verification().outcome().name();
         }
-        return new Span(List.copyOf(runIds), verification);
+        return new Span(runIds.isEmpty() ? List.of() : List.of(runIds.getLast()), verification);
     }
 }

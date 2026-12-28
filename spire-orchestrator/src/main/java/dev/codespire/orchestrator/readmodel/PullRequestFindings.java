@@ -205,7 +205,7 @@ public class PullRequestFindings {
     }
 
     private static String textOf(String message) {
-        return message == null ? "" : message.strip();
+        return message == null ? "" : message.strip().lines().findFirst().orElse("");
     }
 
     /**
