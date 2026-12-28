@@ -132,7 +132,7 @@ for the item page only: nothing decides on it. NULL means that the read did not 
 clock: an older read never replaces a newer one, and a change of `read_at` alone sends no `work_item_changed`.
 
 V199 adds `title` (Tink-encrypted, AAD `work-item:<id>:pull-request:<number>:title`; an unchanged title keeps its bytes), `merged_at` and `is_final` to it.
-`is_final` means that the pull request ended and the whole answer is kept, so `WorkFinishedPullRequests` does not read the pull request of a completed item again.
+`is_final` means that the pull request was merged and the title is kept, so `WorkFinishedPullRequests` does not read the pull request of a completed item again.
 
 V152 adds `work_review_fix`, one row per review fix batch (artyomsv/code-spire#623): `fix_id`, `work_item_id`,
 `generation`, `pr_number`, `review_id`, `reviewed_head`, `state` (`fixing`, `done`, `handed`, `ended`: the item

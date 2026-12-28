@@ -60,7 +60,9 @@ export interface WorkItemDetail extends WorkItemSummary {
 }
 
 /** `request` is the id of the review fix round that it belongs to; null for the other kinds. `landFix` is why it needed a land fix later. */
-export interface DeliveredPush { head: string; runId: string; kind: 'BUILD' | 'REVIEW_FIX' | 'LAND_FIX'; request: string | null; at: string; landFix: string | null }
+export interface DeliveredPush { head: string; runId: string; kind: 'BUILD' | 'REVIEW_FIX' | 'LAND_FIX'; request: string | null; at: string; landFix: string | null;
+  /** The steps of the plan that a build holds. Absent from an older server, and null for a repair or a plan built as one step. */
+  planSteps?: number | null }
 
 /**
  * A pull request as the forge had it at `readAt`. The server reads it every 2 minutes while the item delivers, waits for its

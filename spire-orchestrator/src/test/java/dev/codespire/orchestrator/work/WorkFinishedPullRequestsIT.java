@@ -1,12 +1,15 @@
 package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.port.PullRequestHeading;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.orchestrator.work.WorkPullRequestStates.State;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -14,8 +17,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.List;
-import java.util.Set;
 import javax.sql.DataSource;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -76,7 +77,7 @@ class WorkFinishedPullRequestsIT extends WorkLandFixture {
         assertTrue(shown(id).merged());
         assertEquals("TEST-title", shown(id).title());
         assertEquals(Instant.EPOCH, shown(id).mergedAt());
-        assertFalse(finished.unread(Set.of()).contains(id), "a restart does not ask again");
+        assertFalse(finished.unread().contains(id), "a restart does not ask again");
         finished.readNext();
         assertEquals(before + 1, pullReads());
         assertEquals(facts, store.history(id).size(), "the read is for the page only");
@@ -91,17 +92,31 @@ class WorkFinishedPullRequestsIT extends WorkLandFixture {
         finished.readNext();
         assertEquals(before + 1, pullReads());
         assertNull(shown(id));
-        assertTrue(finished.unread(Set.of()).contains(id), "it waits, and it is not given up");
+        assertTrue(finished.unread().contains(id), "it waits, and it is not given up");
     }
 
-    @Test
-    void aReadThatStillSaysOpenIsReplaced() throws Exception {
+    /** Only a merged pull request with its title is final. A closed one can be opened again and merged. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {"open,false,TEST-old", "closed,false,TEST-old", "closed,true,null"})
+    void anAnswerThatIsNotFinalIsReplaced(String state, boolean merged, String title) throws Exception {
         String id = completed();
-        states.record(id, new WorkPullRequestStates.Read(NUMBER, new LandState("open", false, null, null, HEAD, "TEST-head", "main", BASE,
-                true, "clean", null, false), states.now()));
+        states.record(id, new WorkPullRequestStates.Read(NUMBER, new LandState(state, merged, null, null, HEAD, "TEST-head", "main", BASE,
+                true, "clean", null, false, null, new PullRequestHeading(title, null)), states.now()));
+        assertTrue(finished.unread().contains(id));
         mergedPullRequest();
         finished.readNext();
         assertTrue(shown(id).merged());
+        assertEquals("TEST-title", shown(id).title());
+        assertFalse(finished.unread().contains(id));
+    }
+
+    @Test
+    void theChecksAreNotNeeded() throws Exception {
+        String id = completed();
+        mergedPullRequest();
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/commits/" + HEAD + "/check-runs")).willReturn(aResponse().withStatus(403)));
+        finished.readNext();
+        assertEquals("TEST-title", shown(id).title());
     }
 
     @Test
@@ -123,21 +138,6 @@ class WorkFinishedPullRequestsIT extends WorkLandFixture {
                 assertTrue(rs.next());
                 return rs.getBytes(1);
             }
-        }
-    }
-
-    @Test
-    void onePassReadsAFewItemsOnly() throws Exception {
-        String id = completed();
-        update("INSERT INTO work_item SELECT (jsonb_populate_record(w, jsonb_build_object('id', w.id || '-TEST-' || n,"
-                + " 'issue_id', w.issue_id || '-TEST-' || n, 'issue_key', w.issue_key || '-TEST-' || n))).*"
-                + " FROM work_item w, generate_series(1, 6) n WHERE w.id = ?", id);
-        try {
-            List<String> pass = finished.unread(Set.of());
-            assertEquals(WorkFinishedPullRequests.BATCH, pass.size());
-            assertFalse(finished.unread(Set.copyOf(pass)).stream().anyMatch(pass::contains), "the next pass goes on");
-        } finally {
-            update("DELETE FROM work_item WHERE id LIKE ? || '-TEST-%'", id);
         }
     }
 }

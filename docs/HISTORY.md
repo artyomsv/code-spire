@@ -5908,10 +5908,12 @@ The step now shows the state, the title, the branches, four facts, a bar of the 
 `WorkFinishedPullRequests` reads the pull request of a completed item once, because the watch stops at the merge and its last answer can still say open.
 
 - **An encrypted value that did not change must keep its bytes.** A new ciphertext of the same title is a change of the row, and each open page would read again every 2 minutes.
-- **"There is a row" is not "there is a final answer".** A completed item can have a row from before its merge, so `is_final` says that the read is over.
+- **"There is a row" is not "there is a final answer".** A completed item can have a row from before its merge, so `is_final` says that the read is over. Only a merge
+  is final: a closed pull request can be opened again and merged.
+- **A list that always starts at the newest never reaches its end.** Items that cannot be read filled each pass. One that was never asked for goes first now.
 
 **Upgrading.** V199 adds three columns to `work_pull_request_state`, and you have nothing to do. After the upgrade the orchestrator reads the pull request of each completed item once,
-the newest first, at most 5 in 2 minutes. A read that is refused is tried again after 6 hours.
+the newest first, at most 5 in a pass, with a pass every 2 minutes by default (`spire.work-pr-state-interval`). A read that is refused is tried again after 6 hours.
 
 ## 2026-12-28 — A large review is posted, and a refused one starts again (artyomsv/code-spire#721)
 

@@ -19,6 +19,8 @@ it.each([
   [{}, '28 of 33 checks passed', 'iris'],
   [{ failed: 2 }, '2 of 33 checks failed', 'crit'],
   [{ state: 'PASSED', done: 33 }, '33 of 33 checks passed', 'good'],
+  [{ state: 'PASSED', done: 33, inconclusive: 1 }, '32 of 33 checks passed', 'good'],
+  [{ state: 'PASSED', done: 1, total: 1, inconclusive: 1 }, '0 of 1 checks passed', 'muted'],
   [{ state: 'PASSED', done: 0, total: 0 }, 'No checks', 'muted'],
   [{ failed: 20 }, '20 or more of 33 checks failed', 'crit'],
   [{ state: 'INCOMPLETE' }, 'Not all checks could be read', 'muted'],

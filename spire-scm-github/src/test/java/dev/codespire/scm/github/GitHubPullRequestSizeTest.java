@@ -3,7 +3,7 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
-import dev.codespire.contract.port.PullRequestLander.Heading;
+import dev.codespire.contract.port.PullRequestHeading;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.port.PullRequestLander.Size;
 import dev.codespire.contract.scm.RepoRef;
@@ -63,9 +63,20 @@ class GitHubPullRequestSizeTest {
 
     @Test
     void aPullRequestReadCarriesItsTitleAndTheTimeOfItsMerge() {
-        assertEquals(new Heading("TEST-title", Instant.EPOCH), state(",\"title\":\"TEST-title\",\"merged_at\":\"1970-01-01T00:00:00Z\"").heading());
-        assertEquals(new Heading(null, null), state(",\"title\":null,\"merged_at\":null").heading());
-        assertEquals("Heading[mergedAt=null]", new Heading("TEST-title", null).toString());
+        assertEquals(new PullRequestHeading("TEST-title", Instant.EPOCH), state(",\"title\":\"TEST-title\",\"merged_at\":\"1970-01-01T00:00:00Z\"").heading());
+        assertEquals(new PullRequestHeading(null, null), state(",\"title\":null,\"merged_at\":null").heading());
+        assertEquals("PullRequestHeading[mergedAt=null]", new PullRequestHeading("TEST-title", null).toString());
+    }
+
+    /** The page of a finished pull request shows no checks, so an account that may not read them is still answered. */
+    @Test
+    void aReadForDisplayAsksForThePullRequestOnly() {
+        state(",\"title\":\"TEST-title\"");
+        api.resetRequests();
+        LandState shown = lander.readForDisplay(new RepoRef("TEST-owner", "TEST-repo"), 42);
+        assertEquals("TEST-title", shown.heading().title());
+        assertNull(shown.checks());
+        assertEquals(1, api.findAll(anyRequestedFor(anyUrl())).size());
     }
 
     @Test

@@ -27,9 +27,8 @@ const OF_TARGET: Record<ReviewFixView['targetKind'], PushResult> = { findings: R
 /** Why a land fix was needed says how the head before it ended. */
 const OF_LAND_FIX: Record<string, PushResult> = { land_checks_failed: CI_FAILED, land_conflict: CONFLICTED, land_branch_behind: BEHIND };
 
-/** `planSteps` is how many steps of the plan were built; 0 when that is not known. */
-function whatOf(push: DeliveredPush, own: ReviewFixView | undefined, planSteps: number): string {
-  if (push.kind === 'BUILD') return planSteps > 0 ? plural(planSteps, 'plan step') : 'Build';
+function whatOf(push: DeliveredPush, own: ReviewFixView | undefined): string {
+  if (push.kind === 'BUILD') return push.planSteps ? plural(push.planSteps, 'plan step') : 'Build';
   if (push.kind === 'LAND_FIX') return 'Land fix';
   return own ? [`Repair round ${own.round}`, targetsOf(own)].filter(Boolean).join(': ') : 'Repair';
 }
@@ -41,11 +40,11 @@ function roundAfter(head: string, rounds: ReviewFixView[]): ReviewFixView | unde
 }
 
 /** The pushes that the server names, with the number and the outcome that the repair rounds give them. */
-export function pushesOf(delivered: DeliveredPush[], rounds: ReviewFixView[], planSteps = 0): Push[] {
+export function pushesOf(delivered: DeliveredPush[], rounds: ReviewFixView[]): Push[] {
   return delivered.map(push => {
     const own = push.request === null ? undefined : rounds.find(round => round.id === push.request);
     const next = roundAfter(push.head, rounds);
-    return { head: push.head, what: whatOf(push, own, planSteps), at: push.at,
+    return { head: push.head, what: whatOf(push, own), at: push.at,
       result: (push.landFix && OF_LAND_FIX[push.landFix]) ||
         ((own && OF_STATE[own.state]) ?? (next && OF_TARGET[next.targetKind]) ?? null) };
   });

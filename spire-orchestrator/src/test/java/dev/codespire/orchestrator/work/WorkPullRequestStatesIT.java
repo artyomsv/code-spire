@@ -39,8 +39,12 @@ class WorkPullRequestStatesIT extends WorkLandFixture {
     @Inject WorkPullRequestStates states;
 
     private void pullRequest(boolean draft) throws Exception {
+        pullRequest(draft, "TEST-title");
+    }
+
+    private void pullRequest(boolean draft, String title) throws Exception {
         ObjectNode pull = (ObjectNode) mapper.readTree(pullJson("open", false, HEAD, "clean", null));
-        pull.put("draft", draft).put("title", "TEST-title").put("additions", 12).put("deletions", 3).put("changed_files", 4).put("commits", 2)
+        pull.put("draft", draft).put("title", title).put("additions", 12).put("deletions", 3).put("changed_files", 4).put("commits", 2)
                 .put("created_at", "1970-01-01T00:00:00Z");
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pull.toString())));
         checks(HEAD, "success");
@@ -88,6 +92,20 @@ class WorkPullRequestStatesIT extends WorkLandFixture {
             watch.check();
             assertEquals(List.of(), tap.drain(QUIET), "a new read time is no change");
             assertTrue(shown(id).readAt().isAfter(before), "and the page can still say when it was read");
+        }
+    }
+
+    @Test
+    void aNewTitleIsStoredAndTold() throws Exception {
+        String id = atLandGate();
+        try (NoticeTap tap = NoticeTap.listen()) {
+            pullRequest(false);
+            watch.check();
+            tap.drain(QUIET);
+            pullRequest(false, "TEST-renamed");
+            watch.check();
+            assertEquals(List.of(id), tap.drain(QUIET));
+            assertEquals("TEST-renamed", shown(id).title());
         }
     }
 

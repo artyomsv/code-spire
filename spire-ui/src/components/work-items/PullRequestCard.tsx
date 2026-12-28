@@ -27,9 +27,12 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 
 function Facts({ item, read, standing }: { item: StepItem; read: PullRequestState; standing: Standing | null }) {
   const { size } = read;
-  const merged = standing?.label === 'Merged' && (read.mergedAt ?? item.progress?.execution?.landing?.landedAt);
+  const isMerged = standing?.label === 'Merged';
+  // The item's own time is when Spire recorded the merge, which can be later than the merge.
+  const recorded = item.progress?.execution?.landing?.landedAt;
   return <dl className="pr-facts">
-    {merged && <Fact name="Merged">{formatShortTime(merged)}</Fact>}
+    {isMerged && read.mergedAt && <Fact name="Merged">{formatShortTime(read.mergedAt)}</Fact>}
+    {isMerged && !read.mergedAt && recorded && <Fact name="Merge recorded">{formatShortTime(recorded)}</Fact>}
     {standing?.isOpen && read.draft !== null && <Fact name="Draft">{read.draft ? 'Yes, not ready for review' : 'No, ready for review'}</Fact>}
     {size && <Fact name="Size"><span className="pr-added">+{size.additions.toLocaleString()}</span> <span className="pr-removed">−{size.deletions.toLocaleString()}</span> in {plural(size.changedFiles, 'file')}</Fact>}
     {size && <Fact name="Commits">{size.commits}{item.pushes && `, ${item.pushes.length} ${item.pushes.length === 1 ? 'push' : 'pushes'} by the factory`}</Fact>}

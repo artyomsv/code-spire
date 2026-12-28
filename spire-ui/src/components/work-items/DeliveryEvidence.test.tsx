@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DeliveryEvidence from './DeliveryEvidence';
 import * as preparationApi from './workPreparationApi';
+import { formatShortTime } from '../../format';
 import type { DeliveredPush, PullRequestState } from './workItemDetailTypes';
 import { queryWrapper } from '../../test/queryWrapper';
 import { AllSteps, BARE_ITEM, type StepItem } from '../../test/workItemSteps';
@@ -75,7 +76,7 @@ describe('the pull request card', () => {
   it('says how many of the commits the factory pushed, and when it was merged in place of the draft', () => {
     const card = show(read({ state: 'closed', merged: true, mergedAt: '1970-01-01T00:00:00Z' }), { pushes: [] });
     expect(card).toHaveTextContent('Commits1, 0 pushes by the factory');
-    expect(card).toHaveTextContent(/Merged(Jan 1|Dec 31)/);
+    expect(card).toHaveTextContent(`Merged${formatShortTime('1970-01-01T00:00:00Z')}`);
     expect(card).not.toHaveTextContent(/Draft|conflict/);
   });
 
@@ -94,6 +95,7 @@ describe('the pull request card', () => {
     const card = show(read(), { progress: { execution: { ...execution, landing } }, events: [closed(2)] });
     expect(card).toHaveTextContent('Merged');
     expect(card).not.toHaveTextContent(/checks|conflict|can be old/);
+    expect(card).toHaveTextContent(`Merge recorded${formatShortTime(landing.landedAt)}`);
   });
 
   it('lets the recorded close win over an older read, and says that a later change does not show', () => {

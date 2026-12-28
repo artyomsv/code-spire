@@ -51,7 +51,7 @@ export function shortChecks(checks: Checks): { label: string; tone: PillTone } {
   const { state, done, total, failed, inconclusive } = checks;
   if (state === 'INCOMPLETE' || failed >= MOST_FAILED || total === 0) return { label: checksWords(checks), tone: failed > 0 ? 'crit' : 'muted' };
   if (failed > 0) return { label: `${failed} of ${total} checks failed`, tone: 'crit' };
-  return { label: `${done - inconclusive} of ${total} checks passed`, tone: done < total ? 'iris' : state === 'PASSED' ? 'good' : 'muted' };
+  return { label: `${done - inconclusive} of ${total} checks passed`, tone: done < total ? 'iris' : state === 'PASSED' && done > inconclusive ? 'good' : 'muted' };
 }
 
 /** The checks of the head in numbers that add up to the total. */

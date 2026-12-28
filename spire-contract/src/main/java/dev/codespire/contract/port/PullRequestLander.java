@@ -80,21 +80,13 @@ public interface PullRequestLander {
      */
     record LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                      String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
-                     CheckSummary checks, Boolean draft, Size size, Heading heading) {
-        /** A read that does not say what the pull request is called. */
-        public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
-                         String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
-                         CheckSummary checks, Boolean draft, Size size) {
-            this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
-                    checks, draft, size, null);
-        }
-
-        /** A read that does not say how big the pull request is. */
+                     CheckSummary checks, Boolean draft, Size size, PullRequestHeading heading) {
+        /** A read that does not say how big the pull request is or what it is called. */
         public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                          String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
                          CheckSummary checks, Boolean draft) {
             this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
-                    checks, draft, null);
+                    checks, draft, null, null);
         }
 
         /** A read that does not say whether the pull request is a draft. */
@@ -102,23 +94,12 @@ public interface PullRequestLander {
                          String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
                          CheckSummary checks) {
             this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
-                    checks, null, null);
+                    checks, null, null, null);
         }
     }
 
     /** How big a pull request is and when it was opened; {@code openedAt} is null when the forge did not say. */
     record Size(int additions, int deletions, int changedFiles, int commits, Instant openedAt) {}
-
-    /**
-     * What a page calls the pull request, and when it was merged; each is null when the forge did not say. For display only.
-     * A title is a person's text, so {@link #toString} leaves it out.
-     */
-    record Heading(String title, Instant mergedAt) {
-        @Override
-        public String toString() {
-            return "Heading[mergedAt=" + mergedAt + "]";
-        }
-    }
 
     /** {@code checked} is false when the repository did not report its merge settings. */
     record AllowedMethods(boolean checked, Set<MergeMethod> allowed) {
@@ -252,6 +233,11 @@ public interface PullRequestLander {
     }
 
     default LandState read(RepoRef repo, long pullRequest) {
+        throw new UnsupportedOperationException("land unavailable");
+    }
+
+    /** {@link #read} for a page only: its checks are null, so an account that may not read the checks can still answer. */
+    default LandState readForDisplay(RepoRef repo, long pullRequest) {
         throw new UnsupportedOperationException("land unavailable");
     }
 

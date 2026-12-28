@@ -1,8 +1,9 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.secrets.WithoutText;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -13,10 +14,11 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -35,9 +37,9 @@ public class WorkFinishedPullRequests {
     static final Duration RETRY = Duration.ofHours(6);
     /** The newest first: those are the pages that people open. The newest pull request of an item decides for it. */
     private static final String UNREAD = """
-            SELECT w.id FROM work_item w WHERE w.workflow_status = 'completed' AND NOT w.id = ANY(?)
+            SELECT w.id FROM work_item w WHERE w.workflow_status = 'completed'
                 AND (SELECT s.is_final FROM work_pull_request_state s WHERE s.work_item_id = w.id ORDER BY s.pr_number DESC LIMIT 1) IS NOT TRUE
-            ORDER BY w.updated_at DESC, w.id LIMIT ?
+            ORDER BY w.updated_at DESC, w.id
             """;
 
     @Inject
@@ -48,20 +50,29 @@ public class WorkFinishedPullRequests {
     WorkLandReads reads;
     @Inject
     WorkPullRequestStates states;
-    private final Map<String, Instant> waiting = new ConcurrentHashMap<>();
+    /** When each item that was asked for may be asked for again. */
+    private final Map<String, Instant> retries = new ConcurrentHashMap<>();
 
     @Scheduled(every = "${spire.work-pr-state-interval:2m}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void readNext() {
         Instant now = Instant.now();
-        waiting.values().removeIf(until -> until.isBefore(now));
-        for (String id : unread(waiting.keySet())) {
-            waiting.put(id, now.plus(RETRY));
+        List<String> unread = unread();
+        retries.keySet().retainAll(unread);
+        for (String id : next(unread, retries, now)) {
+            retries.put(id, now.plus(RETRY));
             try {
                 read(id);
             } catch (RuntimeException failure) {
-                LOG.warnf(failure, "Work item %s: the pull request of the completed item was not read for its page", id);
+                LOG.warnf(WithoutText.of(failure), "Work item %s: the pull request of the completed item was not read for its page", id);
             }
         }
+    }
+
+    /** An item that was never asked for goes first, so items that cannot be read never keep the others out. */
+    static List<String> next(List<String> unread, Map<String, Instant> retries, Instant now) {
+        Stream<String> untried = unread.stream().filter(id -> !retries.containsKey(id));
+        Stream<String> due = unread.stream().filter(id -> retries.containsKey(id) && !retries.get(id).isAfter(now)).sorted(Comparator.comparing(retries::get));
+        return Stream.concat(untried, due).limit(BATCH).toList();
     }
 
     private void read(String id) {
@@ -70,18 +81,14 @@ public class WorkFinishedPullRequests {
         if (execution == null || execution.pullRequest() == null) return;
         long number = execution.pullRequest().number();
         Instant began = states.now();
-        PullRequestLander.LandState pullRequest = reads.readPullRequest(item, number);
+        LandState pullRequest = reads.readForDisplay(item, number);
         if (pullRequest != null) states.record(id, new WorkPullRequestStates.Read(number, pullRequest, began));
     }
 
-    List<String> unread(Set<String> except) {
+    List<String> unread() {
         List<String> ids = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(UNREAD)) {
-            ps.setArray(1, c.createArrayOf("text", except.toArray()));
-            ps.setInt(2, BATCH);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) ids.add(rs.getString(1));
-            }
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(UNREAD); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) ids.add(rs.getString(1));
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }

@@ -1,7 +1,7 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import dev.codespire.contract.port.PullRequestLander.Heading;
+import dev.codespire.contract.port.PullRequestHeading;
 import dev.codespire.contract.port.PullRequestLander.Size;
 
 import java.time.Instant;
@@ -21,8 +21,8 @@ final class GitHubPullRequestSize {
                 pull.path("commits").asInt(), instant(pull.path("created_at").asText("")));
     }
 
-    static Heading headingOf(JsonNode pull) {
-        return new Heading(pull.path("title").textValue(), instant(pull.path("merged_at").asText("")));
+    static PullRequestHeading headingOf(JsonNode pull) {
+        return new PullRequestHeading(pull.path("title").textValue(), instant(pull.path("merged_at").asText("")));
     }
 
     private static Instant instant(String text) {

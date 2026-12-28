@@ -2,7 +2,6 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.LandState;
-import dev.codespire.contract.port.PullRequestLander.PullRequestPhase;
 import dev.codespire.contract.port.PullRequestLander.Size;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.secrets.WithoutText;
@@ -134,12 +133,12 @@ class WorkPullRequestStates {
         ps.setTimestamp(19, size == null || size.openedAt() == null ? null : Timestamp.from(size.openedAt()));
     }
 
-    /** {@code is_final} ends the reads of {@link WorkFinishedPullRequests}: the pull request ended, and all of the answer is kept. */
+    /** {@code is_final} ends the reads of {@link WorkFinishedPullRequests}. Only a merge does: a closed pull request can be opened again. */
     private static void bindHeading(PreparedStatement ps, LandState pr, byte[] title) throws SQLException {
         Instant merged = pr.heading() == null ? null : pr.heading().mergedAt();
         ps.setBytes(21, title);
         ps.setTimestamp(22, merged == null ? null : Timestamp.from(merged));
-        ps.setBoolean(23, title != null && PullRequestPhase.of(pr.state(), pr.merged()).ended());
+        ps.setBoolean(23, title != null && pr.merged());
     }
 
     private static String aad(String workItemId, long number) {

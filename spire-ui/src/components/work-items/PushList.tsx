@@ -5,7 +5,6 @@ import SoftPill, { type PillTone } from './SoftPill';
 import type { StepItem } from './StepEvidence';
 import { shortChecks, standingOf } from './pullRequestWords';
 import { pushesOf, type Push, type PushResult } from './pushes';
-import { usePlanRows } from './usePlanRows';
 import { useReviewFixes } from './useReviewFixes';
 
 const SHOWN = 3;
@@ -42,9 +41,8 @@ function Rows({ pushes, item }: { pushes: Push[]; item: StepItem }) {
 /** What the factory pushed to the pull request in this attempt, the newest first, and how each push ended. */
 export default function PushList({ item }: { item: StepItem }) {
   const { data, error } = useReviewFixes(item);
-  const built = usePlanRows(item).rows.filter(({ state }) => state === 'passed' || state === 'empty').length;
   if (!item.pushes) return null;
-  const pushes = pushesOf(item.pushes, data?.rounds ?? [], built);
+  const pushes = pushesOf(item.pushes, data?.rounds ?? []);
   return <section className="pushes" aria-label="What the factory pushed">
     <div className="push-head">
       <h4>What the factory pushed</h4>
