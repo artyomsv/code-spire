@@ -6,7 +6,7 @@ import SpecificationView from './SpecificationView';
 import { usePlanRows } from './usePlanRows';
 import { workDraft, type WorkDraftView, type WrittenPlan } from './workDraftApi';
 import { queuePlace } from './workQueue';
-import { draftVersion, workKeys } from './workQueries';
+import { draftVersion, reusedDraft, workKeys } from './workQueries';
 
 type DraftItem = Pick<WorkItemDetail, 'id' | 'generation' | 'workflowStatus' | 'events' | 'preparation' | 'queue'>;
 
@@ -32,7 +32,7 @@ const unreadable = (error: Error, name: string) => error.message.startsWith('403
 
 /**
  * The specification or plan the factory wrote for a generated item (M4 slice 3, §6.10). Read only once this generation
- * wrote one, so an item that never had a draft asks the server nothing. A registered draft stays readable here.
+ * wrote one or took over an approved one (readmit), so an item that never had a draft asks the server nothing. A registered draft stays readable here.
  *
  * Keyed on the generation's newest write (review of PR 287, M-2): keyed on whether any was written, a revised
  * specification kept the first text on screen and a plan written after the specification never appeared. A read is
@@ -44,5 +44,8 @@ export default function DraftArtifact({ item, part }: { item: DraftItem; part: '
   const draft = useQuery({ queryKey: workKeys.draft(item.id, version ?? ''), queryFn: () => workDraft(item.id), enabled: version !== null });
   if (version === null) return null;
   if (!draft.data) return draft.error ? <p className="factory-note">{unreadable(draft.error, part === 'spec' ? 'specification' : 'plan')}</p> : null;
+  // A reused draft has no write of this generation to vouch for it, so its texts must be the registered ones.
+  const reused = reusedDraft(item);
+  if (reused && (draft.data.specification?.sha256 !== reused.specification.sha256 || draft.data.plan?.sha256 !== reused.plan.sha256)) return null;
   return <DraftView item={item} view={draft.data} part={part} />;
 }

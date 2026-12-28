@@ -16,22 +16,31 @@ type Rewrite = (node: TextNode) => TextNode[];
 
 /** More levels than any text for a reader has. Drawing goes down level by level, and thousands end the browser's stack. */
 const MAX_DEPTH = 60;
+const MAX_CELLS = 5000;
 
 const words = (value: string): TextNode => ({ type: 'text', value });
 const paragraph = (value: string): TextNode => ({ type: 'paragraph', children: [words(value)] });
 const address = (node: TextNode) => `${node.url}${node.title ? ` "${node.title}"` : ''}`;
+const columnsOf = (table: TextNode) => Math.max(0, ...(table.children ?? []).map(row => row.children?.length ?? 0));
 const textOf = (node: TextNode): string => node.value ?? (node.children ?? []).map(textOf).join('');
 
-/** Every link definition by its name; the first one of a name counts, as in Markdown. Refuses a tree that is too deep. */
+/** A table is drawn with every row as wide as its widest one, so a short text can ask for millions of cells. */
+function cellsOf(node: TextNode): number {
+  return node.type === 'table' ? columnsOf(node) * (node.children?.length ?? 0) : 0;
+}
+
+/** Every link definition by its name; the first one in the text counts, as in Markdown. Refuses a tree too large to draw. */
 function definitionsOf(tree: TextNode): Map<string, TextNode> {
   const definitions = new Map<string, TextNode>();
-  let level = [tree];
-  for (let depth = 0; level.length > 0; depth++) {
-    if (depth > MAX_DEPTH) throw new Error('The text is nested too deep to draw.');
-    for (const node of level) {
-      if (node.type === 'definition' && node.identifier && !definitions.has(node.identifier)) definitions.set(node.identifier, node);
-    }
-    level = level.flatMap(node => node.children ?? []);
+  const waiting = [{ node: tree, depth: 0 }];
+  let cells = 0;
+  for (let next = waiting.pop(); next; next = waiting.pop()) {
+    const { node, depth } = next;
+    cells += cellsOf(node);
+    if (depth > MAX_DEPTH || cells > MAX_CELLS) throw new Error('The text is too complex to draw.');
+    if (node.type === 'definition' && node.identifier && !definitions.has(node.identifier)) definitions.set(node.identifier, node);
+    // The last one in is the first one out, so the children go in backwards to come out in the order of the text.
+    for (const child of [...(node.children ?? [])].reverse()) waiting.push({ node: child, depth: depth + 1 });
   }
   return definitions;
 }
@@ -56,10 +65,8 @@ function drawLost(definitions: Map<string, TextNode>): Rewrite {
         return [paragraph(`[^${node.label}]:`), ...(node.children ?? [])];
       case 'footnoteReference':
         return [words(`[^${node.label}]`)];
-      case 'table': {
-        const columns = Math.max(...(node.children ?? []).map(row => row.children?.length ?? 0));
-        return [{ ...node, align: Array.from({ length: columns }, (_, index) => node.align?.[index] ?? null) }];
-      }
+      case 'table':
+        return [{ ...node, align: Array.from({ length: columnsOf(node) }, (_, index) => node.align?.[index] ?? null) }];
       default:
         return [node];
     }

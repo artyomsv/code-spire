@@ -1,4 +1,5 @@
 import type { WorkItemDetail } from '../../api';
+import { STEPS_BINDING } from './workPreparationApi';
 
 /** What one page of the list is read for. */
 export interface WorkListKey {
@@ -62,8 +63,18 @@ export const policyKeys = {
   policy: (repositoryId: string) => ['work-policies', 'policy', repositoryId] as const,
 };
 
-/** The generation and sequence of this generation's newest written draft; null before the first. */
-export function draftVersion(item: { generation: number; events: WorkItemDetail['events'] }) {
+type DraftedItem = Pick<WorkItemDetail, 'generation' | 'events' | 'preparation'>;
+
+/** The plan and specification of an earlier generation that this one took over: readmit reuses an approved draft. */
+export function reusedDraft(item: DraftedItem) {
+  const isWritten = item.events.some(event => event.type === 'DRAFT_ARTIFACT_WRITTEN' && event.generation === item.generation);
+  return !isWritten && item.preparation?.bindingVersion === STEPS_BINDING ? item.preparation : null;
+}
+
+/** Names the draft of this generation: its newest write, or the one it took over; null before it has one. */
+export function draftVersion(item: DraftedItem) {
+  const reused = reusedDraft(item);
+  if (reused) return `${item.generation}:${reused.specification.sha256}:${reused.plan.sha256}`;
   const writes = item.events.filter(event => event.type === 'DRAFT_ARTIFACT_WRITTEN' && event.generation === item.generation);
   return writes.length === 0 ? null : `${item.generation}:${Math.max(...writes.map(event => event.sequence))}`;
 }
