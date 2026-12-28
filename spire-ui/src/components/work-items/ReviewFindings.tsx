@@ -77,7 +77,6 @@ function OpenFindings({ review, open }: { review: ItemReview; open: ReviewFindin
       <span><b>{open.length - blocking}</b> {open.length - blocking === 1 ? 'does' : 'do'} not block</span>
     </p>
     <FindingRows label="Blocks approval" findings={open.filter(finding => finding.blocking)} isOpen />
-    <FindingRows label="Does not block" findings={others.filter(finding => !isMinor(finding) && finding.blocking)} />
     <FindingRows label="Suggestions" findings={others.filter(({ sev }) => sev === 'suggestion')} />
     <FindingRows label="Nits" findings={others.filter(({ sev }) => sev === 'nit')} />
   </>;
