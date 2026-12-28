@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { costsOf, groupRuns, runState, totalTime } from './runGroups';
+import { costsOf, firstRepairAt, groupRuns, runState, totalTime } from './runGroups';
 import type { WorkItemRun } from './workItemTypes';
 import type { ReviewFixView, StepRow } from './workPreparationApi';
 
@@ -71,4 +71,11 @@ it('says Built for a build that waits for its delivery, and names a status it do
   expect(runState('failed')?.label).toBe('Failed');
   expect(runState('TEST-new')?.label).toBe('Unknown (TEST-new)');
   expect(runState(undefined)).toBeNull();
+});
+
+it('takes only a request for a repair of this attempt as the start of the repairs', () => {
+  const event = (type: string, hour: number, generation = 2) => ({ type, generation, occurredAt: `1970-01-01T0${hour}:00:00Z` });
+  const before = [event('REVIEW_FIX_REQUESTED', 1, 1), event('PHASE_STARTED', 2), event('REVIEW_FIX_HANDED', 3)];
+  expect(firstRepairAt(before, 2)).toBeNull();
+  expect(firstRepairAt([...before, event('LAND_FIX_REQUESTED', 4), event('REVIEW_FIX_REQUESTED', 5)], 2)).toBe('1970-01-01T04:00:00Z');
 });
