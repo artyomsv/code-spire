@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { safeHttpUrl } from '../../render';
+import { everyWord } from './everyWord';
 
 function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
   return <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>;
@@ -35,12 +36,19 @@ const COMPONENTS: Components = {
   },
 };
 
+interface DocumentProps {
+  text: string;
+  /** The text is being approved: every address is written out, so a link cannot name another place than it opens. */
+  isDecision?: boolean;
+}
+
 /**
  * A text the factory wrote, drawn as a document. It is model output from a ticket anyone could write, so it is Markdown
  * and nothing else: raw HTML stays text (no `rehype-raw`), links open http and https only, and no image is ever loaded.
+ * What Markdown would leave out is drawn too ({@link everyWord}).
  */
-export default function FactoryDocument({ text }: { text: string; isDecision?: boolean }) {
-  return <div className="md doc"><ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>{text}</ReactMarkdown></div>;
+export default function FactoryDocument({ text, isDecision = false }: DocumentProps) {
+  return <div className="md doc"><ReactMarkdown remarkPlugins={[remarkGfm, [everyWord, { isDecision }]]} components={COMPONENTS}>{text}</ReactMarkdown></div>;
 }
 
 interface SourceProps {

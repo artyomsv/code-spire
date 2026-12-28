@@ -55,7 +55,7 @@ export default function PlanView({ plan, internet, agentImage, noChecks }: Props
       {plan.steps.map(step => <li key={step.id}>
         <strong>{step.title}</strong>
         {/* Approving the plan approves the text each build is given, not only its title. */}
-        <StepText text={step.instruction} label={`Step ${step.id} instruction`} />
+        <StepText text={step.instruction} label={`Step ${step.id} instruction`} isDecision />
         <p className="prov-note">Done when: {step.doneWhen}</p>
       </li>)}
     </ol>

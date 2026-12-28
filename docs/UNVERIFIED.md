@@ -35,10 +35,10 @@ evidence would settle it**.
 
 ## The work item page, one step at a time (2026-12-28)
 
-Built, not live-proven: tests in jsdom only, which does no layout. A deployment has to show that the step row, the plan
-list and a long specification are readable in a wide and a narrow window and in both themes. No specification with an
-image or a `mermaid` block was seen: the factory writes neither today. A text whose link definitions stand in another
-section shows those links as plain text while the sections are folded; Show source has them.
+Built, not live-proven. Seen in a browser on 2026-12-28 with the saved texts of one real item and a stand-in server, at 1920, 1100
+and 400 pixels and in both themes; no deployment has shown it. No specification with an image or a `mermaid` block was seen from
+the factory: it writes neither today. A link whose definition stands in another section is plain text while the sections are
+folded; Show source has the text as stored.
 
 ## Work item filters (2026-12-21)
 

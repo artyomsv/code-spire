@@ -5,7 +5,7 @@ import { workKeys } from './workQueries';
 
 export interface PlanRows {
   rows: StepRow[];
-  /** Why the rows are not known, in words; null when they are, or while the read is out. */
+  /** Why the rows are not known, in words; null when they are. */
   problem: string | null;
 }
 
@@ -19,5 +19,6 @@ export function usePlanRows(item: Pick<WorkItemDetail, 'id' | 'preparation'>): P
   if (!isStepped) return { rows: [], problem: null };
   const isRefused = steps.error?.message.startsWith('403') ?? false;
   const problem = steps.error && (isRefused ? 'Only an administrator can read this.' : `The build results could not be read: ${steps.error.message}`);
+  if (steps.isPending) return { rows: [], problem: 'Reading the build results…' };
   return { rows: steps.data?.rows ?? [], problem: problem || null };
 }

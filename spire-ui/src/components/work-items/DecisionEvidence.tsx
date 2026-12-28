@@ -123,7 +123,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
       </dl>
       {evidence?.specification && <>
         <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
-        <SourceToggle text={evidence.specification} label="Specification text"><FactoryDocument text={evidence.specification} /></SourceToggle></>}
+        <SourceToggle text={evidence.specification} label="Specification text"><FactoryDocument text={evidence.specification} isDecision /></SourceToggle></>}
       {reused && evidence?.steps
         ? <PlanView plan={{ sha256: preparation.plan.sha256, steps: evidence.steps, operatorActions: evidence.operatorActions, review: evidence.review }} />
         : gate.phase === 'plan' && evidence?.review && <PlanWarnings review={evidence.review} />}
