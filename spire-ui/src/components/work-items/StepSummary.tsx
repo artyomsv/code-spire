@@ -3,7 +3,7 @@ import { formatShortTime } from '../../format';
 import type { StepItem } from './StepEvidence';
 import SoftPill from './SoftPill';
 import { CostAmounts } from './WorkItemCost';
-import { approvalOf } from './approvalOf';
+import { planApprovalOf } from './approvalOf';
 import { documentSections, listParts, saysNothing, sectionNamed } from './documentSections';
 import { personName } from './personName';
 import { plural } from './roundWords';
@@ -37,8 +37,9 @@ function SpecSummary({ item }: { item: StepItem }) {
 }
 
 function PlanSummary({ item }: { item: StepItem }) {
-  const steps = useDraft(item).view?.plan?.steps.length;
-  const approval = approvalOf(item, 'plan');
+  const plan = useDraft(item).view?.plan;
+  const steps = plan?.steps.length;
+  const approval = planApprovalOf(item, plan?.sha256);
   return <Parts parts={[steps && plural(steps, 'step'),
     approval && `approved by ${personName(item, approval.resolver)}, ${formatShortTime(approval.occurredAt)}`]} />;
 }

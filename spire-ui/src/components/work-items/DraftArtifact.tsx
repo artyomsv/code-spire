@@ -6,7 +6,7 @@ import SoftPill from './SoftPill';
 import SpecificationView from './SpecificationView';
 import type { StepItem } from './StepEvidence';
 import { CostAmounts } from './WorkItemCost';
-import { approvalOf } from './approvalOf';
+import { planApprovalOf } from './approvalOf';
 import { personName } from './personName';
 import { costsOf } from './runGroups';
 import { useDraft } from './useDraft';
@@ -23,7 +23,7 @@ function WritingCost({ item, kind }: { item: StepItem; kind: 'SPEC' | 'PLAN' }) 
 }
 
 function PlanFacts({ item, plan }: { item: StepItem; plan: WrittenPlan }) {
-  const approval = approvalOf(item, 'plan');
+  const approval = planApprovalOf(item, plan.sha256);
   return <div className="plan-facts">
     {approval && <>
       <SoftPill tone="good" icon={<Check size={12} aria-hidden="true" />}>Approved</SoftPill>
@@ -40,7 +40,7 @@ function ReadPlan({ item, plan }: { item: StepItem; plan: WrittenPlan }) {
   const { rows, problem } = usePlanRows(item);
   return <>
     <PlanFacts item={item} plan={plan} />
-    {plan.review && !approvalOf(item, 'plan') && <PlanWarnings review={plan.review} />}
+    {plan.review && !planApprovalOf(item, plan.sha256) && <PlanWarnings review={plan.review} />}
     <PlanSteps steps={plan.steps} rows={rows} problem={problem} isWaiting={queuePlace(item) !== null} />
     <OperatorActions actions={plan.operatorActions} trackerUrl={item.trackerUrl} />
   </>;

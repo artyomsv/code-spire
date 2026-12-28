@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { approvalOf } from './approvalOf';
+import { planApprovalOf } from './approvalOf';
 import { listParts, saysNothing } from './documentSections';
 import { runName, totalTime } from './runGroups';
 import { pointsOf } from './sentences';
@@ -10,10 +10,10 @@ const decided = (sequence: number, gateState: string, generation: number | undef
   ({ sequence, type: 'GATE_RESOLVED', reason: 'TEST', occurredAt: '1970-01-01T00:00:00Z', phase: 'plan', gateState, generation });
 
 it('names an approval only while no later decision of the same attempt changed it', () => {
-  expect(approvalOf({ generation: 1, events: [decided(3, 'APPROVED')] }, 'plan')?.sequence).toBe(3);
-  expect(approvalOf({ generation: 1, events: [decided(3, 'APPROVED'), decided(5, 'REJECTED')] }, 'plan')).toBeNull();
-  expect(approvalOf({ generation: 2, events: [decided(3, 'APPROVED')] }, 'plan')).toBeNull();
-  expect(approvalOf({ generation: 1, events: [{ ...decided(3, 'APPROVED'), generation: undefined }] }, 'plan')).toBeNull();
+  expect(planApprovalOf({ generation: 1, events: [decided(3, 'APPROVED')] }, undefined)?.sequence).toBe(3);
+  expect(planApprovalOf({ generation: 1, events: [decided(3, 'APPROVED'), decided(5, 'REJECTED')] }, undefined)).toBeNull();
+  expect(planApprovalOf({ generation: 2, events: [decided(3, 'APPROVED')] }, undefined)).toBeNull();
+  expect(planApprovalOf({ generation: 1, events: [{ ...decided(3, 'APPROVED'), generation: undefined }] }, undefined)).toBeNull();
 });
 
 it('takes a list apart and loses no text', () => {

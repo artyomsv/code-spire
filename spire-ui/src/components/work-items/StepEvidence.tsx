@@ -12,7 +12,7 @@ import DraftArtifact from './DraftArtifact';
 import ReviewFindings from './ReviewFindings';
 import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
-import { approvalOf } from './approvalOf';
+import { planApprovalOf } from './approvalOf';
 import { useDraft } from './useDraft';
 import { useItemReview } from './useItemReview';
 import { STEPS_BINDING } from './workPreparationApi';
@@ -56,7 +56,7 @@ const When = ({ at }: { at: string }) => <time dateTime={at}>{formatEventTime(at
 const latestFirst = (left: { sequence: number }, right: { sequence: number }) => right.sequence - left.sequence;
 
 /** Each decision of this attempt, latest first, with who, when and, at land, the head it approved (issue #62). `named` is said elsewhere. */
-function Decisions({ item, phase, named = null }: { item: StepItem; phase: string; named?: ReturnType<typeof approvalOf> }) {
+function Decisions({ item, phase, named = null }: { item: StepItem; phase: string; named?: ReturnType<typeof planApprovalOf> }) {
   const resolved = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && current(item, event.generation) && event !== named).sort(latestFirst);
   const earlier = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && !current(item, event.generation)).length;
   const open = item.gate?.state === 'OPEN' && item.gate.phase === phase;
@@ -72,7 +72,8 @@ function Decisions({ item, phase, named = null }: { item: StepItem; phase: strin
 
 /** The plan's own line names its approval. Apart from {@link Decisions}, so that Land does not read the draft. */
 function PlanDecisions({ item }: { item: StepItem }) {
-  return <Decisions item={item} phase="plan" named={useDraft(item).view?.plan ? approvalOf(item, 'plan') : null} />;
+  const plan = useDraft(item).view?.plan;
+  return <Decisions item={item} phase="plan" named={plan ? planApprovalOf(item, plan.sha256) : null} />;
 }
 
 function Verification({ item }: { item: StepItem }) {
