@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { WorkItemDetail } from '../../api';
 import { item } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
 import * as preparationApi from './workPreparationApi';
@@ -11,7 +12,7 @@ afterEach(cleanup);
 
 const costs = { costMillicents: 0, seatCost: { apiCalls: 0, seatCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0 },
   runs: [{ runId: 'TEST-spec-run', kind: 'SPEC', cost: { millicents: 700 }, listCost: null, status: 'failed', generation: 1 }] };
-const page = (value: typeof item) => <MemoryRouter><WorkItemSteps item={value} open="build" /></MemoryRouter>;
+const page = (value: WorkItemDetail) => <MemoryRouter><WorkItemSteps item={value} open="build" /></MemoryRouter>;
 
 it('shows the runs before the build has started, or a failed specification run would be on no step', () => {
   render(page({ ...item, phase: 'spec', costs }), { wrapper: queryWrapper() });
