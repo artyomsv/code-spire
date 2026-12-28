@@ -24,6 +24,7 @@ import dev.codespire.worker.adapters.WorkerScmClients;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
@@ -47,12 +48,24 @@ final class UncertainPostFixture {
     final List<IntegrationEvent> emitted = new ArrayList<>();
     final UncertainForge sink = new UncertainForge();
     private final InMemoryIdempotency idempotency = new InMemoryIdempotency();
+    private String diff = DIFF;
 
     /** Delivers the command once, to a worker that posts through {@code forge}. */
     void postOneFinding(CommentSink forge) {
-        Finding finding = new Finding("src/A.java", new LineRange(2, 2), Severity.INFO, "TEST message", null);
+        post(forge, List.of(new Finding("src/A.java", new LineRange(2, 2), Severity.INFO, "TEST message", null)));
+    }
+
+    /** Delivers a review with one finding on each of the first {@code lines} lines of a new file; the last is a blocker. */
+    void postFindings(CommentSink forge, int lines) {
+        diff = "diff --git a/src/B.java b/src/B.java\nnew file mode 100644\n--- /dev/null\n+++ b/src/B.java\n@@ -0,0 +1,"
+                + lines + " @@\n" + "+TEST line\n".repeat(lines);
+        post(forge, IntStream.rangeClosed(1, lines).mapToObj(line -> new Finding("src/B.java", new LineRange(line, line),
+                line == lines ? Severity.BLOCKER : Severity.MINOR, "TEST finding " + line + ".", null)).toList());
+    }
+
+    private void post(CommentSink forge, List<Finding> findings) {
         worker(forge).postComments(new PostComments(REVIEW_ID, REPO, 9, COMMIT,
-                new ReviewResult(List.of(finding), "summary", ModelUsage.of("TEST-MODEL", 0, 0)), null)
+                new ReviewResult(findings, "summary", ModelUsage.of("TEST-MODEL", 0, 0)), null)
                 .withVerdict(ReviewVerdict.REQUEST_CHANGES, ReviewVerdict.REQUEST_CHANGES, true).withRunToken("run-2"));
     }
 
@@ -73,6 +86,11 @@ final class UncertainPostFixture {
     /** The review was posted by a worker from before the slot. */
     void forgetTheForm() {
         idempotency.markPosted(REVIEW_ID, COMMIT, ReviewForm.KEY, null);
+    }
+
+    /** The review was posted by a worker that sent every comment with it, however many. */
+    void sentWithEveryComment() {
+        idempotency.markPosted(REVIEW_ID, COMMIT, ReviewForm.KEY, ReviewForm.Form.WITH_COMMENTS.name());
     }
 
     private ReviewWorker worker(CommentSink forge) {
@@ -96,7 +114,7 @@ final class UncertainPostFixture {
         return worker;
     }
 
-    private static final class OneFileDiff implements DiffSource {
+    private final class OneFileDiff implements DiffSource {
         @Override
         public ScmType type() {
             return ScmType.GITHUB;
@@ -115,7 +133,7 @@ final class UncertainPostFixture {
 
         @Override
         public Diff fetchDiff(RepoRef repo, long prId, String commit) {
-            return new Diff(commit, UnifiedDiffParser.parse(DIFF), false);
+            return new Diff(commit, UnifiedDiffParser.parse(diff), false);
         }
     }
 }

@@ -7,6 +7,8 @@ import dev.codespire.orchestrator.review.restart.ReviewRestarts;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
+import java.time.Duration;
+
 /**
  * How a review's run that failed for good is settled, for {@link ResultSaga}: whether it restarts later in a new round
  * ({@link ReviewRestarts}, V139), the note its page shows, and the pipeline step it stalled on.
@@ -30,8 +32,19 @@ class TerminalFailures {
      */
     String settle(ReviewFailed failed, FailureOutlook outlook, Attempts attempts) {
         boolean restarted = outlook == FailureOutlook.CAN_GO_AWAY
-                && restarts.schedule(failed.reviewId(), failed.commit()).isPresent();
+                && restarts.schedule(failed.reviewId(), failed.commit(), forgeWait(failed)).isPresent();
         return restarted ? "Failed at " + failed.phase() + "." : note(failed, attempts);
+    }
+
+    /** How long the next quick try waits: the policy's delay, or longer when the forge asked for it. */
+    static Duration retryDelay(ReviewFailed failed, Duration policy) {
+        Duration asked = forgeWait(failed);
+        return asked.compareTo(policy) > 0 ? asked : policy;
+    }
+
+    /** What the forge that refused the review asked to wait; a restart before it would be refused again, and paid. */
+    private static Duration forgeWait(ReviewFailed failed) {
+        return failed.retryAfterSeconds() == null ? Duration.ZERO : Duration.ofSeconds(failed.retryAfterSeconds());
     }
 
     /**

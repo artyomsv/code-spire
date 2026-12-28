@@ -23,15 +23,20 @@ final class EarlierReview {
     private final PostComments command;
     private final ReviewSubmission submission;
     private final List<InlineComment> comments;
+    private final List<InlineComment> first;
 
-    /** @param submission what this run posts: the review is matched on its first line, its threads on its comments */
-    EarlierReview(NativeReviewPost.Ports ports, PostComments command, ReviewSubmission submission) {
+    /**
+     * @param submission everything this run posts: the review is matched on its first line, its threads on its comments
+     * @param first      those of the comments that go with the review
+     */
+    EarlierReview(NativeReviewPost.Ports ports, PostComments command, ReviewSubmission submission, List<InlineComment> first) {
         this.sink = ports.sink();
         this.uncertain = ports.uncertain();
         this.form = new ReviewForm(ports.idempotency(), command);
         this.command = command;
         this.submission = submission;
         this.comments = submission.comments();
+        this.first = first;
     }
 
     /** Before a post. A forge that cannot be read fails the try: read as "no review", it would post a second one. */
@@ -60,7 +65,7 @@ final class EarlierReview {
 
     /** @param unread why the forge could not be read; null when it was read and does not list the review */
     private Posted fromMark(PostedReview held, RuntimeException unread) {
-        if (!comments.isEmpty() && form.is(ReviewForm.Form.WITH_COMMENTS)) {
+        if (!sent().isEmpty()) {
             return new Posted(settle(new ReviewThreadsUnread(held, unread)), false);
         }
         if (unread == null) {
@@ -75,8 +80,8 @@ final class EarlierReview {
         Optional<PostedReview> found;
         try {
             found = look();
-            if (found.isPresent() && form.is(ReviewForm.Form.WITH_COMMENTS)) {
-                UncertainPost.requireThreads(found.orElseThrow(), comments);
+            if (found.isPresent()) {
+                UncertainPost.requireThreads(found.orElseThrow(), sent());
             }
         } catch (ReviewThreadsUnread unread) {
             found = Optional.of(settle(unread));
@@ -85,7 +90,12 @@ final class EarlierReview {
     }
 
     private PostedReview settle(ReviewThreadsUnread unread) {
-        return uncertain.settle(unread, new UncertainPost.Search(command.reviewId(), comments, this::look));
+        List<InlineComment> expected = sent().isEmpty() ? comments : sent();
+        return uncertain.settle(unread, new UncertainPost.Search(command.reviewId(), expected, this::look));
+    }
+
+    private List<InlineComment> sent() {
+        return form.sent(new ReviewForm.Comments(comments, first));
     }
 
     private Optional<PostedReview> look() {

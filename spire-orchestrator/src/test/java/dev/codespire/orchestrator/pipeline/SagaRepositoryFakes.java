@@ -82,7 +82,7 @@ final class SagaRepositoryFakes {
     static ReviewRestarts restarts(List<String> asked, Optional<ReviewRestart> scheduled) {
         return new ReviewRestarts() {
             @Override
-            public Optional<ReviewRestart> schedule(String reviewId, String commit) {
+            public Optional<ReviewRestart> schedule(String reviewId, String commit, java.time.Duration atLeast) {
                 asked.add(commit);
                 return scheduled;
             }

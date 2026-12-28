@@ -12,6 +12,7 @@ import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
 import dev.codespire.diff.Anchors;
+import dev.codespire.worker.pipeline.ReviewForm.Form;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -60,12 +62,15 @@ final class NativeReviewPost {
     record Posted(PostedReview review, boolean inlineFallback) {
     }
 
-    private record Anchored(InlineAnchor anchor, List<Finding> findings) {
+    record Anchored(InlineAnchor anchor, List<Finding> findings) {
     }
 
     /** Everything resolved and claimed before the first call to the forge. */
     private record Plan(Map<String, Anchored> anchored, Map<String, String> alreadyPosted,
-                        List<Finding> unanchored, List<Finding> failed, List<InlineComment> comments) {
+                        List<Finding> unanchored, List<Finding> failed, Set<String> rest, ReviewForm.Comments comments) {
+        boolean isRestMissing() {
+            return rest.stream().anyMatch(key -> failed.containsAll(anchored.get(key).findings()));
+        }
     }
 
     private final CommentIdempotencyStore idempotency;
@@ -74,6 +79,7 @@ final class NativeReviewPost {
     private final Ports ports;
     private final PostComments command;
     private final Diff diff;
+    private final SingleComments single;
 
     NativeReviewPost(Ports ports, PostComments command, Diff diff) {
         this.idempotency = ports.idempotency();
@@ -82,6 +88,7 @@ final class NativeReviewPost {
         this.ports = ports;
         this.command = command;
         this.diff = diff;
+        this.single = new SingleComments(command.reviewId(), rendering.poster(), System::nanoTime);
     }
 
     /** @return empty when the forge has no native review: the caller runs the legacy path. */
@@ -102,7 +109,10 @@ final class NativeReviewPost {
         List<Finding> unanchored = new ArrayList<>();
         Map<String, Anchored> anchored = resolveAnchors(unanchored);
         Map<String, String> alreadyPosted = claimAnchors(anchored.keySet());
-        return new Plan(anchored, alreadyPosted, unanchored, new ArrayList<>(), commentsFor(anchored, alreadyPosted));
+        List<InlineComment> comments = commentsFor(anchored, alreadyPosted);
+        Set<String> rest = CommentLimit.rest(anchored); // these follow the review one by one
+        List<InlineComment> first = comments.stream().filter(c -> !rest.contains(c.anchor().anchorKey())).toList();
+        return new Plan(anchored, alreadyPosted, unanchored, new ArrayList<>(), rest, new ReviewForm.Comments(comments, first));
     }
 
     /**
@@ -118,7 +128,8 @@ final class NativeReviewPost {
                 instanceof CommentIdempotencyStore.Claim.AlreadyPosted marked) {
             return earlier(plan).marked(marked.postedRef());
         }
-        Posted posted = earlier(plan).find().orElseGet(() -> ladder(plan).post(plan.comments()));
+        Posted posted = earlier(plan).find().orElseGet(() -> ladder(plan).post(plan.comments().first(),
+                plan.rest().isEmpty() ? Form.WITH_COMMENTS : Form.WITH_FIRST_COMMENTS));
         if (posted != null) {
             idempotency.markPosted(command.reviewId(), command.commit(), REVIEW_KEY, ReviewMark.of(posted.review()));
         }
@@ -126,7 +137,8 @@ final class NativeReviewPost {
     }
 
     private EarlierReview earlier(Plan plan) {
-        return new EarlierReview(ports, command, submission(command.verdict(), plan, plan.comments()));
+        return new EarlierReview(ports, command, submission(command.verdict(), plan, plan.comments().all()),
+                plan.comments().first());
     }
 
     private ReviewPostLadder ladder(Plan plan) {
@@ -156,8 +168,7 @@ final class NativeReviewPost {
         try {
             sink.updateReviewBody(command.repo(), command.prId(), reviewRef, bodyMd);
         } catch (RuntimeException e) {
-            if (!plan.failed().isEmpty()
-                    && !new ReviewForm(idempotency, command).is(ReviewForm.Form.WITH_COMMENTS)) {
+            if (!plan.failed().isEmpty() && new ReviewForm(idempotency, command).mayBeNowhere(plan.isRestMissing())) {
                 throw UncertainPost.quoteless("The body of the review " + reviewRef + " could not be updated", e);
             }
             LOG.warnf("review %s: the body of the review %s could not be updated: %s", command.reviewId(), reviewRef,
@@ -251,13 +262,14 @@ final class NativeReviewPost {
     /** Every anchor's thread: already posted, inside the review, posted one by one on the fallback, or failed. */
     private List<CommentsPosted.PostedInline> settleInline(Plan plan, Posted posted) {
         List<CommentsPosted.PostedInline> inline = new ArrayList<>();
+        boolean restFollows = new ReviewForm(idempotency, command).is(Form.WITH_FIRST_COMMENTS);
         plan.anchored().forEach((key, entry) -> {
             String thread = plan.alreadyPosted().get(key);
             if (thread == null) {
                 thread = posted.review().inlineThreads().get(key);
             }
-            if (thread == null && posted.inlineFallback()) {
-                thread = postInlineQuietly(entry);
+            if (thread == null && (posted.inlineFallback() || restFollows && plan.rest().contains(key))) {
+                thread = single.post(entry.anchor(), inlineBody(entry));
             }
             if (thread == null) {
                 plan.failed().addAll(entry.findings());
@@ -270,17 +282,6 @@ final class NativeReviewPost {
             inline.add(new CommentsPosted.PostedInline(thread, first.path(), first.range().startLine()));
         });
         return inline;
-    }
-
-    /** Per-anchor isolation, as the legacy path: one failure never aborts the batch; the claim stays reclaimable. */
-    private String postInlineQuietly(Anchored entry) {
-        try {
-            return rendering.poster().post(entry.anchor(), inlineBody(entry)).thread().value();
-        } catch (RuntimeException e) {
-            LOG.warnf("Inline post failed for %s at %s: %s", command.reviewId(), entry.anchor().anchorKey(),
-                    UncertainPost.reason(e));
-            return null;
-        }
     }
 
     /** D11. A failure here must not fail the run: the Comment review is posted, and the next run tries again. */

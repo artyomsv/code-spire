@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
+import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import org.jboss.logging.Logger;
 
@@ -20,20 +21,37 @@ final class EarlierRunPosts {
 
     /** Whether {@code posted} belongs to an earlier run than the review's current one; said in the log when it does. */
     static boolean isEarlier(ReviewProjection projection, CommentsPosted posted) {
-        if (posted.runToken() == null) {
-            return false;
-        }
-        boolean earlier;
-        try {
-            earlier = projection.runTokenOf(posted.reviewId()).map(t -> !t.equals(posted.runToken())).orElse(false);
-        } catch (RuntimeException unreadable) { // the completion is the safer answer: it was today's behaviour
-            LOG.errorf(unreadable, "Could not read the run token of %s -- recording its post", posted.reviewId());
-            return false;
-        }
+        boolean earlier = isReplaced(projection, posted.reviewId(), posted.runToken());
         if (earlier) {
             LOG.infof("A post of an earlier run of %s on %s completes no round: a re-run took its place",
                     posted.reviewId(), posted.commit());
         }
         return earlier;
+    }
+
+    /**
+     * Runs {@code step} unless the posting that failed belongs to an earlier run (artyomsv/code-spire#721). An automatic
+     * restart reviews the same head, so a refusal delivered again would end the new round and pay for one more. The caller
+     * holds the round lock, or a re-run could start between the check and the step.
+     */
+    static void unlessEarlier(ReviewProjection projection, ReviewFailed failed, Runnable step) {
+        if (isReplaced(projection, failed.reviewId(), failed.runToken())) {
+            LOG.infof("A failed post of an earlier run of %s on %s is dropped: a later run took its place",
+                    failed.reviewId(), failed.commit());
+            return;
+        }
+        step.run();
+    }
+
+    private static boolean isReplaced(ReviewProjection projection, String reviewId, String runToken) {
+        if (runToken == null) {
+            return false;
+        }
+        try {
+            return projection.runTokenOf(reviewId).map(t -> !t.equals(runToken)).orElse(false);
+        } catch (RuntimeException unreadable) { // the result is recorded: it was the behaviour before the token
+            LOG.errorf(unreadable, "Could not read the run token of %s -- recording its result", reviewId);
+            return false;
+        }
     }
 }
