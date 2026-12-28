@@ -83,7 +83,7 @@ export function SourceToggle({ text, label, isDecision = false, children }: Sour
   const [isSource, setIsSource] = useState(isDecision);
   return <div className="doc-frame">
     <button type="button" className="btn-ghost sm" onClick={() => setIsSource(!isSource)}>{isSource ? 'Show formatted' : 'Show source'}</button>
-    {isDecision && !isSource && <p className="prov-note">The formatted text can leave out marks such as * _ and \. You approve the source.</p>}
+    {isDecision && !isSource && <p className="prov-note">The formatted text can leave out marks such as * _ and \. Choose Show source to see the stored text.</p>}
     {isSource ? <pre className="doc-source" aria-label={label}>{text}</pre> : <div role="group" aria-label={label}>{children}</div>}
   </div>;
 }

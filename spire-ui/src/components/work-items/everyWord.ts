@@ -88,7 +88,8 @@ function rewritten(node: TextNode, rewrite: Rewrite): TextNode {
 /**
  * A remark plugin that leaves no word of a text undrawn. The text comes from a ticket anyone could write and goes to an
  * agent, so what Markdown hides from the reader must be on the page. In a decision, so must every address.
- * It keeps words, not marks: a path with stars or underscores can still lose them, so nobody approves a text by its drawing alone.
+ * It keeps words, not marks: a path can still lose stars or underscores, so SourceToggle opens a decision on the stored text
+ * and warns in the formatted view.
  */
 export function everyWord({ isDecision }: { isDecision: boolean }) {
   return (tree: TextNode) => {

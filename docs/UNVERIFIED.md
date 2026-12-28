@@ -41,6 +41,10 @@ the factory: it writes neither today. A link whose definition stands in another 
 folded; Show source has the text as stored. `isDrawable` stops the known texts that keep the Markdown parser busy (measured, 16 KiB); a
 text made for another slow path could still hold the page for some seconds.
 
+**A decision opens on the stored text (2026-12-28).** Tests only, never seen in a browser. Check on a deployment, at a specification gate,
+at a prepared ticket and at a plan gate: the text opens as its source, Show formatted draws it with the note about missing marks, and Show
+source goes back.
+
 **The runs, the findings and the repair rounds (2026-12-28).** Built, not live-proven: seen with a local stand-in server only. A repair that no
 round names is told from a build by its start, after the first request for a repair, so a wrong clock could put one in the other group. An older server sends no status or time, and the page shows a dash.
 

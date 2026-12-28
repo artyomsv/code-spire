@@ -5856,5 +5856,5 @@ There is no new GitHub request.
   build, and it called held work pushed. Only a completed or observed delivery says that a push arrived.
 - **A last read can be older than the item.** After a merge or a close the watch reads no more, so what the item recorded wins.
 
-**Upgrading.** V198 only adds a table, and you have nothing to do. A GitHub pull request that is delivered, waits for review or lands gets its row within some minutes after the start.
-An item that was completed or stopped before the upgrade never gets one: its page shows the number, the link and what the item recorded.
+**Upgrading.** V198 only adds a table, and you have nothing to do. A row appears at the first successful periodic read of a GitHub pull
+request whose item delivers, waits for review or lands. An item that ends before such a read has no row: its page shows the number, the link and what the item recorded.
