@@ -20,9 +20,11 @@ function Dispatches({ builds }: { builds: Dispatch[] }) {
 
 function BuiltCommit({ item }: { item: StepItem }) {
   const execution = item.progress?.execution;
-  // Once it is delivered, the Deliver step says where the commit is.
-  if (!execution || execution.build.generation !== item.generation || execution.pullRequest) return null;
-  const standing = item.pushObservedAfterStop ? ' · push confirmed after Stop' : ' · held, not pushed';
+  if (!execution || execution.build.generation !== item.generation) return null;
+  // Once it is pushed, the Deliver step names it. A repair keeps its pull request while it builds, so that proves no push.
+  if (item.pushes?.some(push => push.head === execution.head)) return null;
+  const unpushed = !execution.pullRequest ? ' · held, not pushed' : item.pushes ? ' · no push of it is recorded' : '';
+  const standing = item.pushObservedAfterStop ? ' · push confirmed after Stop' : unpushed;
   return <p className="factory-note">Built commit <code>{execution.head}</code>{standing}</p>;
 }
 

@@ -15,9 +15,9 @@ export function formatCost(millicents: number | null): string {
   return `$${(millicents / 100_000).toFixed(3)}`;
 }
 
-/** A cost to the cent, for a table that a person scans. Less than a cent keeps its digits, or it would read as free. */
+/** A cost to the cent, for a table that a person scans. Less than a cent keeps all its digits, or it would read as free. */
 export function formatShortCost(millicents: number): string {
-  return millicents !== 0 && Math.abs(millicents) < 1_000 ? formatCost(millicents) : `$${(millicents / 100_000).toFixed(2)}`;
+  return millicents > 0 && millicents < 1_000 ? formatWholeCost(millicents) : `$${(millicents / 100_000).toFixed(2)}`;
 }
 
 /**
@@ -27,6 +27,11 @@ export function formatShortCost(millicents: number): string {
 export function formatExactCost(millicents: number): string {
   const fraction = millicents % 100_000;
   return `$${(millicents - fraction) / 100_000}.${String(fraction).padStart(5, '0')}`;
+}
+
+/** The exact cost without the zeros that say nothing: $0.69 and $5.00001. */
+export function formatWholeCost(millicents: number): string {
+  return formatExactCost(millicents).replace(/0{1,3}$/, '');
 }
 
 /** Model price: dollars per 1M tokens -> millicents per 1M tokens (integer storage). */

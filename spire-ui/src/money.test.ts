@@ -41,5 +41,7 @@ describe('formatShortCost', () => {
     expect(formatShortCost(0)).toBe('$0.00');
     // $0.00 would say that it was free.
     expect(formatShortCost(700)).toBe('$0.007');
+    expect(formatShortCost(49)).toBe('$0.00049');
+    expect(formatShortCost(1)).toBe('$0.00001');
   });
 });

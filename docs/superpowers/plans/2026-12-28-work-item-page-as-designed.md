@@ -90,6 +90,8 @@
 | The verdict with its two links at the end of Findings | the mock had no way to the review itself |
 | The longer note about cut CI logs | it says which limit was too low and what helps |
 | Green ticks in "Done when" for a step that passed | the same green as its ring |
+| "No check commands were set for this item" at Verify | the item keeps the setup it started with, and the repository can have commands now |
+| "CI runs … You do nothing now" only when a check runs | a conflict can keep the checks from starting, and then a person may have to act |
 | `*` after a cost | a run in it has no known price, so the sum is too small |
 
 ## Order

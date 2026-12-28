@@ -1,3 +1,4 @@
+import type { ReviewStatus } from '../../api';
 import { itemStanding, type WorkItemRow } from './workJourney';
 
 type Standing = Pick<WorkItemRow, 'phase' | 'reason' | 'workflowStatus' | 'queue' | 'preparing'>;
@@ -7,8 +8,8 @@ const RUNNING: Record<string, string> = {
   build: 'The factory builds', verify: 'The checks run', deliver: 'The pull request opens', review: 'The review runs', land: 'The pull request lands',
 };
 
-/** Where the item stands, in a few words. The sentence below it says why. */
-export function standingTitle(item: Standing, isWaitingForChecks: boolean): string {
+/** Where the item stands, in a few words. The sentence below it says why. `reviewStatus` is that of the review it waits for, when known. */
+export function standingTitle(item: Standing, reviewStatus?: ReviewStatus): string {
   if (item.preparing) return 'The factory prepares the task';
   if (item.workflowStatus === 'suspended') return 'The work is paused';
   if (item.workflowStatus === 'retired') return 'The ticket is gone';
@@ -20,7 +21,7 @@ export function standingTitle(item: Standing, isWaitingForChecks: boolean): stri
     case 'failed': return 'The work failed';
     case 'ignored': return 'The ticket is not eligible';
     case 'done': return 'The work is complete';
-    case 'running': return isWaitingForChecks ? 'The review waits for CI' : RUNNING[item.phase] ?? 'The factory works';
+    case 'running': return reviewStatus === 'waiting_for_checks' ? 'The review waits for CI' : RUNNING[item.phase] ?? 'The factory works';
     default: return 'The work stopped';
   }
 }

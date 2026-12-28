@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { formatShortTime } from '../../format';
 import type { WorkExecution } from './workPreparationApi';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -39,7 +40,7 @@ it('an accepted unverified build names who accepted it and keeps no tick', () =>
 
 it('a build that skipped verification names nobody and keeps no tick', () => {
   show(itemWith([{ ...accepted(9, 1, ''), type: 'VERIFY_SKIPPED', reason: 'verify_skipped_no_checks', resolver: null, note: null }]));
-  expect(step('Verify').getByText(/^No check commands are set for this repository/)).toBeInTheDocument();
+  expect(step('Verify').getByText(/^No check commands were set for this item/)).toBeInTheDocument();
   expect(step('Verify').queryByText(/Accepted unverified by/)).toBeNull();
   expect(step('Verify').queryByLabelText('Passed')).toBeNull();
 });
@@ -48,6 +49,6 @@ it('says once how often the checks were skipped', () => {
   const skipped = (sequence: number, generation: number, at: string) => ({ ...accepted(sequence, generation, ''), type: 'VERIFY_SKIPPED',
     reason: 'verify_skipped_no_checks', resolver: null, note: null, occurredAt: at });
   show(itemWith([skipped(3, 0, '2026-12-20T07:00:00Z'), skipped(5, 1, '2026-12-20T08:00:00Z'), skipped(9, 1, '2026-12-20T10:00:00Z')]));
-  expect(step('Verify').getByText(/^No check commands/)).toHaveTextContent('The factory skipped this step 2 times, last on Dec 20');
-  expect(step('Verify').getByRole('link', { name: 'Set check commands' })).toHaveAttribute('href', '/settings/repositories?edit=TEST-repository');
+  expect(step('Verify').getByText(/^No check commands/)).toHaveTextContent(`The factory skipped this step 2 times, last on ${formatShortTime('2026-12-20T10:00:00Z')}`);
+  expect(step('Verify').getByRole('link', { name: 'Set check commands' })).toHaveAttribute('href', '/settings/repositories?build=TEST-repository');
 });

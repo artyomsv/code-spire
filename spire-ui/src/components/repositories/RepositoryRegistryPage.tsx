@@ -40,6 +40,8 @@ export default function RepositoryRegistryPage() {
   const [settings, setSettings] = useState<SettingsState>(SETTLED);
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState('details');
+  // The step of the Factory tab that a link asked for; any other way into the tab opens none.
+  const [linkedStep, setLinkedStep] = useState<string | null>(null);
   // The setup column is a summary; a row whose sources or policy cannot load says nothing, and the panels still work.
   // It reads the keys the Factory tab reads and saves, so a save there reaches this column without a callback.
   const sourcesRead = useQuery({ queryKey: workSourcesKey, queryFn: () => fetchWorkSources() });
@@ -56,6 +58,14 @@ export default function RepositoryRegistryPage() {
     if (query.get('register') === 'true') setRegistering(true);
     const legacy = query.get('edit');
     if (legacy) navigate(`/settings/webhooks?edit=${encodeURIComponent(legacy)}`, { replace: true });
+    // Check commands are part of the build setup. The query is spent once, so closing the panel does not open it again.
+    const build = query.get('build');
+    if (build) {
+      setSelected(build);
+      setTab('factory');
+      setLinkedStep('build');
+      navigate('/settings/repositories', { replace: true });
+    }
   }, [location.search, navigate]);
 
   // A write cancels a read of the same key first (liveCache): a read started before it would land after it and undo it.
@@ -93,7 +103,7 @@ export default function RepositoryRegistryPage() {
       </div> : <div className="prov-scroll"><table className="prov-table">
         <thead><tr><th>Repository</th><th>Forge origin</th><th>Workspace</th><th>Accounts</th><th>Factory setup</th><th>State</th></tr></thead>
         <tbody>{repositories.map((repository, index) => <tr key={repository.id}>
-          <td className="nowrap"><a className="prov-name mono nowrap" href="#/settings/repositories" onClick={event => { event.preventDefault(); setTab('details'); setSelected(repository.id); }}>{repository.slug}</a>
+          <td className="nowrap"><a className="prov-name mono nowrap" href="#/settings/repositories" onClick={event => { event.preventDefault(); setLinkedStep(null); setTab('details'); setSelected(repository.id); }}>{repository.slug}</a>
             <div className="prov-sub">{repository.scmType}</div></td>
           <td className="mono nowrap"><div className="wh-url"><CopyableValue text={repository.forgeOrigin} mono /></div></td><td className="mono nowrap">{repository.workspace}</td>
           <td><RepositoryAccountsCell repository={repository} /></td>
@@ -104,11 +114,11 @@ export default function RepositoryRegistryPage() {
       {chosen && <SidePanel wide title={chosen.slug} subtitle={`${chosen.workspace} · ${chosen.forgeOrigin}`}
         busy={settings.busy} onClose={() => setSelected(null)}
         tabs={[{ id: 'details', label: 'Details' }, { id: 'settings', label: 'Settings', marked: settings.dirty }, { id: 'factory', label: 'Factory' }]}
-        tab={tab} onTab={setTab}
+        tab={tab} onTab={next => { setLinkedStep(null); setTab(next); }}
         actions={<button className="btn-ghost" type="button" disabled={settings.busy} onClick={() => setSelected(null)}>Close</button>}>
         {/* Siblings, so each key names its tab too: one shared key made React leave old tabs behind (2026-10-20). */}
         {tab === 'details' && <RepositoryDetail key={`details:${chosen.id}`} repository={chosen} hooks={hooks} onHooksChanged={setHooks} />}
-        {tab === 'factory' && <RepositoryFactory key={`factory:${chosen.id}`} repository={chosen} accounts={providers}
+        {tab === 'factory' && <RepositoryFactory key={`factory:${chosen.id}`} repository={chosen} accounts={providers} openAt={linkedStep}
           webhooks={{ hooks, unavailable: !!hookError, changed: setHooks }} />}
         {/* Edit lives in this panel, never in a second one over it (operator, 2026-10-16). */}
         <RepositorySettings key={`settings:${chosen.id}`} repository={chosen} providers={providers} hidden={tab !== 'settings'}

@@ -1,6 +1,7 @@
 import { LIMITS, landNote } from './workJourney';
 import { roundReason, workReason } from './workReasons';
 import type { PillTone } from './SoftPill';
+import type { DeliveredPush } from './workItemDetailTypes';
 import type { ReviewFixTarget, ReviewFixView } from './workPreparationApi';
 
 export interface RoundResult {
@@ -40,10 +41,13 @@ export function targetsOf({ targetKind, targets }: ReviewFixView): string {
   return [others > 0 && plural(others, targetKind === 'findings' ? 'finding' : 'failed check'), conflicts > 0 && plural(conflicts, 'conflict')].filter(Boolean).join(', ');
 }
 
+/** The push of this round, by the item's history. The round itself names its commit only once it ended, and a handed one never does. */
+export const pushOf = ({ id }: ReviewFixView, pushes: DeliveredPush[] | null | undefined): DeliveredPush | undefined => pushes?.find(push => push.request === id);
+
 /** How the round ended. A round that pushed waits for the checks and the next review. */
-export function resultOf(round: ReviewFixView): RoundResult {
+export function resultOf(round: ReviewFixView, push?: DeliveredPush): RoundResult {
   if (round.superseded) return { label: 'Superseded by Recheck', tone: 'muted' };
-  if (round.state === 'fixing' && round.fixedHead) return { label: 'Pushed, waits for the review', tone: 'iris' };
+  if (round.state === 'fixing' && (round.fixedHead || push)) return { label: 'Pushed, waits for the review', tone: 'iris' };
   return RESULTS[round.state] ?? { label: round.state, tone: 'warn' };
 }
 

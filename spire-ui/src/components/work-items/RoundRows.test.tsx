@@ -7,6 +7,7 @@ import { queryWrapper } from '../../test/queryWrapper';
 import ReviewFixRounds from './ReviewFixRounds';
 import * as preparationApi from './workPreparationApi';
 import type { ReviewFixView } from './workPreparationApi';
+import type { DeliveredPush } from './workItemDetailTypes';
 import type { WorkItemRun } from './workItemTypes';
 import { workKeys } from './workQueries';
 
@@ -16,15 +17,17 @@ const requested = { sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_f
 const round = (number: number, overrides: Partial<ReviewFixView> = {}): ReviewFixView => ({ id: `TEST-fix-${number}`, round: number, pullRequest: 901,
   reviewedHead: 'b'.repeat(40), fixedHead: null, state: 'done', targetKind: 'findings', reason: null, note: null,
   targets: [{ number: 1, key: 't:TEST-1', severity: 'BLOCKER', location: 'TEST-file:3', message: `TEST-target of ${number}`, threadRef: null, blocking: true }],
-  left: [], stillOpen: 0, sameModel: false, createdAt: '1970-01-01T00:00:00Z', runId: `TEST-run-${number}`, verification: null, ...overrides });
+  left: [], stillOpen: 0, sameModel: false, createdAt: '1970-01-01T00:00:00Z', runId: `TEST-run-${number}`, runIds: [`TEST-run-${number}`], verification: null, ...overrides });
 const run = (number: number): WorkItemRun => ({ runId: `TEST-run-${number}`, kind: 'BUILD', cost: { millicents: 700 }, listCost: null,
   paid: { costMillicents: 700, seatCost: { apiCalls: 1, seatCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0 } },
   startedAt: '1970-01-01T00:00:00Z', endedAt: '1970-01-01T00:12:03Z' });
 
-async function show(rounds: ReviewFixView[], runs: WorkItemRun[] = []) {
+const push = (number: number): DeliveredPush => ({ head: 'e'.repeat(40), runId: `TEST-run-${number}`, kind: 'REVIEW_FIX', request: `TEST-fix-${number}`, at: '1970-01-01T00:20:00Z', landFix: null });
+
+async function show(rounds: ReviewFixView[], runs: WorkItemRun[] = [], pushes?: DeliveredPush[]) {
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: false, stoppable: false, rounds });
   const costs = { runs, costMillicents: 0, seatCost: { apiCalls: 0, seatCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0 } };
-  render(<MemoryRouter><ReviewFixRounds item={{ id: 'TEST-item', generation: 1, events: [requested], costs }} /></MemoryRouter>, { wrapper: queryWrapper() });
+  render(<MemoryRouter><ReviewFixRounds item={{ id: 'TEST-item', generation: 1, events: [requested], costs, pushes }} /></MemoryRouter>, { wrapper: queryWrapper() });
   const table = await screen.findByRole('table', { name: 'Review fix rounds' });
   document.querySelectorAll<HTMLDetailsElement>('details.fold').forEach(fold => { fold.open = true; });
   return table;
@@ -73,7 +76,7 @@ it('names the targets that the fixer left', async () => {
 });
 
 it('counts the rounds and adds up their cost only when every run is known', async () => {
-  await show([round(1, { state: 'ci_failed', fixedHead: 'c'.repeat(40) }), round(2, { state: 'handed' })], [run(1), run(2)]);
+  await show([round(1, { state: 'ci_failed', fixedHead: 'c'.repeat(40) }), round(2, { state: 'handed' })], [run(1), run(2)], []);
   const numbers = document.querySelector('.numbers');
   expect(numbers).toHaveTextContent('2 repair rounds');
   expect(numbers).toHaveTextContent('1 ended with failed CI');
@@ -127,4 +130,28 @@ it('does not show the rounds of the attempt before, also when the new read fails
   rerender(page(2));
   expect(await screen.findByRole('alert')).toHaveTextContent('TEST-failed read');
   expect(screen.queryByRole('button', { name: 'Round 1' })).toBeNull();
+});
+
+it('says that nothing was pushed only when the history of the item says so', async () => {
+  const handed = [round(1, { state: 'handed' })];
+  await show(handed, [], [push(1)]);
+  expect(document.querySelector('.numbers')).toHaveTextContent('1 handed to you');
+  expect(document.querySelector('.numbers')).not.toHaveTextContent('nothing was pushed');
+  cleanup();
+  await show(handed);
+  expect(document.querySelector('.numbers')).not.toHaveTextContent('nothing was pushed');
+});
+
+it('says that a round waits for the review once the history has its push', async () => {
+  const table = await show([round(1, { state: 'fixing' })], [], [push(1)]);
+  expect(table).toHaveTextContent('Pushed, waits for the review');
+  expect(table).toHaveTextContent('bbbbbbb → eeeeeee');
+  cleanup();
+  expect(await show([round(1, { state: 'fixing' })], [], [push(2)])).toHaveTextContent('Fixing');
+});
+
+it('gives no cost when an older server names only the last run of a round', async () => {
+  const table = await show([round(1, { runIds: undefined })], [run(1)]);
+  expect(document.querySelector('.numbers')).not.toHaveTextContent('$');
+  expect(table).not.toHaveTextContent('$');
 });

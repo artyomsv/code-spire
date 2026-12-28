@@ -55,10 +55,8 @@ function Prepared({ item, part }: { item: StepItem; part: 'specification' | 'pla
 const When = ({ at }: { at: string }) => <time dateTime={at}>{formatEventTime(at)}</time>;
 const latestFirst = (left: { sequence: number }, right: { sequence: number }) => right.sequence - left.sequence;
 
-/** Each decision of this attempt, latest first, with who, when and, at land, the head it approved (issue #62). */
-function Decisions({ item, phase }: { item: StepItem; phase: string }) {
-  // The plan's own line names its approval.
-  const named = useDraft(item).view?.plan && phase === 'plan' ? approvalOf(item, phase) : null;
+/** Each decision of this attempt, latest first, with who, when and, at land, the head it approved (issue #62). `named` is said elsewhere. */
+function Decisions({ item, phase, named = null }: { item: StepItem; phase: string; named?: ReturnType<typeof approvalOf> }) {
   const resolved = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && current(item, event.generation) && event !== named).sort(latestFirst);
   const earlier = item.events.filter(event => event.type === 'GATE_RESOLVED' && event.phase === phase && !current(item, event.generation)).length;
   const open = item.gate?.state === 'OPEN' && item.gate.phase === phase;
@@ -70,6 +68,11 @@ function Decisions({ item, phase }: { item: StepItem; phase: string }) {
     </p>)}
     {earlier > 0 && <p className="prov-sub">{earlier === 1 ? '1 decision' : `${earlier} decisions`} from another attempt, in the history below</p>}
   </>;
+}
+
+/** The plan's own line names its approval. Apart from {@link Decisions}, so that Land does not read the draft. */
+function PlanDecisions({ item }: { item: StepItem }) {
+  return <Decisions item={item} phase="plan" named={useDraft(item).view?.plan ? approvalOf(item, 'plan') : null} />;
 }
 
 function Verification({ item }: { item: StepItem }) {
@@ -98,9 +101,9 @@ function SkippedChecks({ events, repositoryId }: { events: StepItem['events']; r
   if (!latest) return null;
   const last = formatShortTime(latest.occurredAt);
   return <>
-    <p>No check commands are set for this repository, so nothing was checked. The factory skipped this step{' '}
+    <p>No check commands were set for this item, so nothing was checked. The factory skipped this step{' '}
       {events.length > 1 ? `${events.length} times, last on ${last}` : `on ${last}`}.{events.length === 1 && latest.note && <> <q>{latest.note}</q></>}</p>
-    <p><Link className="work-btn" to={`/settings/repositories?edit=${encodeURIComponent(repositoryId)}`}>Set check commands</Link></p>
+    <p><Link className="work-btn" to={`/settings/repositories?build=${encodeURIComponent(repositoryId)}`}>Set check commands</Link></p>
   </>;
 }
 
@@ -146,7 +149,7 @@ export default function StepEvidence({ item, phase }: { item: StepItem; phase: J
   switch (phase) {
     case 'intake': return <Intake item={item} />;
     case 'spec': return <><Prepared item={item} part="specification" /><DraftArtifact item={item} part="spec" /></>;
-    case 'plan': return <><Prepared item={item} part="plan" /><DraftArtifact item={item} part="plan" /><Decisions item={item} phase="plan" /></>;
+    case 'plan': return <><Prepared item={item} part="plan" /><DraftArtifact item={item} part="plan" /><PlanDecisions item={item} /></>;
     case 'build': return <BuildEvidence item={item} />;
     case 'land': return <><Land item={item} /><LandCommands item={item} /><Decisions item={item} phase="land" /></>;
     case 'verify': return <><Verification item={item} /><AcceptedUnverified item={item} /></>;

@@ -5,7 +5,7 @@ import type { WorkItemRow } from './workJourney';
 
 interface AmountProps {
   costs?: WorkItemCosts;
-  /** Cents only; the tooltip keeps the exact amount. */
+  /** To the cent, except less than a cent; the tooltip has the exact amount. */
   isShort?: boolean;
 }
 

@@ -14,9 +14,11 @@ import { usePlanRows } from './usePlanRows';
 import type { WorkDraftView, WrittenPlan } from './workDraftApi';
 import { queuePlace } from './workQueue';
 
-/** What this attempt paid to write a text; nothing when no run of it is known. */
+/** What this attempt paid to write a text; nothing when no run of it is known, or when a run does not name its attempt. */
 function WritingCost({ item, kind }: { item: StepItem; kind: 'SPEC' | 'PLAN' }) {
-  const runs = (item.costs?.runs ?? []).filter(run => run.kind === kind && (run.generation ?? item.generation) === item.generation);
+  const ofKind = (item.costs?.runs ?? []).filter(run => run.kind === kind);
+  if (ofKind.some(run => run.generation == null)) return null;
+  const runs = ofKind.filter(run => run.generation === item.generation);
   return runs.length > 0 ? <CostAmounts costs={costsOf(runs)} isShort /> : null;
 }
 

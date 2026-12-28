@@ -74,7 +74,14 @@ it('shows build evidence and the observed delivery state', () => {
   expect(step('Deliver').queryByText('Draft')).toBeNull();
   expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   expect(step('Review').getByText(/Review recorded for this build/)).toBeInTheDocument();
-  expect(step('Build').queryByText(/held, not pushed/)).toBeNull();
+  // An older server sends no pushes, so the page claims nothing about this commit.
+  expect(step('Build').getByText(/Built commit/)).toHaveTextContent(/b{40}$/);
+  const push = { head: 'c'.repeat(40), runId: 'TEST-run', kind: 'BUILD' as const, request: null, at: '1970-01-01T00:00:00Z', landFix: null };
+  // A repair keeps the pull request while its new commit waits for the checks.
+  rerender(<MemoryRouter><AllSteps item={{ ...delivered, pushes: [push] }} /></MemoryRouter>);
+  expect(step('Build').getByText(/Built commit/)).toHaveTextContent('no push of it is recorded');
+  rerender(<MemoryRouter><AllSteps item={{ ...delivered, pushes: [{ ...push, head: execution.head }] }} /></MemoryRouter>);
+  expect(step('Build').queryByText(/Built commit/)).toBeNull();
 });
 it('links the pinned specification and plan', () => {
   const artifact = (key: string) => ({ sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });

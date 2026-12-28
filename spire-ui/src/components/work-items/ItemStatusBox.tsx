@@ -10,13 +10,19 @@ import { useItemReview } from './useItemReview';
 
 const ICONS = new Map([['editing', Clock3], ['missing', UserRound], ['failed', X], ['stopped', CircleSlash], ['done', Check]]);
 
+/** What the review waits for. That CI runs is said only when the last read of the pull request saw a check run. */
+function ChecksWait({ read }: { read: WorkItemDetail['pullRequestState'] }) {
+  if (read?.conflict) return <p>The pull request conflicts with <code>{read.baseBranch}</code>, so its checks may not start.</p>;
+  if (!read?.checks || read.checks.done >= read.checks.total) return <p>The review starts when the checks of the pull request finish.</p>;
+  return <p>CI runs on commit <code>{read.headSha.slice(0, 7)}</code>. The review starts when CI passes. You do nothing now.</p>;
+}
+
 /** Why the item stands where it does. One that waits for a build slot has started its phase, but nothing runs. */
 function CurrentReason({ item, isWaitingForChecks }: { item: WorkItemDetail; isWaitingForChecks: boolean }) {
   const place = queuePlace(item);
   if (place) return <><p>{queueText(place)}</p><p>{queueHint(place)}</p></>;
   if (!isWaitingForChecks) return <p>{itemReason(item)}</p>;
-  const head = item.pullRequestState?.headSha;
-  return <p>{head ? <>CI runs on commit <code>{head.slice(0, 7)}</code>.</> : 'CI runs.'} The review starts when CI passes. You do nothing now.</p>;
+  return <ChecksWait read={item.pullRequestState} />;
 }
 
 function Repairs({ item }: { item: WorkItemDetail }) {
@@ -39,14 +45,16 @@ export default function ItemStatusBox({ item, actions }: Props) {
   const cell = journeyCells(item).find(value => value.startsWith('now-'));
   const state = cell === 'now-waiting' ? 'missing' : cell ? stepState(cell) : 'done';
   const isReviewing = item.phase === 'review' && item.workflowStatus === 'active';
-  const isWaitingForChecks = useItemReview(item, isReviewing).own?.status === 'waiting_for_checks' && isReviewing;
+  // Read whichever step is open: this box must not change its words when a person opens another step.
+  const { own } = useItemReview(item, { isEnabled: isReviewing });
+  const reviewStatus = isReviewing ? own?.status : undefined;
   const Icon = ICONS.get(state) ?? Clock3;
   return <section className={`status-box ${state}`} aria-label="Where it stands">
     <div className="status-line">
       <Icon className="status-icon" size={16} aria-hidden="true" />
       <div className="status-words">
-        <strong>{standingTitle(item, isWaitingForChecks)}</strong>
-        <CurrentReason item={item} isWaitingForChecks={isWaitingForChecks} />
+        <strong>{standingTitle(item, reviewStatus)}</strong>
+        <CurrentReason item={item} isWaitingForChecks={reviewStatus === 'waiting_for_checks'} />
       </div>
       <div className="status-numbers">
         <p className="status-number"><b><WorkItemCost item={item} isShort /></b> <span>total cost</span></p>

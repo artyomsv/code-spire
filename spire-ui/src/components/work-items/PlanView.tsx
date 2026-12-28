@@ -7,6 +7,7 @@ import type { PlanReview, WrittenPlan } from './workDraftApi';
 /** What a person must know before the plan is approved. */
 export function PlanWarnings({ review }: { review: PlanReview }) {
   return <>
+    <p className="prov-sub">Executable steps: {review.executableSteps} · Remaining build runs: {review.remainingBuildRuns}</p>
     {review.noRetry && <p className="prov-error" role="alert">
       First attempts will use every remaining build run. No retry will be available.
     </p>}
@@ -65,7 +66,6 @@ export default function PlanView({ plan, internet, agentImage, noChecks }: Props
       Plan — written by the factory · {!plan.review && <>{plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'} · </>}
       digest <code>{plan.sha256.slice(0, 12)}</code>
     </p>
-    {plan.review && <p className="prov-sub">Executable steps: {plan.review.executableSteps} · Remaining build runs: {plan.review.remainingBuildRuns}</p>}
     {plan.review && <PlanWarnings review={plan.review} />}
     <ol aria-label="Plan steps">
       {plan.steps.map(step => <li key={step.id}>

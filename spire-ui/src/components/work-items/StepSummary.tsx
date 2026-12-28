@@ -29,12 +29,10 @@ function SpecSummary({ item }: { item: StepItem }) {
   const text = useDraft(item).view?.specification?.text;
   if (!text) return null;
   const { sections } = documentSections(text);
-  const count = (name: string) => {
-    const body = sectionNamed(sections, name)?.body ?? '';
-    return saysNothing(body) ? 0 : listParts(body)?.items.length ?? 1;
-  };
-  const criteria = count('acceptance criteria');
-  const questions = count('open questions');
+  const count = (body: string) => saysNothing(body) ? 0 : listParts(body)?.items.length ?? 1;
+  const criteria = count(sectionNamed(sections, 'acceptance criteria')?.body ?? '');
+  // Each part with this title is shown, so each one counts.
+  const questions = sections.filter(section => section.title.toLowerCase() === 'open questions').reduce((total, { body }) => total + count(body), 0);
   return <Parts parts={[criteria > 0 && `${criteria} acceptance ${criteria === 1 ? 'criterion' : 'criteria'}`, questions > 0 && plural(questions, 'open question')]} />;
 }
 
@@ -58,8 +56,11 @@ function VerifySummary({ item }: { item: StepItem }) {
   const result = execution?.build.generation === item.generation ? execution.verification : null;
   if (result?.outcome === 'PASSED') return 'The checks passed';
   if (result?.outcome === 'FAILED') return 'A check failed';
-  if (result?.reason === 'no_checks_declared') return 'Not checked, no check commands are set';
-  return isUnchecked(item) ? 'Not checked' : null;
+  const isUndeclared = result?.reason === 'no_checks_declared';
+  // A worker can also say this of an item that has commands. Only the skip, which the server checked, says that it had none.
+  const isSkipped = item.events.some(event => event.type === 'VERIFY_SKIPPED' && event.generation === item.generation);
+  if (isUndeclared && isSkipped) return 'Not checked, no check commands were set';
+  return isUndeclared || isUnchecked(item) ? 'Not checked' : null;
 }
 
 function ReviewSummary({ item }: { item: StepItem }) {

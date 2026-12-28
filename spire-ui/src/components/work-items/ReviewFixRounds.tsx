@@ -6,12 +6,12 @@ import Fold from './Fold';
 import RoundRows from './RoundRows';
 import { CostAmounts } from './WorkItemCost';
 import { repairsUsed } from './repairsUsed';
-import { plural } from './roundWords';
+import { plural, pushOf } from './roundWords';
 import { costsOf, runIdsOf } from './runGroups';
 import { useReviewFixes } from './useReviewFixes';
 import type { ReviewFixView } from './workPreparationApi';
 
-type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events' | 'costs' | 'progress' | 'maxRepairs'>;
+type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events' | 'costs' | 'progress' | 'maxRepairs' | 'pushes'>;
 
 /** Said once for all rounds: it warns about the review, not about one repair. */
 function SameModel({ rounds }: { rounds: ReviewFixView[] }) {
@@ -22,21 +22,23 @@ function SameModel({ rounds }: { rounds: ReviewFixView[] }) {
     {which}The fixer and the reviewer use the same model, so the review can agree with a fix too easily.</p>;
 }
 
-/** What all rounds cost together; nothing while the page does not know every run of them, or the sum would be too small. */
+/** What all rounds cost together; nothing while the page does not know every run of them, or the sum would be too small. An older server names only the last run of a round. */
 function RoundsCost({ rounds, item }: { rounds: ReviewFixView[]; item: Item }) {
   const ids = rounds.flatMap(runIdsOf);
   const own = (item.costs?.runs ?? []).filter(run => ids.includes(run.runId));
-  return ids.length > 0 && own.length === ids.length ? <CostAmounts costs={costsOf(own)} isShort /> : null;
+  return rounds.every(round => round.runIds !== undefined) && ids.length > 0 && own.length === ids.length ? <CostAmounts costs={costsOf(own)} isShort /> : null;
 }
 
 function RoundCounts({ rounds, item }: { rounds: ReviewFixView[]; item: Item }) {
   const inState = (state: ReviewFixView['state']) => rounds.filter(round => round.state === state);
   const failed = inState('ci_failed').length;
   const handed = inState('handed');
+  // Only the item's history can say that a handed round pushed nothing.
+  const isNothingPushed = Array.isArray(item.pushes) && handed.every(round => !round.fixedHead && !pushOf(round, item.pushes));
   return <div className="numbers">
     <BigNumber value={rounds.length} label={rounds.length === 1 ? 'repair round' : 'repair rounds'} note={repairsUsed(item)} />
     {failed > 0 && <BigNumber value={failed} label="ended with failed CI" note="after the push" />}
-    {handed.length > 0 && <BigNumber value={handed.length} label="handed to you" note={handed.every(round => !round.fixedHead) && 'nothing was pushed'} />}
+    {handed.length > 0 && <BigNumber value={handed.length} label="handed to you" note={isNothingPushed && 'nothing was pushed'} />}
     <p className="numbers-end big"><RoundsCost rounds={rounds} item={item} /></p>
   </div>;
 }
@@ -57,7 +59,7 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
     {problem}
     <Fold title="Repair rounds" end={<>{plural(rounds.length, 'round')} · <RoundsCost rounds={rounds} item={item} /></>}>
       <RoundCounts rounds={rounds} item={item} />
-      <RoundRows rounds={rounds} runs={item.costs?.runs ?? []} />
+      <RoundRows rounds={rounds} runs={item.costs?.runs ?? []} pushes={item.pushes} />
       {warning}
       <SameModel rounds={rounds} />
     </Fold>

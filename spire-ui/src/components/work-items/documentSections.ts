@@ -72,13 +72,17 @@ export interface ListParts {
 
 const ITEM = /^([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)(.*)$/;
 
+/** How far to the right a text starts, with a tab up to the next column that is a multiple of four. */
+const columnsOf = (blanks: string) => [...blanks].reduce((column, blank) => blank === '\t' ? column + 4 - column % 4 : column + 1, 0);
+const indentOf = (line: string) => columnsOf(line.slice(0, line.length - line.trimStart().length));
+
 const isBlank = (line: string | undefined) => line === undefined || line.trim() === '';
 
 /** Where the list that starts at `first` ends: at a line that is not indented and is not only the rest of an item. */
 function endOfList(lines: string[], first: number, starts: ReadonlySet<number>): number {
   for (let index = first + 1; index < lines.length; index += 1) {
     const line = lines[index];
-    if (isBlank(line) || starts.has(index) || /^[ \t]{2,}/.test(line)) continue;
+    if (isBlank(line) || starts.has(index) || indentOf(line) >= 2) continue;
     if (isBlank(lines[index - 1]) || HEADING.test(line) || FENCE.test(line)) return index;
   }
   return lines.length;
@@ -92,7 +96,7 @@ export function listParts(markdown: string): ListParts | null {
   const lines = markdown.split(/\r?\n/);
   const marks = linesOutsideFences(lines).flatMap(({ index, line }) => {
     const item = ITEM.exec(line);
-    return item ? [{ index, indent: item[1].length }] : [];
+    return item ? [{ index, indent: columnsOf(item[1]) }] : [];
   });
   if (marks.length === 0) return null;
   // An item inside another one belongs to it.
