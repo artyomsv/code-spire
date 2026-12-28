@@ -5829,6 +5829,9 @@ found: link definitions, unused footnotes and table cells past the header are ne
 opens, also through a distant definition; two spaces in a code span become one; a text of thousands of `>` ends the browser's
 stack. `everyWord` and `FactoryDocument` hold the answers, each with a test. Not live-proven (docs/UNVERIFIED.md).
 
+It was still not enough: `src/**/*.ts` lost its stars and `__init__` its underscores, found before the release. Each repaired mark
+leaves the next one, so a decision now opens on the stored text and draws it on request.
+
 ### The runs, the findings and the repair rounds
 
 The second pull request. The Build step has one table for every run of the item (`BuildRuns`, grouped by `groupRuns`), and Run history is gone. The findings are lines
@@ -5853,4 +5856,5 @@ There is no new GitHub request.
   build, and it called held work pushed. Only a completed or observed delivery says that a push arrived.
 - **A last read can be older than the item.** After a merge or a close the watch reads no more, so what the item recorded wins.
 
-**Upgrading.** V198 only adds a table. It fills within some minutes after the start, and you have nothing to do.
+**Upgrading.** V198 only adds a table, and you have nothing to do. A GitHub pull request that is delivered, waits for review or lands gets its row within some minutes after the start.
+An item that was completed or stopped before the upgrade never gets one: its page shows the number, the link and what the item recorded.

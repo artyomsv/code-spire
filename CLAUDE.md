@@ -626,7 +626,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `limitReached`; 0 builds stops repairs too. Every copy of `WorkProgress` must carry `repairs` (docs/CONTRACT.md, "Raise limits"; docs/UNVERIFIED.md, "Repairs have a count of their own").
 
 - **The work item page, one step at a time** (PRs artyomsv/code-spire#789, #790 and `feat/work-item-pull-request`, V198; built, not live-proven). The eight steps are a row and
-  one is open (`?step=`). A specification is drawn by `FactoryDocument`, never as HTML and never with an image address opened: a person approves it, so no word may be hidden. Runs are placed by `groupRuns`
+  one is open (`?step=`). A specification is drawn by `FactoryDocument`, never as HTML and never with an image address opened: a decision opens on the stored text, because Markdown drops marks (`src/**/*.ts`): never open one on the drawing. Runs are placed by `groupRuns`
   and added up by `costsOf` from their `paid` parts: never add shown prices. `standingOf` is the one rule for the state of the pull request; `work_pull_request_state` is for the page only, so never
   decide on it, and `read_at` must stay out of its notice. `WorkPushes` says what was pushed: an execution with a pull request alone is no push (docs/HISTORY.md, docs/UNVERIFIED.md, "The work item page, one step at a time").
 

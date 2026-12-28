@@ -85,6 +85,9 @@ come from the headings. A text without the expected headings is shown whole; not
 Plan: the detail has three tabs, Done when, Instructions and Build result. A long instruction with no list of its own is
 shown as one point for each sentence. The words do not change. What a person must do is one box below.
 
+**The decision panel opens on the stored text** (changed 2026-12-28, before the first release). Markdown takes `*`, `_` and `\`
+for marks: `src/**/*.ts` was drawn without its stars. "Show formatted" draws the text.
+
 **In the decision panel every section is open**, so nobody approves a text that was folded away. There the plan shows
 its steps one below the other, each in full.
 

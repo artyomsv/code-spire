@@ -12,14 +12,14 @@ const isOneParagraph = (text: string) => !HAS_FORM.test(text.trim()) && !HAS_MAR
 interface Props {
   text: string;
   label: string;
-  /** The text is being approved, so every address is written out. */
+  /** The text is being approved, so its source comes first, and the drawing writes out every address. */
   isDecision?: boolean;
 }
 
 /** A text of a plan step. One long paragraph is drawn as one point for each sentence; a text with its own form keeps it. */
 export default function StepText({ text, label, isDecision = false }: Props) {
   const parts = isOneParagraph(text) ? sentences(text) : [];
-  return <SourceToggle text={text} label={label}>
+  return <SourceToggle text={text} label={label} isDecision={isDecision}>
     {parts.length > 1
       ? <ul className="doc-points">{parts.map((part, index) => <li key={index}><FactoryDocument text={part} isDecision={isDecision} /></li>)}</ul>
       : <FactoryDocument text={text} isDecision={isDecision} />}

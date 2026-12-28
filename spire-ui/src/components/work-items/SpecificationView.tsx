@@ -58,7 +58,7 @@ export default function SpecificationView({ specification, ticketLink, isDecisio
   const { text } = specification;
   return <div>
     <p className="prov-sub">Specification — written by the factory · digest <code>{specification.sha256.slice(0, 12)}</code></p>
-    <SourceToggle text={text} label="Specification text">{isDecision ? <FactoryDocument text={text} isDecision /> : <Specification text={text} />}</SourceToggle>
+    <SourceToggle text={text} label="Specification text" isDecision={isDecision}>{isDecision ? <FactoryDocument text={text} isDecision /> : <Specification text={text} />}</SourceToggle>
     <CommentLine comment={specification.comment} ticketLink={ticketLink} />
   </div>;
 }

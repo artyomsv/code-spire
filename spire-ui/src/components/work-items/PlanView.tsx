@@ -42,7 +42,7 @@ interface Props {
 /**
  * The plan as a person approves it (M4 slice 3, §6.10): every step in full, one below the other, so nobody approves a text
  * that was folded away. {@link PlanSteps} is the form for reading it later. All of it is model output from a ticket anyone
- * could write: titles are plain text, instructions are drawn by {@link FactoryDocument}.
+ * could write: titles are plain text, instructions are shown as stored, or drawn by {@link FactoryDocument} on request.
  */
 export default function PlanView({ plan, internet, agentImage, noChecks }: Props) {
   return <div>
