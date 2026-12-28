@@ -14,7 +14,7 @@ import ReviewFixRounds from './ReviewFixRounds';
 import { STEPS_BINDING } from './workPreparationApi';
 
 export type StepItem = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'limitStop' | 'pushObservedAfterStop' | 'costs'>;
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing' | 'pullRequest' | 'pullRequestState' | 'pushes' | 'limitStop' | 'pushObservedAfterStop' | 'costs'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: StepItem, generation: number | undefined) => generation !== undefined && generation === item.generation;

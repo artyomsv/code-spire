@@ -65,7 +65,9 @@ class WorkPullRequestStatesIT extends WorkLandFixture {
                 new Size(12, 3, 4, 2, Instant.EPOCH), seen.readAt()), seen);
         WorkItemListParams params = new WorkItemListParams();
         params.repo = repository.toString();
-        assertTrue(resource.list(params).items().stream().allMatch(item -> item.pullRequestState() == null), "the list makes no extra read");
+        List<WorkItemResource.View> listed = resource.list(params).items().stream().filter(item -> id.equals(item.id())).toList();
+        assertEquals(1, listed.size());
+        assertNull(listed.getFirst().pullRequestState(), "the list makes no extra read");
     }
 
     @Test
@@ -108,6 +110,21 @@ class WorkPullRequestStatesIT extends WorkLandFixture {
         assertNull(seen.draft());
         assertNull(seen.size());
         assertEquals(new Checks("PENDING", 3, 5, 0, 1), seen.checks());
+    }
+
+    /** One read returns 100 statuses. The lander marks a longer list with a failed entry that is no check. */
+    @Test
+    void checksThatWereNotAllReadAreNoFailedCheck() throws Exception {
+        String id = atLandGate();
+        pullRequest(false);
+        com.fasterxml.jackson.databind.node.ArrayNode green = mapper.createArrayNode();
+        for (int i = 0; i < 100; i++) green.addObject().put("state", "success").put("context", "TEST-" + i);
+        ObjectNode statuses = mapper.createObjectNode().put("state", "success").put("total_count", 101);
+        statuses.set("statuses", green);
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/commits/" + HEAD + "/status")).willReturn(okJson(statuses.toString())));
+        watch.check();
+        assertEquals("INCOMPLETE", shown(id).checks().state());
+        assertEquals(0, shown(id).checks().failed());
     }
 
     /** The table takes no state it does not know, so this read is not kept; the merge it reports still lands the item. */

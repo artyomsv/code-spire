@@ -5845,10 +5845,12 @@ Worth remembering:
 ### The pull request and its pushes
 
 The third pull request. The page called a pull request a draft for ever, because the only stored draft state was that of the first delivery. The watch read the true state every
-2 minutes and dropped it. It is now kept in `work_pull_request_state` (V198), and the Deliver step shows it with the pushes, which come from the plan steps and the repair rounds.
+2 minutes and dropped it. It is now kept in `work_pull_request_state` (V198), and the Deliver step shows it with the pushes. `WorkPushes` reads those from the item's history.
 There is no new GitHub request.
 
 - **A read time is no change.** With `read_at` in the notice, each open page would read again every 2 minutes.
+- **An execution with a pull request is no push.** A repair keeps the pull request while it builds and verifies. The first list was made in the browser from the rounds and the newest
+  build, and it called held work pushed. Only a completed or observed delivery says that a push arrived.
 - **A last read can be older than the item.** After a merge or a close the watch reads no more, so what the item recorded wins.
 
 **Upgrading.** V198 only adds a table. It fills within some minutes after the start, and you have nothing to do.

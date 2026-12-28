@@ -918,6 +918,8 @@ command so every consumer understands the parked claim.
 `inconclusive`), `size` (`additions`, `deletions`, `changedFiles`, `commits`, `openedAt`) and `readAt`. `draft`, `conflict`, `checks` and `size` are null when the read did
 not say. It is null before the first read and in the list. It is to show and never to decide on: the watch reads only an item that delivers, waits for its review or
 lands, and none whose land is at work, so it can be old. After a merge or a close the item's own record (`landing`, the reason `pr_closed_by_human`) is the newer fact.
+With the check state `INCOMPLETE` there are more checks than one read returns. `pushes` lists what the factory pushed in this attempt, the oldest first: `head`, `runId`, `kind` (`BUILD`,
+`REVIEW_FIX`, `LAND_FIX`), `request` (the `id` of its round in `/review-fixes`, else null) and `at`. It is null when the history cannot be read. Only a delivery that completed or was observed is a push.
 
 **The review on the item page (artyomsv/code-spire#624).** The item view's `pullRequest` is the newest one this generation
 recorded; it stays while a later build runs. `GET /api/work-items/{id}/review` (viewer, admin) returns `{review}`, null before

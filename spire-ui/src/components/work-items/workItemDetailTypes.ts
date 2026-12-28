@@ -13,6 +13,8 @@ export interface WorkItemDetail extends WorkItemSummary {
   pullRequest?: WorkExecution['pullRequest'];
   /** What the server read of it last; null before the first read, absent from an older server. */
   pullRequestState?: PullRequestState | null;
+  /** What the factory pushed to it in this attempt, the oldest first; absent from an older server. */
+  pushes?: DeliveredPush[] | null;
   /** The factory takes the next step by itself, so no person is asked for anything. The server decides; absent from an older one. */
   preparing?: boolean;
   /**
@@ -57,6 +59,9 @@ export interface WorkItemDetail extends WorkItemSummary {
   operators?: WorkOperator[];
 }
 
+/** `request` is the id of the review fix round that it belongs to; null for the other kinds. */
+export interface DeliveredPush { head: string; runId: string; kind: 'BUILD' | 'REVIEW_FIX' | 'LAND_FIX'; request: string | null; at: string }
+
 /**
  * A pull request as the forge had it at `readAt`. The server reads it every 2 minutes while the item delivers, waits for its
  * review or lands, so it can be old. `draft`, `conflict`, `checks` and `size` are null when the read did not say.
@@ -64,7 +69,8 @@ export interface WorkItemDetail extends WorkItemSummary {
 export interface PullRequestState {
   number: number; state: 'open' | 'closed'; merged: boolean; draft: boolean | null;
   headSha: string; headBranch: string; baseBranch: string; conflict: boolean | null;
-  /** `failed` stops at 20. `inconclusive` ended without a verdict, a skipped check for example. Both are part of `done`. */
+  /** `failed` stops at 20. `inconclusive` ended without a verdict, a skipped check for example. Both are part of `done`.
+   *  With the state `INCOMPLETE` there are more checks than were read. */
   checks: { state: string; done: number; total: number; failed: number; inconclusive: number } | null;
   size: { additions: number; deletions: number; changedFiles: number; commits: number; openedAt: string | null } | null;
   readAt: string;

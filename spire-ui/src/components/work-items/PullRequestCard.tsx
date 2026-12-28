@@ -31,5 +31,6 @@ export default function PullRequestCard({ item, pullRequest }: { item: StepItem;
     </div>
     {read && <Facts read={read} isOpen={standing?.isOpen === true} />}
     {read && standing?.isOpen && <p className="prov-sub">Read {formatEventTime(read.readAt)}.{isOldRead(read.readAt, Date.now()) && ' These facts can be old.'}</p>}
+    {standing?.label === 'Closed' && <p className="prov-sub">Spire does not read a closed pull request again. If a person opened it again, this page does not show it.</p>}
   </section>;
 }

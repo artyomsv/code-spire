@@ -32,11 +32,11 @@ export function standingOf(item: Pick<WorkItemDetail, 'generation' | 'progress' 
 
 /** The checks of the head in numbers that add up to the total. */
 export function checksWords({ state, done, total, failed, inconclusive }: NonNullable<PullRequestState['checks']>): string {
+  if (state === 'INCOMPLETE') return `Not all checks could be read${failed > 0 ? `, ${failed} or more failed` : ''}`;
   if (failed >= MOST_FAILED) return `${failed} or more of ${total} checks failed`;
   const running = total - done;
   const rest = [[failed, 'failed'], [inconclusive, 'skipped'], [running, 'running']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`);
-  if (state === 'PENDING' && running === 0) rest.push('more could not be read');
-  if (total === 0) return rest[0] ?? 'No checks';
+  if (total === 0) return 'No checks';
   return [`${done - failed - inconclusive} of ${total} checks passed`, ...rest].join(', ');
 }
 

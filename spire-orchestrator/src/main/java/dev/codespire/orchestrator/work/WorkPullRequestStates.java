@@ -24,6 +24,9 @@ class WorkPullRequestStates {
     private static final Logger LOG = Logger.getLogger(WorkPullRequestStates.class);
     /** GitHub's merge state of a pull request that conflicts with its base. */
     private static final String CONFLICTS = "dirty";
+    /** The lander's mark for a check history that it could not read whole. It is an entry of the failed checks, and no check. */
+    private static final String HISTORY_INCOMPLETE = "history_incomplete";
+    private static final String INCOMPLETE = "INCOMPLETE";
     private static final String UPSERT = """
             INSERT INTO work_pull_request_state AS stored (work_item_id, pr_number, state, merged, draft, head_sha, head_branch,
                 base_branch, conflict, checks_state, checks_done, checks_total, checks_failed, checks_inconclusive,
@@ -48,7 +51,8 @@ class WorkPullRequestStates {
 
     /**
      * The checks of the head. {@code failed} is at most {@code PullRequestLander.MAX_FAILED_CHECKS}; {@code inconclusive}
-     * ended without a verdict. Both are part of {@code done}.
+     * ended without a verdict. Both are part of {@code done}. {@code state} is the lander's verdict, or {@code INCOMPLETE} when
+     * there are more checks than one read returns, so the numbers are of those that were read.
      */
     record Checks(String state, int done, int total, int failed, int inconclusive) {
     }
@@ -102,10 +106,11 @@ class WorkPullRequestStates {
     }
 
     private static void bindChecks(PreparedStatement ps, CheckSummary checks) throws SQLException {
-        ps.setString(10, checks == null ? null : checks.state().name());
+        int marks = checks == null ? 0 : (int) checks.failed().stream().filter(check -> HISTORY_INCOMPLETE.equals(check.conclusion())).count();
+        ps.setString(10, checks == null ? null : marks > 0 ? INCOMPLETE : checks.state().name());
         ps.setInt(11, checks == null ? 0 : checks.done());
         ps.setInt(12, checks == null ? 0 : checks.total());
-        ps.setInt(13, checks == null ? 0 : checks.failed().size());
+        ps.setInt(13, checks == null ? 0 : checks.failed().size() - marks);
         ps.setInt(14, checks == null ? 0 : checks.inconclusive());
     }
 

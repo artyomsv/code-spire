@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DeliveryEvidence from './DeliveryEvidence';
 import * as preparationApi from './workPreparationApi';
-import type { PullRequestState } from './workItemDetailTypes';
+import type { DeliveredPush, PullRequestState } from './workItemDetailTypes';
 import { queryWrapper } from '../../test/queryWrapper';
 import { AllSteps, type StepItem } from '../../test/workItemSteps';
 
@@ -81,8 +81,10 @@ describe('the pull request card', () => {
     expect(card).not.toHaveTextContent(/checks|Conflict|Read /);
   });
 
-  it('lets the recorded close win over an older read', () => {
-    expect(show(read(), { workflowStatus: 'stopped', reason: 'pr_closed_by_human' })).toHaveTextContent('Closed');
+  it('lets the recorded close win over an older read, and says that a later change does not show', () => {
+    const card = show(read(), { workflowStatus: 'stopped', reason: 'pr_closed_by_human' });
+    expect(within(card).getByText('Closed')).toBeInTheDocument();
+    expect(card).toHaveTextContent('Spire does not read a closed pull request again.');
   });
 
   it('names a conflict, and says nothing of one that is not known', () => {
@@ -105,7 +107,8 @@ describe('the pull request card', () => {
   it.each([
     [{ state: 'FAILED', done: 5, total: 6, failed: 2, inconclusive: 1 }, '2 of 6 checks passed, 2 failed, 1 skipped, 1 running'],
     [{ state: 'FAILED', done: 30, total: 30, failed: 20, inconclusive: 0 }, '20 or more of 30 checks failed'],
-    [{ state: 'PENDING', done: 4, total: 4, failed: 0, inconclusive: 0 }, '4 of 4 checks passed, more could not be read'],
+    [{ state: 'INCOMPLETE', done: 100, total: 100, failed: 0, inconclusive: 0 }, 'Not all checks could be read'],
+    [{ state: 'INCOMPLETE', done: 100, total: 100, failed: 2, inconclusive: 0 }, 'Not all checks could be read, 2 or more failed'],
     [{ state: 'PASSED', done: 0, total: 0, failed: 0, inconclusive: 0 }, 'No checks'],
   ])('counts the checks %o', (checks, words) => {
     expect(within(show(read({ checks }))).getByText(words)).toBeInTheDocument();
@@ -113,32 +116,47 @@ describe('the pull request card', () => {
 });
 
 describe('the pushes', () => {
-  const round = (number: number): preparationApi.ReviewFixView => ({ id: `TEST-${number}`, round: number, pullRequest: 901, reviewedHead: String(number - 1).repeat(40), fixedHead: String(number).repeat(40),
+  const sha = (number: number) => String(number).repeat(40);
+  const round = (number: number): preparationApi.ReviewFixView => ({ id: `TEST-${number}`, round: number, pullRequest: 901, reviewedHead: sha(number - 1), fixedHead: number === 5 ? null : sha(number),
     state: number === 5 ? 'fixing' : 'done', targetKind: 'findings', reason: null, note: null, targets: [], left: [], stillOpen: null, sameModel: false, createdAt: '1970-01-01T00:00:00Z',
     runId: null, verification: null });
+  const push = (number: number): DeliveredPush => ({ head: sha(number), runId: `TEST-run-${number}`, kind: number === 0 ? 'BUILD' : 'REVIEW_FIX', request: number === 0 ? null : `TEST-${number}`,
+    at: '1970-01-01T00:00:00Z' });
   const repaired = { events: [{ sequence: 1, type: 'REVIEW_FIX_REQUESTED', reason: 'TEST', occurredAt: '1970-01-01T00:00:00Z', generation: 2 }] };
-  const rows = () => within(screen.getByRole('table', { name: 'Pushes' })).getAllByRole('row').slice(1).map(row => row.textContent);
+  const rows = () => within(screen.getByRole('table', { name: 'Pushes' })).getAllByRole('row').slice(1).map(row =>
+    within(row).getAllByRole('cell').filter((_, index) => index !== 2).map(cell => cell.textContent).join(' | '));
 
   it('shows the newest three, and the earlier ones on request', async () => {
-    vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: false, stoppable: false, rounds: [1, 2, 3, 4, 5].map(round) });
-    show(read({ headSha: '5'.repeat(40) }), repaired);
-    fireEvent.click(await screen.findByRole('button', { name: 'Show 3 earlier pushes' }));
+    vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ inProgress: true, handedOver: false, stoppable: false, rounds: [1, 2, 3, 4, 5].map(round) });
+    show(read({ headSha: sha(5) }), { ...repaired, pushes: [0, 1, 2, 3, 4, 5].map(push) });
+    await screen.findByText('Round 5: findings');
+    expect(rows()).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 3 earlier pushes' }));
     expect(rows()).toHaveLength(6);
-    expect(rows()[0]).toBe('Round 5: findings5555555—28 of 33 checks passed, 5 running');
-    expect(rows()[5]).toBe('First build0000000—Reviewed');
+    expect(rows()[0]).toBe('Round 5: findings | 5555555 | 28 of 33 checks passed, 5 running');
+    expect(rows()[5]).toBe('Build | 0000000 | Reviewed');
     expect(screen.queryByRole('button', { name: /earlier/ })).toBeNull();
+    expect(screen.queryByText(/when Spire read it/)).toBeNull();
   });
 
-  it('gives the checks of another commit to no push, and says that the commit is none of them', () => {
-    show(read({ headSha: 'c'.repeat(40) }));
-    expect(rows()).toEqual(['First buildaaaaaaa——']);
-    expect(screen.getByText(/was at/)).toHaveTextContent('ccccccc when it was read, which is none of these pushes');
+  it('gives the checks of another commit to no push, and says where that commit can be from', () => {
+    show(read({ headSha: 'c'.repeat(40) }), { pushes: [push(0)] });
+    expect(rows()).toEqual(['Build | 0000000 | —']);
+    expect(screen.getByText(/when Spire read it/)).toHaveTextContent('was at ccccccc when Spire read it. A person pushed that commit');
   });
 
-  it('says when a push can be missing', async () => {
+  it('keeps a push in the list when its round cannot be read', async () => {
     vi.spyOn(preparationApi, 'workReviewFixes').mockRejectedValue(new Error('TEST-failed read'));
-    show(read(), { ...repaired, events: [...repaired.events, { ...repaired.events[0], sequence: 2, type: 'LAND_FIX_REQUESTED' }, { ...repaired.events[0], sequence: 3, type: 'LAND_FIX_REQUESTED' }] });
-    expect(await screen.findByRole('alert')).toHaveTextContent('so a push can be missing: TEST-failed read');
-    expect(screen.getByText('A push of a land fix can be missing here.')).toBeInTheDocument();
+    show(read(), { ...repaired, pushes: [push(0), push(1)] });
+    expect(await screen.findByRole('alert')).toHaveTextContent('without its round or its result: TEST-failed read');
+    expect(rows()).toEqual(['Repair | 1111111 | —', 'Build | 0000000 | —']);
+  });
+
+  it('says nothing of the pushes when the server does not know them, and says when there is none', () => {
+    show(read());
+    expect(screen.queryByText('Pushes')).toBeNull();
+    cleanup();
+    show(read(), { pushes: [] });
+    expect(screen.getByText('No push of this attempt is recorded.')).toBeInTheDocument();
   });
 });
