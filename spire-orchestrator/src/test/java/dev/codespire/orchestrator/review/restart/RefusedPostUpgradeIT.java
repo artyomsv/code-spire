@@ -46,12 +46,23 @@ class RefusedPostUpgradeIT {
     private String commit;
 
     @BeforeEach
-    void aReviewInProgress() {
+    void aReviewInProgress() throws SQLException {
         long pr = ReviewFixtures.newPr();
         reviewId = ReviewFixtures.reviewIdFor(pr);
         commit = "TESTSHA" + pr;
         ReviewFixtures.seedReviewingReview(projection, pr);
         lifecycle.handle(reviewId, new RecordCommand.RequestReview(commit, "OPENED", false));
+        execute("UPDATE review_status SET run_round = 1 WHERE review_id = ?");
+    }
+
+    /** The round moves on between the scan and the restart: the refusal of round 1 says nothing about round 2. */
+    @Test
+    void theRefusalOfAnEarlierRoundStartsNothing() throws SQLException {
+        failed(NOTE, REFUSED);
+        execute("UPDATE review_status SET run_round = 2 WHERE review_id = ?");
+
+        upgrade.onStart(null);
+        assertTrue(store.find(reviewId).isEmpty(), "no restart of " + reviewId);
     }
 
     @Test
@@ -108,7 +119,7 @@ class RefusedPostUpgradeIT {
     }
 
     private void assertLeftAlone() throws SQLException {
-        assertFalse(upgrade.refused().contains(reviewId));
+        assertTrue(upgrade.refused().stream().noneMatch(refused -> refused.reviewId().equals(reviewId)), reviewId);
         upgrade.onStart(null);
         assertTrue(store.find(reviewId).isEmpty(), "no restart of " + reviewId);
     }

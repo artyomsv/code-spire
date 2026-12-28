@@ -43,6 +43,14 @@ public class EarlierRunAnswers {
         return run != null && run < lifecycle.currentState(reviewId).round();
     }
 
+    /** Runs {@code step} under the round lock: a re-run on the same head starts before it or after it, never within. */
+    void whileNoReRunStarts(String reviewId, Runnable step) {
+        rounds.holding(reviewId, () -> {
+            step.run();
+            return true;
+        });
+    }
+
     private void underLock(Answer answer, Runnable step) {
         rounds.holding(answer.reviewId(), () -> {
             if (isEarlier(answer.reviewId(), answer.run())) {

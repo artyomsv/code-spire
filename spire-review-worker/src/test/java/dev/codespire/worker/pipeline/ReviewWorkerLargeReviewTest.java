@@ -73,6 +73,17 @@ class ReviewWorkerLargeReviewTest {
         assertTrue(failed.retryable());
     }
 
+    /** The comments without a thread went with the review, so the note about them is an extra, as for a small review. */
+    @Test
+    void aLargeReviewCompletesWhenOnlyTheNoteAboutSentCommentsFails() {
+        fx.sink.confirmsWithoutComments = true;
+        fx.sink.looksWithoutComments = UncertainPost.LOOKS;
+        fx.sink.bodyFailure = new GitHubApiException(403, "PUT", "/reviews/1");
+        fx.postFindings(fx.sink, FINDINGS);
+
+        assertEquals(2, fx.lastCommentsPosted().inline().size(), "the two that followed");
+    }
+
     /** The review was sent with its first comments only, so only those are waited for; the rest still follow. */
     @Test
     void aLargeReviewWithALostAnswerIsFoundAndItsRestFollows() {

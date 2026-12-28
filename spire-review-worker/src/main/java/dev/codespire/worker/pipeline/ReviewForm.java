@@ -43,6 +43,15 @@ final class ReviewForm {
         return !is(Form.WITH_COMMENTS) && !is(Form.WITH_FIRST_COMMENTS);
     }
 
+    /**
+     * Whether a finding without a thread may be nowhere on the forge: it is not known that its comment was sent.
+     *
+     * @param isRestMissing a comment that was to follow the review has no thread
+     */
+    boolean mayBeNowhere(boolean isRestMissing) {
+        return is(Form.WITH_FIRST_COMMENTS) ? isRestMissing : !is(Form.WITH_COMMENTS);
+    }
+
     /** The comments the review was sent with, as far as it is known. */
     List<InlineComment> sent(Comments comments) {
         if (is(Form.WITH_COMMENTS)) {

@@ -537,11 +537,9 @@ public class ResultSaga {
             case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
-            case ReviewFailed e when EarlierRunPosts.isEarlier(projection, e) -> { } // it says so in the log
-            case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> {
-                onReviewFailed(e, FailureOutlook.of(e));
-                checkKey(e); // last, so nothing here can hide the failure
-            });
+            case ReviewFailed e when e.runToken() != null -> earlierRuns.whileNoReRunStarts(e.reviewId(),
+                    () -> EarlierRunPosts.unlessEarlier(projection, e, () -> reviewFailed(e)));
+            case ReviewFailed e -> reviewFailed(e);
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
     }
@@ -788,13 +786,12 @@ public class ResultSaga {
                 // Backing off has to outlive this method: the consumer is ordered per partition, so
                 // sleeping here would stall every other review on it. The due time is persisted and a
                 // sweeper dispatches it (ReviewRetryScheduler) — which also survives a restart.
-                java.time.Duration delay = reviewPolicy.retryDelay(next);
+                java.time.Duration delay = TerminalFailures.retryDelay(e, reviewPolicy.retryDelay(next));
                 String wait = ReviewRetryScheduler.humanDelay(delay);
                 LOG.warnf("Review %s hit a retryable failure at %s — auto-retry %d/%d in %ds (error: %s)",
                         e.reviewId(), e.phase(), next, budget, delay.toSeconds(), e.error());
                 projection.scheduleRetry(e.reviewId(), next,
-                        "Transient failure at " + e.phase() + " — retrying in " + wait
-                                + " (attempt " + next + "/" + budget + ").",
+                        "Transient failure at " + e.phase() + " — retrying in " + wait + " (attempt " + next + "/" + budget + ").",
                         java.time.Instant.now().plus(delay));
                 timeline.record("result", "retry:" + e.phase(), e.reviewId(),
                         "retryable failure — auto-retry " + next + "/" + budget + " in " + wait);
@@ -842,10 +839,13 @@ public class ResultSaga {
     }
 
     /** A worker's failure to generate may be its key's: the vendor is asked about it, off this thread. */
-    private void checkKey(ReviewFailed e) {
-        if (ReviewKeyFeedback.GENERATE.equals(e.phase())) {
-            keyFeedback.generateFailed(e, () -> runs.roundOrUnknown(e.reviewId()));
-        }
+    private void reviewFailed(ReviewFailed e) {
+        ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> {
+            onReviewFailed(e, FailureOutlook.of(e));
+            if (ReviewKeyFeedback.GENERATE.equals(e.phase())) { // last, so nothing here can hide the failure
+                keyFeedback.generateFailed(e, () -> runs.roundOrUnknown(e.reviewId()));
+            }
+        });
     }
 
     /**

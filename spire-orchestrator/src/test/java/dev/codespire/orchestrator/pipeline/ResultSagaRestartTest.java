@@ -6,6 +6,7 @@ import dev.codespire.contract.event.ReviewFailurePhase;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.review.restart.ReviewRestart;
 import dev.codespire.orchestrator.review.restart.ReviewRestarts;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.REVIEW_ID;
@@ -28,14 +30,19 @@ class ResultSagaRestartTest {
         /** The run that posts now; the real read opens a database. */
         @Override
         public Optional<String> runTokenOf(String reviewId) {
+            readUnderLock.add(lockHeld);
             return Optional.of(CURRENT_TOKEN);
         }
     };
     private final List<RecordCommand> recorded = new ArrayList<>();
     /** The commits whose failure was offered for a restart. */
     private final List<String> offered = new ArrayList<>();
+    /** For each read of the current run's token: whether the round lock was held. */
+    private final List<Boolean> readUnderLock = new ArrayList<>();
+    private boolean lockHeld;
     /** How long each offered restart has to wait at least. */
     private final List<Duration> waits = new ArrayList<>();
+    private final List<Boolean> offeredUnderLock = new ArrayList<>();
     /** What was recorded on the aggregate, and shown as failed, when the restart was scheduled. */
     private final List<Integer> recordedWhenOffered = new ArrayList<>();
 
@@ -74,6 +81,8 @@ class ResultSagaRestartTest {
 
         assertEquals(List.of(Duration.ofHours(1)), waits);
         assertEquals(1, recorded.size());
+        assertEquals(List.of(true), readUnderLock, "a re-run cannot start between the check and the end of the round");
+        assertEquals(List.of(true), offeredUnderLock);
     }
 
     /** The restarted round is on the same head, so only the token tells the refusal of the round before it apart. */
@@ -109,6 +118,17 @@ class ResultSagaRestartTest {
         saga.lifecycle = HarnessSagaFakes.lifecycle(recorded);
         saga.timeline = HarnessSagaFakes.timeline(new ArrayList<>());
         saga.projection = projection;
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga, new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                lockHeld = true;
+                try {
+                    return work.get();
+                } finally {
+                    lockHeld = false;
+                }
+            }
+        });
         HarnessSagaFakes.wireRepository(saga);
         saga.terminalFailures = SagaRepositoryFakes.terminalFailures(scheduling());
         saga.reviewPolicy = new ReviewPolicy() {
@@ -131,6 +151,7 @@ class ResultSagaRestartTest {
             public Optional<ReviewRestart> schedule(String reviewId, String commit, Duration atLeast) {
                 offered.add(commit);
                 waits.add(atLeast);
+                offeredUnderLock.add(lockHeld);
                 recordedWhenOffered.add(recorded.size() + projection.terminalFailures.size());
                 return Optional.of(new ReviewRestart(new ReviewRestart.Failure(reviewId, commit, 1), 1, Instant.EPOCH,
                         Instant.EPOCH, ReviewRestart.State.SCHEDULED));

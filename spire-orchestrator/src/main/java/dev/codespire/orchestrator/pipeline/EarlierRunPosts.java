@@ -30,16 +30,17 @@ final class EarlierRunPosts {
     }
 
     /**
-     * Whether a posting that failed belongs to an earlier run (artyomsv/code-spire#721). An automatic restart reviews the
-     * same head, so a refusal delivered again would end the new round and pay for one more.
+     * Runs {@code step} unless the posting that failed belongs to an earlier run (artyomsv/code-spire#721). An automatic
+     * restart reviews the same head, so a refusal delivered again would end the new round and pay for one more. The caller
+     * holds the round lock, or a re-run could start between the check and the step.
      */
-    static boolean isEarlier(ReviewProjection projection, ReviewFailed failed) {
-        boolean earlier = isReplaced(projection, failed.reviewId(), failed.runToken());
-        if (earlier) {
+    static void unlessEarlier(ReviewProjection projection, ReviewFailed failed, Runnable step) {
+        if (isReplaced(projection, failed.reviewId(), failed.runToken())) {
             LOG.infof("A failed post of an earlier run of %s on %s is dropped: a later run took its place",
                     failed.reviewId(), failed.commit());
+            return;
         }
-        return earlier;
+        step.run();
     }
 
     private static boolean isReplaced(ReviewProjection projection, String reviewId, String runToken) {

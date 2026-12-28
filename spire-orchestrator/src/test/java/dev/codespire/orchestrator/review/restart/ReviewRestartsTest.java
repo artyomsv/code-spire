@@ -134,13 +134,14 @@ class ReviewRestartsTest extends RestartFakes {
     @Test
     void anEndedRoundWithoutARestartGetsOne() {
         state = failed(HEAD, 6);
-        assertTrue(restarts().scheduleEndedRound(REVIEW_ID));
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID, 5), "a later round failed, and nothing is known about it");
+        assertTrue(restarts().scheduleEndedRound(REVIEW_ID, state.round()));
         assertEquals(restart(6, 1, State.SCHEDULED), store.row);
-        assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "the next start finds it scheduled");
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID, state.round()), "the next start finds it scheduled");
         assertEquals(List.of("ReviewRestartScheduled"), history, "and says nothing a second time");
 
         store.row = restart(6, 1, State.ENDED);
-        assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "a person cancelled it, or it is over");
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID, state.round()), "a person cancelled it, or it is over");
         assertEquals(State.ENDED, store.row.state());
     }
 
@@ -149,16 +150,16 @@ class ReviewRestartsTest extends RestartFakes {
     void anEndedRoundOfASeriesKeepsItsCount() {
         store.row = restart(3, 3, State.STARTED);
         state = endedRestart(HEAD, 4);
-        assertFalse(restarts().scheduleEndedRound(REVIEW_ID));
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID, state.round()));
         assertEquals(EndReason.MAXIMUM, store.reason);
     }
 
     @Test
     void anEndedRoundIsNotScheduledWhileSwitchedOffOrInProgress() {
-        assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "in progress");
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID, state.round()), "in progress");
         state = failed(HEAD, 6);
         values = Optional.of(new AutomaticRestart(true, false, 15, 24, 3));
-        assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "switched off");
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID, state.round()), "switched off");
         assertNull(store.row);
     }
 

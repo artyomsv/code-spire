@@ -32,7 +32,7 @@ public class RefusedPostUpgrade {
 
     /** When the review failed is read from its history: other changes of the row move its {@code updated_at}. */
     private static final String FAILED_WHILE_POSTING = """
-            SELECT s.review_id, s.error_detail FROM review_status s
+            SELECT s.review_id, s.run_round, s.error_detail FROM review_status s
              WHERE s.status = 'failed' AND s.error_detail IS NOT NULL AND s.note LIKE 'Failed at post-comments after %'
                AND EXISTS (SELECT 1 FROM event_log e WHERE e.stream_id = s.review_id
                               AND e.event_type = 'ReviewFailedTerminally' AND e.recorded_at > now() - interval '7 days')
@@ -56,9 +56,10 @@ public class RefusedPostUpgrade {
         }
     }
 
-    private void restart(String reviewId) {
+    private void restart(Refused refused) {
+        String reviewId = refused.reviewId();
         try {
-            if (restarts.scheduleEndedRound(reviewId)) {
+            if (restarts.scheduleEndedRound(reviewId, refused.round())) {
                 LOG.infof("review %s: the forge refused it before this version; its restart is scheduled", reviewId);
             }
         } catch (RuntimeException failure) {
@@ -66,17 +67,23 @@ public class RefusedPostUpgrade {
         }
     }
 
-    List<String> refused() throws SQLException {
-        List<String> reviews = new ArrayList<>();
+    List<Refused> refused() throws SQLException {
+        List<Refused> reviews = new ArrayList<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(FAILED_WHILE_POSTING);
              ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
                 String reviewId = rows.getString("review_id");
-                if (isRefusedReview(errorOf(reviewId, rows.getString("error_detail")))) reviews.add(reviewId);
+                if (isRefusedReview(errorOf(reviewId, rows.getString("error_detail")))) {
+                    reviews.add(new Refused(reviewId, rows.getInt("run_round")));
+                }
             }
         }
         return reviews;
+    }
+
+    /** A review and the round whose post was refused; 0 for a row from before rounds were kept, which matches none. */
+    record Refused(String reviewId, int round) {
     }
 
     /** Empty when it cannot be read: an unknown cause is no refusal. */

@@ -78,11 +78,13 @@ public class ReviewRestarts {
     /**
      * Schedules the restart of a review that already ended as failed, when its last round has none; true when it did. Only
      * for a failure that is known to have left no review on the forge ({@link RefusedPostUpgrade}).
+     *
+     * @param round the round that is known to have failed so; a later one says nothing about it
      */
-    boolean scheduleEndedRound(String reviewId) {
+    boolean scheduleEndedRound(String reviewId, int round) {
         Optional<AutomaticRestart> values = settings.current().filter(AutomaticRestart::failed);
         ReviewState state = lifecycle.currentState(reviewId);
-        if (values.isEmpty() || state.status() != ReviewState.Status.FAILED
+        if (values.isEmpty() || state.status() != ReviewState.Status.FAILED || state.round() != round
                 || store.find(reviewId).filter(row -> row.round() >= state.round()).isPresent()) {
             return false;
         }

@@ -36,6 +36,12 @@ class TerminalFailures {
         return restarted ? "Failed at " + failed.phase() + "." : note(failed, attempts);
     }
 
+    /** How long the next quick try waits: the policy's delay, or longer when the forge asked for it. */
+    static Duration retryDelay(ReviewFailed failed, Duration policy) {
+        Duration asked = forgeWait(failed);
+        return asked.compareTo(policy) > 0 ? asked : policy;
+    }
+
     /** What the forge that refused the review asked to wait; a restart before it would be refused again, and paid. */
     private static Duration forgeWait(ReviewFailed failed) {
         return failed.retryAfterSeconds() == null ? Duration.ZERO : Duration.ofSeconds(failed.retryAfterSeconds());

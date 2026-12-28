@@ -68,6 +68,9 @@ final class NativeReviewPost {
     /** Everything resolved and claimed before the first call to the forge. */
     private record Plan(Map<String, Anchored> anchored, Map<String, String> alreadyPosted,
                         List<Finding> unanchored, List<Finding> failed, Set<String> rest, ReviewForm.Comments comments) {
+        boolean isRestMissing() {
+            return rest.stream().anyMatch(key -> failed.containsAll(anchored.get(key).findings()));
+        }
     }
 
     private final CommentIdempotencyStore idempotency;
@@ -165,8 +168,7 @@ final class NativeReviewPost {
         try {
             sink.updateReviewBody(command.repo(), command.prId(), reviewRef, bodyMd);
         } catch (RuntimeException e) {
-            if (!plan.failed().isEmpty()
-                    && !new ReviewForm(idempotency, command).is(Form.WITH_COMMENTS)) {
+            if (!plan.failed().isEmpty() && new ReviewForm(idempotency, command).mayBeNowhere(plan.isRestMissing())) {
                 throw UncertainPost.quoteless("The body of the review " + reviewRef + " could not be updated", e);
             }
             LOG.warnf("review %s: the body of the review %s could not be updated: %s", command.reviewId(), reviewRef,
