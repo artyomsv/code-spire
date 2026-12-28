@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { WorkItemDetail } from '../../api';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -11,10 +11,11 @@ const running = { state: 'PENDING', done: 3, total: 9, failed: 0, inconclusive: 
 const read: PullRequestState = { number: 901, state: 'open', merged: false, draft: false, headSha: 'c'.repeat(40), headBranch: 'TEST-branch', baseBranch: 'TEST-base',
   conflict: false, checks: running, size: null, readAt: '1970-01-01T00:00:00Z' };
 
-async function show(pullRequestState: PullRequestState | null) {
+async function show(pullRequestState: PullRequestState | null, pushed?: string) {
   vi.spyOn(reviewApi, 'workItemReview').mockResolvedValue({ review: { id: 'TEST', workspace: 'TEST', slug: 'TEST', pr: 901, status: 'waiting_for_checks', degraded: false,
     verdict: null, round: null, url: null, blockApprovalAt: 'MAJOR', unreadable: false, blocking: 0, findings: [] } });
-  const item: WorkItemDetail = { ...detail(), phase: 'review', workflowStatus: 'active', reason: 'phase_started', pullRequestState,
+  const pushes = pushed ? [{ head: pushed, runId: 'TEST-run', kind: 'REVIEW_FIX' as const, request: null, at: '1970-01-01T00:00:00Z', landFix: null }] : undefined;
+  const item: WorkItemDetail = { ...detail(), phase: 'review', workflowStatus: 'active', reason: 'phase_started', pullRequestState, pushes,
     pullRequest: { number: 901, url: 'https://forge.example.test/TEST/901', draft: false } };
   render(<ItemStatusBox item={item} actions={null} />, { wrapper: queryWrapper() });
   await screen.findByText('The review waits for CI');
@@ -31,6 +32,14 @@ it.each([
   const box = await show(state);
   expect(box).toHaveTextContent('The review starts when the checks of the pull request finish.');
   expect(box).not.toHaveTextContent(/CI runs|You do nothing/);
+});
+
+it('says nothing about the commit of a read that is older than the last push', async () => {
+  const stale = await show({ ...read, conflict: true }, 'd'.repeat(40));
+  expect(stale).toHaveTextContent('The review starts when the checks of the pull request finish.');
+  expect(stale).not.toHaveTextContent(/conflicts|ccccccc/);
+  cleanup();
+  expect(await show(read, read.headSha)).toHaveTextContent('CI runs on commit ccccccc');
 });
 
 it('names a conflict, which can keep the checks from starting', async () => {

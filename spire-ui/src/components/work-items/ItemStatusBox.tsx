@@ -10,8 +10,11 @@ import { useItemReview } from './useItemReview';
 
 const ICONS = new Map([['editing', Clock3], ['missing', UserRound], ['failed', X], ['stopped', CircleSlash], ['done', Check]]);
 
-/** What the review waits for. That CI runs is said only when the last read of the pull request saw a check run. */
-function ChecksWait({ read }: { read: WorkItemDetail['pullRequestState'] }) {
+/** What the review waits for. A read that is older than the last push says nothing about the commit that waits now. */
+function ChecksWait({ item }: { item: WorkItemDetail }) {
+  const pushed = item.pushes?.[item.pushes.length - 1]?.head;
+  const isCurrent = !pushed || pushed === item.pullRequestState?.headSha;
+  const read = isCurrent ? item.pullRequestState : null;
   if (read?.conflict) return <p>The pull request conflicts with <code>{read.baseBranch}</code>, so its checks may not start.</p>;
   if (!read?.checks || read.checks.done >= read.checks.total) return <p>The review starts when the checks of the pull request finish.</p>;
   return <p>CI runs on commit <code>{read.headSha.slice(0, 7)}</code>. The review starts when CI passes. You do nothing now.</p>;
@@ -22,7 +25,7 @@ function CurrentReason({ item, isWaitingForChecks }: { item: WorkItemDetail; isW
   const place = queuePlace(item);
   if (place) return <><p>{queueText(place)}</p><p>{queueHint(place)}</p></>;
   if (!isWaitingForChecks) return <p>{itemReason(item)}</p>;
-  return <ChecksWait read={item.pullRequestState} />;
+  return <ChecksWait item={item} />;
 }
 
 function Repairs({ item }: { item: WorkItemDetail }) {
