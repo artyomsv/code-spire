@@ -1,11 +1,14 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
+import { createQueryClient } from '../../queryClient';
 import { queryWrapper } from '../../test/queryWrapper';
 import ReviewFixRounds from './ReviewFixRounds';
 import * as preparationApi from './workPreparationApi';
 import type { ReviewFixView } from './workPreparationApi';
 import type { WorkItemRun } from './workItemTypes';
+import { workKeys } from './workQueries';
 
 afterEach(cleanup);
 
@@ -59,4 +62,16 @@ it('takes the time and the cost of a round from its run, and says nothing withou
   expect(withRun).toHaveTextContent('12m 3s');
   expect(withRun).toHaveTextContent('$0.007');
   expect(Array.from(without.querySelectorAll('td')).slice(4, 6).map(cell => cell.textContent)).toEqual(['—', '—']);
+});
+
+it('keeps the table and the open round when a later read fails', async () => {
+  const read = vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: false, stoppable: false, rounds: [round(1)] });
+  const client = createQueryClient();
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <ReviewFixRounds item={{ id: 'TEST-item', generation: 1, events: [requested] }} /></MemoryRouter></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Round 1' }));
+  read.mockRejectedValue(new Error('TEST-failed read'));
+  await act(async () => { await client.invalidateQueries({ queryKey: workKeys.reviewFixes('TEST-item') }); });
+  expect(await screen.findByRole('alert')).toHaveTextContent('TEST-failed read');
+  expect(screen.getByRole('button', { name: 'Round 1' })).toHaveAttribute('aria-expanded', 'true');
 });

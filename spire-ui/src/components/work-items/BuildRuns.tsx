@@ -40,16 +40,18 @@ function Group({ group, isOpen, toggle }: { group: RunGroup; isOpen: boolean; to
   </tbody>;
 }
 
-/** Every run of the item with what it was for, how it ended and what it cost. The first group is open. */
+/** Every run of the item with what it was for, how it ended and what it cost. The first group is open, and stays open when a group appears above it. */
 export default function BuildRuns({ groups }: { groups: RunGroup[] }) {
-  const [chosen, setChosen] = useState<Partial<Record<RunGroup['id'], boolean>>>({});
-  if (groups.length === 0) return null;
+  const [open, setOpen] = useState<Partial<Record<RunGroup['id'], boolean>>>({});
+  const first = groups[0];
+  if (!first) return null;
+  if (open[first.id] === undefined) setOpen({ ...open, [first.id]: true });
   return <div className="prov-scroll">
     <table className="prov-table run-table" aria-label="Runs">
       <thead><tr><th>Run</th><th>Type</th><th>For</th><th>Status</th><th>Started</th><th>Time</th><th className="cell-r">Cost</th></tr></thead>
-      {groups.map((group, index) => {
-        const isOpen = chosen[group.id] ?? index === 0;
-        return <Group key={group.id} group={group} isOpen={isOpen} toggle={() => setChosen({ ...chosen, [group.id]: !isOpen })} />;
+      {groups.map(group => {
+        const isOpen = open[group.id] ?? false;
+        return <Group key={group.id} group={group} isOpen={isOpen} toggle={() => setOpen({ ...open, [group.id]: !isOpen })} />;
       })}
     </table>
   </div>;

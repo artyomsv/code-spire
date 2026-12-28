@@ -9,7 +9,8 @@ afterEach(cleanup);
 
 const run = (runId: string, overrides: Partial<WorkItemRun> = {}): WorkItemRun => ({ runId, kind: 'BUILD', cost: { millicents: 700 }, listCost: null, status: 'succeeded',
   generation: 1, stepIndex: 0, startedAt: '1970-01-01T00:00:00Z', endedAt: '1970-01-01T00:12:03Z', failure: null, ...overrides });
-const show = (runs: WorkItemRun[]) => render(<MemoryRouter><BuildRuns groups={groupRuns({ runs, generation: 1, steps: [], rounds: [] })} /></MemoryRouter>);
+const page = (runs: WorkItemRun[]) => <MemoryRouter><BuildRuns groups={groupRuns({ runs, generation: 1, steps: [], rounds: [] })} /></MemoryRouter>;
+const show = (runs: WorkItemRun[]) => render(page(runs));
 const cells = (runId: string) => Array.from(screen.getByRole('link', { name: runId }).closest('tr')!.cells).map(cell => cell.textContent);
 
 it('shows what each run was for, how it ended, how long it took and what it cost', () => {
@@ -42,6 +43,14 @@ it('opens the first group only, and gives each group its count and cost', () => 
   expect(screen.getByRole('link', { name: 'TEST-spec' })).toBeInTheDocument();
   fireEvent.click(steps);
   expect(screen.queryByRole('link', { name: 'TEST-1' })).toBeNull();
+});
+
+it('keeps the group that a person reads open when the first build appears above it', () => {
+  const spec = run('TEST-spec', { kind: 'SPEC', stepIndex: null });
+  const { rerender } = show([spec]);
+  rerender(page([spec, run('TEST-1')]));
+  expect(screen.getByRole('link', { name: 'TEST-spec' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'TEST-1' })).toBeInTheDocument();
 });
 
 it('shows nothing without a run', () => {

@@ -22,6 +22,17 @@ function Finding({ finding }: { finding: ReviewFindingLine }) {
   </details>;
 }
 
+/** The same finding keeps its key while its state or its place changes, so a row that a person reads stays open. */
+function keysOf(findings: ReviewFindingLine[]): string[] {
+  const seen = new Map<string, number>();
+  return findings.map(({ url, loc, message }) => {
+    const name = url ?? `${loc}:${message}`;
+    const count = seen.get(name) ?? 0;
+    seen.set(name, count + 1);
+    return `${name}:${count}`;
+  });
+}
+
 interface Props {
   label: string;
   findings: ReviewFindingLine[];
@@ -35,12 +46,13 @@ export default function FindingRows({ label, findings, isOpen = false, note }: P
   const [isWhole, setWhole] = useState(false);
   if (findings.length === 0) return null;
   const shown = isWhole ? findings : findings.slice(0, SHOWN);
+  const keys = keysOf(shown);
   const hidden = findings.length - shown.length;
   return <details className="finding-group" open={isOpen}>
     <summary>{label} <span className="count">{findings.length}</span></summary>
     {note && <p className="prov-sub">{note}</p>}
     <div role="list" aria-label={label}>
-      {shown.map((finding, index) => <div role="listitem" key={`${finding.state}:${finding.loc}:${index}`}><Finding finding={finding} /></div>)}
+      {shown.map((finding, index) => <div role="listitem" key={keys[index]}><Finding finding={finding} /></div>)}
     </div>
     {hidden > 0 && <button type="button" className="btn-ghost sm" onClick={() => setWhole(true)}>Show {hidden} more</button>}
   </details>;

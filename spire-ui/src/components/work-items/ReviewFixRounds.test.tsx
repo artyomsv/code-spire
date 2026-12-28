@@ -79,9 +79,7 @@ it('names the hand-off, the findings the fixer left and a shared model', async (
 });
 
 it('identifies the push that failed CI without claiming the findings were resolved', async () => {
-  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
-    round({ state: 'ci_failed', fixedHead: 'f'.repeat(40), verification: 'PASSED' }),
-  ));
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(round({ state: 'ci_failed', fixedHead: 'f'.repeat(40), verification: 'PASSED' })));
   show(item([requested]));
   const rounds = await screen.findByRole('table', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('CI failed on the push');

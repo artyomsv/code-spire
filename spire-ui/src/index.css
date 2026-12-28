@@ -2203,6 +2203,8 @@
   .finding-row.warning { --sv-soft: var(--warn-soft); }
   .finding-row.suggestion { --sv-soft: var(--iris-soft); }
   .finding-row > summary { display: flex; align-items: baseline; gap: 10px; padding: 8px 2px; cursor: pointer; font-size: 13px; }
+  .finding-row > summary::before { content: '▸'; flex: none; width: 12px; color: var(--text-3); }
+  .finding-row[open] > summary::before { content: '▾'; }
   .finding-row > .prov-sub { margin: 0 2px 10px; }
   .finding-row .sev { flex: none; min-width: 84px; text-align: center; }
   .finding-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

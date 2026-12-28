@@ -21,9 +21,10 @@ function SameModel({ rounds }: { rounds: ReviewFixView[] }) {
 export default function ReviewFixRounds({ item }: { item: Item }) {
   const { hasRounds, data, error } = useReviewFixes(item);
   if (!hasRounds) return null;
-  if (error) return <p className="prov-error" role="alert">Review fix rounds unavailable: {String(error)}</p>;
-  if (!data) return <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
+  const problem = error ? <p className="prov-error" role="alert">Review fix rounds unavailable: {String(error)}</p> : null;
+  if (!data) return problem ?? <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
   return <>
+    {problem}
     {data.logNotice && <CheckLogWarning notice={data.logNotice} />}
     {data.rounds.length > 0 && <section className="repair-rounds" aria-label="Repair rounds">
       <h4 className="sub-head">Repair rounds <span className="count">{data.rounds.length}</span></h4>

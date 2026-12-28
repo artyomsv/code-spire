@@ -5837,5 +5837,7 @@ in groups, and the repair rounds are a table with the newest first.
 Worth remembering:
 
 - **The run row knows its plan step.** `factory_run.step_index` names it for each try, so the page needs no link from the step to its last run.
+- **`factory_run.work_item_generation` is never written.** The attempt of a run is `work_phase_attempt.generation`, through `work_phase_attempt_id`. The first version read the empty column, and its
+  test passed because the fixture filled it. A fixture must write what the dispatchers write.
 - **A finished build keeps `awaiting_delivery`.** Only the last run of a chain is delivered. The words of the Runs page, "publication held", are wrong for it here.
 - **Two files must not differ by a capital letter alone.** `BuildRuns.tsx` and `buildRuns.ts` are two files in CI, but Windows took one for the other and the page was blank.

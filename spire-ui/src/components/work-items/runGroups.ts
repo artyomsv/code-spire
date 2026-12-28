@@ -63,12 +63,12 @@ export function groupRuns(facts: RunFacts): RunGroup[] {
     .filter(group => group.rows.length > 0);
 }
 
-const isUncharged = ({ cost, listCost, status }: WorkItemRun) =>
-  cost.millicents === null && !listCost && (status === 'queued' || status === 'running');
+const isUncharged = ({ cost, listCost, charged, status }: WorkItemRun) =>
+  cost.millicents === null && !listCost && !(charged ?? (status !== 'queued' && status !== 'running'));
 
 /** The cost of some runs in the shape of the item's own, so both are shown by the same rules. A price that is not known stays unknown. */
 export function costsOf(all: WorkItemRun[]): WorkItemCosts {
-  // Work that still runs has no charge yet, which is not a missing price.
+  // Work that still runs, or ended before the agent, has no charge. That is not a missing price.
   const runs = all.filter(run => !isUncharged(run));
   const onSeat = runs.filter(run => run.listCost);
   const onKey = runs.filter(run => (!run.listCost && run.cost.millicents !== null) || (run.cost.millicents ?? 0) > 0);

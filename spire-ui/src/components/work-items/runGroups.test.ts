@@ -51,6 +51,12 @@ it('gives a run of unknown cost beside seats alone to the seat, and does not cou
   expect(costsOf([seat, unknown, running]).seatCost).toEqual({ apiCalls: 0, unpricedApiCalls: 0, seatCalls: 2, unlistedSeatCalls: 1, listCostMillicents: 700 });
 });
 
+it('counts no missing price for a run that ended before it could call a model', () => {
+  const early = run('b', { status: 'failed', cost: { millicents: null }, charged: false });
+  expect(costsOf([run('a'), early]).seatCost).toMatchObject({ apiCalls: 1, unpricedApiCalls: 0 });
+  expect(costsOf([run('a'), { ...early, charged: true }]).seatCost).toMatchObject({ apiCalls: 2, unpricedApiCalls: 1 });
+});
+
 it('says Built for a build that waits for its delivery, and names a status it does not know', () => {
   expect(runState('awaiting_delivery')).toEqual({ label: 'Built', pill: 'completed' });
   expect(runState('failed')?.label).toBe('Failed');

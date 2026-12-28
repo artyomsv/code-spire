@@ -12,12 +12,13 @@ import java.util.*;
 @ApplicationScoped
 public class WorkItemCostReader {
     /**
-     * @param generation the attempt of the item that the run belongs to
+     * @param charged    a charge is stored or is due; false for a run that called no model yet, or ended before it could
+     * @param generation the attempt of the item that the run belongs to; null when no attempt is linked
      * @param stepIndex  the plan step it was dispatched for, each try of the step included; null for a run of no plan step
      * @param endedAt    null while it has not ended, a finished build that waits for its delivery included
      * @param failure    why it failed or was cancelled, in the words of {@link RunFailureCause#describe}; null without a cause
      */
-    public record Run(String runId, String kind, RunCost cost, RunCost listCost, String status, Long generation,
+    public record Run(String runId, String kind, RunCost cost, RunCost listCost, boolean charged, String status, Long generation,
                       Integer stepIndex, Instant startedAt, Instant endedAt, String failure) {}
 
     public record Costs(long costMillicents, SeatCost seatCost, List<Run> runs) {
@@ -28,7 +29,7 @@ public class WorkItemCostReader {
     // has no call_ref and must count neither as an API call nor as an unpriced line.
     private static final String SQL = """
             SELECT r.work_item_id, r.run_id, r.kind, r.status, r.failure_cause, r.paid_by,
-                   r.work_item_generation, r.step_index, r.started_at, r.ended_at,
+                   a.generation, r.step_index, r.started_at, r.ended_at,
                    COUNT(c.id) = 0 AS absent,
                    COUNT(DISTINCT c.call_ref) FILTER (WHERE c.paid_by = 'SUBSCRIPTION') AS seats,
                    COUNT(DISTINCT c.call_ref) FILTER (WHERE c.paid_by IS NULL) AS api,
@@ -40,10 +41,11 @@ public class WorkItemCostReader {
                    SUM(c.cost_millicents) FILTER (WHERE c.paid_by IS NULL) AS spent,
                    COUNT(c.id) = 0 OR COUNT(c.cost_millicents) < COUNT(c.id) AS unknown
               FROM factory_run r
+              LEFT JOIN work_phase_attempt a ON a.id = r.work_phase_attempt_id
               LEFT JOIN llm_charge c ON c.subject_kind = 'RUN' AND c.subject_id = r.run_id
                                      AND c.archived_at IS NULL
              WHERE r.work_item_id = ANY(?)
-             GROUP BY r.work_item_id, r.run_id
+             GROUP BY r.work_item_id, r.run_id, a.generation
              ORDER BY r.work_item_id, r.started_at, r.run_id
             """;
 
@@ -80,11 +82,11 @@ public class WorkItemCostReader {
         };
     }
 
-    private static Run run(ResultSet row, RunCost cost, RunCost listCost) throws SQLException {
+    private static Run run(ResultSet row, RunCost cost, RunCost listCost, boolean charged) throws SQLException {
         Timestamp ended = row.getTimestamp("ended_at");
         String cause = row.getString("failure_cause");
-        return new Run(row.getString("run_id"), row.getString("kind"), cost, listCost, row.getString("status"),
-                row.getObject("work_item_generation", Long.class), row.getObject("step_index", Integer.class),
+        return new Run(row.getString("run_id"), row.getString("kind"), cost, listCost, charged, row.getString("status"),
+                row.getObject("generation", Long.class), row.getObject("step_index", Integer.class),
                 row.getTimestamp("started_at").toInstant(), ended == null ? null : ended.toInstant(),
                 cause == null ? null : RunFailureCause.describe(cause));
     }
@@ -105,7 +107,7 @@ public class WorkItemCostReader {
             long listPrice = row.getLong("listed");
             long real = row.getLong("spent");
             runs.add(run(row, row.getBoolean("unknown") ? RunCost.unknown() : RunCost.of(real),
-                    RunSpendReader.listCost(seatCalls, missing, listPrice)));
+                    RunSpendReader.listCost(seatCalls, missing, listPrice), absent || !row.getBoolean("absent")));
             seats = Math.addExact(seats, seatCalls);
             api = Math.addExact(api, Math.addExact(row.getInt("api"), missingApi));
             unlisted = Math.addExact(unlisted, missing);

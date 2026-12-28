@@ -89,8 +89,12 @@ class WorkItemCostsTest extends WorkCostFixture {
         intake.accept(signed("900123"));
         String failed = finished(itemId, "BUILD", 1);
         executeWith("UPDATE factory_run SET status='failed', failure_cause='AGENT_FAILED', step_index=2 WHERE run_id=?", failed);
+        inGeneration(failed, 1);
         String running = finished(itemId, "BUILD", 2);
         executeWith("UPDATE factory_run SET status='running', ended_at=NULL WHERE run_id=?", running);
+        inGeneration(running, 2);
+        String early = finished(itemId, "BUILD", 3);
+        executeWith("UPDATE factory_run SET status='failed', failure_cause='CLONE_FAILED' WHERE run_id=?", early);
 
         List<Run> runs = bothReads().runs();
         Run first = runs.getFirst();
@@ -99,13 +103,18 @@ class WorkItemCostsTest extends WorkCostFixture {
         assertEquals(2, first.stepIndex());
         assertTrue(first.startedAt().isBefore(first.endedAt()));
         assertEquals(RunFailureCause.describe("AGENT_FAILED"), first.failure());
-        Run second = runs.getLast();
+        assertTrue(first.charged());
+        Run second = runs.get(1);
         assertEquals("running", second.status());
         assertEquals(2L, second.generation());
         assertNull(second.stepIndex());
         assertNotNull(second.startedAt());
         assertNull(second.endedAt());
         assertNull(second.failure());
+        assertFalse(second.charged());
+        Run last = runs.getLast();
+        assertNull(last.generation());
+        assertFalse(last.charged());
     }
 
     private void checkPageIsolation(String spec, String build) throws Exception {

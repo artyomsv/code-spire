@@ -6,6 +6,8 @@ export interface WorkItemRun {
   kind: string;
   cost: RunCost;
   listCost: RunCost | null;
+  /** A charge is stored or is due, so a price that is not known is a missing one. Absent from an older server. */
+  charged?: boolean;
   /** Absent from an older server, like each fact below. */
   status?: string | null;
   generation?: number | null;
