@@ -15,7 +15,7 @@ export interface PlanRows {
  */
 export function usePlanRows(item: Pick<WorkItemDetail, 'id' | 'generation' | 'preparation'>): PlanRows {
   const isStepped = item.preparation?.bindingVersion === STEPS_BINDING;
-  const steps = useQuery({ queryKey: workKeys.steps(item.id), queryFn: () => workSteps(item.id), enabled: isStepped });
+  const steps = useQuery({ queryKey: workKeys.stepsOf(item.id, item.generation), queryFn: () => workSteps(item.id), enabled: isStepped });
   if (!isStepped) return { rows: [], problem: null };
   if (steps.isPending) return { rows: [], problem: 'Reading the build results…' };
   const rows = steps.data?.rows ?? [];

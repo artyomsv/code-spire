@@ -41,7 +41,7 @@ function stepWords(index: number, steps: StepRow[]): string {
 function placeOf(run: WorkItemRun, { runs, generation, steps, rounds }: RunFacts): { id: RunGroup['id'] } & Omit<RunRow, 'run'> {
   const step = run.stepIndex ?? null;
   // An older server names no attempt, so its runs count as this one's.
-  if (run.generation != null && run.generation < 0) {
+  if (run.generation != null && run.generation !== generation) {
     return { id: 'earlier', type: kindWords(run.kind), purpose: `Attempt ${run.generation}${step === null ? '' : `, step ${step + 1}`}` };
   }
   if (run.kind === 'SPEC' || run.kind === 'PLAN') return { id: 'drafts', type: kindWords(run.kind), purpose: '' };
@@ -72,7 +72,7 @@ export function costsOf(all: WorkItemRun[]): WorkItemCosts {
   const runs = all.filter(run => !isUncharged(run));
   const onSeat = runs.filter(run => run.listCost);
   const onKey = runs.filter(run => (!run.listCost && run.cost.millicents !== null) || (run.cost.millicents ?? 0) > 0);
-  const unknown = 0;
+  const unknown = runs.filter(run => !run.listCost && run.cost.millicents === null).length;
   // Nothing names the payer of a run without a price. Beside seats alone it was a seat's.
   const isSeatOnly = onSeat.length > 0 && onKey.length === 0;
   const sum = (amounts: (number | null | undefined)[]) => amounts.reduce<number>((total, amount) => total + (amount ?? 0), 0);
