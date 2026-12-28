@@ -74,6 +74,9 @@ export interface PullRequestState {
   checks: { state: string; done: number; total: number; failed: number; inconclusive: number } | null;
   size: { additions: number; deletions: number; changedFiles: number; commits: number; openedAt: string | null } | null;
   readAt: string;
+  /** Absent from an older server, and null when the read did not say or the stored title cannot be opened. */
+  title?: string | null;
+  mergedAt?: string | null;
 }
 
 /** `waitsFor` holds `conflict`, `base_files`, `review` or `land`. `change` and `at` are of the repair that was made, for `used`. */

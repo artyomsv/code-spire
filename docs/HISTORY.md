@@ -5902,6 +5902,17 @@ There is no new GitHub request.
 **Upgrading.** V198 only adds a table, and you have nothing to do. A row appears at the first successful periodic read of a GitHub pull
 request whose item delivers, waits for review or lands. An item that ends before such a read has no row: its page shows the number, the link and what the item recorded.
 
+### The Deliver step as designed
+
+The step now shows the state, the title, the branches, four facts, a bar of the checks and one row for each push, as `docs/superpowers/specs/work-item-page/deliver.png` does.
+`WorkFinishedPullRequests` reads the pull request of a completed item once, because the watch stops at the merge and its last answer can still say open.
+
+- **An encrypted value that did not change must keep its bytes.** A new ciphertext of the same title is a change of the row, and each open page would read again every 2 minutes.
+- **"There is a row" is not "there is a final answer".** A completed item can have a row from before its merge, so `is_final` says that the read is over.
+
+**Upgrading.** V199 adds three columns to `work_pull_request_state`, and you have nothing to do. After the upgrade the orchestrator reads the pull request of each completed item once,
+the newest first, at most 5 in 2 minutes. A read that is refused is tried again after 6 hours.
+
 ## 2026-12-28 — A large review is posted, and a refused one starts again (artyomsv/code-spire#721)
 
 GitHub refused a review with 101 comments ten times in 45 minutes ("secondary rate limit ... content creation") and took one with 69. The review ended as failed, nothing started

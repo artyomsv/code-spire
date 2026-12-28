@@ -6,6 +6,7 @@ import { CostAmounts } from './WorkItemCost';
 import { planApprovalOf } from './approvalOf';
 import { documentSections, listParts, saysNothing, sectionNamed } from './documentSections';
 import { personName } from './personName';
+import { shortChecks, standingOf } from './pullRequestWords';
 import { plural } from './roundWords';
 import { costsOf } from './runGroups';
 import { isUnchecked } from './stepWords';
@@ -14,7 +15,7 @@ import { useItemReview } from './useItemReview';
 import { usePlanRows } from './usePlanRows';
 import { useRunGroups } from './useRunGroups';
 import type { JourneyPhase } from './workJourney';
-import { isOpenFinding } from './workReviewApi';
+import { deliveredPullRequest, isOpenFinding } from './workReviewApi';
 
 /** The parts that are known, with a dot between them. */
 function Parts({ parts }: { parts: ReactNode[] }) {
@@ -64,6 +65,17 @@ function VerifySummary({ item }: { item: StepItem }) {
   return isUndeclared || isUnchecked(item) ? 'Not checked' : null;
 }
 
+const STANDS = { Open: 'is open', Draft: 'is open as a draft', Merged: 'is merged', Closed: 'is closed' };
+
+function DeliverSummary({ item }: { item: StepItem }) {
+  const pullRequest = deliveredPullRequest(item);
+  const standing = standingOf(item);
+  if (!pullRequest || !standing) return null;
+  const read = standing.isOpen ? item.pullRequestState : null;
+  return <Parts parts={[`Pull request #${pullRequest.number} ${STANDS[standing.label]}${read?.draft === false ? ' and ready for review' : ''}`,
+    read?.checks && shortChecks(read.checks).label]} />;
+}
+
 function ReviewSummary({ item }: { item: StepItem }) {
   const { own } = useItemReview(item);
   if (!own || own.unreadable) return null;
@@ -85,6 +97,7 @@ export default function StepSummary({ item, phase }: { item: StepItem; phase: Jo
     case 'plan': return <PlanSummary item={item} />;
     case 'build': return <BuildSummary item={item} />;
     case 'verify': return <VerifySummary item={item} />;
+    case 'deliver': return <DeliverSummary item={item} />;
     case 'review': return <ReviewSummary item={item} />;
     default: return null;
   }

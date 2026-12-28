@@ -80,6 +80,8 @@
 | Policy and limits, Ticket, Full history below the step | they are in the design, and the mock left them out |
 | "Closed" and "Not posted" findings | the mock had none in its data |
 | A merged pull request shows "Merged" and its time in place of "Draft: No" | the mock shows an open one only |
+| The whole branch name at Deliver | the page has room for it; a longer one is cut |
+| "These facts can be old" at Deliver, only after 10 minutes without a read | the numbers are of the last read |
 | Actions, notices and errors in the status panel | the mock had an item that waits for nobody |
 | "Stop this work item" as a closed line in the status panel | the form needs a reason, and it must stay in sight at every step |
 | "Set check commands" button at Verify | the page knows the repository, so the way to repair it is one click |
@@ -134,8 +136,8 @@ One branch for each pull request, one after the other. **No release between them
 
 **Files:** server `WorkPullRequestWatch.java`, `WorkPullRequestStates.java`, `PullRequestLander.LandState`, the GitHub adapter, new migration (next free number: title, encrypted, and the time of the merge); UI `PullRequestCard.tsx`, `PushList.tsx`, `pushes.ts`.
 
-- [ ] Tests first: a completed item with a pull request and no row is read once, at most 5 in a pass, and never again after a good answer; a refused read is not repeated every 2 minutes; the read changes no item; an encrypted title that cannot be opened leaves the number; the bar adds up to the total.
-- [ ] D1 to D7. An older server with no title shows "Pull request #697".
+- [x] Tests first: a completed item with a pull request and no row is read once, at most 5 in a pass, and never again after a good answer; a refused read is not repeated every 2 minutes; the read changes no item; an encrypted title that cannot be opened leaves the number; the bar adds up to the total.
+- [x] D1 to D7. An older server with no title shows "Pull request #697".
 
 ### The gate of each pull request
 

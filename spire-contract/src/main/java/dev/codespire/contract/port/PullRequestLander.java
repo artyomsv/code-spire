@@ -76,11 +76,19 @@ public interface PullRequestLander {
      * {@code mergedBy} is the stable provider id of the account the forge names as the merger, never
      * the webhook sender. {@code mergeable} is null while the forge computes it, and
      * {@code mergeableState} is passed through verbatim ({@code unknown} included). {@code draft} is null when the
-     * read does not say, and {@code size} when it does not say how big the pull request is.
+     * read does not say, and {@code size} and {@code heading} when it does not say them.
      */
     record LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                      String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
-                     CheckSummary checks, Boolean draft, Size size) {
+                     CheckSummary checks, Boolean draft, Size size, Heading heading) {
+        /** A read that does not say what the pull request is called. */
+        public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
+                         String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
+                         CheckSummary checks, Boolean draft, Size size) {
+            this(state, merged, mergeCommitSha, mergedBy, headSha, headBranch, baseBranch, baseSha, mergeable, mergeableState,
+                    checks, draft, size, null);
+        }
+
         /** A read that does not say how big the pull request is. */
         public LandState(String state, boolean merged, String mergeCommitSha, String mergedBy, String headSha,
                          String headBranch, String baseBranch, String baseSha, Boolean mergeable, String mergeableState,
@@ -100,6 +108,17 @@ public interface PullRequestLander {
 
     /** How big a pull request is and when it was opened; {@code openedAt} is null when the forge did not say. */
     record Size(int additions, int deletions, int changedFiles, int commits, Instant openedAt) {}
+
+    /**
+     * What a page calls the pull request, and when it was merged; each is null when the forge did not say. For display only.
+     * A title is a person's text, so {@link #toString} leaves it out.
+     */
+    record Heading(String title, Instant mergedAt) {
+        @Override
+        public String toString() {
+            return "Heading[mergedAt=" + mergedAt + "]";
+        }
+    }
 
     /** {@code checked} is false when the repository did not report its merge settings. */
     record AllowedMethods(boolean checked, Set<MergeMethod> allowed) {

@@ -10,17 +10,25 @@ const repair = (head: string, request: string) => push(head, { kind: 'REVIEW_FIX
 const round = (number: number, reviewedHead: string, overrides: Partial<ReviewFixView> = {}): ReviewFixView => ({ id: `TEST-${number}`, round: number,
   pullRequest: 901, reviewedHead, fixedHead: null, state: 'done', targetKind: 'findings', reason: null, note: null, targets: [], left: [], stillOpen: null, sameModel: false,
   createdAt: AT, runId: null, verification: null, ...overrides });
-const lines = (pushes: DeliveredPush[], rounds: ReviewFixView[] = []) => pushesOf(pushes, rounds).map(row => `${row.head[0]} ${row.what} ${row.result}`);
+const lines = (pushes: DeliveredPush[], rounds: ReviewFixView[] = []) => pushesOf(pushes, rounds).map(row => `${row.head[0]} ${row.what} ${row.result?.label ?? null}`);
 
 it('names each push after what asked for it, and says how it ended', () => {
   expect(lines([push(sha('a')), repair(sha('b'), 'TEST-1'), repair(sha('c'), 'TEST-2')],
     [round(1, sha('a'), { state: 'ci_failed' }), round(2, sha('b'), { targetKind: 'checks', state: 'conflicted' })]))
-    .toEqual(['a Build Reviewed', 'b Round 1: findings CI failed', 'c Round 2: checks Conflicted with its base']);
+    .toEqual(['a Build Reviewed', 'b Repair round 1 CI failed', 'c Repair round 2 Conflicted with its base']);
+});
+
+it('counts what a round had to repair, and the plan steps of the first build', () => {
+  const targets = [1, 2, 3, 4].map(number => ({ number, key: `TEST-${number}`, severity: 'BLOCKER', location: 'TEST', message: 'TEST', threadRef: null, blocking: true }));
+  const rounds = [round(1, sha('a'), { targetKind: 'checks', targets }), round(2, sha('b'), { targets: targets.slice(0, 1) })];
+  const words = (planSteps?: number) => pushesOf([push(sha('a')), repair(sha('b'), 'TEST-1'), repair(sha('c'), 'TEST-2')], rounds, planSteps).map(row => row.what);
+  expect(words(6)).toEqual(['6 plan steps', 'Repair round 1: 4 failed checks', 'Repair round 2: 1 finding']);
+  expect(words()[0]).toBe('Build');
 });
 
 it('gives a push without an outcome yet none, also while its round still runs', () => {
   expect(lines([push(sha('a')), repair(sha('b'), 'TEST-1')], [round(1, sha('a'), { targetKind: 'conflict', state: 'fixing' })]))
-    .toEqual(['a Build Conflicted with its base', 'b Round 1: conflict null']);
+    .toEqual(['a Build Conflicted with its base', 'b Repair round 1 null']);
 });
 
 it('takes the outcome of a land fix from the round after it', () => {
