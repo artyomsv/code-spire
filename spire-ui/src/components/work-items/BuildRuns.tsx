@@ -50,7 +50,7 @@ export default function BuildRuns({ groups }: { groups: RunGroup[] }) {
     <table className="prov-table run-table" aria-label="Runs">
       <thead><tr><th>Run</th><th>Type</th><th>For</th><th>Status</th><th>Started</th><th>Time</th><th className="cell-r">Cost</th></tr></thead>
       {groups.map(group => {
-        const isOpen = open[group.id] === true && group.id === first.id;
+        const isOpen = open[group.id] ?? false;
         return <Group key={group.id} group={group} isOpen={isOpen} toggle={() => setOpen({ ...open, [group.id]: !isOpen })} />;
       })}
     </table>

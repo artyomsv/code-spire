@@ -64,7 +64,7 @@ export function groupRuns(facts: RunFacts): RunGroup[] {
 }
 
 const isUncharged = ({ cost, listCost, charged, status }: WorkItemRun) =>
-  cost.millicents === null && !listCost && !(charged && (status !== 'queued' && status !== 'running'));
+  cost.millicents === null && !listCost && !(charged ?? (status !== 'queued' && status !== 'running'));
 
 /** The cost of some runs in the shape of the item's own, so both are shown by the same rules. A price that is not known stays unknown. */
 export function costsOf(all: WorkItemRun[]): WorkItemCosts {

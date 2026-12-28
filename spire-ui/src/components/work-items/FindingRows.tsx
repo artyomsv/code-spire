@@ -29,7 +29,7 @@ function keysOf(findings: ReviewFindingLine[]): string[] {
     const name = url ?? `${loc}:${message}`;
     const count = seen.get(name) ?? 0;
     seen.set(name, count + 1);
-    return `${findings.length}:${name}:${count}`;
+    return `${name}:${count}`;
   });
 }
 
