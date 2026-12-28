@@ -208,6 +208,8 @@ needs no build mounts. Both runtimes check that the writer has ended or is absen
 For a missing writer or an unread Kubernetes publisher log (`PUBLICATION_UNKNOWN`), recovery waits
 for permit expiry before probing. If the original head is still present, the failure identifies the
 unpublished attempt and records that nothing was pushed. An inconclusive read leaves the claim pending.
+Each worker rotates through eligible publications and ready cancellations in pages of 20 by run ID.
+A restart resets the cursor. Observation leaves the timestamps used to detect silent hosts intact.
 
 After a forge refusal, the publisher reports `unchanged=true` only after reading the original
 head back. A worker that sees an older report without that evidence must reconcile it. A confirmed

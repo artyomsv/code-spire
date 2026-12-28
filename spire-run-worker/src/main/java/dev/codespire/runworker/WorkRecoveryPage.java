@@ -7,6 +7,25 @@ import java.util.*;
 final class WorkRecoveryPage {
     private volatile String cursor = "";
 
+    // Advance even if every probe is inconclusive. Changing updated_at would change host-silence checks.
+    private volatile String unfinishedCursor = "";
+
+    List<Held> unfinished(WorkRunStore store, java.time.Instant staleBefore) {
+        List<Held> held = new ArrayList<>();
+        try (Connection c = store.dataSource.getConnection();
+             PreparedStatement ps = UnfinishedRows.unfinished(c, store,
+                     new UnfinishedRows.Page(staleBefore, unfinishedCursor));
+             ResultSet rows = ps.executeQuery()) {
+            while (rows.next()) held.add(store.read(rows));
+        } catch (SQLException failure) {
+            throw WorkRunStore.database(failure);
+        }
+        if (!held.isEmpty() && !"building".equals(held.getLast().state())) {
+            unfinishedCursor = held.getLast().execution().runId();
+        }
+        return List.copyOf(held);
+    }
+
     List<Held> parkedDue(WorkRunStore store) {
         List<Held> held = new ArrayList<>();
         try (Connection c=store.dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(

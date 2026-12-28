@@ -3956,7 +3956,8 @@ during a pause and a failed branch read followed by recovery.
 
 Live verification is pending for an unread Kubernetes publisher log. Confirm that recovery waits
 for permit expiry, keeps the claim on an inconclusive read and records non-delivery only when
-the original head is observed.
+the original head is observed. With more than 20 pending claims, verify that inconclusive reads
+on the first page leave later claims reachable on the next pass.
 
 Live proof of parking is pending. On a disposable repair, exhaust retries with the original head
 unchanged. Restart the worker before notification and again after acknowledgement. Verify the

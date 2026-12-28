@@ -154,11 +154,7 @@ public class WorkRunStore {
 
     /** What a recovery may settle. Another arm can say nothing about a publication, and another host only that it is lost. */
     public List<Held> unfinished(java.time.Instant staleBefore) {
-        List<Held> held = new ArrayList<>();
-        try (Connection c=dataSource.getConnection(); PreparedStatement ps=UnfinishedRows.unfinished(c, this, staleBefore)) {
-            try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
-        } catch(SQLException e){throw database(e);}
-        return List.copyOf(held);
+        return recovery.unfinished(this, staleBefore);
     }
 
     boolean finish(RunResult result, UUID attempt) {
