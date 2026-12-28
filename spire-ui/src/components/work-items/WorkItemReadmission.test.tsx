@@ -1,4 +1,4 @@
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
@@ -52,6 +52,7 @@ it('shows the late push and names the people in full history', async () => {
     operators: [{ subject: 'TEST-subject', username: 'TEST-admin', displayName: 'TEST-Pat' }],
     events: [{ ...event, type: 'GATE_RESOLVED', resolver: 'TEST-subject' },
       { ...event, sequence: 1, type: 'WORK_ITEM_STOPPED', operator: 'TEST-subject' }] });
+  fireEvent.click(screen.getByRole('button', { name: /^Step 4: Build/ }));
   expect(screen.getByText(/push confirmed after Stop/)).toBeInTheDocument();
   expect(screen.getByText(/^GATE_RESOLVED:/)).toHaveTextContent('TEST-Pat');
   expect(screen.getByText(/^WORK_ITEM_STOPPED:/)).toHaveTextContent('TEST-Pat');

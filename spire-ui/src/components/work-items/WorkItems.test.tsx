@@ -146,7 +146,7 @@ it('shows the ignored reason and no selected profile', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), profile: null, workflowStatus: 'not_eligible',
     ignoredLabels: [{ label: 'TEST-autonomous', reason: 'Current label applier is unattributed.', actorId: '900123', origin: 'UNATTRIBUTED' }] });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-live title', body: 'TEST-live body', trackerStatus: 'open' });
-  showDetail();
+  showDetail('?step=intake');
   await screen.findByText('Not eligible');
   expect(within(screen.getByRole('region', { name: 'Step 1: Picked up' })).getByText('No profile selected')).toBeInTheDocument();
   expect(screen.getByText(/Current label applier is unattributed/)).toBeInTheDocument();
