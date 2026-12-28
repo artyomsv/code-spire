@@ -8,6 +8,7 @@ import dev.codespire.contract.port.PullRequestLander.Size;
 import dev.codespire.orchestrator.work.WorkPullRequestStates.Checks;
 import dev.codespire.orchestrator.work.WorkPullRequestStates.Read;
 import dev.codespire.orchestrator.work.WorkPullRequestStates.State;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -134,6 +135,22 @@ class WorkPullRequestStatesIT extends WorkLandFixture {
         branchAt(HEAD, 204);
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("TEST-odd", true, HEAD, "unknown", "900123"))));
         checks(HEAD, null);
+        watch.check();
+        landed(id);
+        assertNull(shown(id));
+    }
+
+    @Test
+    void aClockThatFailsDoesNotStopTheWatch() throws Exception {
+        String id = atLandGate();
+        branchAt(HEAD, 204);
+        mergedBy("900123");
+        QuarkusMock.installMockForType(new WorkPullRequestStates() {
+            @Override
+            Instant now() {
+                return null;
+            }
+        }, WorkPullRequestStates.class);
         watch.check();
         landed(id);
         assertNull(shown(id));

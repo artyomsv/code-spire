@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DeliveryEvidence from './DeliveryEvidence';
@@ -53,6 +53,8 @@ const show = (pullRequestState: PullRequestState | null, overrides: Partial<Item
   return screen.getByRole('region', { name: 'Pull request #901' });
 };
 
+const closed = (generation: number) => ({ sequence: 1, type: 'PULL_REQUEST_CLOSED', reason: 'TEST', occurredAt: '1970-01-01T00:00:00Z', generation });
+
 describe('the pull request card', () => {
   it('says that the pull request is ready although it was delivered as a draft', () => {
     const card = show(read());
@@ -74,17 +76,24 @@ describe('the pull request card', () => {
     expect(within(card).getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   });
 
-  it('lets the recorded merge win over an older read, and leaves out what no longer matters', () => {
+  it('lets the recorded merge win over an older read, and says when its branches and size were read', () => {
     const landing = { pullRequest, mergeCommit: 'e'.repeat(40), method: 'merge' as const, mergedBy: 'factory', landedAt: '1970-01-01T00:00:00Z' };
-    const card = show(read(), { progress: { execution: { ...execution, landing } } });
+    const card = show(read(), { progress: { execution: { ...execution, landing } }, events: [closed(2)] });
     expect(card).toHaveTextContent('Merged');
-    expect(card).not.toHaveTextContent(/checks|Conflict|Read /);
+    expect(card).not.toHaveTextContent(/checks|Conflict|can be old/);
+    expect(card).toHaveTextContent(/1 commit.*Read .+\.$/);
   });
 
   it('lets the recorded close win over an older read, and says that a later change does not show', () => {
-    const card = show(read(), { workflowStatus: 'stopped', reason: 'pr_closed_by_human' });
+    const card = show(read(), { workflowStatus: 'stopped', reason: 'work_item_stopped_by_operator', events: [closed(2)] });
     expect(within(card).getByText('Closed')).toBeInTheDocument();
     expect(card).toHaveTextContent('Spire does not read a closed pull request again.');
+  });
+
+  it('shows a close that was found without any read, and none of an earlier attempt', () => {
+    expect(show(null, { events: [closed(2)] })).toHaveTextContent('Closed');
+    cleanup();
+    expect(show(read(), { events: [closed(1)] })).toHaveTextContent('Ready for review');
   });
 
   it('names a conflict, and says nothing of one that is not known', () => {
@@ -104,8 +113,18 @@ describe('the pull request card', () => {
     expect(show(read({ readAt: minutesAgo(11) }))).toHaveTextContent('These facts can be old.');
   });
 
+  it('becomes old by itself while the page stays open', () => {
+    vi.useFakeTimers();
+    try {
+      const card = show(read({ readAt: new Date(Date.now() - 9 * 60_000).toISOString() }));
+      expect(card).not.toHaveTextContent('can be old');
+      act(() => { vi.advanceTimersByTime(61_000); });
+      expect(card).toHaveTextContent('These facts can be old.');
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each([
-    [{ state: 'FAILED', done: 5, total: 6, failed: 2, inconclusive: 1 }, '2 of 6 checks passed, 2 failed, 1 skipped, 1 running'],
+    [{ state: 'FAILED', done: 5, total: 6, failed: 2, inconclusive: 1 }, '2 of 6 checks passed, 2 failed, 1 inconclusive, 1 running'],
     [{ state: 'FAILED', done: 30, total: 30, failed: 20, inconclusive: 0 }, '20 or more of 30 checks failed'],
     [{ state: 'INCOMPLETE', done: 100, total: 100, failed: 0, inconclusive: 0 }, 'Not all checks could be read'],
     [{ state: 'INCOMPLETE', done: 100, total: 100, failed: 2, inconclusive: 0 }, 'Not all checks could be read, 2 or more failed'],
@@ -121,7 +140,7 @@ describe('the pushes', () => {
     state: number === 5 ? 'fixing' : 'done', targetKind: 'findings', reason: null, note: null, targets: [], left: [], stillOpen: null, sameModel: false, createdAt: '1970-01-01T00:00:00Z',
     runId: null, verification: null });
   const push = (number: number): DeliveredPush => ({ head: sha(number), runId: `TEST-run-${number}`, kind: number === 0 ? 'BUILD' : 'REVIEW_FIX', request: number === 0 ? null : `TEST-${number}`,
-    at: '1970-01-01T00:00:00Z' });
+    at: '1970-01-01T00:00:00Z', landFix: null });
   const repaired = { events: [{ sequence: 1, type: 'REVIEW_FIX_REQUESTED', reason: 'TEST', occurredAt: '1970-01-01T00:00:00Z', generation: 2 }] };
   const rows = () => within(screen.getByRole('table', { name: 'Pushes' })).getAllByRole('row').slice(1).map(row =>
     within(row).getAllByRole('cell').filter((_, index) => index !== 2).map(cell => cell.textContent).join(' | '));

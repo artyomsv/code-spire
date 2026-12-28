@@ -41,7 +41,7 @@ class WorkPushesIT extends WorkReviewFixFixture {
         pushed(id, fix, attempt);
         assertEquals(List.of(HEAD, FIXED), heads(id), "it waits for its review");
         Push repair = pushes(id).getLast();
-        assertEquals(new Push(FIXED, fix.runId(), Kind.REVIEW_FIX, UUID.fromString(batchColumn(id, 1, "fix_id")), repair.at()), repair);
+        assertEquals(new Push(FIXED, fix.runId(), Kind.REVIEW_FIX, UUID.fromString(batchColumn(id, 1, "fix_id")), repair.at(), null), repair);
     }
 
     @Test
@@ -58,6 +58,8 @@ class WorkPushesIT extends WorkReviewFixFixture {
         assertEquals(List.of(Kind.BUILD), pushes(id).stream().map(Push::kind).toList(), "the first build is no land fix");
         pushed(id, fix, built(id, fix, FIXED));
         assertEquals(List.of(Kind.BUILD, Kind.LAND_FIX), pushes(id).stream().map(Push::kind).toList());
+        assertEquals("land_checks_failed", pushes(id).getFirst().landFix(), "the checks of the build failed at land");
+        assertNull(pushes(id).getLast().landFix());
         reviewedAt(id, FIXED, blocker("TEST unresolved blocker"));
         observer.advance(id);
         RunCommand.ExecuteWorkRun repair = dispatchedFix();

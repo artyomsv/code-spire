@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.port.PullRequestLander.Size;
+import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -62,19 +63,21 @@ class WorkPullRequestStates {
                  Boolean conflict, Checks checks, Size size, Instant readAt) {
     }
 
-    /** The time to take before a read of the forge begins. */
+    /** The time to take before a read of the forge begins; null when the database does not say it, and then nothing is kept. */
     Instant now() {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("SELECT clock_timestamp()");
              ResultSet rs = ps.executeQuery()) {
             rs.next();
             return rs.getTimestamp(1).toInstant();
         } catch (SQLException failure) {
-            throw WorkSourceRegistry.database(failure);
+            LOG.warnf(WithoutText.of(failure), "A read of a pull request will not be kept for its item page");
+            return null;
         }
     }
 
     /** Keeps the read unless a newer one is kept. It never throws: what the page shows must not stop the watch. */
     void record(String workItemId, Read read) {
+        if (read.began() == null) return;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(UPSERT)) {
             ps.setString(1, workItemId);
             bindState(ps, read);
@@ -83,7 +86,8 @@ class WorkPullRequestStates {
             ps.setTimestamp(20, Timestamp.from(read.began()));
             ps.executeUpdate();
         } catch (SQLException failure) {
-            LOG.warnf(failure, "Work item %s: the state of pull request %d was not kept for its page", workItemId, read.number());
+            // The database quotes the whole row, and a branch name is a person's text.
+            LOG.warnf(WithoutText.of(failure), "Work item %s: the state of pull request %d was not kept for its page", workItemId, read.number());
         }
     }
 

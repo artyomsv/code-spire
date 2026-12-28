@@ -59,8 +59,8 @@ export interface WorkItemDetail extends WorkItemSummary {
   operators?: WorkOperator[];
 }
 
-/** `request` is the id of the review fix round that it belongs to; null for the other kinds. */
-export interface DeliveredPush { head: string; runId: string; kind: 'BUILD' | 'REVIEW_FIX' | 'LAND_FIX'; request: string | null; at: string }
+/** `request` is the id of the review fix round that it belongs to; null for the other kinds. `landFix` is why it needed a land fix later. */
+export interface DeliveredPush { head: string; runId: string; kind: 'BUILD' | 'REVIEW_FIX' | 'LAND_FIX'; request: string | null; at: string; landFix: string | null }
 
 /**
  * A pull request as the forge had it at `readAt`. The server reads it every 2 minutes while the item delivers, waits for its
@@ -69,7 +69,7 @@ export interface DeliveredPush { head: string; runId: string; kind: 'BUILD' | 'R
 export interface PullRequestState {
   number: number; state: 'open' | 'closed'; merged: boolean; draft: boolean | null;
   headSha: string; headBranch: string; baseBranch: string; conflict: boolean | null;
-  /** `failed` stops at 20. `inconclusive` ended without a verdict, a skipped check for example. Both are part of `done`.
+  /** `failed` stops at 20. `inconclusive` ended without a verdict, a skipped or a neutral check. Both are part of `done`.
    *  With the state `INCOMPLETE` there are more checks than were read. */
   checks: { state: string; done: number; total: number; failed: number; inconclusive: number } | null;
   size: { additions: number; deletions: number; changedFiles: number; commits: number; openedAt: string | null } | null;

@@ -2,7 +2,8 @@ import { GitPullRequest } from 'lucide-react';
 import { formatEventTime } from '../../format';
 import { safeHttpUrl } from '../../render';
 import type { StepItem } from './StepEvidence';
-import { checksWords, isOldRead, standingOf } from './pullRequestWords';
+import PullRequestReadTime from './PullRequestReadTime';
+import { checksWords, standingOf } from './pullRequestWords';
 import { plural } from './roundWords';
 import type { PullRequestState } from './workItemDetailTypes';
 
@@ -30,7 +31,7 @@ export default function PullRequestCard({ item, pullRequest }: { item: StepItem;
       {url && <a href={url} target="_blank" rel="noreferrer">Open pull request</a>}
     </div>
     {read && <Facts read={read} isOpen={standing?.isOpen === true} />}
-    {read && standing?.isOpen && <p className="prov-sub">Read {formatEventTime(read.readAt)}.{isOldRead(read.readAt, Date.now()) && ' These facts can be old.'}</p>}
+    {read && <PullRequestReadTime readAt={read.readAt} isOpen={standing?.isOpen === true} />}
     {standing?.label === 'Closed' && <p className="prov-sub">Spire does not read a closed pull request again. If a person opened it again, this page does not show it.</p>}
   </section>;
 }
