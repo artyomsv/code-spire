@@ -5368,6 +5368,38 @@ If you come from an older version, follow the sections above too.
   Without it that version refuses to start on the newer database: Quarkus turns off the rule of Flyway that lets newer migrations pass. Never use the repair setting of Flyway. An item that you stopped before its preparation can start again there, so remove its factory label first. This comes from reading the code and was not tried.
 - **The same setting is needed for each older way back in this file that crosses a migration,** on the service that owns the migration, also where a section says that nothing is needed in the database.
 
+## Upgrading from v0.8.1
+
+If you come from an older version, follow the sections above too. For the database, one update does all.
+
+- **Let the factory work end first,** with the query of "Upgrading from v0.4.0", and make a backup of the database. This matters for a delivery: when the permit of a review repair was made by the old version and no run worker took it, the new orchestrator neither sends it again nor ends it. The item then stays in delivery until you stop it.
+- **This must print 0 before the update,** or V196 refuses and the orchestrator does not start. No normal way to such a row is known. If it prints more, do not change the rows; ask first.
+
+  ```sql
+  SELECT count(*) FROM orchestrator.work_review_fix
+   WHERE superseded AND (state <> 'handed' OR fixed_head IS NOT NULL);
+  ```
+
+- **Stop every old orchestrator and every old run worker before the new ones start.** Then update the orchestrator, the run worker and the publisher image together. An old publisher does not know the new read of the branch, so after a lost answer a delivery would stay open.
+- **Migrations:** V194 to V198 of the orchestrator add columns, one table, an index, triggers and rules. V15 of the run worker adds columns, an index and the state `parked`. There is no new setting.
+- **A build that was held before the update** can still be used. It pushes with the publisher image of its own time, so its push is not tried again after an internal error of the forge.
+- **Reload the dashboard after the update.** An old tab counts All wrong on the Work items page, and an open resume dialog is refused once.
+- **To go back to v0.8.1,** let the work end. Clear each kept repair with Push again, Recheck or Stop, and wait for the run worker. Each of these must print 0:
+
+  ```sql
+  SELECT count(*) FROM runworker.work_run WHERE state = 'parked';
+  SELECT count(*) FROM orchestrator.work_delivery_effect WHERE parked_available;
+  SELECT count(*) FROM orchestrator.work_delivery_effect e
+    JOIN orchestrator.work_item i ON i.id = e.work_item_id
+   WHERE e.state IN ('pending', 'publishing', 'pushed')
+      OR (e.state = 'proposing' AND i.workflow_status NOT IN ('suspended', 'retired'));
+  SELECT count(*) FROM orchestrator.work_item
+   WHERE reason IN ('review_fix_forge_refused', 'review_fix_publication_failed', 'review_fix_push_again')
+     AND workflow_status NOT IN ('completed', 'stopped', 'retired');
+  ```
+
+  Then stop both new services and set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` on the old orchestrator **and** on the old run worker (chart: `orchestrator.extraEnv` and `runWorker.extraEnv`), because both databases are newer. v0.8.1 does not know a kept repair: it would never push or remove it. This comes from reading the code and was not tried.
+
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 
 Until now two variables of the orchestrator named the harness and the model of every `/fix`, and only an API key could pay. A repository
@@ -5442,7 +5474,9 @@ item revision, generation, round and spent permit. It issues a new delivery on t
 and resumes review on success. The dashboard follows availability through work-item changes.
 
 Explicit Recheck can now replace a parked review repair or one refused by the push gate.
-V162 preserves the old rounds and charges while allowing one current round per reviewed head.
+V162 preserves the old rounds and charges while allowing one current round per reviewed head. V194 and V195 record
+whether a kept repair is available and notify the screens. V196 requires that a replaced round was handed over with nothing
+pushed. V15 of the run worker adds the state `parked`. The build itself stays with the runtime or in the build store.
 The new attempt can repair a newly detected conflict even if the earlier run targeted findings.
 
 Recheck recognizes both the reported `fatal error in commit_refs_rules` and the internal-error
@@ -5803,7 +5837,7 @@ orchestrator shows the list with the old sentence.
 Worth remembering:
 
 - **A summary can lose a warning.** The first version dropped that a fix keeps its original targets, that a restart opens a new pull request, and that a fix is a build. Compare each short text with the long one it replaces.
-- **A recorded pull request is not an open one.** Say "stays open" only when the forge said so.
+- **A recorded pull request is not an open one.** Say "stays open" only when nothing says that it is closed or merged.
 - **A radio that is disabled cannot open its card.** What a blocked option would do needs its own way in.
 
 ## 2026-12-27 — Reviews opens on open pull requests (artyomsv/code-spire#786)
