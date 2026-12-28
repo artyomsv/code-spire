@@ -44,11 +44,29 @@ it('keeps the reason of a dispatch whose run is in the table, and calls none wit
   expect(pending).toHaveTextContent(/^Build dispatch pending · pending$/);
 });
 
-it('says that a repair can stand among the builds when the rounds cannot be read', async () => {
+const run = (runId: string, startedAt: string) => ({ runId, kind: 'BUILD', cost: { millicents: 700 }, listCost: null, status: 'succeeded', generation: 1, stepIndex: null, startedAt });
+const requested = (type: string) => ({ sequence: 9, type, reason: 'TEST-reason', occurredAt: '1970-01-01T01:00:00Z', generation: 1 });
+const repaired = (type: string): WorkItemDetail => ({ ...item, phase: 'build', generation: 1, events: [requested(type)],
+  costs: { ...costs, runs: [run('TEST-build', '1970-01-01T00:00:00Z'), run('TEST-repair', '1970-01-01T01:00:05Z')] } });
+/** The titles of the groups, each with its count. */
+const groups = () => within(screen.getByRole('table', { name: 'Runs' })).getAllByRole('button').map(button => button.textContent?.trim());
+
+it('keeps a repair out of the builds when the rounds cannot be read, and says what is missing', async () => {
   vi.spyOn(preparationApi, 'workReviewFixes').mockRejectedValue(new Error('TEST-failed read'));
-  const requested = { sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_fix_requested', occurredAt: '1970-01-01T00:00:00Z', generation: 1 };
-  render(page({ ...item, phase: 'build', generation: 1, costs, events: [requested] }), { wrapper: queryWrapper() });
-  expect(await screen.findByRole('alert')).toHaveTextContent('a repair can stand among the builds: TEST-failed read');
+  render(page(repaired('REVIEW_FIX_REQUESTED')), { wrapper: queryWrapper() });
+  expect(await screen.findByRole('alert')).toHaveTextContent('a repair does not name its round: TEST-failed read');
+  expect(groups()).toEqual(['Builds 1', 'Repairs after the build 1']);
+});
+
+it('counts a land fix of a one-step item as a repair', () => {
+  render(page(repaired('LAND_FIX_REQUESTED')), { wrapper: queryWrapper() });
+  expect(groups()).toEqual(['Builds 1', 'Repairs after the build 1']);
+});
+
+it('leaves the builds alone when only the attempt before was repaired', () => {
+  const value = repaired('LAND_FIX_REQUESTED');
+  render(page({ ...value, events: [{ ...value.events[0], generation: 0 }] }), { wrapper: queryWrapper() });
+  expect(groups()).toEqual(['Builds 2']);
 });
 
 it('shows no step result that the server gives for another attempt', async () => {

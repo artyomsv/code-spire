@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 const run = (runId: string, overrides: Partial<WorkItemRun> = {}): WorkItemRun => ({ runId, kind: 'BUILD', cost: { millicents: 700 }, listCost: null, status: 'succeeded',
   paid: { costMillicents: 700, seatCost: { apiCalls: 1, seatCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0 } }, generation: 1, stepIndex: 0, startedAt: '1970-01-01T00:00:00Z', endedAt: '1970-01-01T00:12:03Z', failure: null, ...overrides });
-const page = (runs: WorkItemRun[]) => <MemoryRouter><BuildRuns groups={groupRuns({ runs, generation: 1, steps: [], rounds: [] })} /></MemoryRouter>;
+const page = (runs: WorkItemRun[]) => <MemoryRouter><BuildRuns groups={groupRuns({ runs, generation: 1, steps: [], rounds: [], repairsFrom: null })} /></MemoryRouter>;
 const show = (runs: WorkItemRun[]) => render(page(runs));
 const cells = (runId: string) => Array.from(screen.getByRole('link', { name: runId }).closest('tr')!.cells).map(cell => cell.textContent);
 

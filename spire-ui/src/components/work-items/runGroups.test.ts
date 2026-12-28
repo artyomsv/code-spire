@@ -10,7 +10,7 @@ const round = (runId: string, overrides: Partial<ReviewFixView> = {}): ReviewFix
   fixedHead: null, state: 'done', targetKind: 'findings', reason: null, note: null, targets: [], left: [], stillOpen: null, sameModel: false,
   createdAt: '1970-01-01T00:00:00Z', runId, verification: null, ...overrides });
 
-const facts = (runs: WorkItemRun[], rounds: ReviewFixView[] = []) => ({ runs, generation: 2, steps: [step(0)], rounds });
+const facts = (runs: WorkItemRun[], rounds: ReviewFixView[] = []) => ({ runs, generation: 2, steps: [step(0)], rounds, repairsFrom: null });
 const shape = (runs: WorkItemRun[], rounds: ReviewFixView[] = []) =>
   groupRuns(facts(runs, rounds)).map(group => [group.title, group.rows.map(row => [row.run.runId, row.type, row.purpose])]);
 

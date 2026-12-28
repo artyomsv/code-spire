@@ -1,6 +1,6 @@
 import type { StepItem } from './StepEvidence';
 import BuildRuns, { RunLink } from './BuildRuns';
-import { groupRuns } from './runGroups';
+import { firstRepairAt, groupRuns } from './runGroups';
 import StepRows from './StepRows';
 import { usePlanRows } from './usePlanRows';
 import { useReviewFixes } from './useReviewFixes';
@@ -30,12 +30,13 @@ export default function BuildEvidence({ item }: { item: StepItem }) {
   const { rows, problem } = usePlanRows(item);
   const { data, error } = useReviewFixes(item);
   const runs = item.costs?.runs ?? [];
-  const groups = groupRuns({ runs, generation: item.generation, steps: rows, rounds: data?.rounds ?? [] });
+  const groups = groupRuns({ runs, generation: item.generation, steps: rows, rounds: data?.rounds ?? [],
+    repairsFrom: firstRepairAt(item.events, item.generation) });
   const dispatches = (item.builds ?? []).filter(build => build.generation === item.generation
     && (build.reason !== null || !runs.some(run => run.runId === build.runId)));
   return <>
     {groups.length === 0 && dispatches.length === 0 && <p className="factory-note">No run yet.</p>}
-    {error && <p className="prov-error" role="alert">The repair rounds could not be read, so a repair can stand among the builds: {error.message}</p>}
+    {error && <p className="prov-error" role="alert">The repair rounds could not be read, so a repair does not name its round: {error.message}</p>}
     <BuildRuns groups={groups} />
     <Dispatches builds={dispatches} />
     <BuiltCommit item={item} />
