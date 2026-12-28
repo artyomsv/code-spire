@@ -11,6 +11,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -45,6 +46,7 @@ public class WorkPullRequestWatch {
     @Inject WorkLandTransitions landTransitions;
     @Inject WorkLandObservations observations;
     @Inject WorkAutomaticRetries retries;
+    @Inject WorkPullRequestStates states;
     /** The last item id the periodic check read; the next one starts after it and wraps around. */
     private final AtomicReference<String> cursor = new AtomicReference<>("");
 
@@ -65,7 +67,8 @@ public class WorkPullRequestWatch {
 
     /**
      * No webhook at all: reads the pull request of each delivered item land does not own, a bounded batch per check. The same
-     * read tells {@link WorkAutomaticRetries} what changed for an item that waits for a person.
+     * read tells {@link WorkAutomaticRetries} what changed for an item that waits for a person, and
+     * {@link WorkPullRequestStates} what the item page shows of the pull request.
      */
     @Scheduled(every="${spire.work-pr-state-interval:2m}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void check() {
@@ -103,9 +106,11 @@ public class WorkPullRequestWatch {
         WorkExecution execution=item==null?null:item.progress().execution();
         if(execution==null || execution.pullRequest()==null || liveEffect(item))return;
         long number=execution.pullRequest().number();
+        Instant began=states.now();
         PullRequestLander.LandState pr=reads.readPullRequest(item,number);
         // Unreadable now: the next check reads it again.
         if(pr==null)return;
+        states.record(id,new WorkPullRequestStates.Read(number,pr,began));
         String key="pr-state:"+item.generation()+":"+number;
         WorkItemTransitions.Outcome result;
         if(pr.merged() && !machine(item,pr.mergedBy()))result=landTransitions.landedByHuman(id,new WorkLandTransitions.HandMerge(key,number,null));

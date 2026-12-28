@@ -162,7 +162,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
                 headOf(pull), pull.path("head").path("ref").asText(""), pull.path("base").path("ref").asText(""),
                 pull.path("base").path("sha").asText(""),
                 mergeable.isBoolean() ? Boolean.valueOf(mergeable.asBoolean()) : null,
-                text(pull.path("mergeable_state")), checks, draft.isBoolean() ? Boolean.valueOf(draft.asBoolean()) : null);
+                text(pull.path("mergeable_state")), checks, draft.isBoolean() ? Boolean.valueOf(draft.asBoolean()) : null,
+                GitHubPullRequestSize.of(pull));
     }
 
     /** {@link GitHubMergeBlocks}: each rule is read on its own, and one that cannot be read is named as unread. */
