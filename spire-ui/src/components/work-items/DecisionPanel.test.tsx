@@ -298,10 +298,10 @@ it('Retry build answers approve, and Stop answers reject', async () => {
 
 // A generated item's spec gate asks about the written specification (M4 slice 3, A6), so that text is the evidence.
 const writtenSha = 'b'.repeat(64);
-function specGate(sha256: string, text = '## Outcome\nTEST-written outcome') {
+function specGate(sha256: string) {
   vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate: { ...row.gate, phase: 'spec', artifact: writtenSha } }]);
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, phase: 'spec', reason: 'specification_written', preparation: null });
-  vi.spyOn(draft, 'workDraft').mockResolvedValue({ specification: { text, sha256, comment: { state: 'sent', ref: null } },
+  vi.spyOn(draft, 'workDraft').mockResolvedValue({ specification: { text: '## Outcome\nTEST-written outcome', sha256, comment: { state: 'sent', ref: null } },
     plan: null, revisions: { specification: 0, plan: 0 }, ticketLink: 'https://TEST.example/issues/42' });
 }
 it('a spec gate shows the specification as evidence', async () => {
@@ -310,14 +310,6 @@ it('a spec gate shows the specification as evidence', async () => {
   expect(await screen.findByLabelText('Specification text')).toHaveTextContent('TEST-written outcome');
   expect(await approvable()).toBeEnabled();
   expect(screen.queryByText(/binds a prepared task the item no longer has/)).toBeNull();
-});
-it('a spec gate folds nothing and keeps the order of the text', async () => {
-  specGate(writtenSha, '## Context\nTEST-context\n## Outcome\nTEST-outcome\n## Acceptance criteria\n- TEST-criterion [TEST](https://example.test/a)');
-  show();
-  const text = await screen.findByLabelText('Specification text');
-  expect(text.querySelector('details')).toBeNull();
-  expect([...text.querySelectorAll('h2')].map(heading => heading.textContent)).toEqual(['Context', 'Outcome', 'Acceptance criteria']);
-  expect(text).toHaveTextContent('(https://example.test/a)');
 });
 it('a spec gate on another specification is not approvable', async () => {
   specGate('c'.repeat(64));

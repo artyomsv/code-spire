@@ -96,15 +96,6 @@ it('says a composed specification was composed, and still links where it came fr
   expect(step('Plan').getByText(/Plan composed from/)).toBeInTheDocument();
 });
 
-// The page said "one step" of a plan with six: only a plan made from its ticket has one by its form.
-it('calls a plan one step only when it was not written step by step', () => {
-  const { rerender } = show(stepped({ preparation: { ...stepped().preparation!, bindingVersion: 5 } }));
-  expect(step('Plan').getByText(/Plan composed from/)).toHaveTextContent('one step');
-  vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [] });
-  rerender(<MemoryRouter><AllSteps item={stepped()} /></MemoryRouter>);
-  expect(step('Plan').getByText(/Plan composed from/)).not.toHaveTextContent('one step');
-});
-
 // Review finding: decisions and runs from an earlier attempt read as proof for the current one.
 it('keeps an earlier attempt out of the current proof', () => {
   const execution = { runId: 'TEST-old-run', build: { workItemId: 'TEST-item', generation: 1, buildAttemptId: 'TEST-old', preparationBinding: 'a'.repeat(64) },

@@ -89,3 +89,9 @@ it('says what happens to a build when the setup has no check commands', () => {
   rerender(<PlanView plan={plan('TEST-step-1')} />);
   expect(screen.queryByText(/No check commands are set/)).toBeNull();
 });
+
+it('writes out where a link in an instruction goes', () => {
+  const steps = [{ id: 'TEST-s1', title: 'TEST-title', instruction: 'Read [the docs](https://example.test/a)', doneWhen: 'TEST-done' }];
+  render(<PlanView plan={{ ...plan('TEST'), steps }} />);
+  expect(screen.getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('Read the docs (https://example.test/a)');
+});

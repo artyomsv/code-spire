@@ -17,6 +17,13 @@ it('names each step with its state, and marks the open one', () => {
     .map(button => button.getAttribute('aria-label'))).toEqual(['Step 2: Specification, done']);
 });
 
+it('says who decides a later step', () => {
+  render(<StepNav item={{ ...item, effectiveModes: { REVIEW: 'auto', DELIVER: 'off', LAND: 'approve' } }} open="plan" choose={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Step 6: Deliver, not started, off' })).toHaveTextContent('Deliveroff');
+  expect(screen.getByRole('button', { name: 'Step 7: Review, not started, runs by itself' })).toHaveTextContent('Reviewauto');
+  expect(screen.getByRole('button', { name: 'Step 8: Land, not started, asks a person' })).toHaveTextContent('Landasks');
+});
+
 it('says that nothing runs while the item waits for a slot', () => {
   render(<StepNav item={{ ...item, phase: 'build', workflowStatus: 'active', queue: { position: 1, waiting: 1, reason: 'waiting_for_slot' } }} open="build" choose={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Step 4: Build, waiting to start, active' })).toBeInTheDocument();

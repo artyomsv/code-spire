@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
@@ -103,5 +103,8 @@ it('counts the repairs only when both numbers are known', async () => {
   const read = await show({ ...building(), progress: { repairs: 3 }, maxRepairs: 15 });
   expect(screen.getByText('3 of 15 repairs used')).toBeInTheDocument();
   await moveTo(read, { ...building(), phase: 'review', revision: 2, progress: { repairs: 3 }, maxRepairs: null });
+  expect(screen.queryByText(/repairs used/)).toBeNull();
+  cleanup();
+  await show({ ...building(), progress: {}, maxRepairs: 15 });
   expect(screen.queryByText(/repairs used/)).toBeNull();
 });

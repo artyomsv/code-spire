@@ -74,10 +74,26 @@ it('keeps a link that is defined further down', () => {
 
 it.each([
   ['the address of a link', '[https://good.test](https://evil.test "TEST-title")', '(https://evil.test "TEST-title")'],
+  ['the address of a link defined elsewhere', '[https://good.test][a] TEST-near\n\nTEST-far\n\n[a]: https://evil.test\n[a]: https://second.test', '(https://evil.test) TEST-near'],
+  ['the address of an image defined elsewhere', '![TEST][a] TEST-near\n\n[a]: https://evil.test/a.png', '(https://evil.test/a.png) TEST-near'],
   ['an address that is no link', '[TEST](javascript:TEST)', '(javascript:TEST)'],
   ['the address of an image', '![TEST](https://evil.test/a.png)', '(https://evil.test/a.png)'],
   ['the first line of a code block', '```sh TEST-hidden\nTEST\n```', 'sh TEST-hidden'],
 ])('a decision also shows %s', (_, text, words) => {
   const { container } = render(<FactoryDocument text={text} isDecision />);
   expect(container).toHaveTextContent(words);
+});
+
+it('never puts a link inside a link', () => {
+  const { container } = render(<FactoryDocument text="[**![TEST](https://example.test/a.png)**](https://example.test/page)" />);
+  expect(container.querySelector('a a')).toBeNull();
+  expect(screen.getAllByRole('link')).toHaveLength(2);
+});
+
+// Drawing it would end the browser's stack, and the decision with it.
+it.each(['> ', '- '])('shows the source of a text nested too deep: %j', mark => {
+  const text = mark.repeat(6000) + 'TEST-deep';
+  render(<FactoryDocument text={text} isDecision />);
+  expect(screen.getByText(/nested too deep/)).toBeInTheDocument();
+  expect(screen.getByText(/TEST-deep$/).textContent).toBe(text);
 });

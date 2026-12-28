@@ -1,14 +1,20 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
 import DraftArtifact from './DraftArtifact';
 import PlanSteps from './PlanSteps';
 import * as draftApi from './workDraftApi';
 import type { PlanStep } from './workDraftApi';
+import { useWorkItemChanges } from './useWorkItemChanges';
 import * as preparationApi from './workPreparationApi';
 import type { StepRow } from './workPreparationApi';
 
 afterEach(cleanup);
+beforeEach(() => {
+  FakeSocket.sockets = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
+});
 
 const steps: PlanStep[] = [1, 2, 3].map(number => ({ id: `TEST-s${number}`, title: `TEST-title-${number}`,
   instruction: `TEST-instruction-${number}`, doneWhen: `TEST-done-${number}` }));
@@ -18,10 +24,17 @@ function showPlan(read: typeof preparationApi.workSteps) {
   vi.spyOn(preparationApi, 'workSteps').mockImplementation(read);
   vi.spyOn(draftApi, 'workDraft').mockResolvedValue({ specification: null, revisions: { specification: 0, plan: 0 }, ticketLink: 'https://example.test/',
     plan: { text: 'TEST', sha256: 'b'.repeat(64), comment: null, steps } });
+  renderPlan();
+}
+function Feed() {
+  useWorkItemChanges();
+  return null;
+}
+function renderPlan() {
   const artifact = { sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://example.test', projectId: 'TEST', issueId: '1' }, issueKey: '1', link: 'https://example.test/1' } };
-  render(<DraftArtifact part="plan" item={{ id: 'TEST-item', generation: 1, workflowStatus: 'active',
+  render(<><Feed /><DraftArtifact part="plan" item={{ id: 'TEST-item', generation: 1, workflowStatus: 'active',
     events: [{ sequence: 1, type: 'DRAFT_ARTIFACT_WRITTEN', reason: 'TEST', occurredAt: '1970-01-01T00:00:00Z', generation: 1 }],
-    preparation: { specification: artifact, plan: artifact, baseBranch: 'main', baseCommit: 'd'.repeat(40), harness: 'TEST', model: 'TEST', registeredBy: 'TEST', bindingVersion: 6 } }} />,
+    preparation: { specification: artifact, plan: artifact, baseBranch: 'main', baseCommit: 'd'.repeat(40), harness: 'TEST', model: 'TEST', registeredBy: 'TEST', bindingVersion: 6 } }} /></>,
   { wrapper: queryWrapper() });
 }
 const detail = () => within(screen.getByRole('region', { name: /^Plan step/ }));
@@ -86,6 +99,19 @@ it('names the commit of a step that stopped while it was checked', () => {
   expect(detail().queryByText('Nothing was built for this step yet.')).toBeNull();
 });
 
+it('says that a stopped step left no summary', () => {
+  render(<PlanSteps steps={steps} rows={[row(0, 'waiting', { summaryState: 'summary_missing' })]} />);
+  fireEvent.click(tab('Build result'));
+  expect(detail().getByText('No decisions recorded')).toBeInTheDocument();
+});
+
+it('keeps the step whose source a person opened', () => {
+  const { rerender } = render(<PlanSteps steps={steps} rows={[row(0, 'building')]} />);
+  fireEvent.click(detail().getByRole('button', { name: 'Show source' }));
+  rerender(<PlanSteps steps={steps} rows={[row(0, 'passed'), row(1, 'building')]} />);
+  expect(detail().getByText('TEST-done-1').tagName).toBe('PRE');
+});
+
 it('shows what was built, and what was not as planned first', () => {
   render(<PlanSteps steps={steps} rows={[row(0, 'passed', { head: '1'.repeat(40), summaryState: 'recorded',
     summary: { decisions: ['<b>TEST-decision</b>'], alternativesRejected: [], deviations: ['TEST-deviation'] } })]} />);
@@ -100,7 +126,7 @@ it('says plainly when nothing was built, and when the reader may not know', () =
   fireEvent.click(tab('Build result'));
   expect(detail().getByText('Nothing was built for this step yet.')).toBeInTheDocument();
   rerender(<PlanSteps steps={steps} rows={[]} problem="TEST-problem" />);
-  expect(detail().getByText('TEST-problem')).toBeInTheDocument();
+  expect(screen.getByText('TEST-problem')).toBeInTheDocument();
 });
 
 it('does not say that a step builds while it waits for a slot', () => {
@@ -114,8 +140,19 @@ it('does not say that nothing was built while it still reads', async () => {
   expect(screen.getByText('Reading the build results…')).toBeInTheDocument();
 });
 
-it('tells a viewer that the build results are for an administrator', async () => {
-  showPlan(() => Promise.reject(new Error('403: ')));
-  fireEvent.click(await screen.findByRole('tab', { name: 'Build result' }));
-  expect(await screen.findByText('Only an administrator can read this.')).toBeInTheDocument();
+it('says that the build results are old when a later read fails', async () => {
+  const read = vi.fn<typeof preparationApi.workSteps>().mockResolvedValueOnce({ rows: [row(1, 'building')] }).mockRejectedValue(new Error('500: TEST'));
+  showPlan(read);
+  expect(await screen.findByText('building')).toBeInTheDocument();
+  FakeSocket.push({ changed: ['TEST-item'] });
+  expect(await screen.findByText(/could not be read again, so they can be old/)).toBeInTheDocument();
+  expect(detail().getByRole('heading')).toHaveTextContent('2. TEST-title-2');
+});
+
+it.each([['403: ', 'Only an administrator can read the plan.'], ['500: TEST', 'The plan could not be read: 500: TEST']])('says why there is no plan: %s', async (error, words) => {
+  showPlan(async () => ({ rows: [] }));
+  cleanup();
+  vi.mocked(draftApi.workDraft).mockRejectedValue(new Error(error));
+  renderPlan();
+  expect(await screen.findByText(words)).toBeInTheDocument();
 });
