@@ -74,7 +74,7 @@ it('shows build evidence and the observed delivery state', () => {
   expect(step('Deliver').queryByText('Draft')).toBeNull();
   expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   expect(step('Review').getByText(/Review recorded for this build/)).toBeInTheDocument();
-  expect(step('Build').getByText(/Built commit/)).not.toHaveTextContent('held, not pushed');
+  expect(step('Build').queryByText(/held, not pushed/)).toBeNull();
 });
 it('links the pinned specification and plan', () => {
   const artifact = (key: string) => ({ sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });

@@ -87,7 +87,7 @@ it('says plainly when the comment was not posted', () => {
 });
 
 it('counts the items of the list, not lines of code or nested items', () => {
-  const list = '  - TEST-1\n    - TEST-1a\n\n```yaml\n- a\n- b\n- c\n```\n  - TEST-2';
+  const list = '- TEST-1\n  - TEST-1a\n\n  ```yaml\n- a\n- b\n- c\n  ```\n- TEST-2';
   const { container } = render(<SpecificationView specification={whole(`## Outcome\nTEST\n## Acceptance criteria\n${list}`)} ticketLink={TICKET} />);
   expect(container.querySelector('summary')).toHaveTextContent('Acceptance criteria2 criteria');
 });

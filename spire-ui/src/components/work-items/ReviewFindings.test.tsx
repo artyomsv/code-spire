@@ -213,16 +213,16 @@ it('opens the pull request from the page heading once there is one', async () =>
   answer(null);
   const page = () => render(<MemoryRouter initialEntries={['/work-items/TEST-item']}><Routes>
     <Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes></MemoryRouter>, { wrapper: queryWrapper() });
-  const heading = () => screen.getByRole('link', { name: 'Open ticket in tracker' }).closest('div')!;
+  const heading = () => screen.getByRole('link', { name: 'Ticket' }).closest('div')!;
 
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail, pullRequest: null });
   const before = page();
   await screen.findByText('TEST-title');
-  expect(screen.queryByRole('link', { name: 'Open pull request' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Pull request' })).toBeNull();
   before.unmount();
 
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail, pullRequest });
   page();
   await screen.findByText('TEST-title');
-  expect(within(heading()).getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', PULL);
+  expect(within(heading()).getByRole('link', { name: 'Pull request' })).toHaveAttribute('href', PULL);
 });

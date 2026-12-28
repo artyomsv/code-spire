@@ -84,6 +84,9 @@ function endOfList(lines: string[], first: number, starts: ReadonlySet<number>):
   return lines.length;
 }
 
+/** The line with at most `width` of its leading blanks removed. */
+const outdented = (line: string, width: number) => line.slice(Math.min(width, line.length - line.trimStart().length));
+
 /** The first list of a text as its items, with the text before and after it. Null for a text without a list. */
 export function listParts(markdown: string): ListParts | null {
   const lines = markdown.split(/\r?\n/);
@@ -101,8 +104,7 @@ export function listParts(markdown: string): ListParts | null {
     items: own.map((start, position) => {
       const [first, ...rest] = lines.slice(start, own[position + 1] ?? end);
       const [, indent, mark, text] = ITEM.exec(first) ?? ['', '', '', first];
-      const inside = new RegExp(`^[ \\t]{1,${indent.length + mark.length}}`);
-      return [text, ...rest.map(line => line.replace(inside, ''))].join('\n').trimEnd();
+      return [text, ...rest.map(line => outdented(line, indent.length + mark.length))].join('\n').trimEnd();
     }),
     after: lines.slice(end).join('\n'),
   };

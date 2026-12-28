@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api';
@@ -43,11 +43,6 @@ function expectAmount(title: string, text: string, tone: string) {
   expect(amount).toHaveClass('cost', 'cost-' + tone);
 }
 
-/** Every group of the run table; only the first is open at first. */
-function openGroups() {
-  for (const closed of within(screen.getByRole('table', { name: 'Runs' })).getAllByRole('button', { expanded: false })) fireEvent.click(closed);
-}
-
 async function renderItem(surface: string, initial: api.WorkItemDetail, search = '') {
   let current = initial;
   const list = vi.spyOn(api, 'getWorkItems').mockImplementation(async () => ({ items: [current], total: 1, offset: 0, limit: 50 }));
@@ -61,11 +56,13 @@ async function renderItem(surface: string, initial: api.WorkItemDetail, search =
 
 describe.each(['list', 'detail'])('work item %s', surface => {
   const show = (initial: api.WorkItemDetail) => renderItem(surface, initial);
+  // The page rounds to the cent and keeps the exact amount in the tooltip.
+  const shown = (text: string) => surface === 'detail' ? text.replace(/0(\*?)$/, '$1') : text;
 
   it('keeps a known seat price alongside the usage warning', async () => {
     await show(item({ counts: { seatCalls: 2, listCostMillicents: 69_000 }, usageUnknown: true }));
-    expectAmount('Included in subscription. API price: $0.690', '$0.690', 'seat');
-    expect(screen.queryByText('$0.000')).toBeNull();
+    expectAmount('Included in subscription. API price: $0.690', shown('$0.690'), 'seat');
+    expect(screen.queryByText(shown('$0.000'))).toBeNull();
     expect(screen.getByTitle('A run reported usage that has no price')).toHaveTextContent('unknown');
   });
 
@@ -76,26 +73,26 @@ describe.each(['list', 'detail'])('work item %s', surface => {
     [0, '$0.000', 'plain'],
   ] as const)('grades %i API millicents before rounding', async (amount, text, tone) => {
     await show(item({ costMillicents: amount, counts: { apiCalls: 1 } }));
-    expectAmount('Work item API spend', text, tone);
+    expectAmount('Work item API spend', shown(text), tone);
     expect(document.querySelector('.cost-pair-seat')).toBeNull();
   });
 
   it('stacks a large blue seat price under real spend', async () => {
     await show(item({ costMillicents: 600_000, counts: { apiCalls: 1, seatCalls: 2, listCostMillicents: 6_000_000 } }));
-    expectAmount('Work item API spend', '$6.000', 'yellow');
-    expectAmount('Included in subscription. API price: $60.000', '$60.000', 'seat');
-    expect(document.querySelector('.cost-pair-seat')).toHaveTextContent('$60.000');
+    expectAmount('Work item API spend', shown('$6.000'), 'yellow');
+    expectAmount('Included in subscription. API price: $60.000', shown('$60.000'), 'seat');
+    expect(document.querySelector('.cost-pair-seat')).toHaveTextContent(shown('$60.000'));
   });
 
   it('explains a missing API price independently of a partial seat price', async () => {
     await show(item({ counts: { apiCalls: 2, unpricedApiCalls: 2, seatCalls: 3, unlistedSeatCalls: 1, listCostMillicents: 20_000 } }));
     expectAmount('2 call(s) could not be priced', '—', 'plain');
-    expectAmount('Included in subscription. API price: $0.200; 1 call(s) could not be priced, so this is partial', '$0.200*', 'seat');
+    expectAmount('Included in subscription. API price: $0.200; 1 call(s) could not be priced, so this is partial', shown('$0.200*'), 'seat');
   });
 
   it('keeps a partial API subtotal when the seat price is unknown', async () => {
     await show(item({ costMillicents: 700_000, counts: { apiCalls: 3, unpricedApiCalls: 1, seatCalls: 2, unlistedSeatCalls: 2 } }));
-    expectAmount('1 call(s) could not be priced — this total is partial', '$7.000*', 'yellow');
+    expectAmount('1 call(s) could not be priced — this total is partial', shown('$7.000*'), 'yellow');
     expectAmount('Included in subscription. 2 call(s) could not be priced', '—', 'plain');
   });
 
@@ -106,8 +103,8 @@ describe.each(['list', 'detail'])('work item %s', surface => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     update(item({ counts: { seatCalls: 1 } }));
     FakeSocket.push({ changed: ['TEST-item'] });
-    await screen.findByText('$0.000');
-    expectAmount('Included in subscription. API price: $0.000', '$0.000', 'seat');
+    await screen.findByText(shown('$0.000'));
+    expectAmount('Included in subscription. API price: $0.000', shown('$0.000'), 'seat');
     expect(screen.queryByTitle('No charges recorded yet')).toBeNull();
     expect(read).toHaveBeenCalledTimes(3);
   });
@@ -121,8 +118,7 @@ interface ExpectedRun {
 }
 
 function expectRun(id: string, { kind, amount, tone, title }: ExpectedRun) {
-  const table = within(screen.getByRole('table', { name: 'Runs' }));
-  const link = table.getByRole('link', { name: id });
+  const link = screen.getByRole('link', { name: id });
   expect(link).toHaveAttribute('href', '/runs/' + encodeURIComponent(id));
   const row = within(link.closest('tr')!);
   expect(row.getByText(kind)).toBeInTheDocument();
@@ -146,15 +142,14 @@ it('prices runs across attempts while keeping only current dispatches in the bui
     { generation: 2, attemptId: 'pending', runId: null, state: 'PENDING', reason: null },
   ];
   await renderItem('detail', detail, '?step=build');
-  openGroups();
-  expectAmount('Included in subscription. API price: $0.690', '$0.690', 'seat');
-  expectRun('TEST-spec', { kind: 'Specification', amount: '$0.200', tone: 'seat', title: 'Included in subscription. API price: $0.200' });
-  expectRun('TEST-plan', { kind: 'Plan', amount: '$0.000', tone: 'plain', title: 'Run cost' });
-  expectRun('TEST-old', { kind: 'Build', amount: '$21.000', tone: 'orange', title: 'Run cost' });
+  expectAmount('Included in subscription. API price: $0.690', '$0.69', 'seat');
+  expectRun('TEST-spec', { kind: 'Specification', amount: '$0.20', tone: 'seat', title: 'Included in subscription. API price: $0.200' });
+  expectRun('TEST-plan', { kind: 'Plan', amount: '$0.00', tone: 'plain', title: 'Run cost' });
+  expectRun('TEST-old', { kind: 'Build', amount: '$21.00', tone: 'orange', title: 'Run cost' });
   expectRun('TEST-retry', { kind: 'Build', amount: '—', tone: 'plain', title: 'Cost not known' });
-  expectRun('TEST/build', { kind: 'Build', amount: '$0.490', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
-  const table = within(screen.getByRole('table', { name: 'Runs' }));
-  expect(table.getAllByRole('link').map(link => link.textContent)).toEqual(['TEST-retry', 'TEST/build', 'TEST-spec', 'TEST-plan', 'TEST-old']);
+  expectRun('TEST/build', { kind: 'Build', amount: '$0.49', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
+  const links = screen.getAllByRole('table').flatMap(table => within(table).getAllByRole('link'));
+  expect(links.map(link => link.textContent)).toEqual(['TEST-retry', 'TEST/build', 'TEST-spec', 'TEST-plan', 'TEST-old']);
   // Only the build that the table cannot hold is listed beside it.
   const dispatches = within(screen.getByRole('list', { name: 'Build dispatches' })).getAllByRole('listitem');
   expect(dispatches).toHaveLength(1);
@@ -170,13 +165,13 @@ it('refreshes an unlisted build and its item subtotal together on a work-item no
   }
   const { read, update } = await renderItem('detail', snapshot(null), '?step=build');
   expectRun('TEST-build', { kind: 'Build', amount: '—', tone: 'plain', title: 'Included in subscription. API price not known' });
-  expectAmount('Included in subscription. API price: $0.200; 1 call(s) could not be priced, so this is partial', '$0.200*', 'seat');
+  expectAmount('Included in subscription. API price: $0.200; 1 call(s) could not be priced, so this is partial', '$0.20*', 'seat');
   FakeSocket.open();
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   update(snapshot(49_000));
   FakeSocket.push({ changed: ['TEST-item'] });
-  await screen.findByText('$0.690');
-  expectAmount('Included in subscription. API price: $0.690', '$0.690', 'seat');
-  expectRun('TEST-build', { kind: 'Build', amount: '$0.490', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
+  await screen.findByText('$0.69');
+  expectAmount('Included in subscription. API price: $0.690', '$0.69', 'seat');
+  expectRun('TEST-build', { kind: 'Build', amount: '$0.49', tone: 'seat', title: 'Included in subscription. API price: $0.490' });
   expect(read).toHaveBeenCalledTimes(3);
 });

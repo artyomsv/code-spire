@@ -72,7 +72,7 @@ it('shows a refused resume without claiming that work continued', async () => {
   vi.spyOn(api, 'resumeWorkItem').mockRejectedValue(new Error('TEST-409 item changed'));showDetail();
   fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('TEST-409 item changed');
-  expect(screen.getByText('Awaiting input')).toBeInTheDocument();
+  expect(screen.getByText('The factory needs you')).toBeInTheDocument();
 });
 
 it('offers no resume or readmission action to a viewer', async () => {
@@ -90,9 +90,9 @@ it('ignores an older workflow response after navigation', async () => {
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-current title', body: 'TEST-body', trackerStatus: 'open' });
   showDetail();
   fireEvent.click(screen.getByRole('link', { name: 'TEST-next item' }));
-  await screen.findByText('TEST-1 · TEST-owner/TEST-repo');
+  await screen.findByText(/^TEST-1 · TEST-owner\/TEST-repo · /);
   await act(async () => old.resolve(detail()));
-  expect(screen.getByText('TEST-1 · TEST-owner/TEST-repo')).toBeInTheDocument();
+  expect(screen.getByText(/^TEST-1 · TEST-owner\/TEST-repo · /)).toBeInTheDocument();
 });
 
 it('ignores an older workflow error after navigation', async () => {
@@ -100,7 +100,7 @@ it('ignores an older workflow error after navigation', async () => {
   vi.spyOn(api, 'getWorkItem').mockReturnValueOnce(old.promise).mockResolvedValue({ ...detail(), ...item(1) });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-current title', body: 'TEST-body', trackerStatus: 'open' });
   showDetail(); fireEvent.click(screen.getByRole('link', { name: 'TEST-next item' }));
-  await screen.findByText('TEST-1 · TEST-owner/TEST-repo');
+  await screen.findByText(/^TEST-1 · TEST-owner\/TEST-repo · /);
   await act(async () => old.reject(new Error('TEST-old workflow failure')));
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -133,13 +133,13 @@ it('keeps the workflow visible when the tracker cannot be fetched', async () => 
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-forge read failed'));
   showDetail('?step=intake');
-  await screen.findByText('Awaiting input');
+  await screen.findByText('The factory needs you');
   expect(await screen.findByRole('alert')).toHaveTextContent('Tracker unavailable');
   expect(screen.getByText('A specification is required.')).toBeInTheDocument();
   expect(screen.getByText('Admitted: Allowed current label.')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Open ticket in tracker' })).toHaveAttribute('href', item().trackerUrl);
+  expect(screen.getByRole('link', { name: 'Ticket' })).toHaveAttribute('href', item().trackerUrl);
   expect(screen.getByRole('table')).toHaveTextContent('planapproveapprove');
-  expect(screen.getByText(/added by an unknown person/)).toHaveTextContent(/900123, audit trail/);
+  expect(screen.getByText('an unknown person')).toHaveAttribute('title', expect.stringContaining('900123, audit trail'));
 });
 
 it('shows the ignored reason and no selected profile', async () => {
@@ -147,8 +147,8 @@ it('shows the ignored reason and no selected profile', async () => {
     ignoredLabels: [{ label: 'TEST-autonomous', reason: 'Current label applier is unattributed.', actorId: '900123', origin: 'UNATTRIBUTED' }] });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-live title', body: 'TEST-live body', trackerStatus: 'open' });
   showDetail('?step=intake');
-  await screen.findByText('Not eligible');
-  expect(within(screen.getByRole('region', { name: 'Step 1: Picked up' })).getByText('No profile selected')).toBeInTheDocument();
+  await screen.findByText('The ticket is not eligible');
+  expect(within(screen.getByRole('region', { name: 'Step 1: Picked up' })).getByText('No profile selected.')).toBeInTheDocument();
   expect(screen.getByText(/Current label applier is unattributed/)).toBeInTheDocument();
 });
 
@@ -157,7 +157,7 @@ it('keeps tracker status distinct from workflow status', async () => {
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-live title', body: 'TEST-live body', trackerStatus: 'closed' });
   showDetail();
   await screen.findByText('Tracker status: closed');
-  expect(screen.getByText('Awaiting input')).toBeInTheDocument();
+  expect(screen.getByText('The factory needs you')).toBeInTheDocument();
   expect(screen.getByText('TEST-live title')).toBeInTheDocument();
   expect(screen.queryByText('Completed')).toBeNull();
 });
@@ -169,7 +169,7 @@ it('heads the detail with the ticket title and keeps the key beside it', async (
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-headline', body: 'TEST-body', trackerStatus: 'open' });
   showDetail();
   expect(await screen.findByRole('heading', { level: 2, name: 'TEST-headline' })).toBeInTheDocument();
-  expect(screen.getByText((_text, node) => node?.textContent === 'TEST-0 · TEST-owner/TEST-repo')).toBeTruthy();
+  expect(screen.getByText(/^TEST-0 · TEST-owner\/TEST-repo · /)).toBeInTheDocument();
 });
 
 // The tracker read fails on its own, and the item must stay readable when it does.
@@ -187,14 +187,14 @@ it('shows who applied a label by the handle the tracker knows', async () => {
     people: [{ providerUserId: '900123', handle: 'TEST-person', displayName: 'TEST Person' }] });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
   showDetail('?step=intake');
-  expect(await screen.findByText(/added by @TEST-person/)).toHaveTextContent('900123');
+  expect(await screen.findByText('@TEST-person')).toHaveAttribute('title', expect.stringContaining('900123'));
 });
 
 it('says the applier is unknown rather than showing a bare id as a name', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), people: [] });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
   showDetail('?step=intake');
-  expect(await screen.findByText(/added by an unknown person/)).toBeInTheDocument();
+  expect(await screen.findByText('an unknown person')).toBeInTheDocument();
 });
 
 // A recheck stopped by a moved ticket said only "artifacts changed"; the operator had to guess which.
@@ -391,16 +391,16 @@ it('never commits one item under another item address', async () => {
   const committed: { id: string; subtitle: string | null }[] = [];
   function Probe() {
     const { id = '' } = useParams();
-    useLayoutEffect(() => { committed.push({ id, subtitle: document.querySelector('.work-head .prov-sub')?.textContent ?? null }); }, [id]);
+    useLayoutEffect(() => { committed.push({ id, subtitle: document.querySelector('.work-head .work-sub')?.textContent ?? null }); }, [id]);
     return null;
   }
   vi.spyOn(api, 'getWorkItem').mockResolvedValueOnce(detail()).mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
   render(<MemoryRouter initialEntries={['/work-items/TEST-item-0']}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
     <Route path="/work-items/:id" element={<><WorkItemDetail /><Probe /></>} /></Routes></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByText('TEST-0 · TEST-owner/TEST-repo')).toBeInTheDocument();
+  expect(await screen.findByText(/^TEST-0 · TEST-owner\/TEST-repo · /)).toBeInTheDocument();
   // The probe's selector must find the first item, or a renamed class would let the check pass on nothing.
-  expect(document.querySelector('.work-head .prov-sub')?.textContent).toBe('TEST-0 · TEST-owner/TEST-repo');
+  expect(document.querySelector('.work-head .work-sub')?.textContent).toMatch(/^TEST-0 · TEST-owner\/TEST-repo · /);
   fireEvent.click(screen.getByRole('link', { name: 'TEST-next item' }));
   expect(committed.find(entry => entry.id === 'TEST-item-1')).toEqual({ id: 'TEST-item-1', subtitle: null });
 });
