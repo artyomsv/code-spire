@@ -1,6 +1,62 @@
 {
   "releases": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-28",
+      "entries": [
+        {
+          "type": "changed",
+          "headline": "Reviews shows open pull requests first and keeps your filters",
+          "refs": [
+            "artyomsv/code-spire#786"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "The resume dialog compares its options and fits a phone",
+          "refs": [
+            "artyomsv/code-spire#785"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "Ineligible tickets now appear separately from All on the Work items page",
+          "refs": [
+            "artyomsv/code-spire#642"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "The work item page shows one step at a time, and its texts read like documents",
+          "refs": []
+        },
+        {
+          "type": "changed",
+          "headline": "The Deliver step shows the state of the pull request and what was pushed to it",
+          "refs": []
+        },
+        {
+          "type": "changed",
+          "headline": "The work item page shows every run, finding and repair round in short tables",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "A review repair can be kept for another push after an internal error of the forge",
+          "refs": [
+            "artyomsv/code-spire#693"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A review repair can go on after a policy update or a lost answer",
+          "refs": [
+            "artyomsv/code-spire#693"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.8.1",
       "date": "2026-12-27",
       "entries": [
