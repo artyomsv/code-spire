@@ -16,16 +16,12 @@ import dev.codespire.orchestrator.provider.ReviewProviderResolver;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.readmodel.ReviewDetail;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.readmodel.ReviewChip;
-import dev.codespire.orchestrator.readmodel.ReviewListQuery;
 import dev.codespire.orchestrator.readmodel.ReviewPage;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
-import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.Consumes;
-import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
@@ -33,7 +29,6 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
-import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
@@ -71,48 +66,6 @@ public class ReviewsResource {
     @GET
     public ReviewPage list(@BeanParam ReviewListParams params) {
         return projection.listPage(params.query());
-    }
-
-    /** What a page of the reviews list is asked with. */
-    public static class ReviewListParams {
-
-        static final String FILTER_REFUSAL = "Use the filter all, reviewing, completed, failed or closed";
-
-        @QueryParam("offset")
-        String offset;
-
-        @QueryParam("limit")
-        String limit;
-
-        /** A chip's id, or {@code all}. */
-        @QueryParam("filter")
-        String filter;
-
-        @QueryParam("q")
-        String search;
-
-        @QueryParam("includeArchived")
-        @DefaultValue("false")
-        boolean includeArchived;
-
-        /** One repository's key, as the page's {@code repositories} give it; every repository when absent. */
-        @QueryParam("repo")
-        String repository;
-
-        ReviewListQuery query() {
-            return new ReviewListQuery(PageParams.parse(offset, limit), chip(), search, includeArchived, repository);
-        }
-
-        private ReviewChip chip() {
-            if (filter == null || filter.isBlank() || ReviewChip.ALL.equals(filter)) {
-                return null;
-            }
-            return ReviewChip.byId(filter).orElseThrow(() -> refused(FILTER_REFUSAL));
-        }
-
-        private static BadRequestException refused(String sentence) {
-            return new BadRequestException(Response.status(Response.Status.BAD_REQUEST).entity(sentence).build());
-        }
     }
 
     /**

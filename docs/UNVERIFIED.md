@@ -1477,6 +1477,12 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
   Confirm that Refresh and a live status change update only the displayed repository and that
   the viewer makes no request to `/api/work-sources`.
 
+## Reviews opens on open pull requests (2026-12-27)
+
+- **The claim:** the list opens on open pull requests, keeps its filters over a refresh and Back, and a review's back link
+  returns to them. **Why nothing catches it:** the server and the screen are tested apart, and no test runs a real
+  browser. **Evidence:** the same steps on a running stack.
+
 ## Server pages (2026-12-02)
 
 - **The claim:** a page of 50 reads fast over a real table. **Why nothing catches it:** CI holds a few dozen rows, and

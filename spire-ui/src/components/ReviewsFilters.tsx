@@ -9,11 +9,16 @@ const CHIPS: { f: ChipFilter; label: string }[] = [
   { f: 'reviewing', label: 'Reviewing' },
   { f: 'completed', label: 'Completed' },
   { f: 'failed', label: 'Needs attention' },
-  { f: 'closed', label: 'Closed' },
+  { f: 'closed', label: 'Stopped' },
 ];
 
 /** The chips' ids, in order: the filters the reviews list's URL may name. */
 export const CHIP_IDS: readonly ChipFilter[] = CHIPS.map((c) => c.f);
+
+interface ScopeChoice {
+  on: boolean;
+  onChange: (on: boolean) => void;
+}
 
 interface Props {
   query: string;
@@ -22,8 +27,18 @@ interface Props {
   filter: ChipFilter;
   onFilterChange: (filter: ChipFilter) => void;
   counts: Record<ChipFilter, number>;
-  showArchived: boolean;
-  onShowArchivedChange: (show: boolean) => void;
+  closed: ScopeChoice;
+  archived: ScopeChoice;
+}
+
+/** A checkbox that changes which reviews the list holds. */
+function ScopeToggle({ label, on, onChange }: ScopeChoice & { label: string }) {
+  return (
+    <label className="toggle-scope">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  );
 }
 
 /**
@@ -31,9 +46,11 @@ interface Props {
  *
  * <p>The repository is a scope, not a chip: the chip counts follow it.
  *
- * <p>Show archived is deliberately NOT another chip. A chip picks among the reviews the list holds, and its count
- * says how many; this one changes which reviews the list holds at all, so the chip counts change with it. Which chip
- * a status falls under is the server's rule (`ReviewChip`); the bar only shows its counts.
+ * <p>Show merged and closed and Show archived are deliberately NOT chips. A chip picks among the reviews the list
+ * holds, and its count says how many; these change which reviews the list holds at all, so the chip counts change with
+ * them. Which chip a status falls under is the server's rule (`ReviewChip`); the bar only shows its counts. The
+ * `closed` chip holds cancelled, superseded, skipped and observed reviews. It is not named Closed, which a pull request
+ * is, nor No result, which is a degraded review's outcome and counts under Needs attention.
  */
 export default function ReviewsFilters({
   query,
@@ -42,8 +59,8 @@ export default function ReviewsFilters({
   filter,
   onFilterChange,
   counts,
-  showArchived,
-  onShowArchivedChange,
+  closed,
+  archived,
 }: Props) {
   return (
     <div className="filters">
@@ -63,14 +80,8 @@ export default function ReviewsFilters({
           </button>
         ))}
       </div>
-      <label className="toggle-archived">
-        <input
-          type="checkbox"
-          checked={showArchived}
-          onChange={(e) => onShowArchivedChange(e.target.checked)}
-        />
-        Show archived
-      </label>
+      <ScopeToggle label="Show merged and closed" {...closed} />
+      <ScopeToggle label="Show archived" {...archived} />
     </div>
   );
 }

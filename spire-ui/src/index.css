@@ -282,6 +282,12 @@
     border: none; background: none; outline: none; color: var(--text);
     font-family: var(--font-mono); font-size: 12.5px; width: 100%;
   }
+  /* Negative margins: the button must not make the box taller when it appears. */
+  .search-clear {
+    display: inline-flex; flex: none; padding: 4px; margin: -4px -5px -4px 0;
+    border: none; border-radius: 5px; background: none; color: var(--text-3); cursor: pointer;
+  }
+  .search-clear:hover { color: var(--text); }
   /* The repository menu sits in the bar, as tall as the search box beside it. */
   .select.filter-repo { width: 220px; padding: 7px 11px; font-size: 12.5px; background: var(--panel); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -296,15 +302,16 @@
   .chip.on { background: var(--iris-soft); border-color: color-mix(in srgb, var(--iris) 35%, transparent); color: var(--iris-ink); }
   .chip .n { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
   .chip.on .n { color: var(--iris-ink); }
-  /* Not a chip: the chips narrow the rows on screen, this one changes which rows are requested. */
-  .toggle-archived {
+  /* Not chips: a chip narrows the rows in scope, these change which rows are in scope. */
+  .toggle-scope {
     display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
     font-size: 12.5px; font-weight: 550; color: var(--text-2); user-select: none;
   }
-  .toggle-archived:hover { color: var(--text); }
-  .toggle-archived input { accent-color: var(--iris); cursor: pointer; margin: 0; }
+  .toggle-scope:hover { color: var(--text); }
+  .toggle-scope input { accent-color: var(--iris); cursor: pointer; margin: 0; }
 
   /* ---------- table ---------- */
+  .list-empty { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 22px 18px; color: var(--text-3); font-size: 13px; }
   .tablewrap { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-sm); overflow-x: auto; }
   .thead, .row {
     display: grid;
