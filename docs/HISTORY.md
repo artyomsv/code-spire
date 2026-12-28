@@ -5914,3 +5914,11 @@ Worth remembering:
 used up its tries on such a refusal in the last 7 days and has no restart yet. It follows Settings → General, "Automatic restart", and the sweep drops a closed pull request, a newer commit and an
 archived review. Each restart is a paid review. If you set `SPIRE_KAFKA_ACK_MAX_AGE_MS` of the review worker yourself, it must be above 1020000 now (780000 before), or the review worker refuses
 to start. That is new only when `SPIRE_LLM_TIMEOUT_SECONDS` is below 360; the defaults are fine. `RefusedPostUpgrade` is for one release.
+
+## Migrations in order (2026-12-28)
+
+A pull request could add a migration with a free number below master's highest; CI was green and Flyway stopped the next release
+(artyomsv/code-spire#732). `tools/migrations/order.mjs` refuses it in the required job `fast tests`, and `migration-order.yml` marks the
+open pull requests that a later master makes wrong. The first design ran the old job again; the review showed that this uses the
+old workflow, cannot run beside a running one and depends on lists with a limit. The prompt of a conflict repair has the same
+rule. A land fix now makes its merge instructions new each time it is read: a stored text of an older version kept the old head.

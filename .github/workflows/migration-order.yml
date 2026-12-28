@@ -1,33 +1,35 @@
 # A migration that reaches master can make a green pull request wrong: its own new migration may have a lower
 # number now, and Flyway refuses that at the next start (artyomsv/code-spire#732). GitHub runs no pull request
-# workflow when the base branch moves, so this one runs the job with the check again, on those pull requests only.
+# workflow when the base branch moves. So this one looks at every open pull request to master and puts a red
+# commit status with the name of the required job "fast tests" on each head that is wrong now.
 #
 # It runs master's code, never a pull request's. What it reads from a pull request is file names, as data.
+# No `paths:` filter: GitHub looks at the first 300 files of a push only.
 name: migration order
 
 on:
   push:
     branches: [master]
-    paths: ['**/src/main/resources/db/migration/**']
 
 permissions:
-  actions: write # run a job again
   contents: read
   pull-requests: read
+  statuses: write
 
 concurrency:
   group: migration-order
   cancel-in-progress: true # the newest master decides
 
 jobs:
-  recheck:
-    name: check open pull requests again
+  mark:
+    name: mark pull requests with a late migration
     runs-on: ubuntu-latest
-    timeout-minutes: 50 # a run in progress is waited for, 40 minutes at most
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run the check again where it fails now
+      - name: Check every open pull request against this master
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: node tools/migrations/order.mjs recheck --repo "$REPO"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node tools/migrations/order.mjs mark --repo "$REPO"

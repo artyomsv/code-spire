@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # In this job because it is a required one. It reads the base branch as it is now, not as the event
-      # names it: migration-order.yml runs this job again when master gets a migration.
+      # names it. migration-order.yml puts a red status with this job's name on a head that a later master makes wrong.
       - name: New database migrations come after those of the base branch
         env:
           BASE_REF: ${{ github.base_ref || 'master' }}

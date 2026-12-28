@@ -429,13 +429,11 @@ that: its database is empty (artyomsv/code-spire#732). The first step of the req
 new files of a pull request with the base branch as it is at that moment, for each service alone
 (`tools/migrations/order.mjs`), and names the next free number.
 
-GitHub runs no pull request workflow when the base moves. `migration-order.yml` runs on each push to master that touches a
-migration and runs `fast tests` again on the open pull requests that the check would refuse now. A gap stays: between the
-merge of one pull request and the end of that second run, about four minutes, another one can still be merged. "Require
-branches to be up to date" in the ruleset closes it, at the price of an update of every pull request before its merge.
-
-Not proven: the second workflow has not run on GitHub yet. Its calls that read were tried by hand on 2026-12-28, the one that
-runs a job again was not.
+GitHub runs no pull request workflow when the base moves. `migration-order.yml` runs on each push to master, looks at every open
+pull request to master, and puts a red commit status with the name `fast tests` on each head that the check would refuse now. For
+a required name GitHub wants the check and the status to pass both, so the merge stops. The status stays on that commit; the
+commit that renames the file has none. A merge in the seconds before this workflow has ended is not stopped. A pull request that
+could not be read is named in the log and makes the workflow red. What is not proven is in docs/UNVERIFIED.md.
 
 ## References
 

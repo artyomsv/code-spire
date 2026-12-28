@@ -4,54 +4,61 @@
 // before, and no test sees it: a test starts with an empty database, where every order works.
 //
 //   order.mjs check --base <commit> --head <commit>   the CI step: exits 1 and names each file and its next number
-//   order.mjs recheck --repo <owner/repo>             after a migration reached master: runs the check again on each
-//                                                     open pull request that it would refuse now
+//   order.mjs mark --repo <owner/repo>                after a push to master: puts a red commit status on the head of
+//                                                     each open pull request to master that the check refuses now
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-/** The job of ci.yml that holds the check. A required one, so a refusal stops the merge. */
+/**
+ * The name of the red status, and of the job of ci.yml that holds the check. The job is a required check, and GitHub
+ * wants a status and a check of one required name to pass both, so the status stops the merge. A right number needs a
+ * new commit, which has no such status.
+ */
 export const JOB = 'fast tests';
-const WORKFLOW = 'ci.yml';
-const RUNNING_WAIT_MS = 60_000;
-const RUNNING_TRIES = 40;
+const DESCRIPTION_LIMIT = 140; // GitHub refuses a longer one
 
-const FOLDER = /^(.+\/src\/main\/resources\/db\/migration)\/(V[^/]*)$/;
-const NAME = /^V(\d+)__[^/]+\.sql$/;
+// Flyway reads the folders below db/migration too.
+const FILE = /^(.+\/src\/main\/resources\/db\/migration)\/(?:.+\/)?(V[^/]*)$/;
+const NAME = /^V(\d{1,9})__[^/]+\.sql$/;
 
 function migration(path) {
-  const found = FOLDER.exec(path);
+  const found = FILE.exec(path);
   if (!found) return null;
   const name = NAME.exec(found[2]);
-  return { path, folder: found[1], name: found[2], number: name ? Number(name[1]) : null };
+  return { path, service: found[1], name: found[2], number: name ? Number(name[1]) : null };
 }
 
-/** The highest number of each service's folder. */
-export function highest(paths) {
+/** The highest number of each service. */
+function highest(paths) {
   const max = new Map();
   for (const m of paths.map(migration)) {
-    if (m?.number != null) max.set(m.folder, Math.max(max.get(m.folder) ?? 0, m.number));
+    if (m?.number != null) max.set(m.service, Math.max(max.get(m.service) ?? 0, m.number));
   }
   return max;
 }
 
-/** What is wrong with the migrations that `head` has and `base` has not; one sentence each, empty when all is well. */
+/**
+ * What is wrong with the migrations that `head` has and `base` has not; empty when all is well. The numbers go up from
+ * the base's highest in the order of the files, so a later file moves too when an earlier one takes its number.
+ */
 export function problems(basePaths, headPaths) {
   const onBase = new Set(basePaths);
   const max = highest(basePaths);
+  const next = new Map([...max].map(([service, number]) => [service, number + 1]));
   const added = headPaths.filter((path) => !onBase.has(path)).map(migration).filter(Boolean)
-    .sort((a, b) => a.folder.localeCompare(b.folder) || (a.number ?? 0) - (b.number ?? 0));
-  // The next free number is above the new files that are right as well, or a rename could meet one of them.
-  const next = highest([...basePaths, ...headPaths]);
+    .sort((a, b) => a.service.localeCompare(b.service) || (a.number ?? 0) - (b.number ?? 0));
   const found = [];
   for (const m of added) {
     if (m.number == null) {
-      found.push(`${m.path}: the name must be V<number>__<text>.sql`);
-    } else if (m.number <= (max.get(m.folder) ?? 0)) {
-      const free = next.get(m.folder) + 1;
-      next.set(m.folder, free);
-      found.push(`${m.path}: V${m.number} is not above V${max.get(m.folder)}, the highest on the base branch. `
-        + `The next free number is V${free}.`);
+      found.push({ path: m.path, reason: `${m.name}: the name must be V<number>__<text>.sql` });
+      continue;
     }
+    const free = next.get(m.service) ?? 0;
+    next.set(m.service, Math.max(free, m.number) + 1);
+    if (m.number >= free) continue;
+    const top = max.get(m.service) ?? 0;
+    const why = m.number <= top ? `is not above V${top}, the highest on the base branch` : 'must move too, to keep the order';
+    found.push({ path: m.path, reason: `V${m.number} ${why}. The next free number is V${free}.` });
   }
   return found;
 }
@@ -60,70 +67,65 @@ const run = (program, args) => execFileSync(program, args, { encoding: 'utf8', m
 
 const pathsOf = (commit) => run('git', ['ls-tree', '-r', '-z', '--name-only', commit]).split('\0').filter(Boolean);
 
-/** The calls to GitHub that a recheck makes; a test gives its own. */
-export function github(repo) {
-  const lines = (args) => run('gh', ['api', ...args]).split('\n').filter(Boolean).map((line) => JSON.parse(line));
+/**
+ * What a mark asks and tells GitHub; a test gives its own. The files come from git, because GitHub's
+ * lists have a limit. The fetch cuts the history of the copy it runs in: use it in a throw-away checkout only.
+ */
+export function github(repo, runUrl) {
   return {
-    openPullRequests: () => lines(['--paginate', `repos/${repo}/pulls?state=open&base=master&per_page=100`,
-      '--jq', '.[] | {number, head: .head.sha}']),
-    newFiles: (number) => lines(['--paginate', `repos/${repo}/pulls/${number}/files?per_page=100`,
-      '--jq', '.[] | select(.status == "added" or .status == "renamed") | {filename}']).map((file) => file.filename),
-    lastRun: (head) => lines([`repos/${repo}/actions/workflows/${WORKFLOW}/runs?event=pull_request&head_sha=${head}&per_page=1`,
-      '--jq', '.workflow_runs[] | {id, status}'])[0],
-    jobs: (id) => lines(['--paginate', `repos/${repo}/actions/runs/${id}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name}']),
-    rerunJob: (id) => run('gh', ['api', '--method', 'POST', `repos/${repo}/actions/jobs/${id}/rerun`]),
+    openPullRequests: () => run('gh', ['api', '--paginate', `repos/${repo}/pulls?state=open&base=master&per_page=100`,
+      '--jq', '.[].number']).split('\n').filter(Boolean).map(Number),
+    head: (number) => {
+      const ref = `refs/migration-order/${number}`;
+      run('git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', `+refs/pull/${number}/head:${ref}`]);
+      return { sha: run('git', ['rev-parse', ref]).trim(), paths: pathsOf(ref) };
+    },
+    isMarked: (sha) => run('gh', ['api', `repos/${repo}/commits/${sha}/status?per_page=100`,
+      '--jq', `[.statuses[] | select(.context == "${JOB}" and .state == "failure")] | length`]).trim() !== '0',
+    mark: (sha, description) => run('gh', ['api', '--method', 'POST', `repos/${repo}/statuses/${sha}`, '-f', 'state=failure',
+      '-f', `context=${JOB}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : [])]),
   };
 }
 
-const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
-
-/** Runs the check again where it would fail now. A run in progress cannot be run again, so it is waited for. */
-export async function recheck(api, basePaths, { wait = sleep, log = console.log } = {}) {
-  let waiting = api.openPullRequests().filter((pr) => problems(basePaths, api.newFiles(pr.number)).length > 0);
-  for (let tries = 1; waiting.length > 0; tries++) {
-    waiting = waiting.filter((pr) => !rerun(api, pr, log));
-    if (waiting.length === 0) break;
-    if (tries >= RUNNING_TRIES) {
-      log(`still running, not checked again: ${waiting.map((pr) => pr.number).join(', ')}`);
-      return false;
+/** True when every pull request was looked at. One that fails does not keep the others from their answer. */
+export function markAll(api, basePaths, log = console.log) {
+  let complete = true;
+  for (const number of api.openPullRequests()) {
+    try {
+      const head = api.head(number);
+      const found = problems(basePaths, head.paths);
+      if (found.length === 0) continue;
+      log(`pull request ${number} at ${head.sha}:\n${listed(found)}`);
+      if (!api.isMarked(head.sha)) api.mark(head.sha, found[0].reason.slice(0, DESCRIPTION_LIMIT));
+    } catch (failure) {
+      complete = false;
+      log(`pull request ${number} was not checked: ${failure.message}`);
     }
-    await wait(RUNNING_WAIT_MS);
   }
-  return true;
+  return complete;
 }
 
-/** True when nothing is left to do for this pull request. */
-function rerun(api, pr, log) {
-  const last = api.lastRun(pr.head);
-  if (!last) {
-    log(`pull request ${pr.number}: no CI run on its head; the next one checks it`);
-    return true;
-  }
-  if (last.status !== 'completed') return false;
-  const job = api.jobs(last.id).find((each) => each.name === JOB);
-  if (!job) throw new Error(`run ${last.id} has no job "${JOB}": change JOB in tools/migrations/order.mjs with ci.yml`);
-  api.rerunJob(job.id);
-  log(`pull request ${pr.number}: "${JOB}" runs again, because master has a higher migration now`);
-  return true;
-}
+const listed = (found) => found.map((each) => `  ${each.path}: ${each.reason}`).join('\n');
 
 function option(args, name) {
   const at = args.indexOf(name);
-  if (at < 0 || !args[at + 1]) throw new Error(`${name} is missing`);
+  if (at < 0 || !args[at + 1] || args[at + 1].startsWith('--')) throw new Error(`${name} is missing`);
   return args[at + 1];
 }
 
-export async function main([command, ...args]) {
+export function main([command, ...args]) {
   if (command === 'check') {
     const found = problems(pathsOf(option(args, '--base')), pathsOf(option(args, '--head')));
     if (found.length === 0) return 0;
-    console.error(`A new database migration must have a number above the highest one of its service on the base branch:\n`
-      + `${found.map((each) => `  ${each}`).join('\n')}\nMerge the base branch and rename the file. Flyway refuses a lower number.`);
+    console.error('A new database migration must have a number above the highest one of its service on the base branch:\n'
+      + `${listed(found)}\nMerge the base branch and rename the file. Flyway refuses a lower number.`);
     return 1;
   }
-  if (command === 'recheck') return (await recheck(github(option(args, '--repo')), pathsOf('HEAD'))) ? 0 : 1;
-  console.error('usage: order.mjs check --base <commit> --head <commit> | recheck --repo <owner/repo>');
+  if (command === 'mark') {
+    return markAll(github(option(args, '--repo'), process.env.RUN_URL), pathsOf('HEAD')) ? 0 : 1;
+  }
+  console.error('usage: order.mjs check --base <commit> --head <commit> | mark --repo <owner/repo>');
   return 2;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
