@@ -198,7 +198,7 @@ export default function DecisionPanel({ itemId, title: shown, onClose, onDecided
         {draft.value?.setupChanged && <p className="prov-error" role="alert">The build setup of this repository was saved after the factory began to write this {draftName}. Approving it starts no build: answer this decision, then readmit the item to have it written again.</p>}
         {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} {...(draft.value.setupChanged ? {} : { internet: agentInternetLabel(draft.value.agentInternet), agentImage: draft.value.toolchain,
           noChecks: draft.value.checksDeclared === false ? noChecksOutcome(loaded.item.effectiveModes) : undefined })} />
-          : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} />}
+          : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} isDecision />}
         {admin && <ReviseLine used={revisionsUsed} />}</section>}
       {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}
       {refusalGate ? <RefusalEvidence item={loaded.item} /> : <DecisionEvidence item={loaded.item} approval={loaded.approval!} evidence={mismatched || unreported ? null : evidence.value} evidenceError={evidence.error} />}

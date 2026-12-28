@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { StepRow, StepSummary } from './workPreparationApi';
+import StepSummaryView, { recordedNothing } from './StepSummaryView';
+import type { StepRow } from './workPreparationApi';
 
 interface Props {
   rows: StepRow[];
@@ -8,26 +9,8 @@ interface Props {
 }
 
 /** The server names the current step by the item's phase alone; one that waits for a slot does not build or verify yet. */
-function shownState(state: StepRow['state'], isWaiting: boolean) {
+export function shownState(state: StepRow['state'], isWaiting: boolean) {
   return isWaiting && (state === 'building' || state === 'verifying') ? 'queued' : state;
-}
-
-const SECTIONS: { key: keyof StepSummary; label: string }[] = [
-  { key: 'decisions', label: 'Decided' },
-  { key: 'alternativesRejected', label: 'Rejected' },
-  { key: 'deviations', label: 'Deviated from the plan' },
-];
-
-const recordedNothing = (summary: StepSummary) => SECTIONS.every(section => summary[section.key].length === 0);
-
-/** The agent's words, rendered as text only: a summary is agent-written and may hold markup. */
-function Summary({ summary }: { summary: StepSummary }) {
-  return <dl className="step-summary">
-    {SECTIONS.filter(section => summary[section.key].length > 0).map(section => <div key={section.key}>
-      <dt>{section.label}</dt>
-      {summary[section.key].map((item, index) => <dd key={index}>{item}</dd>)}
-    </div>)}
-  </dl>;
 }
 
 function Row({ row, isWaiting }: { row: StepRow; isWaiting: boolean }) {
@@ -40,7 +23,7 @@ function Row({ row, isWaiting }: { row: StepRow; isWaiting: boolean }) {
     {missing && <p className="factory-note">No decisions recorded</p>}
     {!missing && row.summary && <>
       {' '}<button type="button" className="btn-ghost sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide summary' : 'Show summary'}</button>
-      {open && <Summary summary={row.summary} />}
+      {open && <StepSummaryView summary={row.summary} />}
     </>}
   </li>;
 }

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { formatCost } from '../../money';
+import FactoryDocument, { SourceToggle } from './FactoryDocument';
 import PlanView, { PlanWarnings } from './PlanView';
 import CopyField from '../CopyField';
 import { harnessLabel } from '../harnessLabels';
@@ -122,7 +123,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
       </dl>
       {evidence?.specification && <>
         <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
-        <blockquote className="decision-quote" aria-label="Specification text">{evidence.specification}</blockquote></>}
+        <SourceToggle text={evidence.specification} label="Specification text"><FactoryDocument text={evidence.specification} isDecision /></SourceToggle></>}
       {reused && evidence?.steps
         ? <PlanView plan={{ sha256: preparation.plan.sha256, steps: evidence.steps, operatorActions: evidence.operatorActions, review: evidence.review }} />
         : gate.phase === 'plan' && evidence?.review && <PlanWarnings review={evidence.review} />}

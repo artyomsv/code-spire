@@ -26,8 +26,8 @@ function detail(): Detail {
     ceiling: item().profile, appliedLabels: [{ label: 'TEST-autonomous', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
     ignoredLabels: [], events: [{ sequence: 0, type: 'Admitted', reason: 'Allowed current label.', occurredAt: item().updatedAt }] };
 }
-function showDetail() {
-  render(<MemoryRouter initialEntries={['/work-items/TEST-item-0']}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
+function showDetail(search = '') {
+  render(<MemoryRouter initialEntries={['/work-items/TEST-item-0' + search]}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
     <Route path="/work-items/:id" element={<WorkItemDetail />} />
   </Routes></MemoryRouter>, { wrapper: queryWrapper() });
 }
@@ -132,7 +132,7 @@ it('ignores an older tracker error after navigation', async () => {
 it('keeps the workflow visible when the tracker cannot be fetched', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-forge read failed'));
-  showDetail();
+  showDetail('?step=intake');
   await screen.findByText('Awaiting input');
   expect(await screen.findByRole('alert')).toHaveTextContent('Tracker unavailable');
   expect(screen.getByText('A specification is required.')).toBeInTheDocument();
@@ -146,9 +146,9 @@ it('shows the ignored reason and no selected profile', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), profile: null, workflowStatus: 'not_eligible',
     ignoredLabels: [{ label: 'TEST-autonomous', reason: 'Current label applier is unattributed.', actorId: '900123', origin: 'UNATTRIBUTED' }] });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-live title', body: 'TEST-live body', trackerStatus: 'open' });
-  showDetail();
+  showDetail('?step=intake');
   await screen.findByText('Not eligible');
-  expect(within(screen.getByRole('listitem', { name: 'Step 1: Picked up' })).getByText('No profile selected')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Step 1: Picked up' })).getByText('No profile selected')).toBeInTheDocument();
   expect(screen.getByText(/Current label applier is unattributed/)).toBeInTheDocument();
 });
 
@@ -186,14 +186,14 @@ it('shows who applied a label by the handle the tracker knows', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(),
     people: [{ providerUserId: '900123', handle: 'TEST-person', displayName: 'TEST Person' }] });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
-  showDetail();
+  showDetail('?step=intake');
   expect(await screen.findByText(/added by @TEST-person/)).toHaveTextContent('900123');
 });
 
 it('says the applier is unknown rather than showing a bare id as a name', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), people: [] });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
-  showDetail();
+  showDetail('?step=intake');
   expect(await screen.findByText(/added by an unknown person/)).toBeInTheDocument();
 });
 
@@ -261,7 +261,7 @@ it('offers no resume for a suspended item with nothing to re-observe, and says w
   expect(await screen.findByText(/has no branch to re-observe/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Recheck and resume' })).toBeNull();
 });
-// Review finding: a finished journey has no current step, so re-admission had nowhere to appear.
+// Review finding: a finished item has no active step, so re-admission had nowhere to appear.
 it('keeps re-admission reachable once every step is done', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), phase: 'complete', workflowStatus: 'completed', reason: 'all_phases_completed' });

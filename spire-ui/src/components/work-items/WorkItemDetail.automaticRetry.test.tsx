@@ -34,8 +34,8 @@ it.each([
   expect(await screen.findByText(text)).toBeInTheDocument();
 });
 
-it('says at the current step what the factory waits for', async () => {
+it('says where the item stands what the factory waits for', async () => {
   show({ automaticRetry: { state: 'waiting', waitsFor: ['conflict'], change: null, at: null } });
-  const step = await screen.findByRole('listitem', { name: 'Step 7: Review' });
+  const step = await screen.findByRole('region', { name: 'Where it stands' });
   expect(step).toContainElement(screen.getByRole('group', { name: 'Automatic try' }));
 });

@@ -1,31 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail, type WorkItemMilestone } from '../../api';
 import { formatEventTime } from '../../format';
 import SidePanel from '../SidePanel';
 import AutomaticRetry from './AutomaticRetry';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
-import JourneyStrip from './JourneyStrip';
-import WorkItemCost from './WorkItemCost';
+import ItemStatusBox from './ItemStatusBox';
+import StepNav from './StepNav';
 import RaiseLimits from './RaiseLimits';
 import { raisedText } from './raiseLimitsText';
 import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemRuns from './WorkItemRuns';
-import WorkItemSteps, { personName } from './WorkItemSteps';
+import WorkItemSteps from './WorkItemSteps';
+import { personName } from './personName';
+import { useItemPanel } from './useItemPanel';
+import { useOpenStep } from './useOpenStep';
 import { stoppedByOperator } from './workCommandReasons';
 import { useStoppingWorkItem } from './StopWorkItem';
 import { refreshWorkItem, workRead, useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
-import { nextAction, retiredSource, shownStatus } from './workJourney';
-import { queuePlace } from './workQueue';
+import { nextAction, retiredSource } from './workJourney';
 import { workReason } from './workReasons';
 import { deliveredPullRequest } from './workReviewApi';
 import { safeHttpUrl } from '../../render';
-import { WorkflowStatus } from './WorkItems';
 
 function useItemActions(id: string, panel: string | null) {
   // What the last action reported. It survives the re-read that action triggers, and a new action
@@ -48,18 +49,16 @@ function useItemActions(id: string, panel: string | null) {
 
 function useDetail() {
   const { id = '' } = useParams();
-  const [params, setParams] = useSearchParams();
+  const { asked, open, close } = useItemPanel();
   // Each read is keyed on the item, so an older item's answer lands under its own key and never on this page.
   const itemQuery = useQuery({ queryKey: workKeys.item(id), queryFn: workRead(() => getWorkItem(id)) });
   const trackerQuery = useQuery({ queryKey: workKeys.tracker(id), queryFn: () => getWorkItemTracker(id) });
   const blocked = itemQuery.data?.id === id && (retiredSource(itemQuery.data) || stoppedByOperator(itemQuery.data));
-  const panel = params.get('decide') ? 'decide' : params.get('prepare') && !blocked ? 'prepare' : null;
+  const panel = asked === 'prepare' && blocked ? null : asked;
   const actions = useItemActions(id, panel);
   // Preparation edits need a stable snapshot. The decision panel checks both live reads and asks
   // the operator to open a replacement explicitly before it offers any answers.
   const feed = useWorkItemChanges({ enabled: panel !== 'prepare' });
-  function open(name: 'decide' | 'prepare') { setParams({ [name]: '1' }); }
-  function close() { setParams({}); }
   // The item on screen must be the one the address names; until its own read lands, show none. Each
   // read is keyed on the id, so this guard only matters if the server ever answered for another item.
   const item = itemQuery.data?.id === id ? itemQuery.data : null;
@@ -90,6 +89,7 @@ function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) 
       <div className="grow">
         <h2>{titleOf(item, tracker) ?? item.issueKey}</h2>
         <p className="prov-sub">{item.issueKey} · {item.repository}</p>
+        <p className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</p>
       </div>
       <div className="prov-actions">
         <a className="btn-ghost sm" href={item.trackerUrl} target="_blank" rel="noreferrer">Open ticket in tracker</a>
@@ -118,7 +118,7 @@ function TakeoverNotice({ item }: { item: Detail }) {
   </p>;
 }
 
-/** What a person can do at the current step. */
+/** What a person can do now. */
 function CurrentActions({ item, open, start, action, setNotice }: DetailView) {
   const client = useQueryClient();
   const stopping = useStoppingWorkItem(item.id);
@@ -142,6 +142,7 @@ function CurrentActions({ item, open, start, action, setNotice }: DetailView) {
 
 function Workflow(view: DetailView) {
   const { item, tracker, notice } = view;
+  const step = useOpenStep(item);
   return <>
     {/* Generated specifications have no ticket digest to compare. */}
     {!retiredSource(item) && !stoppedByOperator(item) && !item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
@@ -151,14 +152,10 @@ function Workflow(view: DetailView) {
       && <p className="factory-note" role="status">The ticket changed after it was prepared. What is approved and built is still the
         text that was prepared; prepare it again to use the edit.
         {tracker.value.composedRefusal && <> As it stands now it could not be prepared at all: {workReason(tracker.value.composedRefusal)}</>}</p>}
-    <div className="work-status">
-      <WorkflowStatus status={shownStatus(item)} queue={queuePlace(item)} /><JourneyStrip item={item} />
-      <span>Total cost <WorkItemCost item={item} /></span>
-      <span className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</span>
-    </div>
     {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
-    <RefusalEvidence item={item} />
-    <WorkItemSteps item={item} current={<CurrentActions {...view} />} />
+    <StepNav item={item} open={step.open} choose={step.choose} />
+    <ItemStatusBox item={item} actions={<><RefusalEvidence item={item} /><CurrentActions {...view} /></>} />
+    <WorkItemSteps item={item} open={step.open} />
   </>;
 }
 
@@ -201,8 +198,8 @@ function ItemHistory({ item, tracker }: Pick<DetailView, 'item' | 'tracker'>) {
 }
 
 /**
- * One work item as its journey. The heading names the ticket, the steps say where it is and what a
- * person can do there, and everything else — policy, ticket text, history — folds underneath.
+ * One work item, one step at a time. The heading names the ticket, the status box says where it stands and holds every
+ * action, one step is open below, and everything else — policy, ticket text, history — folds underneath.
  */
 export default function WorkItemDetail() {
   const view = useDetail();

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -6,6 +6,7 @@ import DraftArtifact from './DraftArtifact';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import * as draftApi from './workDraftApi';
 import type { DraftComment, WorkDraftView } from './workDraftApi';
+import type { Artifact } from './workPreparationApi';
 
 beforeEach(() => {
   FakeSocket.sockets = [];
@@ -20,7 +21,7 @@ const view = (text: string, comment: DraftComment | null = null): WorkDraftView 
   ticketLink: TICKET,
 });
 const written = (sequence: number) => ({ sequence, type: 'DRAFT_ARTIFACT_WRITTEN', reason: 'TEST-written', occurredAt: '1970-01-01T00:00:00Z', generation: 1 });
-const item = (...sequences: number[]) => ({ id: 'TEST-item', generation: 1, events: sequences.map(written) });
+const item = (...sequences: number[]) => ({ id: 'TEST-item', generation: 1, workflowStatus: 'active', events: sequences.map(written) });
 
 function Feed() {
   useWorkItemChanges();
@@ -73,4 +74,24 @@ it('reads the draft again when the feed names its item', async () => {
   FakeSocket.push({ changed: ['TEST-item'] });
   expect(await screen.findByText('Posted to the ticket')).toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+// Readmit takes the approved draft over and writes nothing new, so no event of the new generation names it.
+const reused = (key: string): Artifact => ({ sha256: key.repeat(64), origin: 'STORED',
+  location: { ref: { type: 'GITHUB', origin: 'https://tracker.example.test', projectId: 'TEST', issueId: '42' }, issueKey: '42', link: TICKET } });
+const readmitted = (plan: string) => ({ ...item(1), generation: 2, preparation: { specification: reused('a'), plan: reused(plan), baseBranch: 'main', baseCommit: 'd'.repeat(40),
+  harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'system:draft@1', bindingVersion: 6 } });
+
+it('shows the draft that a readmitted item took over', async () => {
+  vi.spyOn(draftApi, 'workDraft').mockResolvedValue(view('TEST-reused'));
+  render(<DraftArtifact item={readmitted('b')} part="spec" />, { wrapper: queryWrapper() });
+  expect(await screen.findByLabelText('Specification text')).toHaveTextContent('TEST-reused');
+});
+
+it('does not show another draft than the one the item registered', async () => {
+  const read = vi.spyOn(draftApi, 'workDraft').mockResolvedValue(view('TEST-other'));
+  render(<DraftArtifact item={readmitted('f')} part="spec" />, { wrapper: queryWrapper() });
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await act(async () => {});
+  expect(screen.queryByLabelText('Specification text')).toBeNull();
 });

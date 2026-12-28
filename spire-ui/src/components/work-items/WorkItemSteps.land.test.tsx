@@ -1,10 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LandView } from '../../api';
-import WorkItemSteps from './WorkItemSteps';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
+import { AllSteps, step, type StepItem } from '../../test/workItemSteps';
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -12,9 +12,8 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', FakeSocket);
 });
 
-type Item = Parameters<typeof WorkItemSteps>[0]['item'];
+type Item = StepItem;
 const MODES = { INTAKE: 'auto', SPEC: 'auto', PLAN: 'approve', BUILD: 'auto', VERIFY: 'auto', DELIVER: 'draft_pr', REVIEW: 'auto', LAND: 'approve' };
-const step = (name: string) => within(screen.getByRole('listitem', { name: (accessible) => /^Step \d: (.*)$/.exec(accessible)?.[1] === name }));
 
 // artyomsv/code-spire#655: a blocked land named no cause.
 function blocksOf(blocks: LandView['blocks']) {
@@ -22,7 +21,7 @@ function blocksOf(blocks: LandView['blocks']) {
     profile: { id: 'TEST-profile', name: 'TEST-assisted', version: 1 }, appliedLabels: [], ignoredLabels: [], people: [], builds: [], gate: null, events: [],
     land: { state: 'handed', reason: 'land_blocked', message: null, checks: null, method: 'squash', ticketRule: 'comment', branchDeleted: null, note: null,
       attempt: 0, attemptsAllowed: 3, fixInProgress: false, handedOver: true, stoppable: true, blocks } };
-  render(<MemoryRouter><WorkItemSteps item={item} current={<span>TEST-current action</span>} /></MemoryRouter>, { wrapper: queryWrapper() });
+  render(<MemoryRouter><AllSteps item={item} /></MemoryRouter>, { wrapper: queryWrapper() });
   return step('Land').getByRole('region', { name: 'What blocks the merge' });
 }
 it('names the open threads that block the merge, with links', () => {

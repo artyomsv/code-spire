@@ -41,7 +41,7 @@ it.each(['submitted a review', 'left an inline comment', 'commented on the pull 
       expect(cause).toBeVisible();
       expect(cause).toHaveTextContent('TEST-person ' + action);
       expect(cause).toHaveTextContent(control.note);
-      expect(resume.closest('.factory-body, .work-finished')).toContainElement(cause);
+      expect(resume.closest('.status-box')).toContainElement(cause);
       expect(screen.getByText('Full history').closest('details')).not.toHaveAttribute('open');
       page.unmount();
     }

@@ -5816,3 +5816,15 @@ Worth remembering:
 
 - **"No result" is a degraded review's outcome.** It was the first new name of that filter, and such a review counts under Needs attention. Look for the words on the other screens before you name a filter.
 - **Rows on screen can be of the query before.** While the next page is read, a link made from the address leads to a list that does not hold the row.
+
+## The work item page, one step at a time (2026-12-28)
+
+The first of three pull requests that rework the page after the operator could not follow a long item: every step was open at
+once, the specification was raw Markdown in a small scroll box and the plan was a wall of text. The operator chose each part
+from three mockups (docs/superpowers/specs/2026-12-28-work-item-page-design.md). The eight steps are a row and one is open, named by
+`?step=`. The reason, the cost and the workflow actions are outside the steps. Dashboard only.
+
+Drawing the texts as Markdown was the dangerous part, because a person approves them and Markdown hides words. What the reviews
+found: link definitions, unused footnotes and table cells past the header are never drawn; a link can name another address than it
+opens, also through a distant definition; two spaces in a code span become one; a text of thousands of `>` ends the browser's
+stack. `everyWord` and `FactoryDocument` hold the answers, each with a test. Not live-proven (docs/UNVERIFIED.md).
