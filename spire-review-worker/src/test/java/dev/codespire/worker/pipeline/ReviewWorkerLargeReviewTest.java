@@ -85,15 +85,33 @@ class ReviewWorkerLargeReviewTest {
         assertEveryFindingHasAThread(fx.lastCommentsPosted());
     }
 
+    /** The next delivery knows that only the first comments were sent: it does not look again and again for the others. */
+    @Test
+    void theNextDeliveryFindsALargeReviewAtItsFirstLook() {
+        loseTheAnswerAndEveryLook();
+        int before = fx.sink.looks;
+
+        fx.postFindings(fx.sink, FINDINGS);
+        assertEquals(before + 1, fx.sink.looks);
+        assertEquals(2, fx.sink.inlineAttempts);
+        assertEveryFindingHasAThread(fx.lastCommentsPosted());
+    }
+
+    /** All comments were sent, and the forge does not list two of them: they may be there, so they are only named. */
+    @Test
+    void aCommentThatWasSentButIsNotListedIsNotPostedAgain() {
+        loseTheAnswerAndEveryLook();
+        fx.sentWithEveryComment();
+
+        fx.postFindings(fx.sink, FINDINGS);
+        assertEquals(0, fx.sink.inlineAttempts);
+        assertEquals(CommentLimit.COMMENTS, fx.lastCommentsPosted().inline().size());
+    }
+
     /** A worker from before the limit sent every comment with the review: all their threads are taken over. */
     @Test
     void aLargeReviewOfAnOlderWorkerKeepsAllItsThreads() {
-        fx.sink.reviewFailures.add(new UncheckedIOException("TEST lost answer", new IOException("TEST")));
-        fx.sink.lookFailures.add(new GitHubApiException(503, "GET", "/reviews"));
-        fx.sink.lookFailures.add(new GitHubApiException(503, "GET", "/reviews"));
-        fx.sink.lookFailures.add(new GitHubApiException(503, "GET", "/reviews"));
-        fx.postFindings(fx.sink, FINDINGS);
-        assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        loseTheAnswerAndEveryLook();
         fx.sentWithEveryComment();
         fx.sink.holdsEveryAskedComment = true;
 
@@ -131,6 +149,16 @@ class ReviewWorkerLargeReviewTest {
         fx.postOneFinding(fx.sink);
         ReviewFailed refused = assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
         assertEquals(ReviewFailurePhase.POST_COMMENTS, refused.phase());
+    }
+
+    /** The review is on the forge, and this delivery ends without knowing it. */
+    private void loseTheAnswerAndEveryLook() {
+        fx.sink.reviewFailures.add(new UncheckedIOException("TEST lost answer", new IOException("TEST")));
+        for (int look = 0; look < UncertainPost.LOOKS; look++) {
+            fx.sink.lookFailures.add(new GitHubApiException(503, "GET", "/reviews"));
+        }
+        fx.postFindings(fx.sink, FINDINGS);
+        assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
     }
 
     private static void assertEveryFindingHasAThread(CommentsPosted posted) {

@@ -136,6 +136,8 @@ class ReviewRestartsTest extends RestartFakes {
         state = failed(HEAD, 6);
         assertTrue(restarts().scheduleEndedRound(REVIEW_ID));
         assertEquals(restart(6, 1, State.SCHEDULED), store.row);
+        assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "the next start finds it scheduled");
+        assertEquals(List.of("ReviewRestartScheduled"), history, "and says nothing a second time");
 
         store.row = restart(6, 1, State.ENDED);
         assertFalse(restarts().scheduleEndedRound(REVIEW_ID), "a person cancelled it, or it is over");
