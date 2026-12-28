@@ -67,7 +67,7 @@ export function github(repo) {
     openPullRequests: () => lines(['--paginate', `repos/${repo}/pulls?state=open&base=master&per_page=100`,
       '--jq', '.[] | {number, head: .head.sha}']),
     newFiles: (number) => lines(['--paginate', `repos/${repo}/pulls/${number}/files?per_page=100`,
-      '--jq', '.[] | select(.status == "added" or .status == "renamed") | .filename']),
+      '--jq', '.[] | select(.status == "added" or .status == "renamed") | {filename}']).map((file) => file.filename),
     lastRun: (head) => lines([`repos/${repo}/actions/workflows/${WORKFLOW}/runs?event=pull_request&head_sha=${head}&per_page=1`,
       '--jq', '.workflow_runs[] | {id, status}'])[0],
     jobs: (id) => lines(['--paginate', `repos/${repo}/actions/runs/${id}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name}']),
