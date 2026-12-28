@@ -44,7 +44,7 @@ const REPAIR_REQUESTS = ['REVIEW_FIX_REQUESTED', 'LAND_FIX_REQUESTED'];
 
 /** Known from the item's own history, so a repair is told from a build also when the rounds cannot be read. */
 export const firstRepairAt = (events: { type: string; occurredAt: string; generation?: number }[], generation: number): string | null =>
-  events.find(event => event.generation !== generation && REPAIR_REQUESTS.includes(event.type))?.occurredAt ?? null;
+  events.find(event => event.generation === generation && REPAIR_REQUESTS.includes(event.type))?.occurredAt ?? null;
 
 /** Every run of a round, the oldest first; an older server names the last one only. */
 export const runIdsOf = ({ runIds, runId }: ReviewFixView): string[] => runIds ?? (runId ? [runId] : []);
@@ -60,7 +60,7 @@ function placeOf(run: WorkItemRun, { runs, generation, steps, rounds, repairsFro
   if (round) return { id: 'repairs', type: ROUND_WORDS[round.targetKind] ?? 'Fix', purpose: `Round ${round.round}` };
   if (step !== null) return { id: 'steps', type: 'Build', purpose: stepWords(step, steps) };
   // A build after the first request for a repair is a repair. So is one without a step where the plan's own runs name theirs.
-  const isAfterRequest = repairsFrom !== null && Date.parse(run.startedAt ?? '') >= Date.parse(repairsFrom) - 1e9;
+  const isAfterRequest = repairsFrom !== null && Date.parse(run.startedAt ?? '') >= Date.parse(repairsFrom);
   const isRepair = run.kind !== 'BUILD' || isAfterRequest || runs.some(other => other.generation === run.generation && other.stepIndex != null);
   return isRepair ? { id: 'repairs', type: run.kind === 'BUILD' ? 'Fix' : kindWords(run.kind), purpose: '' }
     : { id: 'steps', type: 'Build', purpose: '' };
