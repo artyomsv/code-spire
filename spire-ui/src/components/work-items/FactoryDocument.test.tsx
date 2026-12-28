@@ -84,6 +84,11 @@ it.each([
   expect(container).toHaveTextContent(words);
 });
 
+it('opens the first definition of a name, also when a quote holds it', () => {
+  render(<FactoryDocument text={'> [a]: https://first.test\n\n[a]: https://second.test\n\n[TEST-doc][a]'} isDecision />);
+  expect(screen.getByRole('link', { name: 'TEST-doc' })).toHaveAttribute('href', 'https://first.test');
+});
+
 it('never puts a link inside a link', () => {
   const { container } = render(<FactoryDocument text="[**![TEST](https://example.test/a.png)**](https://example.test/page)" />);
   expect(container.querySelector('a a')).toBeNull();
@@ -97,6 +102,7 @@ it.each([
   ['emphasis', '*a _b '.repeat(1400) + 'c_ c*'.repeat(1400)],
   ['images', '![a '.repeat(1800) + '](b)'.repeat(1800)],
   ['stars', '*'.repeat(8000)],
+  ['table cells', `| a |\n|---|\n${'|b'.repeat(400)}\n${'|c|\n'.repeat(400)}\n`],
 ])('shows the source of a text with too many %s', (_, marks) => {
   const text = marks + 'TEST-end';
   render(<FactoryDocument text={text} isDecision />);
